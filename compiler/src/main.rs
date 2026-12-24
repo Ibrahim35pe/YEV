@@ -5,12 +5,12 @@
 //! yev check <file>  compile a program without running it
 //! ```
 
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use yev::source::Source;
-use yev::{compile, run, Diagnostic, LANGUAGE_VERSION};
+use yev::{compile, run, Diagnostic, COMPILER_VERSION, LANGUAGE_EDITION, LANGUAGE_VERSION};
 
 /// Exit code for a successful run.
 const EXIT_OK: u8 = 0;
@@ -27,10 +27,12 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_USAGE)
         }
         Some("--version" | "-V") => {
-            println!(
-                "yev {LANGUAGE_VERSION} (bootstrap compiler {})",
-                env!("CARGO_PKG_VERSION")
-            );
+            // Three identities, never one: a program's rules, the software that
+            // implements them, and the fixed reading of the rules that a
+            // program written for it may rely on (specification part 26).
+            println!("language {LANGUAGE_VERSION}");
+            println!("compiler {COMPILER_VERSION}");
+            println!("edition {LANGUAGE_EDITION}");
             ExitCode::from(EXIT_OK)
         }
         Some("--help" | "-h" | "help") => {
@@ -72,8 +74,10 @@ fn execute(command: &str, path: &str) -> ExitCode {
         };
     }
 
-    let stdout = io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
+    // `Stdout` is `Send`, so the interpreter can write to it from its own
+    // thread; a locked handle is not, and the interpreter runs on a thread with
+    // a stack big enough to guarantee its call-depth limit.
+    let mut out = io::stdout();
     let result = run(&source, &mut out);
     // Flush whatever the program printed before reporting a runtime error.
     let flush = out.flush();
@@ -106,12 +110,14 @@ fn print_usage() {
 }
 
 fn print_help() {
-    println!("yev {LANGUAGE_VERSION} - the YEV programming language bootstrap compiler");
+    println!(
+        "yev - the YEV programming language bootstrap compiler (language {LANGUAGE_VERSION}, edition {LANGUAGE_EDITION})"
+    );
     println!();
     println!("USAGE:");
     println!("    yev run <file>      compile and run a YEV program");
     println!("    yev check <file>    compile a YEV program without running it");
-    println!("    yev --version       print the language version");
+    println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");
     println!();
     println!("EXIT CODES:");

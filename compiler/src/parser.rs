@@ -166,6 +166,7 @@ impl Parser {
             let Expr::Var { name, span } = expr else {
                 return Err(Diagnostic::new(
                     Phase::Parse,
+                    "YEV2001",
                     "only a variable can be assigned to; this expression is not a variable",
                     target_span,
                 ));
@@ -192,6 +193,7 @@ impl Parser {
             if self.check(&TokenKind::Eof) {
                 return Err(Diagnostic::new(
                     Phase::Parse,
+                    "YEV2002",
                     "this block is never closed: `{` has no matching `}`",
                     open.span,
                 ));
@@ -321,24 +323,24 @@ impl Parser {
             }
             let close = self.expect(&TokenKind::RParen, "`)` to close the call")?;
             let span = expr.span().merge(close.span);
-            expr = match expr {
-                Expr::Var {
-                    name,
-                    span: callee_span,
-                } => Expr::Call {
-                    callee: name,
-                    callee_span,
-                    args,
-                    span,
-                },
-                _ => {
-                    return Err(Diagnostic::new(
-                        Phase::Parse,
+            expr =
+                match expr {
+                    Expr::Var {
+                        name,
+                        span: callee_span,
+                    } => Expr::Call {
+                        callee: name,
+                        callee_span,
+                        args,
+                        span,
+                    },
+                    _ => {
+                        return Err(Diagnostic::new(Phase::Parse, "YEV2003",
                         "only a function name can be called; this expression is followed by `(`",
                         open.span,
                     ));
-                }
-            };
+                    }
+                };
         }
         Ok(expr)
     }
@@ -364,6 +366,7 @@ impl Parser {
             _ => {
                 return Err(Diagnostic::new(
                     Phase::Parse,
+                    "YEV2004",
                     format!("expected an expression, found {}", token.kind.describe()),
                     token.span,
                 ));
@@ -406,6 +409,7 @@ impl Parser {
             let token = self.peek().clone();
             Err(Diagnostic::new(
                 Phase::Parse,
+                "YEV2005",
                 format!("expected {}, found {}", expectation, token.kind.describe()),
                 token.span,
             ))
@@ -421,6 +425,7 @@ impl Parser {
             }
             _ => Err(Diagnostic::new(
                 Phase::Parse,
+                "YEV2006",
                 format!("expected {}, found {}", expectation, token.kind.describe()),
                 token.span,
             )),

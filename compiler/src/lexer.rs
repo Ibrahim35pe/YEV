@@ -75,8 +75,7 @@ impl<'a> Lexer<'a> {
                                 self.advance();
                             }
                             None => {
-                                return Err(Diagnostic::new(
-                                    Phase::Lex,
+                                return Err(Diagnostic::new(Phase::Lex, "YEV1001",
                                     "unterminated block comment: this `/*` is never closed with `*/`",
                                     Span::new(start, self.pos),
                                 ));
@@ -105,6 +104,7 @@ impl<'a> Lexer<'a> {
         if self.peek() == Some('.') && !self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit()) {
             return Err(Diagnostic::new(
                 Phase::Lex,
+                "YEV1002",
                 "a number may not end with `.`: write `1.0` instead of `1.`",
                 Span::new(self.pos, self.pos + 1),
             ));
@@ -114,6 +114,7 @@ impl<'a> Lexer<'a> {
             text.parse::<f64>().map(TokenKind::Float).map_err(|_| {
                 Diagnostic::new(
                     Phase::Lex,
+                    "YEV1003",
                     format!("`{text}` is not a number this compiler can represent"),
                     Span::new(start, self.pos),
                 )
@@ -122,6 +123,7 @@ impl<'a> Lexer<'a> {
             text.parse::<i64>().map(TokenKind::Int).map_err(|_| {
                 Diagnostic::new(
                     Phase::Lex,
+                    "YEV1004",
                     format!("integer literal `{text}` does not fit in 64 bits"),
                     Span::new(start, self.pos),
                 )
@@ -159,8 +161,7 @@ impl<'a> Lexer<'a> {
                         Some('\\') => '\\',
                         Some('"') => '"',
                         Some(other) => {
-                            return Err(Diagnostic::new(
-                                Phase::Lex,
+                            return Err(Diagnostic::new(Phase::Lex, "YEV1005",
                                 format!(
                                     "unknown escape `\\{other}` in a string; use \\n, \\t, \\r, \\0, \\\\ or \\\""
                                 ),
@@ -170,6 +171,7 @@ impl<'a> Lexer<'a> {
                         None => {
                             return Err(Diagnostic::new(
                                 Phase::Lex,
+                                "YEV1006",
                                 "unterminated string literal: this `\"` is never closed",
                                 Span::new(start, self.pos),
                             ));
@@ -185,6 +187,7 @@ impl<'a> Lexer<'a> {
                 None => {
                     return Err(Diagnostic::new(
                         Phase::Lex,
+                        "YEV1007",
                         "unterminated string literal: this `\"` is never closed",
                         Span::new(start, self.pos),
                     ));
@@ -240,6 +243,7 @@ impl<'a> Lexer<'a> {
                 }
                 Err(Diagnostic::new(
                     Phase::Lex,
+                    "YEV1008",
                     message,
                     Span::new(start, self.pos),
                 ))

@@ -35,6 +35,13 @@ impl Phase {
 pub struct Diagnostic {
     /// The phase that raised the error.
     pub phase: Phase,
+    /// A stable identifier for this kind of error, such as `YEV2001`.
+    ///
+    /// The code never changes once it has shipped: the conformance suite
+    /// asserts on it, documentation links to it, and `docs/diagnostics.md`
+    /// lists every one. A new diagnostic takes a new code; an existing code is
+    /// never reused for a different message.
+    pub code: &'static str,
     /// A one-line, lowercase explanation of what went wrong.
     pub message: String,
     /// The source range to underline.
@@ -43,9 +50,10 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     /// Build a diagnostic.
-    pub fn new(phase: Phase, message: impl Into<String>, span: Span) -> Self {
+    pub fn new(phase: Phase, code: &'static str, message: impl Into<String>, span: Span) -> Self {
         Self {
             phase,
+            code,
             message: message.into(),
             span,
         }
@@ -71,7 +79,7 @@ impl Diagnostic {
         let gutter_width = line.to_string().len();
 
         let mut out = String::new();
-        let _ = writeln!(out, "error[{}]: {}", self.phase.label(), self.message);
+        let _ = writeln!(out, "error[{}]: {}", self.code, self.message);
         let _ = writeln!(
             out,
             "{:width$}--> {}:{}:{}",
@@ -109,9 +117,14 @@ mod tests {
     #[test]
     fn render_points_at_the_span() {
         let source = Source::new("bad.yev", "let x = ;\n");
-        let diagnostic = Diagnostic::new(Phase::Parse, "expected expression", Span::new(8, 9));
+        let diagnostic = Diagnostic::new(
+            Phase::Parse,
+            "YEV2001",
+            "expected expression",
+            Span::new(8, 9),
+        );
         let rendered = diagnostic.render(&source);
-        assert!(rendered.contains("error[parse]: expected expression"));
+        assert!(rendered.contains("error[YEV2001]: expected expression"));
         assert!(rendered.contains("--> bad.yev:1:9"));
         assert!(rendered.contains("let x = ;"));
         assert!(rendered.contains("^"));
@@ -120,7 +133,7 @@ mod tests {
     #[test]
     fn render_underlines_a_multi_character_span() {
         let source = Source::new("bad.yev", "let name = 1;\n");
-        let diagnostic = Diagnostic::new(Phase::Resolve, "problem", Span::new(4, 8));
+        let diagnostic = Diagnostic::new(Phase::Resolve, "YEV3001", "problem", Span::new(4, 8));
         let rendered = diagnostic.render(&source);
         assert!(rendered.contains("^^^^"));
     }
@@ -132,6 +145,7 @@ mod tests {
         let offset = source.text.len() - 2;
         let diagnostic = Diagnostic::new(
             Phase::Parse,
+            "YEV2001",
             "expected expression",
             Span::new(offset, offset + 1),
         );
@@ -144,7 +158,8 @@ mod tests {
     fn an_error_at_the_end_of_the_file_underlines_the_last_line_with_text() {
         let source = Source::new("bad.yev", "let answer = 42\n");
         let end = source.text.len();
-        let diagnostic = Diagnostic::new(Phase::Parse, "expected `;`", Span::new(end, end));
+        let diagnostic =
+            Diagnostic::new(Phase::Parse, "YEV2002", "expected `;`", Span::new(end, end));
         let rendered = diagnostic.render(&source);
         assert!(
             rendered.contains("--> bad.yev:1:16"),

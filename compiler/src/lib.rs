@@ -34,8 +34,18 @@ use std::io::Write;
 pub use diagnostic::{Diagnostic, Phase};
 pub use source::Source;
 
-/// The language version this compiler implements, reported by `yev --version`.
+/// The version of the language this compiler implements.
+///
+/// It moves when the language's rules change, independently of the compiler's
+/// own version and of the edition below (specification part 26, YEV-GOV-02).
 pub const LANGUAGE_VERSION: &str = "0.1";
+
+/// The version of this compiler, as a piece of software.
+pub const COMPILER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The language edition this compiler implements: the fixed reading of the
+/// rules that a program written for it is entitled to.
+pub const LANGUAGE_EDITION: &str = "2026";
 
 /// Lex, parse and check a program without running it.
 pub fn compile(source: &Source) -> Result<ast::Program, Diagnostic> {
@@ -45,10 +55,35 @@ pub fn compile(source: &Source) -> Result<ast::Program, Diagnostic> {
     Ok(program)
 }
 
+/// The stack the interpreter runs on.
+///
+/// The interpreter recurses once per nested expression and once per call, so its
+/// stack use grows with the program. Running it on a thread with a stack this
+/// large is what makes the documented call-depth limit a guarantee instead of a
+/// hope: the interpreter's own limit is reached long before the host stack is,
+/// in a debug build as well as a release build.
+const INTERPRETER_STACK_BYTES: usize = 32 * 1024 * 1024;
+
 /// Compile and run a program, writing everything `print` produces to `out`.
-pub fn run(source: &Source, out: &mut dyn Write) -> Result<(), Diagnostic> {
+///
+/// Output is written as the program produces it, not collected and written at
+/// the end: the interpreter runs on its own thread and writes through to `out`.
+pub fn run<W>(source: &Source, out: &mut W) -> Result<(), Diagnostic>
+where
+    W: Write + Send,
+{
     let program = compile(source)?;
-    interp::run(&program, out)
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("yev-interpreter".to_string())
+            .stack_size(INTERPRETER_STACK_BYTES)
+            .spawn_scoped(scope, || interp::run(&program, out))
+            .expect("the interpreter thread starts");
+        match handle.join() {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
 }
 
 #[cfg(test)]

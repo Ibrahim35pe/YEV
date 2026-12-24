@@ -52,6 +52,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
                 Flow::Return(_) => {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
+                        "YEV4001",
                         "`return` outside of a function",
                         statement.span(),
                     ));
@@ -61,6 +62,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
         self.out.flush().map_err(|error| {
             Diagnostic::new(
                 Phase::Runtime,
+                "YEV4002",
                 format!("could not write program output: {error}"),
                 Span::default(),
             )
@@ -219,6 +221,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             self.out.write_all(line.as_bytes()).map_err(|error| {
                 Diagnostic::new(
                     Phase::Runtime,
+                    "YEV4003",
                     format!("could not write program output: {error}"),
                     span,
                 )
@@ -226,11 +229,15 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             return Ok(Value::Null);
         }
         let declaration: &'p FnDecl = *self.functions.get(name).ok_or_else(|| {
-            Diagnostic::new(Phase::Runtime, format!("unknown function `{name}`"), span)
+            Diagnostic::new(
+                Phase::Runtime,
+                "YEV4004",
+                format!("unknown function `{name}`"),
+                span,
+            )
         })?;
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(Diagnostic::new(
-                Phase::Runtime,
+            return Err(Diagnostic::new(Phase::Runtime, "YEV4005",
                 format!(
                     "maximum call depth ({MAX_CALL_DEPTH}) reached in `{name}`; is a recursive call missing its base case?"
                 ),
@@ -263,6 +270,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
         }
         Err(Diagnostic::new(
             Phase::Runtime,
+            "YEV4006",
             format!("undefined variable `{name}`"),
             span,
         ))
@@ -277,6 +285,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
         }
         Err(Diagnostic::new(
             Phase::Runtime,
+            "YEV4007",
             format!("undefined variable `{name}`"),
             span,
         ))
@@ -288,6 +297,7 @@ fn expect_bool(value: Value, span: Span, what: &str) -> Result<bool, Diagnostic>
         Value::Bool(value) => Ok(value),
         other => Err(Diagnostic::new(
             Phase::Runtime,
+            "YEV4008",
             format!("{what} must be a bool, found {}", other.type_name()),
             span,
         )),
@@ -301,14 +311,19 @@ fn apply_unary(
     span: Span,
 ) -> Result<Value, Diagnostic> {
     match (op, value) {
-        (UnOp::Neg, Value::Int(value)) => value
-            .checked_neg()
-            .map(Value::Int)
-            .ok_or_else(|| Diagnostic::new(Phase::Runtime, "integer overflow in unary `-`", span)),
+        (UnOp::Neg, Value::Int(value)) => value.checked_neg().map(Value::Int).ok_or_else(|| {
+            Diagnostic::new(
+                Phase::Runtime,
+                "YEV4009",
+                "integer overflow in unary `-`",
+                span,
+            )
+        }),
         (UnOp::Neg, Value::Float(value)) => Ok(Value::Float(-value)),
         (UnOp::Not, Value::Bool(value)) => Ok(Value::Bool(!value)),
         (op, value) => Err(Diagnostic::new(
             Phase::Runtime,
+            "YEV4010",
             format!("cannot apply `{}` to {}", op.symbol(), value.type_name()),
             operand_span,
         )),
@@ -363,15 +378,19 @@ fn apply_binary(op: BinOp, lhs: Value, rhs: Value, span: Span) -> Result<Value, 
             (left, right) => Err(type_error("/", &left, &right, span)),
         },
         BinOp::Rem => match (lhs, rhs) {
-            (Value::Int(_), Value::Int(0)) => {
-                Err(Diagnostic::new(Phase::Runtime, "remainder by zero", span))
-            }
+            (Value::Int(_), Value::Int(0)) => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4011",
+                "remainder by zero",
+                span,
+            )),
             (Value::Int(left), Value::Int(right)) => left
                 .checked_rem(right)
                 .map(Value::Int)
                 .ok_or_else(|| overflow("%", span)),
             (left, right) if left.is_number() && right.is_number() => Err(Diagnostic::new(
                 Phase::Runtime,
+                "YEV4012",
                 "`%` works on integers only",
                 span,
             )),
@@ -385,6 +404,7 @@ fn apply_binary(op: BinOp, lhs: Value, rhs: Value, span: Span) -> Result<Value, 
         BinOp::Ge => compare(&lhs, &rhs, span, ">=", |a, b| a >= b, |a, b| a >= b),
         BinOp::And | BinOp::Or => Err(Diagnostic::new(
             Phase::Runtime,
+            "YEV4013",
             format!("`{}` is handled by short-circuit evaluation", op.symbol()),
             span,
         )),
@@ -426,6 +446,7 @@ fn values_equal(lhs: &Value, rhs: &Value) -> bool {
 fn type_error(symbol: &str, lhs: &Value, rhs: &Value, span: Span) -> Diagnostic {
     Diagnostic::new(
         Phase::Runtime,
+        "YEV4014",
         format!(
             "cannot apply `{symbol}` to {} and {}",
             lhs.type_name(),
@@ -438,13 +459,14 @@ fn type_error(symbol: &str, lhs: &Value, rhs: &Value, span: Span) -> Diagnostic 
 fn overflow(symbol: &str, span: Span) -> Diagnostic {
     Diagnostic::new(
         Phase::Runtime,
+        "YEV4015",
         format!("integer overflow in `{symbol}`"),
         span,
     )
 }
 
 fn division_by_zero(span: Span) -> Diagnostic {
-    Diagnostic::new(Phase::Runtime, "division by zero", span)
+    Diagnostic::new(Phase::Runtime, "YEV4016", "division by zero", span)
 }
 
 #[cfg(test)]

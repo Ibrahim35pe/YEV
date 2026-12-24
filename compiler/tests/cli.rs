@@ -64,7 +64,7 @@ fn check_reports_a_parse_error() {
     let output = yev(&["check", &fixture("parse_error.yev")]);
     assert_eq!(output.status.code(), Some(1));
     let message = stderr(&output);
-    assert!(message.contains("error[parse]"), "stderr: {message}");
+    assert!(message.contains("error[YEV2"), "stderr: {message}");
     assert!(message.contains("parse_error.yev:4:5"), "stderr: {message}");
 }
 
@@ -73,7 +73,7 @@ fn check_reports_a_check_error() {
     let output = yev(&["check", &fixture("check_error.yev")]);
     assert_eq!(output.status.code(), Some(1));
     let message = stderr(&output);
-    assert!(message.contains("error[check]"), "stderr: {message}");
+    assert!(message.contains("error[YEV3"), "stderr: {message}");
     assert!(
         message.contains("undefined variable `missing`"),
         "stderr: {message}"
@@ -86,7 +86,7 @@ fn run_reports_a_runtime_error_and_keeps_the_output_printed_so_far() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "before\n");
     let message = stderr(&output);
-    assert!(message.contains("error[runtime]"), "stderr: {message}");
+    assert!(message.contains("error[YEV4"), "stderr: {message}");
     assert!(message.contains("division by zero"), "stderr: {message}");
 }
 
@@ -115,7 +115,11 @@ fn a_command_without_a_file_is_a_usage_error() {
 fn version_and_help_are_available() {
     let version = yev(&["--version"]);
     assert!(version.status.success());
-    assert!(stdout(&version).contains("yev 0.1"));
+    let text = stdout(&version);
+    assert!(text.contains("language "), "stdout: {text}");
+    assert!(text.contains("compiler "), "stdout: {text}");
+    assert!(text.contains("edition "), "stdout: {text}");
+    assert_eq!(text.lines().count(), 3, "stdout: {text}");
 
     let help = yev(&["--help"]);
     assert!(help.status.success());

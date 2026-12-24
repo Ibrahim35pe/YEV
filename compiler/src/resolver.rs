@@ -59,6 +59,7 @@ impl Resolver {
             {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
+                    "YEV3001",
                     format!("function `{}` is declared more than once", function.name),
                     function.name_span,
                 ));
@@ -68,6 +69,7 @@ impl Resolver {
                 if !seen.insert(param.name.as_str()) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
+                        "YEV3002",
                         format!(
                             "parameter `{}` appears twice in `{}`",
                             param.name, function.name
@@ -121,6 +123,7 @@ impl Resolver {
                 if !self.is_defined(name) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
+                        "YEV3003",
                         format!(
                             "cannot assign to `{name}`: no variable with that name is declared"
                         ),
@@ -151,6 +154,7 @@ impl Resolver {
                 if !self.in_function {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
+                        "YEV3004",
                         "`return` can only be used inside a function",
                         *span,
                     ));
@@ -182,6 +186,7 @@ impl Resolver {
                 if !self.is_defined(name) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
+                        "YEV3005",
                         format!("undefined variable `{name}`"),
                         *span,
                     ));
@@ -212,6 +217,7 @@ impl Resolver {
             if *expected != argc {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
+                    "YEV3006",
                     format!(
                         "function `{callee}` takes {} but {argc} {} given",
                         arguments(*expected),
@@ -225,6 +231,7 @@ impl Resolver {
         match builtin_arity(callee) {
             Some(Some(expected)) if expected != argc => Err(Diagnostic::new(
                 Phase::Resolve,
+                "YEV3007",
                 format!(
                     "`{callee}` takes {} but {argc} {} given",
                     arguments(expected),
@@ -235,8 +242,7 @@ impl Resolver {
             Some(_) => Ok(()),
             None => {
                 if self.is_defined(callee) {
-                    Err(Diagnostic::new(
-                        Phase::Resolve,
+                    Err(Diagnostic::new(Phase::Resolve, "YEV3008",
                         format!(
                             "`{callee}` is a variable, not a function; YEV has no function values yet"
                         ),
@@ -245,6 +251,7 @@ impl Resolver {
                 } else {
                     Err(Diagnostic::new(
                         Phase::Resolve,
+                        "YEV3009",
                         format!("unknown function `{callee}`"),
                         span,
                     ))
