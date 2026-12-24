@@ -12,7 +12,23 @@ resolution is visible, not because they are still open.
 
 ---
 
-## Q-01 — What `let` means
+## Q-01 — What `let` means — CLOSED, 25 December 2026
+
+**Decision.** Follow the documents: `let` is immutable, `var` is mutable. The
+existing examples are migrated to `var` wherever they reassign, and the
+conformance suite keeps a case proving that reassigning a `let` is rejected.
+
+**Where it came from.** The design's author, asked directly on 25 December 2026,
+answered «لا امشي بنفس الوثيقتين اللغة انجليزي» — go by the two documents as they
+are, and the language is English. The documents say `let` cannot be reassigned and
+`var` can, so that is the rule.
+
+**State of the work.** Decided; not yet implemented. The change needs the `var`
+keyword, so it lands with the lexical freeze (Phase 1), and its enforcement with
+the type system (Phase 2). Until then the compiler still lets a `let` be
+reassigned, which is a known, recorded gap rather than an open question.
+
+**The original question, kept for the record.**
 
 **Where it appears.** Draft §6.3 and YEV-LEX-11: `const` for compile-time values,
 `let` for values that cannot be reassigned, `var` for values that can be changed. The
@@ -116,6 +132,12 @@ different code points, this is a real hazard, not a theoretical one.
 
 **What the merge did.** Part [06](06-lexical-structure.md) keeps the requirement
 (YEV-LEX-03) and states that the form and the rule are undecided.
+
+**State after the author's answer of 25 December 2026.** Still open: the documents
+do not decide it, and the instruction was to follow the documents. The conservative
+reading stands and is what Phase 1 implements: no normalization, no silent pass, and
+a warning only where two names would actually collide in one scope. Changing it
+later is therefore a visible, tested change rather than a silent one.
 
 **What it blocks.** Phase 1: the lexical surface cannot be frozen without it.
 
@@ -250,7 +272,22 @@ document does not cover it.
 
 ---
 
-## Q-12 — Which language the keywords are written in
+## Q-12 — Which language the keywords are written in — CLOSED, 25 December 2026
+
+**Decision.** English keywords. The documents list English keywords, and the
+instruction is to follow the documents.
+
+**Where it came from.** The design's author, 25 December 2026:
+«لا امشي بنفس الوثيقتين اللغة انجليزي» — go by the two documents, the language is
+English.
+
+**What it means in practice.** Identifiers may still be written in any language,
+including Arabic, exactly as part 06 §6.1 and the compiler already allow. What is
+English is the reserved vocabulary: `let`, `fn`, `if`, `match`, `application` and
+the rest of the table in §6.2. An Arabic keyword set is not part of 1.0; if it is
+ever wanted, it becomes a language edition of its own, not a change to this one.
+
+**The original question, kept for the record.**
 
 **Where it appears.** `SPEC.md` §5 lists as an open question: "Which natural language
 the keywords are written in, whether an Arabic keyword set is a first-class option, and
