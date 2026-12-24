@@ -17,6 +17,8 @@ program     = { item } EOF ;
 whitespace  = " " | "\t" | "\r" | "\n" ;
 line-comment  = "//" { any-character except "\n" } ;
 block-comment = "/*" { any-character } "*/" ;
+(* a line starting with "///", or a block starting with "/**", is a
+   documentation comment: still a comment, so it changes no meaning *)
 
 identifier  = id-start { id-continue } ;
 id-start    = letter | "_" ;
@@ -24,20 +26,32 @@ id-continue = letter | digit | "_" ;
 letter      = any Unicode letter ;
 digit       = "0" … "9" ;
 
-int-literal   = digit { digit } ;
-float-literal = digit { digit } "." digit { digit } ;
+int-literal   = decimal-int | binary-int | octal-int | hex-int ;
+decimal-int   = digit { [ sep ] digit } ;
+binary-int    = "0b" bin-digit { [ sep ] bin-digit } ;
+octal-int     = "0o" oct-digit { [ sep ] oct-digit } ;
+hex-int       = "0x" hex-digit { [ sep ] hex-digit } ;
+float-literal = digit { [ sep ] digit } "." digit { [ sep ] digit } ;
+sep           = "_" ;
+bin-digit     = "0" | "1" ;
+oct-digit     = bin-digit | "2" | … | "7" ;
+hex-digit     = oct-digit | "8" | "9" | "a" | … | "f" | "A" | … | "F" ;
 
 string-literal = '"' { string-char | escape } '"' ;
 escape         = "\\" ( "n" | "t" | "r" | "0" | "\\" | '"' ) ;
 string-char    = any character except '"' and "\\" ;
 ```
 
-Keywords are reserved words, not identifiers: `let`, `fn`, `return`, `if`,
-`else`, `while`, `true`, `false`.
+Keywords are reserved words, not identifiers: `let`, `var`, `fn`, `return`,
+`if`, `else`, `while`, `true`, `false`. Every other word in part 06 §6.2 is
+reserved as well: the compiler does not implement those features yet, and
+refusing the name now is what keeps a program that uses one from breaking when
+the feature arrives.
 
 An integer literal must fit in a signed 64-bit integer. A float literal must fit
 in a 64-bit float. `1.` is not a float literal: a float needs at least one digit
-on both sides of the point.
+on both sides of the point. A `_` separator has to sit between two digits of the
+literal's own base, and a literal that names a base has no fractional part.
 
 ## Syntactic grammar
 
@@ -59,7 +73,8 @@ statement   = let-statement
             | block
             | expression-statement ;
 
-let-statement      = "let" identifier "=" expression ";" ;
+let-statement      = ( "let" | "var" ) identifier "=" expression ";" ;
+(* `let` binds a name once; `var` allows assignment to it afterwards *)
 assignment         = identifier "=" expression ";" ;
 if-statement       = "if" "(" expression ")" block [ else-part ] ;
 else-part          = "else" ( if-statement | block ) ;

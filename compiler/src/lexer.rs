@@ -35,7 +35,7 @@ impl<'a> Lexer<'a> {
             let kind = if ch.is_ascii_digit() {
                 self.number()?
             } else if is_ident_start(ch) {
-                self.identifier()
+                self.identifier()?
             } else if ch == '"' {
                 self.string()?
             } else {
@@ -90,14 +90,48 @@ impl<'a> Lexer<'a> {
 
     fn number(&mut self) -> Result<TokenKind, Diagnostic> {
         let start = self.pos;
-        while self.peek().is_some_and(|ch| ch.is_ascii_digit()) {
+        if self.peek() == Some('0') {
+            if let Some(radix) = self.peek_at(1).and_then(base_radix) {
+                return self.based_number(start, radix);
+            }
+        }
+        let mut previous_was_digit = false;
+        while let Some(ch) = self.peek() {
+            if ch == '_' {
+                if !previous_was_digit || !self.peek_at(1).is_some_and(|next| next.is_ascii_digit())
+                {
+                    return Err(separator_misuse(self.pos));
+                }
+                previous_was_digit = false;
+                self.advance();
+                continue;
+            }
+            if !ch.is_ascii_digit() {
+                break;
+            }
+            previous_was_digit = true;
             self.advance();
         }
         let mut is_float = false;
         if self.peek() == Some('.') && self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit()) {
             is_float = true;
             self.advance();
-            while self.peek().is_some_and(|ch| ch.is_ascii_digit()) {
+            let mut previous_was_digit = false;
+            while let Some(ch) = self.peek() {
+                if ch == '_' {
+                    if !previous_was_digit
+                        || !self.peek_at(1).is_some_and(|next| next.is_ascii_digit())
+                    {
+                        return Err(separator_misuse(self.pos));
+                    }
+                    previous_was_digit = false;
+                    self.advance();
+                    continue;
+                }
+                if !ch.is_ascii_digit() {
+                    break;
+                }
+                previous_was_digit = true;
                 self.advance();
             }
         }
@@ -109,7 +143,10 @@ impl<'a> Lexer<'a> {
                 Span::new(self.pos, self.pos + 1),
             ));
         }
-        let text = &self.source.text[start..self.pos];
+        let text: String = self.source.text[start..self.pos]
+            .chars()
+            .filter(|ch| *ch != '_')
+            .collect();
         if is_float {
             text.parse::<f64>().map(TokenKind::Float).map_err(|_| {
                 Diagnostic::new(
@@ -131,13 +168,98 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn identifier(&mut self) -> TokenKind {
+    /// Lex a literal that names its base with a prefix: `0b` binary, `0o` octal,
+    /// `0x` hexadecimal. Digit separators are allowed between digits, and the
+    /// literal has no fractional part.
+    fn based_number(&mut self, start: usize, radix: u32) -> Result<TokenKind, Diagnostic> {
+        self.advance();
+        self.advance();
+        let prefix = &self.source.text[start..self.pos];
+        let mut digits = String::new();
+        let mut previous_was_digit = false;
+        while let Some(ch) = self.peek() {
+            if ch == '_' {
+                if !previous_was_digit || !self.peek_at(1).is_some_and(|next| next.is_digit(radix))
+                {
+                    return Err(separator_misuse(self.pos));
+                }
+                previous_was_digit = false;
+                self.advance();
+                continue;
+            }
+            if !ch.is_digit(radix) {
+                break;
+            }
+            digits.push(ch);
+            previous_was_digit = true;
+            self.advance();
+        }
+        if digits.is_empty() {
+            return Err(Diagnostic::new(
+                Phase::Lex,
+                "YEV1013",
+                format!(
+                    "`{prefix}` must be followed by at least one {} digit",
+                    base_name(radix)
+                ),
+                Span::new(start, self.pos),
+            ));
+        }
+        if self.peek() == Some('.') {
+            return Err(Diagnostic::new(
+                Phase::Lex,
+                "YEV1014",
+                format!(
+                    "a base-{radix} literal has no fractional part: write a decimal number instead"
+                ),
+                Span::new(start, self.pos + 1),
+            ));
+        }
+        if let Some(ch) = self.peek() {
+            if is_ident_continue(ch) {
+                return Err(Diagnostic::new(
+                    Phase::Lex,
+                    "YEV1012",
+                    format!(
+                        "`{ch}` is not a valid digit in a {} literal",
+                        base_name(radix)
+                    ),
+                    Span::new(self.pos, self.pos + ch.len_utf8()),
+                ));
+            }
+        }
+        i64::from_str_radix(&digits, radix)
+            .map(TokenKind::Int)
+            .map_err(|_| {
+                Diagnostic::new(
+                    Phase::Lex,
+                    "YEV1004",
+                    format!("integer literal `{digits}` does not fit in 64 bits"),
+                    Span::new(start, self.pos),
+                )
+            })
+    }
+
+    fn identifier(&mut self) -> Result<TokenKind, Diagnostic> {
         let start = self.pos;
         while self.peek().is_some_and(is_ident_continue) {
             self.advance();
         }
         let text = &self.source.text[start..self.pos];
-        TokenKind::keyword(text).unwrap_or_else(|| TokenKind::Ident(text.to_string()))
+        if let Some(keyword) = TokenKind::keyword(text) {
+            return Ok(keyword);
+        }
+        if is_reserved_for_later(text) {
+            return Err(Diagnostic::new(
+                Phase::Lex,
+                "YEV1010",
+                format!(
+                    "`{text}` is a reserved word in YEV, kept for a part of the language that has not been implemented yet; it cannot be used as a name"
+                ),
+                Span::new(start, self.pos),
+            ));
+        }
+        Ok(TokenKind::Ident(text.to_string()))
     }
 
     fn string(&mut self) -> Result<TokenKind, Diagnostic> {
@@ -264,6 +386,121 @@ impl<'a> Lexer<'a> {
             self.pos += ch.len_utf8();
         }
     }
+}
+
+/// The base a `0`-prefixed literal names, if it names one.
+fn base_radix(letter: char) -> Option<u32> {
+    match letter {
+        'b' => Some(2),
+        'o' => Some(8),
+        'x' => Some(16),
+        _ => None,
+    }
+}
+
+/// The word a diagnostic uses for a base.
+fn base_name(radix: u32) -> &'static str {
+    match radix {
+        2 => "binary",
+        8 => "octal",
+        _ => "hexadecimal",
+    }
+}
+
+/// A `_` in a number has to sit between two digits of the literal's base.
+fn separator_misuse(at: usize) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Lex,
+        "YEV1011",
+        "a digit separator `_` must sit between two digits",
+        Span::new(at, at + 1),
+    )
+}
+
+/// Words the specification reserves (part 06 §6.2) that no part of the compiler
+/// implements yet.
+///
+/// Reserving them now is deliberate: a program that used `state` as a variable
+/// name would stop compiling when the word became a keyword, and a language that
+/// breaks working programs is worse than one that refuses a name early. The
+/// diagnostic says exactly why.
+const RESERVED_FOR_LATER: &[&str] = &[
+    "module",
+    "package",
+    "import",
+    "export",
+    "pub",
+    "internal",
+    "protected",
+    "private",
+    "as",
+    "from",
+    "type",
+    "struct",
+    "class",
+    "interface",
+    "trait",
+    "enum",
+    "record",
+    "union",
+    "alias",
+    "where",
+    "extends",
+    "implements",
+    "init",
+    "operator",
+    "async",
+    "await",
+    "throws",
+    "try",
+    "catch",
+    "finally",
+    "throw",
+    "yield",
+    "const",
+    "static",
+    "lazy",
+    "final",
+    "override",
+    "abstract",
+    "sealed",
+    "readonly",
+    "match",
+    "when",
+    "for",
+    "in",
+    "loop",
+    "break",
+    "continue",
+    "guard",
+    "defer",
+    "actor",
+    "task",
+    "spawn",
+    "channel",
+    "select",
+    "isolate",
+    "unsafe",
+    "application",
+    "screen",
+    "component",
+    "state",
+    "computed",
+    "binding",
+    "theme",
+    "resource",
+    "permission",
+    "platform",
+    "capability",
+    "foreign",
+    "extern",
+    "target",
+    "feature",
+];
+
+/// Is this word reserved for a later phase of the language?
+fn is_reserved_for_later(word: &str) -> bool {
+    RESERVED_FOR_LATER.contains(&word)
 }
 
 fn is_ident_start(ch: char) -> bool {

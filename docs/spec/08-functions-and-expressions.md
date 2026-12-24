@@ -19,6 +19,17 @@ fn loadProfile(id: UserId) async throws -> Profile
 **YEV-FN-01.** A function that returns a value MUST declare or infer its return
 type. A public function's signature MUST be fully written out.
 
+**YEV-FN-02.** A parameter is bound once by the call and MUST NOT be assigned to
+in the function body. A function that needs to change a parameter declares a
+`var` of its own.
+
+The reasoning, since the source documents do not settle it: YEV has one rule for
+names, that a name does not change unless it was declared `var` (YEV-LEX-11), and
+a parameter has no place to write `var`. Making parameters mutable would be a
+silent exception to that rule in the one place a reader is least likely to look
+for one. The cost is a two-line preamble in the rare function that rewrites its
+arguments, and the diagnostic names that fix (`YEV3011`).
+
 ## 8.2 Properties of functions
 
 - **Overloading:** several functions may share a name if their signatures differ
@@ -60,9 +71,9 @@ MUST NOT produce a result that is unrelated to addition's ordinary meaning.
 
 ## 8.5 The implemented subset, and the distance to this part
 
-The bootstrap compiler implements functions with a fixed number of parameters, a
-return statement, recursion, calls before declaration, and a call-depth limit of
-200 frames reported as a runtime error. It does not implement function values,
+The bootstrap compiler implements functions with a fixed number of parameters
+bound once (`YEV3011`), a return statement, recursion, calls before declaration,
+and a call-depth limit of 200 frames reported as a runtime error. It does not implement function values,
 closures, named or default arguments, overloading, generators, generics or
 effects.
 

@@ -52,6 +52,11 @@ as an undocumented code.
 | `YEV1005` | unknown escape `\<char>` in a string; use `\n`, `\t`, `\r`, `\0`, `\\` or `\"` | Part 06 lists the escapes; anything else is an error. |
 | `YEV1006` | unterminated string literal: this `"` is never closed | One code for both ways a string can run out: end of file, or a trailing backslash at the end of the file. |
 | `YEV1008` | unexpected character `<char>` | Includes a hint when the character looks like half of `&&` or `\|\|`. |
+| `YEV1010` | `<word>` is a reserved word in YEV, kept for a part of the language that has not been implemented yet; it cannot be used as a name | Part 06 §6.2. Reserving the whole list now means a program cannot use a word that becomes a keyword later. |
+| `YEV1011` | a digit separator `_` must sit between two digits | Part 06 YEV-LEX-07. A leading, trailing or doubled `_` is a mistake, not a number. |
+| `YEV1012` | `<char>` is not a valid digit in a `<base>` literal | `0b102`, `0o9`, `0x1G`. |
+| `YEV1013` | `<prefix>` must be followed by at least one `<base>` digit | `0x` with nothing after it. |
+| `YEV1014` | a base-`<n>` literal has no fractional part: write a decimal number instead | `0x1.5`. |
 
 `YEV1007` is retired: it was the second code for the unterminated string, merged
 into `YEV1006`. The number is not reused.
@@ -80,6 +85,8 @@ into `YEV1006`. The number is not reused.
 | `YEV3007` | `<callee>` takes `<n>` but `<m>` were given | The same check for a call whose callee is not a known function. |
 | `YEV3008` | `<callee>` is a variable, not a function; YEV has no function values yet | |
 | `YEV3009` | unknown function `<callee>` | |
+| `YEV3010` | cannot assign to `<name>`: it was declared with `let`, which binds a name once; declare it with `var` to let it change | Part 06 YEV-LEX-11, Q-01. The message names the fix. |
+| `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
 
 ## Runtime (YEV4xxx)
 

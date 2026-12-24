@@ -1,13 +1,15 @@
-// The Euclidean algorithm: parameters are local copies, and the loop updates
-// them until the remainder is zero.
+// The Euclidean algorithm: a parameter is bound once, so the loop works on
+// local variables of its own, which it updates until the remainder is zero.
 
 fn gcd(a, b) {
-    while (b != 0) {
-        let remainder = a % b;
-        a = b;
-        b = remainder;
+    var x = a;
+    var y = b;
+    while (y != 0) {
+        var remainder = x % y;
+        x = y;
+        y = remainder;
     }
-    return a;
+    return x;
 }
 
 print("gcd(48, 18) =", gcd(48, 18));

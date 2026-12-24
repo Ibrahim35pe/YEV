@@ -73,7 +73,8 @@ impl Parser {
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
-            TokenKind::Let => self.let_stmt(),
+            TokenKind::Let => self.let_stmt(false),
+            TokenKind::Var => self.let_stmt(true),
             TokenKind::If => self.if_stmt(),
             TokenKind::While => self.while_stmt(),
             TokenKind::Return => self.return_stmt(),
@@ -85,16 +86,21 @@ impl Parser {
         }
     }
 
-    fn let_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+    fn let_stmt(&mut self, mutable: bool) -> Result<Stmt, Diagnostic> {
         let keyword = self.advance();
-        let (name, name_span) = self.identifier("a variable name after `let`")?;
+        let word = if mutable { "var" } else { "let" };
+        let (name, name_span) = self.identifier(&format!("a variable name after `{word}`"))?;
         self.expect(
             &TokenKind::Assign,
             "`=` and a value after the variable name",
         )?;
         let value = self.expression()?;
-        let end = self.expect(&TokenKind::Semi, "`;` at the end of the `let` statement")?;
+        let end = self.expect(
+            &TokenKind::Semi,
+            &format!("`;` at the end of the `{word}` statement"),
+        )?;
         Ok(Stmt::Let {
+            mutable,
             name,
             name_span,
             value,

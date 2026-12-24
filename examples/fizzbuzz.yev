@@ -15,7 +15,7 @@ fn label(n) {
     return n;
 }
 
-let n = 1;
+var n = 1;
 while (n <= 30) {
     print(label(n));
     n = n + 1;

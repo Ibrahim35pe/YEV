@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn logical_operators_short_circuit() {
         let program = "\
-let hits = 0;
+var hits = 0;
 fn bump() { hits = hits + 1; return true; }
 print(false && bump());
 print(hits);
@@ -578,8 +578,8 @@ print(describe(-3), describe(0), describe(9));
     #[test]
     fn while_loop_sums_a_range() {
         let program = "\
-let total = 0;
-let i = 1;
+var total = 0;
+var i = 1;
 while (i <= 10) {
     total = total + i;
     i = i + 1;
@@ -627,7 +627,7 @@ print(fib(10));
     #[test]
     fn a_function_can_update_a_global() {
         let program = "\
-let calls = 0;
+var calls = 0;
 fn tick() { calls = calls + 1; return calls; }
 tick();
 tick();

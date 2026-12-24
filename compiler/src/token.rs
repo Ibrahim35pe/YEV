@@ -17,6 +17,8 @@ pub enum TokenKind {
     // Keywords.
     /// `let`
     Let,
+    /// `var`
+    Var,
     /// `fn`
     Fn,
     /// `return`
@@ -87,6 +89,7 @@ impl TokenKind {
     pub fn keyword(word: &str) -> Option<TokenKind> {
         Some(match word {
             "let" => TokenKind::Let,
+            "var" => TokenKind::Var,
             "fn" => TokenKind::Fn,
             "return" => TokenKind::Return,
             "if" => TokenKind::If,
@@ -115,6 +118,7 @@ impl TokenKind {
     fn symbol(&self) -> &'static str {
         match self {
             TokenKind::Let => "let",
+            TokenKind::Var => "var",
             TokenKind::Fn => "fn",
             TokenKind::Return => "return",
             TokenKind::If => "if",

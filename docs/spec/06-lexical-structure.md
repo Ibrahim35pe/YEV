@@ -74,12 +74,12 @@ false claims about what works.
 | Encoding | UTF-8 | UTF-8 |
 | Case sensitivity | Keywords and names are case-sensitive | The same |
 | Identifiers | A letter or `_`, then letters, digits or `_`; letters are Unicode letters | The same, plus a normalization and confusable policy |
-| Comments | `//` and `/* */` | `//`, `/* */`, `///`, `/** */` |
-| Keywords | `let`, `fn`, `return`, `if`, `else`, `while`, `true`, `false` | The full table in §6.2 |
-| Integer literals | Decimal digits, must fit a signed 64-bit integer | Decimal, binary, octal, hexadecimal, separators, type suffixes |
+| Comments | `//`, `/* */`, and `///` / `/** */` accepted as comments | The same, with documentation comments attached to declarations by tooling |
+| Keywords | `let`, `var`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
+| Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, must fit a signed 64-bit integer | The same, plus type suffixes |
 | Float literals | Digits, `.`, digits; `1.` is an error | The same, plus suffixes and the other literal forms |
 | String literals | Double-quoted, escapes `\n \t \r \0 \\ \"` | The same, plus multi-line text and controlled interpolation |
-| Reassignment | `let` bindings can be reassigned | `let` is immutable, `var` is mutable |
+| Reassignment | `let` is immutable (`YEV3010`), `var` is mutable | The same |
 
 Every gap in the last column is a compiler task. Each one is closed by a phase in
 [../ROADMAP.md](../../ROADMAP.md) and pinned by a test in the conformance suite that

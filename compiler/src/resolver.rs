@@ -35,9 +35,22 @@ pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
     Resolver::new().check_program(program)
 }
 
+/// How a name was bound, which decides whether it can be assigned to later.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    /// `let`: bound once.
+    Let,
+    /// `var`: may be assigned to again.
+    Var,
+    /// A function parameter: bound once by the call.
+    Param,
+}
+
 struct Resolver {
     functions: HashMap<String, usize>,
-    scopes: Vec<HashSet<String>>,
+    /// Each scope maps a name to how it was bound, which is what decides whether
+    /// a later assignment to it is allowed.
+    scopes: Vec<HashMap<String, Binding>>,
     in_function: bool,
 }
 
@@ -45,7 +58,7 @@ impl Resolver {
     fn new() -> Self {
         Self {
             functions: HashMap::new(),
-            scopes: vec![HashSet::new()],
+            scopes: vec![HashMap::new()],
             in_function: false,
         }
     }
@@ -90,7 +103,8 @@ impl Resolver {
                 function
                     .params
                     .iter()
-                    .map(|param| param.name.clone())
+                    // A parameter is bound once by the call.
+                    .map(|param| (param.name.clone(), Binding::Param))
                     .collect(),
             );
             for statement in &function.body {
@@ -106,12 +120,20 @@ impl Resolver {
 
     fn check_stmt(&mut self, statement: &Stmt) -> Result<(), Diagnostic> {
         match statement {
-            Stmt::Let { name, value, .. } => {
+            Stmt::Let {
+                mutable,
+                name,
+                value,
+                ..
+            } => {
                 self.check_expr(value)?;
                 self.scopes
                     .last_mut()
                     .expect("there is always a scope")
-                    .insert(name.clone());
+                    .insert(
+                        name.clone(),
+                        if *mutable { Binding::Var } else { Binding::Let },
+                    );
             }
             Stmt::Assign {
                 name,
@@ -129,6 +151,29 @@ impl Resolver {
                         ),
                         *name_span,
                     ));
+                }
+                match self.binding(name) {
+                    Binding::Var => {}
+                    Binding::Let => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3010",
+                            format!(
+                                "cannot assign to `{name}`: it was declared with `let`, which binds a name once; declare it with `var` to let it change"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                    Binding::Param => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3011",
+                            format!(
+                                "cannot assign to `{name}`: a parameter is bound once by the call; declare a `var` of your own to change it"
+                            ),
+                            *name_span,
+                        ));
+                    }
                 }
             }
             Stmt::Expr(expr) => self.check_expr(expr)?,
@@ -169,7 +214,7 @@ impl Resolver {
     }
 
     fn check_scoped(&mut self, statements: &[Stmt]) -> Result<(), Diagnostic> {
-        self.scopes.push(HashSet::new());
+        self.scopes.push(HashMap::new());
         for statement in statements {
             self.check_stmt(statement)?;
         }
@@ -261,7 +306,22 @@ impl Resolver {
     }
 
     fn is_defined(&self, name: &str) -> bool {
-        self.scopes.iter().rev().any(|scope| scope.contains(name))
+        self.scopes
+            .iter()
+            .rev()
+            .any(|scope| scope.contains_key(name))
+    }
+
+    /// How the binding the program would assign to was bound.
+    ///
+    /// A name declared with `let` is bound once; `var` is the word for a binding
+    /// that changes (part 06, YEV-LEX-11). A parameter is bound once by the call.
+    fn binding(&self, name: &str) -> Binding {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name).copied())
+            .unwrap_or(Binding::Let)
     }
 }
 

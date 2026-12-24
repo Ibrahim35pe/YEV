@@ -66,8 +66,10 @@ pub struct Param {
 /// A statement.
 #[derive(Clone, Debug)]
 pub enum Stmt {
-    /// `let name = value;`
+    /// `let name = value;` or `var name = value;`
     Let {
+        /// Whether the binding may be assigned to again.
+        mutable: bool,
         /// The new variable.
         name: String,
         /// Where the name appears.
