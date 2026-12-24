@@ -1,0 +1,4 @@
+// Inside literal text, whitespace is part of the value.
+print("a  b");
+print("""line
+   indented""");

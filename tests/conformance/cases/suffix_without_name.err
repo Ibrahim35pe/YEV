@@ -1,0 +1,4 @@
+code: YEV1019
+line: 1
+column: 8
+message: a literal suffix needs a numeric type name after `#`

@@ -1,0 +1,4 @@
+code: YEV1015
+line: 1
+column: 10
+message: the value `300` does not fit in `UInt8`, which holds 0 to 255

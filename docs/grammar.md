@@ -32,12 +32,18 @@ binary-int    = "0b" bin-digit { [ sep ] bin-digit } ;
 octal-int     = "0o" oct-digit { [ sep ] oct-digit } ;
 hex-int       = "0x" hex-digit { [ sep ] hex-digit } ;
 float-literal = digit { [ sep ] digit } "." digit { [ sep ] digit } ;
+(* any int-literal or float-literal may end with a type suffix *)
+type-suffix   = "#" type-name ;
+type-name     = "Int8" | ... | "Int128" | "UInt8" | ... | "UInt128"
+              | "Int" | "UInt" | "Byte"
+              | "Float16" | "Float32" | "Float64" | "Decimal" ;
 sep           = "_" ;
 bin-digit     = "0" | "1" ;
 oct-digit     = bin-digit | "2" | … | "7" ;
 hex-digit     = oct-digit | "8" | "9" | "a" | … | "f" | "A" | … | "F" ;
 
 string-literal = '"' { string-char | escape } '"' ;
+multiline-text = '"""' { any-character | escape } '"""' ;
 escape         = "\\" ( "n" | "t" | "r" | "0" | "\\" | '"' ) ;
 string-char    = any character except '"' and "\\" ;
 ```

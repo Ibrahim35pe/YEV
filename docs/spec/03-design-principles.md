@@ -63,3 +63,42 @@ Each feature also states its platform support: Android, iOS, both, or conditiona
 on the device, the system version or the user's consent. The grade of a feature is
 recorded in the engine catalogue in part [18](18-engines.md) and in the mobile
 appendices in part [32](32-mobile-platform.md).
+
+## 3.5 Where YEV answers for itself
+
+The source documents are the authority for what YEV is. They are not complete, and
+where they are silent the answer must still be YEV's own: a rule taken from another
+language by habit is a rule nobody chose, and it will not survive the first
+argument about why it is there.
+
+**YEV-PRIN-08.** Where the documents decide a question, the implementation follows
+them exactly. Where they are silent, the answer is designed for YEV, written into
+the part that owns the question, and stated with its reasoning. A comparison with
+another language may appear as evidence of a trade-off; it is never the reason.
+
+This applies to syntax and to meaning. It is not a rule against borrowing ideas;
+it is a rule against inheriting a default without deciding it. The author's own
+words, recorded on 24 December 2026: «القيمة والدوال وغيرها جديد للغة وليس متكرر
+الغة اخر» — values, functions and the rest are new for the language, not a repeat
+of another language.
+
+Two answers YEV gave itself in Phase 1, both pinned by conformance cases:
+
+- **Multi-line text** opens and closes with `"""`, keeps every character between
+  them including line breaks, and strips no indentation. A language that silently
+  removes leading spaces makes a value depend on how the source is formatted.
+- **A literal fixes its type with `#` and the type's name** — `255#UInt8`,
+  `1.5#Float32` — because the type belongs to the value, not to the name it is
+  bound to, and `#` cannot be confused with an annotation or a map key.
+
+The same rule exposed three places where the merge had reached for a foreign
+default instead of deciding. They are recorded rather than quietly kept:
+
+| Place | What was imported | State |
+| --- | --- | --- |
+| Part [07](07-types-and-values.md) §7.1 | `Decimal` described as an IEEE decimal128, which is one implementation of exact decimal arithmetic rather than a decision about YEV's | Open as Q-14 in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md). YEV needs a decimal type that is exact and is not a synonym for a binary float; which representation delivers that is not yet decided. |
+| Part [19](19-user-interface.md) | The component catalogue reads as the union of what existing frameworks offer, with no rule saying which parts are native to YEV and which are left to the platform | Open: the part needs YEV's own criterion for what belongs in the catalogue, before Phase 16 builds against it. |
+| Part [06](06-lexical-structure.md) YEV-LEX-03 | Unicode normalization and confusables were left as "a policy", which in practice means whatever the nearest language does | Open as Q-05. The compiler implements the conservative reading (normalize nothing, report nothing) and says so, rather than adopting another language's tables silently. |
+
+An imported default that is left in place is a decision, and it has to be a
+decision the author made. Until he makes it, the entry above stays open.

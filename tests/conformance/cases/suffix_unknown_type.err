@@ -1,0 +1,4 @@
+code: YEV1016
+line: 1
+column: 8
+message: `Foo` is not a numeric type name: a literal suffix must name Int8 to Int128, UInt8 to UInt128, Int, UInt, Byte, Float16, Float32, Float64 or Decimal

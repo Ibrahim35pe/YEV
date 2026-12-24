@@ -1,0 +1,6 @@
+// A suffix after `#` fixes the type of a number, and the value has to fit.
+print(42#Int8);
+print(0xFF#UInt8);
+print(1_000#Int32);
+print(1.5#Float32);
+print(0b1010#Byte);

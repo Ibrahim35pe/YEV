@@ -1,0 +1,8 @@
+// Multi-line text keeps its line breaks and takes the same escapes.
+let notice = """first line
+second line
+a tab:	here
+a quote: " inside
+a backslash: \\ done
+end""";
+print(notice);

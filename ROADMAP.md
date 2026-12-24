@@ -111,13 +111,17 @@ reporting requirements of part [23](docs/spec/23-testing-debugging-and-performan
 - Continuous integration runs the conformance suite as its own step, so a red suite
   is visible as a red suite and not as a generic test failure.
 
-**State.** In progress. Done so far: the conformance harness and its cases, stable
-diagnostic codes with a document that a test keeps in step, the three-part version
-report, `let` immutable and `var` mutable with `YEV3010` and `YEV3011`, the reserved
-word list of part 06 §6.2 enforced with `YEV1010`, and binary, octal and hexadecimal
-literals with digit separators. Still open in this phase: type suffixes, multi-line
-text and interpolation, and the requirement-to-case table in
-`docs/spec/conformance/README.md`.
+**State.** In progress. Done: the conformance harness and its cases, stable
+diagnostic codes with a document a test keeps in step, the three-part version report
+and the version policy in [`docs/VERSION.md`](docs/VERSION.md), `let` immutable and
+`var` mutable (`YEV3010`, `YEV3011`), the reserved word list of part 06 §6.2 enforced
+(`YEV1010`), binary, octal and hexadecimal literals with digit separators
+(`YEV1011`–`YEV1014`), `#Type` literal suffixes checked against the type's range
+(`YEV1015`–`YEV1019`), multi-line text, documentation comments, and the
+requirement-to-case table in [`docs/spec/conformance/README.md`](docs/spec/conformance/README.md)
+enforced by `compiler/tests/conformance_map.rs`. Still open in this phase: controlled
+interpolation (recorded as a gap in part 06 §6.4) and the Q-05 normalization
+decision, which is the author's.
 
 **Why this phase is next.** Three reasons, in order of weight. The specification now
 exists and nothing in the repository tests it: until a rule has a test, the rule is a

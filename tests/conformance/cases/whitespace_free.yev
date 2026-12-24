@@ -1,0 +1,4 @@
+// Whitespace and line breaks organise reading; they change no meaning.
+let   total=
+   1+2   ;
+if(total==3){print("three");}

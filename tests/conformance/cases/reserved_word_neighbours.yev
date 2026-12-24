@@ -1,0 +1,4 @@
+// Words that look like reserved words but are not reserved are ordinary names.
+let value = 1;
+let values = 2;
+print(value + values);

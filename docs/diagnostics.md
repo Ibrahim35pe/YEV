@@ -57,6 +57,11 @@ as an undocumented code.
 | `YEV1012` | `<char>` is not a valid digit in a `<base>` literal | `0b102`, `0o9`, `0x1G`. |
 | `YEV1013` | `<prefix>` must be followed by at least one `<base>` digit | `0x` with nothing after it. |
 | `YEV1014` | a base-`<n>` literal has no fractional part: write a decimal number instead | `0x1.5`. |
+| `YEV1015` | the value `<value>` does not fit in `<type>`, which holds `<min>` to `<max>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. |
+| `YEV1016` | `<name>` is not a numeric type name: a literal suffix must name a numeric type from part 07 | The list is part 07 §7.1. |
+| `YEV1017` | `<type>` cannot fix the type of a whole number, or of a number with a fractional part | An integer literal cannot be a `Float32`, and a fractional literal cannot be an `Int8`. |
+| `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
+| `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
 
 `YEV1007` is retired: it was the second code for the unterminated string, merged
 into `YEV1006`. The number is not reused.

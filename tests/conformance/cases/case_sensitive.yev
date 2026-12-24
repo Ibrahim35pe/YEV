@@ -1,0 +1,3 @@
+// Keywords and names are case-sensitive, so `Name` and `name` are two names.
+let Name = 1;
+print(Name);

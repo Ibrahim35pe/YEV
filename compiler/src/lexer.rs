@@ -36,6 +36,8 @@ impl<'a> Lexer<'a> {
                 self.number()?
             } else if is_ident_start(ch) {
                 self.identifier()?
+            } else if ch == '"' && self.peek_at(1) == Some('"') && self.peek_at(2) == Some('"') {
+                self.multiline_text()?
             } else if ch == '"' {
                 self.string()?
             } else {
@@ -148,23 +150,27 @@ impl<'a> Lexer<'a> {
             .filter(|ch| *ch != '_')
             .collect();
         if is_float {
-            text.parse::<f64>().map(TokenKind::Float).map_err(|_| {
+            let value = text.parse::<f64>().map_err(|_| {
                 Diagnostic::new(
                     Phase::Lex,
                     "YEV1003",
                     format!("`{text}` is not a number this compiler can represent"),
                     Span::new(start, self.pos),
                 )
-            })
+            })?;
+            self.literal_suffix(true, 0)?;
+            Ok(TokenKind::Float(value))
         } else {
-            text.parse::<i64>().map(TokenKind::Int).map_err(|_| {
+            let value = text.parse::<i64>().map_err(|_| {
                 Diagnostic::new(
                     Phase::Lex,
                     "YEV1004",
                     format!("integer literal `{text}` does not fit in 64 bits"),
                     Span::new(start, self.pos),
                 )
-            })
+            })?;
+            self.literal_suffix(false, value)?;
+            Ok(TokenKind::Int(value))
         }
     }
 
@@ -228,16 +234,16 @@ impl<'a> Lexer<'a> {
                 ));
             }
         }
-        i64::from_str_radix(&digits, radix)
-            .map(TokenKind::Int)
-            .map_err(|_| {
-                Diagnostic::new(
-                    Phase::Lex,
-                    "YEV1004",
-                    format!("integer literal `{digits}` does not fit in 64 bits"),
-                    Span::new(start, self.pos),
-                )
-            })
+        let value = i64::from_str_radix(&digits, radix).map_err(|_| {
+            Diagnostic::new(
+                Phase::Lex,
+                "YEV1004",
+                format!("integer literal `{digits}` does not fit in 64 bits"),
+                Span::new(start, self.pos),
+            )
+        })?;
+        self.literal_suffix(false, value)?;
+        Ok(TokenKind::Int(value))
     }
 
     fn identifier(&mut self) -> Result<TokenKind, Diagnostic> {
@@ -314,6 +320,128 @@ impl<'a> Lexer<'a> {
                         Span::new(start, self.pos),
                     ));
                 }
+            }
+        }
+    }
+
+    /// Read the optional `#Type` that fixes a numeric literal's type, and check
+    /// that the type can hold the value.
+    fn literal_suffix(&mut self, is_float: bool, value: i64) -> Result<(), Diagnostic> {
+        if self.peek() != Some('#') {
+            return Ok(());
+        }
+        let hash = self.pos;
+        self.advance();
+        let start = self.pos;
+        while self.peek().is_some_and(is_ident_continue) {
+            self.advance();
+        }
+        let name = &self.source.text[start..self.pos];
+        if name.is_empty() {
+            return Err(Diagnostic::new(
+                Phase::Lex,
+                "YEV1019",
+                "a literal suffix needs a numeric type name after `#`",
+                Span::new(hash, self.pos),
+            ));
+        }
+        let Some(kind) = numeric_suffix(name) else {
+            return Err(Diagnostic::new(
+                Phase::Lex,
+                "YEV1016",
+                format!(
+                    "`{name}` is not a numeric type name: a literal suffix must name Int8 to Int128, UInt8 to UInt128, Int, UInt, Byte, Float16, Float32, Float64 or Decimal"
+                ),
+                Span::new(hash, self.pos),
+            ));
+        };
+        match kind {
+            SuffixKind::Float => {
+                if !is_float {
+                    return Err(Diagnostic::new(
+                        Phase::Lex,
+                        "YEV1017",
+                        format!(
+                            "`{name}` cannot fix the type of a whole number: write the literal with a fractional part, or name an integer type"
+                        ),
+                        Span::new(hash, self.pos),
+                    ));
+                }
+            }
+            SuffixKind::Integer { min, max } => {
+                if is_float {
+                    return Err(Diagnostic::new(
+                        Phase::Lex,
+                        "YEV1017",
+                        format!(
+                            "`{name}` cannot fix the type of a number with a fractional part: name Float16, Float32, Float64 or Decimal"
+                        ),
+                        Span::new(hash, self.pos),
+                    ));
+                }
+                let held = value as i128;
+                if held < min || held > max {
+                    return Err(Diagnostic::new(
+                        Phase::Lex,
+                        "YEV1015",
+                        format!(
+                            "the value `{value}` does not fit in `{name}`, which holds {min} to {max}"
+                        ),
+                        Span::new(hash, self.pos),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Read a multi-line text literal: `"""` up to the closing `"""`, kept
+    /// exactly as written except for the escapes, which work as in a one-line
+    /// literal.
+    fn multiline_text(&mut self) -> Result<TokenKind, Diagnostic> {
+        let start = self.pos;
+        self.advance();
+        self.advance();
+        self.advance();
+        let mut value = String::new();
+        loop {
+            let escape_start = self.pos;
+            match self.peek() {
+                Some('"') if self.peek_at(1) == Some('"') && self.peek_at(2) == Some('"') => {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    return Ok(TokenKind::Str(value));
+                }
+                Some('\\') => {
+                    self.advance();
+                    let escaped = match self.peek() {
+                        Some('n') => '\n',
+                        Some('t') => '\t',
+                        Some('r') => '\r',
+                        Some('0') => '\0',
+                        Some('\\') => '\\',
+                        Some('"') => '"',
+                        Some(other) => {
+                            return Err(Diagnostic::new(
+                                Phase::Lex,
+                                "YEV1005",
+                                format!(
+                                    "unknown escape `\\{other}` in a string; use \\n, \\t, \\r, \\0, \\\\ or \\\""
+                                ),
+                                Span::new(escape_start, self.pos + other.len_utf8()),
+                            ));
+                        }
+                        None => return Err(unterminated_multiline(start, self.pos)),
+                    };
+                    value.push(escaped);
+                    self.advance();
+                }
+                Some(ch) => {
+                    value.push(ch);
+                    self.advance();
+                }
+                None => return Err(unterminated_multiline(start, self.pos)),
             }
         }
     }
@@ -414,6 +542,48 @@ fn separator_misuse(at: usize) -> Diagnostic {
         "YEV1011",
         "a digit separator `_` must sit between two digits",
         Span::new(at, at + 1),
+    )
+}
+
+/// The kind of numeric type a literal suffix names.
+enum SuffixKind {
+    /// An integer type, with the range it holds.
+    Integer { min: i128, max: i128 },
+    /// A type for numbers with a fractional part.
+    Float,
+}
+
+/// The numeric type a literal suffix names (part 07 §7.1), and the range it holds.
+///
+/// The 128-bit types cannot be told apart from the 64-bit ones here because the
+/// literal itself is held in 64 bits; a value beyond that is `YEV1004` before the
+/// suffix is read.
+fn numeric_suffix(name: &str) -> Option<SuffixKind> {
+    use SuffixKind::{Float, Integer};
+    let integer = |min: i128, max: i128| Some(Integer { min, max });
+    match name {
+        "Int8" => integer(-128, 127),
+        "Int16" => integer(-32_768, 32_767),
+        "Int32" => integer(-2_147_483_648, 2_147_483_647),
+        "Int64" | "Int" => integer(i64::MIN as i128, i64::MAX as i128),
+        "Int128" => integer(i128::MIN, i128::MAX),
+        "UInt8" | "Byte" => integer(0, 255),
+        "UInt16" => integer(0, 65_535),
+        "UInt32" => integer(0, 4_294_967_295),
+        "UInt64" | "UInt" => integer(0, i64::MAX as i128),
+        "UInt128" => integer(0, i128::MAX),
+        "Float16" | "Float32" | "Float64" | "Decimal" => Some(Float),
+        _ => None,
+    }
+}
+
+/// The diagnostic for a multi-line text literal that is never closed.
+fn unterminated_multiline(start: usize, end: usize) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Lex,
+        "YEV1018",
+        "unterminated multi-line text: this `\"\"\"` is never closed with `\"\"\"`",
+        Span::new(start, end),
     )
 }
 

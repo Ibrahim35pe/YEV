@@ -86,8 +86,8 @@ while (i < 10) {
 | Functions | declarations, parameters, `return`, recursion, calls before declaration |
 | Builtins | `print` (any number of arguments, space-separated, newline at the end) |
 | Comments | `// line`, `/* block */`, `///` and `/** */` documentation comments |
-| Strings | UTF-8, with `\n \t \r \0 \\ \"` escapes |
-| Numbers | decimal, `0b`, `0o` and `0x` integers, `_` between digits, floats |
+| Strings | UTF-8, one line or `"""` multi-line, with `\n \t \r \0 \\ \"` escapes |
+| Numbers | decimal, `0b`, `0o` and `0x` integers, `_` between digits, floats, `#Type` suffixes |
 | Identifiers | any Unicode letter, so YEV programs may name things in any language |
 | Checks before running | undefined variables, unknown functions, wrong argument counts, duplicate declarations, `return` outside a function, assignment to a `let` |
 | Errors | one diagnostic per run, with the file, line, column, source line and a caret |

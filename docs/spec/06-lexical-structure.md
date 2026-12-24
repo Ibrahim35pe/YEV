@@ -10,6 +10,11 @@
 policy, with a warning about characters that are visually confusable. The
 normalization form and the confusable rule are a specification decision; see
 [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md), Q-05.
+
+Until that decision is made, the compiler implements the conservative reading: it
+normalizes nothing and reports nothing, so a name is exactly the characters the
+program wrote. The reading is recorded here rather than left implicit, and changing
+it later is a visible, tested change (Q-05 stays open).
 **YEV-LEX-04.** Whitespace and line breaks organise reading and MUST NOT change
 meaning except inside literal text.
 **YEV-LEX-05.** Comments MUST be available in a single-line form `//` and a
@@ -18,6 +23,19 @@ multi-line form `/* ... */`, with documentation comments `///` and `/** ... */`.
 standard escapes, and controlled interpolation.
 **YEV-LEX-07.** Numeric literals MUST support decimal, binary, octal and
 hexadecimal, digit separators, and suffixes that fix the type.
+
+The two spellings the documents require but do not fix are YEV's own decisions,
+recorded here and pinned by conformance cases:
+
+- **Multi-line text** opens and closes with `"""`. Everything between the
+  delimiters is the value, line breaks included, with the same escapes as a
+  one-line literal. There is no indentation stripping: a language that silently
+  removes leading spaces makes a value depend on how the source is laid out.
+- **A literal fixes its type with `#` and the type's name**: `255#UInt8`,
+  `1.5#Float32`, `0b1010#Byte`. The type belongs to the value rather than to the
+  name it is bound to, and `#` cannot be mistaken for an annotation or a map key.
+  A suffix MUST name a numeric type from part [07](07-types-and-values.md) §7.1,
+  and the value MUST fit it (`YEV1015`).
 
 ## 6.2 The reserved words
 
@@ -37,6 +55,12 @@ grouped the way the source document groups it.
 
 Plus the two boolean literals, `true` and `false`, which are reserved and are not
 identifiers.
+
+**The language of the keywords is English, and that is decided.** The author
+settled it on 25 December 2026 (Q-12 in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)):
+the keywords are English words, and identifiers may be written in any language,
+including Arabic. A program is therefore free to name things in Arabic while the
+words the language itself uses stay one fixed vocabulary.
 
 **YEV-LEX-08.** The final list MUST be fixed before release 1.0.
 **YEV-LEX-09.** A new reserved word MUST NOT be introduced in a way that breaks a
@@ -76,9 +100,9 @@ false claims about what works.
 | Identifiers | A letter or `_`, then letters, digits or `_`; letters are Unicode letters | The same, plus a normalization and confusable policy |
 | Comments | `//`, `/* */`, and `///` / `/** */` accepted as comments | The same, with documentation comments attached to declarations by tooling |
 | Keywords | `let`, `var`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
-| Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, must fit a signed 64-bit integer | The same, plus type suffixes |
+| Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
 | Float literals | Digits, `.`, digits; `1.` is an error | The same, plus suffixes and the other literal forms |
-| String literals | Double-quoted, escapes `\n \t \r \0 \\ \"` | The same, plus multi-line text and controlled interpolation |
+| String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
 | Reassignment | `let` is immutable (`YEV3010`), `var` is mutable | The same |
 
 Every gap in the last column is a compiler task. Each one is closed by a phase in
