@@ -7,8 +7,13 @@ them the design's author's own work, and both kept in `source/`:
 
 | Source | File | Contents |
 | --- | --- | --- |
-| Draft 0.2, 24 December 2026, 66 pages | `source/YEV-specification-draft-0.2-ar.pdf` | The foundational specification: vision, design decisions, the whole language, the toolchain, the native toolchain and the independence policy. |
-| Mobile Extensions 0.1, 24 December 2026, 32 pages | `source/YEV-mobile-extensions-0.1-ar.pdf` | The mobile extension document: Android and iOS application development, device capabilities, lifecycle, permissions, offline work, mobile tooling and distribution. |
+| Draft 0.2, 24 December 2026, 66 pages | `source/YEV-specification-draft-0.2-ar.txt` | The foundational specification: vision, design decisions, the whole language, the toolchain, the native toolchain and the independence policy. |
+| Mobile Extensions 0.1, 24 December 2026, 32 pages | `source/YEV-mobile-extensions-0.1-ar.txt` | The mobile extension document: Android and iOS application development, device capabilities, lifecycle, permissions, offline work, mobile tooling and distribution. |
+
+`source/` holds the complete text of both documents, in Arabic, exactly as written:
+page footers removed, spacing normalised, nothing reworded and nothing omitted. The
+PDF originals are the visual record and stay with the design's author; the text files
+are here so that every requirement is searchable and diffable inside the repository.
 
 The Arabic files are the authority. This directory is their merge: nothing in
 either document is dropped, and material that appeared in both appears here once.
