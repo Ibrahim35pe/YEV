@@ -1,0 +1,361 @@
+# Open questions
+
+Every question below came out of merging the two source documents. Each one records
+what the sources say, why they cannot both hold as written, what the merge did in the
+meantime, and what it blocks. Nothing here is resolved by preference: a question is
+closed only when the author of the design decides it, and the decision is then written
+into the part it belongs to.
+
+A question marked **resolved by precedence** is one the source documents answer
+themselves: one chapter states that it governs over another. Those are recorded so the
+resolution is visible, not because they are still open.
+
+---
+
+## Q-01 — What `let` means
+
+**Where it appears.** Draft §6.3 and YEV-LEX-11: `const` for compile-time values,
+`let` for values that cannot be reassigned, `var` for values that can be changed. The
+bootstrap compiler: `let` declares a variable, and assignment updates it, in
+`SPEC.md` §3.6 and in every example in `examples/`.
+
+**The conflict.** If `let` becomes immutable, every existing YEV program that assigns
+to a `let` binding stops compiling. If `let` stays mutable, the specification's
+`let`/`var` distinction does not exist and `var` has no meaning.
+
+**What the merge did.** Part [06](06-lexical-structure.md) states the specification's
+meaning: `let` is immutable, `var` is mutable. The compiler keeps its current
+behaviour, and the difference is recorded in §6.4 and in part
+[07](07-types-and-values.md) §7.8 as an implementation gap rather than being silently
+applied.
+
+**What it blocks.** Phase 2 of [../ROADMAP.md](../../ROADMAP.md). The decision decides
+whether Phase 2 migrates the six examples and adds a migration note, or keeps `let`
+mutable and drops `var` from the reserved words.
+
+**The question for the author.** Should `let` mean "cannot be reassigned", with `var`
+for the mutable case, and should the existing programs be migrated to `var` where they
+assign? The alternative is to keep `let` mutable and use `const` alone for the
+immutable case.
+
+---
+
+## Q-02 — Exceptions, results, or both
+
+**Where it appears.** Draft §3 decides "`Result`/`Option` for errors and absent
+values, with thrown errors whose effect is declared". Draft §12.2 and §12.3 build on
+that decision. Draft §28.1 lists as an open decision: "Will YEV adopt exceptions or
+`Result` only? **Proposed:** both, with clear guidance towards expected errors."
+
+**The conflict.** One chapter states the model as decided; another lists the same
+model as awaiting approval.
+
+**What the merge did.** Part [12](12-errors-and-contracts.md) keeps the stated model
+and records the open status in §12.6, with the reading that makes both statements
+true: `Result` for expected errors, `throws` for exceptional flow, both available,
+neither replacing the other.
+
+**What it blocks.** Phase 6. The error model shapes the standard library signatures in
+part [20](20-standard-library.md), so the standard library cannot be frozen before it.
+
+---
+
+## Q-03 — `null` and optional types
+
+**Where it appears.** Draft §7.3: "`null` is not the default value of any type"; the
+language uses `?T` and `Option<T>`. The bootstrap compiler: `null` is one of five
+value types, produced by a bare `return;` or by a function that falls off its end, and
+documented in `SPEC.md` §3.4.
+
+**The conflict.** A type named `null` that a program can hold, print and compare is the
+opposite of "no type has a null default".
+
+**What the merge did.** Part [07](07-types-and-values.md) keeps the specification's
+model. The compiler's `null` is recorded as an implementation gap in §7.8 and part
+[12](12-errors-and-contracts.md) §12.7.
+
+**What it blocks.** Phase 2. Until the type checker exists, `null` is the only way to
+express "no value", and the examples rely on it.
+
+---
+
+## Q-04 — The default indexing unit for text
+
+**Where it appears.** Draft §7.1 requires indexing by byte, code point or grapheme to
+be explicit. Draft §20.2 defines `length` as "the number of units according to a
+declared definition, with a separate interface for grapheme length", without declaring
+the definition.
+
+**The conflict.** "Explicit" is a rule; a library needs a default. If `length` returns
+bytes, Arabic text reports a length roughly twice its visible characters, and a
+grapheme interface becomes the only correct one for user-visible counts.
+
+**What the merge did.** Part [07](07-types-and-values.md) keeps the rule (YEV-TYPE-01)
+and names the missing default. Part [20](20-standard-library.md) §20.2 repeats the
+proposal without choosing.
+
+**What it blocks.** Phase 8, the standard library. It also decides whether text
+indexing is a language-level operator or a library interface.
+
+**The question for the author.** Should the default be the Unicode code point (simple,
+predictable, wrong for emoji and combining marks), or the grapheme cluster (correct for
+what a user sees, slower)?
+
+---
+
+## Q-05 — Unicode normalization and confusable characters
+
+**Where it appears.** Draft §6.1 requires names to allow Unicode letters "according to
+a defined normalization policy, with a warning about visually confusable characters".
+The bootstrap compiler allows any Unicode letter in a name and performs no
+normalization and no confusable check.
+
+**The conflict.** Two names that look identical on screen can be different identifiers.
+For a language whose author writes in Arabic, where the same letter can be written with
+different code points, this is a real hazard, not a theoretical one.
+
+**What the merge did.** Part [06](06-lexical-structure.md) keeps the requirement
+(YEV-LEX-03) and states that the form and the rule are undecided.
+
+**What it blocks.** Phase 1: the lexical surface cannot be frozen without it.
+
+**The question for the author.** Should identifiers be normalized to NFC on input, with
+a warning when two identifiers in one scope collide after normalization? And should a
+confusable-character warning be an error or a warning?
+
+---
+
+## Q-06 — The width of `Int`
+
+**Where it appears.** Draft §7.1: `Int` and `UInt` are synonyms for the platform ABI
+size, "and that must be documented; fixed sizes are better at interfaces". The
+bootstrap compiler: `int` is a signed 64-bit integer, always.
+
+**The conflict.** A platform-sized `Int` is 64 bits on every target the first release
+names (ARM64, x86-64), so the two agree today and would disagree the moment a 32-bit
+target is added.
+
+**What the merge did.** Part [07](07-types-and-values.md) keeps the proposal
+(YEV-TYPE-02) and notes the compiler's fixed width.
+
+**What it blocks.** Phase 12, the ABI. The answer decides whether `Int` is a distinct
+type from `Int64` or an alias of it, and aliasing or distinctness is a binary decision.
+
+---
+
+## Q-07 — Mobile IR against YIR
+
+**Where it appears.** Draft §4 and §16.2 define YIR as the one intermediate
+representation, typed, verified and lowered by the native back end. Mobile §3 defines
+"YEV Mobile IR" as an intermediate representation of interfaces, state, tasks and
+device calls, and lists it as a separate pipeline layer between the front end and the
+optimiser.
+
+**The conflict.** If Mobile IR is a second representation, the compiler has two IRs
+with no defined relationship, and every later tool (debugger, optimiser, ABI) has to
+know which one it is reading.
+
+**What the merge did.** Part [04](04-ecosystem-architecture.md) keeps both descriptions
+and states the decision as a requirement (YEV-ARCH-03) rather than choosing one.
+
+**What it blocks.** Phase 11 (YIR) and Phase 16 (the interface framework). It must be
+settled before either is implemented, because the answer changes the pipeline.
+
+**The question for the author.** Is Mobile IR a specialised dialect of YIR (the
+preferred reading here, because it keeps one representation), a lower layer above it,
+or a genuinely separate representation with a defined conversion?
+
+---
+
+## Q-08 — Engine priority conflicts
+
+**Where it appears.** Draft §18 grades the engine catalogue. Mobile §16 and Appendix A
+grade the mobile extensions.
+
+**The conflicts, item by item.**
+
+| Engine | Draft §18 | Mobile Appendix A | The merge keeps |
+| --- | --- | --- | --- |
+| Accessibility | P1 | P0 | The higher grade, P0, in part [18](18-engines.md) §18.2. |
+| Animation and graphics | P1 | P1 for animation, P0 for the graphics base | Recorded in §18.2. |
+| On-device AI | YEV ML Engine at P3 | On-Device AI at P2 | The higher grade, P2, for the mobile engine; the general ML engine stays P3. |
+| Camera, media and files | YEV Device Engine at P2 | P0 for camera, media picker and files | The higher grade for the mobile subset. |
+| Location, sensors, Bluetooth | YEV Device Engine at P2 | P1 | The higher grade, P1. |
+
+**What the merge did.** Part [18](18-engines.md) §18.2 records the difference and
+states that the higher grade holds until the author decides.
+
+**What it blocks.** Phase 16 and Phase 17 sequencing. A P0 engine belongs in the first
+mobile milestone; a P2 engine does not.
+
+**The question for the author.** Confirm the higher grade in each row, or state the
+intended grade for each engine.
+
+---
+
+## Q-09 — Three milestone ladders with one set of names
+
+**Where it appears.** Draft §27 defines milestones M0 to M9. Draft §31.12 defines
+"the roadmap amendment" as M0 to M6. Mobile §16 defines M0 to M5 for the mobile
+extensions.
+
+**The conflict.** The same names, M0 to M5, mean different things in the platform
+ladder and the mobile ladder, and the two platform ladders disagree about what M0 to
+M2 contain.
+
+**What the merge did.** Draft §31.13 states that chapter 31's policy governs over any
+earlier wording, so the amended platform ladder governs the platform. Part
+[27](27-milestones-and-acceptance.md) presents the amended platform ladder as M0 to M6
+and renames the mobile ladder MOB-0 to MOB-5. Every outcome from the earlier M0 to M9
+ladder is preserved in the amended ladder or in the phase plan, and none is dropped.
+
+**What it blocks.** Nothing mechanically, but it is a naming decision the author should
+confirm, because the milestones appear in public documentation.
+
+---
+
+## Q-10 — LLVM: starting point or forbidden dependency
+
+**Where it appears.** Draft §2's comparison table says "own the language's interface
+and YEV's own intermediate representation, with an LLVM back end as a practical
+starting point for code generation". Draft §16.2 allows LLVM as a temporary bridge.
+Draft §31.2 says a stable specification must not depend on LLVM, and §31.13 states that
+the chapter's policy takes precedence over earlier wording.
+
+**Resolution: resolved by precedence.** Part
+[31](31-independence-and-native-toolchain.md) §31.10 records the precedence rule, and
+part [02](02-prior-art.md) and part [16](16-compiler-and-ir.md) both point to it. LLVM
+is an optional transitional tool for the bootstrap and the tests, never part of YEV's
+semantics.
+
+---
+
+## Q-11 — The mobile document's scope against the ecosystem's scope
+
+**Where it appears.** Mobile §1.4 excludes desktop applications, servers as products,
+the web and WebAssembly as an application platform, embedded systems, standalone game
+engines and replacing the system kernel. Draft §25 targets Windows, macOS, Linux, the
+web, servers and embedded devices, and draft §18 includes a 3D graphics engine, an ML
+engine and a cloud engine.
+
+**Why this is not a conflict.** The mobile document says these things are outside its
+own scope; it does not say they are outside YEV. The merge keeps both: part
+[01](01-vision-and-scope.md) §1.5 states the mobile scope as a scope statement, and
+parts [18](18-engines.md) and [25](25-platform-targets-and-packaging.md) keep the wider
+target list.
+
+**What the merge did.** Nothing was deleted. The distinction is recorded so that a
+reader does not conclude that YEV has no server or web story because the mobile
+document does not cover it.
+
+---
+
+## Q-12 — Which language the keywords are written in
+
+**Where it appears.** `SPEC.md` §5 lists as an open question: "Which natural language
+the keywords are written in, whether an Arabic keyword set is a first-class option, and
+the rules for Unicode identifiers and normalization." Draft §6.2 gives the reserved
+words in English only, and never answers the Arabic question.
+
+**The conflict.** The bootstrap compiler already accepts identifiers in any language,
+including Arabic, and the design's author writes in Arabic. An Arabic keyword set is
+either a first-class option or it is not, and the specification does not say.
+
+**What the merge did.** Part [06](06-lexical-structure.md) keeps the English reserved
+words as the proposal and does not invent an Arabic set. The question is recorded here
+because the source documents leave it open.
+
+**What it blocks.** Phase 1, the lexical freeze, and every subsequent keyword.
+
+**The question for the author.** Should YEV have an official Arabic keyword set
+alongside the English one, with both accepted by the compiler, or one keyword language
+only?
+
+---
+
+## Q-13 — Macros in version 1.0
+
+**Where it appears.** Draft §14.2 states that the language must support hygienic
+compile-time macros. Draft §28.1 lists as an open decision whether the language will
+include macros in 1.0, proposing an annotation system first and macros after the
+compiler stabilises.
+
+**The conflict.** A must-support requirement against a proposal to defer.
+
+**What the merge did.** Part [14](14-metaprogramming-and-reflection.md) keeps the
+requirement (YEV-META-02) and treats the sequencing as a milestone decision, which
+part [27](27-milestones-and-acceptance.md) places in the phase plan rather than in the
+language rules.
+
+**What it blocks.** Phase 10 only. No other part depends on macros.
+
+---
+
+## Q-14 — The precision and scale of `Decimal`
+
+**Where it appears.** Draft §7.1 lists `Decimal` as "exact decimal precision; not a
+substitute for `Float` in graphics". No precision, scale or rounding rule is given
+anywhere in either document.
+
+**The conflict.** A financial type without a declared precision cannot be implemented
+consistently, and a language that leaves it to the implementation produces different
+totals on different targets.
+
+**What the merge did.** Part [07](07-types-and-values.md) keeps `Decimal` as proposed
+and records the gap here.
+
+**What it blocks.** Phase 2. The type cannot enter the type checker before its
+representation is fixed.
+
+**The question for the author.** Should `Decimal` be a 128-bit decimal with 34
+significant digits (the IEEE 754 decimal128 shape), or a parameterised type such as
+`Decimal<precision, scale>`?
+
+---
+
+## Q-15 — The unresolved questions inherited from `SPEC.md`
+
+`SPEC.md` §5 lists fifteen questions the bootstrap phase left open. The merged
+specification answers most of them. The table records the state of each, so that
+`SPEC.md` can be reduced to a description of the implementation without losing a
+question.
+
+| `SPEC.md` question | State after the merge |
+| --- | --- |
+| 1. Type system: static or gradual, inference, generics, effects | Answered: static with inference (part [03](03-design-principles.md), part [07](07-types-and-values.md)). |
+| 2. Data: which built-in types, values against references, mutability | Answered in outline: part [07](07-types-and-values.md) and part [09](09-object-model.md); the details belong to Phase 3. |
+| 3. Memory: collection, ownership, regions, reference counting | Answered: ownership and borrowing, no stop-the-world collector (part [11](11-memory-and-ownership.md)). |
+| 4. Modules and packages: the unit, visibility, versioning, the registry | Answered (part [05](05-projects-modules-and-imports.md), part [15](15-packages-and-supply-chain.md)). |
+| 5. Errors: exceptions, results, or both | Partly answered; Q-02 above is the remaining decision. |
+| 6. Concurrency: threads, actors, async, or none in the core | Answered: structured concurrency with async and actors in the language (part [13](13-concurrency.md)). |
+| 7. Keywords: which natural language, Arabic as a first-class option | Not answered by either source document; Q-12 above. |
+| 8. Numbers: widths, arbitrary precision, mixing | Answered in outline (part [07](07-types-and-values.md)); Q-06 and Q-14 remain. |
+| 9. Text: indexing unit, interpolation, encoding at boundaries | Partly answered; Q-04 above is the remaining decision. |
+| 10. Standard library scope: language against official package | Answered (part [20](20-standard-library.md), including §20.17). |
+| 11. Application engines: what an engine is and how a program reaches it | Answered (part [18](18-engines.md), part [19](19-user-interface.md)). |
+| 12. Backend: machine code or an intermediate representation, targets, ABI, FFI | Answered (part [16](16-compiler-and-ir.md), part [31](31-independence-and-native-toolchain.md)). |
+| 13. Tooling contracts: formatter output, language server, test syntax | Answered in outline (part [22](22-tooling.md), part [23](23-testing-debugging-and-performance.md)). |
+| 14. The bootstrap milestone: which subset, how equivalence is proven | Answered (part [31](31-independence-and-native-toolchain.md) §31.8). |
+| 15. Compatibility: versioning, deprecation, when breaking is allowed | Answered (part [26](26-governance-and-versioning.md)). |
+
+---
+
+## Q-16 — The independence claim inside the mobile document
+
+**Where it appears.** The mobile extension document states that it is an independent
+document that does not merge, edit or re-edit any other document.
+
+**Why this is not a conflict.** That sentence describes the mobile document's own
+authorship, not a prohibition on a third document merging it. This specification
+directory is a third document: it merges the two, and both originals are kept unchanged
+in `source/`. The merge is recorded here so the relationship is explicit.
+
+---
+
+## How a question is closed
+
+A question is closed when the decision is written into the part it belongs to, the
+requirement it affects is updated there, and this file records the decision and the
+date. A closed question stays in this file, marked closed, with the decision quoted:
+the record of what was open and why it was decided is part of the specification, not a
+draft artifact.

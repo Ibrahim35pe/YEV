@@ -1,5 +1,15 @@
 # The YEV language specification
 
+> **Where the specification is.** This file describes what the bootstrap compiler
+> implements, exactly, and nothing more. The normative specification of the language
+> is [`docs/spec/`](docs/spec/README.md): the merge of the two design documents
+> written for YEV, one part per topic. Where this file and that specification
+> disagree, the specification governs, and the disagreement is recorded in
+> [`docs/spec/OPEN-QUESTIONS.md`](docs/spec/OPEN-QUESTIONS.md) with the phase that
+> closes it. Section 5 below lists the questions the Phase 0 implementation left open;
+> the mapping from each one to its answer, or to its still-open status, is in that
+> file's Q-15.
+
 **Status: Phase 0 draft.** This document states what YEV is, what the Phase 0
 compiler implements, and which decisions are still open. Sections marked
 **open** belong to the full language specification and are not settled by the

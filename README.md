@@ -26,9 +26,17 @@ bootstrap in Rust does not make YEV depend on Rust: a YEV project is written in
 YEV from the first line to the last, and a developer never has to write another
 language inside it.
 
-The full language specification is still being written. Phase 0 therefore builds
-only the foundation any specification can sit on, and marks the decisions that
-belong to the specification as open in [SPEC.md](SPEC.md).
+The full language specification now exists: it is the merge of the two design
+documents written for YEV, and it lives in [`docs/spec/`](docs/spec/README.md), one
+part per topic, with the two Arabic originals kept beside it as the authority. The
+roadmap is derived from that specification, not from convenience, and every phase in
+it names the parts it implements and the tests that prove it is done. Where the
+specification and this compiler disagree, the disagreement is written down in
+[`docs/spec/OPEN-QUESTIONS.md`](docs/spec/OPEN-QUESTIONS.md) instead of being left
+implicit, and a phase closes it.
+
+Phase 0 therefore builds only the foundation any specification can sit on. What the
+compiler does today, exactly, is stated in [SPEC.md](SPEC.md).
 
 ## Quick start
 
@@ -112,7 +120,8 @@ not made yet:
 | `tests/` | Test fixtures and the end-to-end tests for the command line interface. |
 | `tools/` | Shell scripts for the checks a contributor runs locally, the same ones CI runs. |
 | `.github/workflows/` | Continuous integration: format, lint, build, test. |
-| `SPEC.md` | The principles of the language, the Phase 0 subset, and the decisions still open. |
+| `docs/spec/` | The normative specification: one file per part, an index, the open questions, and the two source documents in `source/`. |
+| `SPEC.md` | What the compiler implements today: the Phase 0 subset, stated exactly. |
 | `ROADMAP.md` | The phases from this foundation to a self-hosted language with a native backend. |
 
 ## Building and testing

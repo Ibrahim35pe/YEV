@@ -1,0 +1,118 @@
+# 07 — The type system and values
+
+**Status:** normative. **Merged from:** Draft §7, §7.1–§7.6; Mobile §4.1 (the
+advanced type engine).
+
+## 7.1 Primitive types
+
+| Category | Proposed types | Notes |
+| --- | --- | --- |
+| Boolean | `Bool` | `true` and `false`. |
+| Integers | `Int8`, `Int16`, `Int32`, `Int64`, `Int128`; `UInt8` … `UInt128` | `Int` and `UInt` are synonyms for the platform ABI size, and that MUST be documented. Fixed sizes are preferable at interfaces. |
+| Decimal numbers | `Float16`, `Float32`, `Float64` | `Float64` is the default for non-integer numbers when general precision is needed. |
+| Financial decimal | `Decimal` | Exact decimal precision; not a substitute for `Float` in graphics. |
+| Characters and text | `Char`, `String`, `StringView` | Unicode scalars for text. Indexing by byte, code point or grapheme MUST be explicit. |
+| Raw data | `Byte`, `Bytes`, `Buffer` | For networking, files and media. |
+| Special types | `Unit`, `Never`, `Any`, `Dynamic` | `Unit` means no useful value; `Never` does not return; `Any` is a safe generic box; `Dynamic` requires a check. |
+
+**YEV-TYPE-01.** Indexing a text value MUST state its unit: byte, Unicode code
+point or grapheme. A program MUST NOT be able to index text without that unit
+being fixed by the interface it uses. See [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md),
+Q-04, for the default unit still to be decided.
+
+**YEV-TYPE-02.** `Int` and `UInt` MUST be documented as the platform ABI size
+wherever they are exposed, and fixed-size types MUST be preferred in public
+interfaces.
+
+## 7.2 Composite types
+
+- `Tuple`: a grouping of values with fixed types and a fixed element count.
+- `Array<T, N>`: a fixed-length array, when the length is known at compile time.
+- `List<T>` and `Vector<T>`: collections whose size can change.
+- `Map<K, V>` and `Set<T>`: maps and sets built on equality and hashing.
+- `Slice<T>` and `Span<T>`: a safe view of part of the data without owning it.
+- `Range<T>`: numeric and iterable ranges.
+- Function types: a function type includes its inputs, its output and its effects,
+  such as `async` and `throws`.
+
+## 7.3 Optional types and results
+
+**YEV-TYPE-03.** `null` MUST NOT be the default value of any type.
+**YEV-TYPE-04.** `?T` expresses the possibility that a value is absent;
+`Option<T>` is the explicit interface form. `Result<T, E>` expresses a typed
+success or failure.
+**YEV-TYPE-05.** A `?T` MUST NOT be converted to a `T` without a check or a
+fallback value.
+
+```yev
+type UserName = String?
+fn findUser(id: UserId) -> Result<User, UserError>
+fn preferredName(user: User) -> String?
+```
+
+## 7.4 Generic types and constraints
+
+YEV supports generic functions, generic types and `where` constraints, with type
+inference and compile-time specialisation where that is useful. A constraint asks
+for a specific behaviour from a type instead of assuming its properties.
+
+```yev
+fn first<T>(items: List<T>) -> Option<T>
+    where T: Copyable
+
+interface Comparable<T> {
+    fn compareTo(other: T) -> Ordering
+}
+```
+
+## 7.5 Sum types and matching
+
+**YEV-TYPE-06.** The language MUST support an `enum` whose cases carry data,
+`sealed` hierarchies that prevent unauthorised extension, and `match` for matching
+cases.
+**YEV-TYPE-07.** The analyser MUST verify that a match is exhaustive, or require
+an explicit default case.
+
+## 7.6 Conversions and inference
+
+**YEV-TYPE-08.** A numeric conversion that can lose data MUST be explicit. A
+conversion that can fail MUST be available as `tryConvert`.
+**YEV-TYPE-09.** A type MAY be inferred from context, initialisation and generic
+types. It MUST NOT be inferred across a public interface boundary in a way that
+changes the ABI.
+**YEV-TYPE-10.** Equality between incompatible types MUST NOT be allowed without a
+clear comparison protocol.
+**YEV-TYPE-11.** Unit types with dimensions, currencies or distinguished
+identifiers MAY be defined as new types that prevent mixing similar values.
+
+## 7.7 The advanced type engine
+
+The mobile extension document asks for a wider type system that describes platform
+errors, unavailable resources, untrusted data and permission states, so that
+errors are reduced before execution without tying types to one device.
+
+| Capability | Proposed definition | Example use |
+| --- | --- | --- |
+| Nullable / non-null | Distinguishes values that may be absent from values that are guaranteed. | The result of reading a file that may not exist. |
+| Result types | Represents the success or failure of an operation as an explicit value. | A camera, network or database failure. |
+| Capability types | Represents a device capability or a required permission as a checkable condition. | The camera is available, or the location permission is granted. |
+| Platform-conditional types | Declares interfaces that exist only on a specific platform or version. | A system feature available only on a recent iOS version. |
+| Generics and constraints | Reuses safe components with type constraints. | Reusable lists and data stores. |
+| Resource-aware types | Distinguishes resources that need closing or releasing. | An open file or a camera session. |
+| Data validation types | Types that cannot be constructed before validation passes. | An email address or a phone number, once verified. |
+
+**YEV-TYPE-12.** Capability and permission state MUST be representable in the type
+system, so that using a capability without checking it is a compile-time error
+where the analyser can prove it, and a documented runtime failure otherwise.
+
+## 7.8 The implemented subset, and the distance to this part
+
+The bootstrap compiler is dynamically typed: a value carries its type and the
+interpreter checks types while running. Its five types are `int` (signed 64-bit),
+`float` (signed 64-bit), `string` (UTF-8), `bool` and `null`.
+
+This part requires static types with inference, the primitive and composite types
+above, optional and result types, generics, and sum types with exhaustiveness
+checking. The distance is not a detail: it is the subject of Phases 2, 3 and 4 in
+[../ROADMAP.md](../../ROADMAP.md). Until those phases land, no document may claim
+that YEV is statically typed in its implementation.

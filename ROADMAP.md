@@ -1,165 +1,556 @@
 # Roadmap
 
-The phases below take YEV from a working foundation to a language that compiles
-itself and emits machine code. Each phase lists its goal, what it produces, and
-the test that says it is finished.
+This plan is derived from the specification in [`docs/spec/`](docs/spec/README.md),
+not from convenience. Every phase names the specification parts it implements, the
+tests that prove it is done, and the phases it depends on. A phase is finished when
+its acceptance tests pass in continuous integration on the pushed commit, not when
+its code is written.
 
-- [x] **Phase 0: Foundation**
-- [ ] Phase 1: Specification alignment and design freeze
-- [ ] Phase 2: Data and the type system
-- [ ] Phase 3: Modules and the package manager
-- [ ] Phase 4: The standard library
-- [ ] Phase 5: Self-hosting
-- [ ] Phase 6: Native backend
-- [ ] Phase 7: Application engines
-- [ ] Phase 8: Developer tools
+Phase 0 is done. The plan starts at Phase 1.
 
----
+## The phases
 
-## Phase 0: Foundation (done)
+| Phase | Goal | Specification | Depends on | State |
+| --- | --- | --- | --- | --- |
+| 0 | Foundation: a compiler that really runs programs | none (before the specification existed) | — | done |
+| 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | **next** |
+| 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | |
+| 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) | 2 | |
+| 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.2–§9.3 | 3 | |
+| 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
+| 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
+| 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |
+| 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | |
+| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | |
+| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | |
+| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | |
+| 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | |
+| 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | |
+| 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | |
+| 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | |
+| 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | |
+| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | |
+| 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | |
 
-**Goal.** A repository, a specification of principles, a roadmap, and a
-bootstrap compiler that really runs programs, with tests and CI that prove it.
-
-**Delivered.**
-
-- Repository layout: `compiler/`, `docs/`, `examples/`, `tests/`, `tools/`.
-- `README.md`, `README.ar.md`, `SPEC.md`, `ROADMAP.md`, and the grammar, the
-  architecture and the bootstrap plan under `docs/`.
-- A compiler in Rust: lexer, parser, AST, resolver, tree-walking interpreter,
-  and the `yev` command line with `run` and `check`.
-- The Phase 0 subset: `int`, `float`, `string`, `bool`, `null`; variables and
-  assignment; arithmetic, comparison and logical operators; `if`/`else` and
-  `while`; functions with parameters, return values and recursion; `print`;
-  `//` and `/* */` comments; diagnostics with file, line, column and a caret.
-- Six example programs, each with its expected output, executed by the test
-  suite.
-- CI: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo build`,
-  `cargo test`.
-
-**Done when.** `cargo test` passes locally and CI is green on GitHub. Both hold.
+The phases are ordered by dependency, not by ambition. Each one produces something
+that runs and is tested; none of them is a rewrite of the previous one.
 
 ---
 
-## Phase 1: Specification alignment and design freeze
+## Phase 0 — Foundation (done)
 
-**Goal.** Turn the principles in `SPEC.md` into the language's real
-specification, and make the compiler match it. This is the phase that answers
-the open questions, and it comes before any feature work, because every later
-phase depends on its answers.
+**Goal.** A repository, a specification of principles, a roadmap, and a bootstrap
+compiler that really runs programs, with tests and continuous integration that prove
+it.
+
+**Delivered.** The repository layout; `README.md`, `README.ar.md`, `SPEC.md`,
+`ROADMAP.md`, `docs/grammar.md`, `docs/architecture.md`, `docs/bootstrap.md`; a Rust
+compiler with a lexer, a parser, an AST, a resolver, a tree-walking interpreter and
+the `yev` command line with `run` and `check`; the Phase 0 subset (int, float, string,
+bool and null; variables; arithmetic, comparison and logical operators; `if`/`else`
+and `while`; functions with parameters, return values and recursion; `print`;
+comments; checked integer arithmetic; diagnostics with file, line, column and a
+caret); six example programs each with its expected output, executed by the suite;
+and continuous integration that formats, lints, builds, tests and runs the examples.
+
+**Acceptance, and its state.** `cargo test` passes locally and continuous integration
+is green on GitHub. Both held at the start of Phase 1: 112 tests, and the run on
+commit `51bd745`.
+
+---
+
+## Phase 1 — Specification baseline and the conformance harness
+
+**Goal.** Make the specification binding and testable. The language's lexical surface
+is frozen, the version policy is real, and every rule in the frozen surface has a test
+that fails when the rule is broken. No feature work happens in this phase.
+
+**Specification implemented.** Part [06](docs/spec/06-lexical-structure.md) in full,
+part [26](docs/spec/26-governance-and-versioning.md) §26.1, §26.2 and §26.5, and the
+reporting requirements of part [23](docs/spec/23-testing-debugging-and-performance.md)
+§23.1.
 
 **Work.**
 
-1. Write the language specification: type system, data types, memory model,
-   modules, error handling, concurrency, numbers, text, and the FFI policy.
-2. Freeze the lexical and syntactic surface: keywords, literals, the grammar,
-   and the rules for Unicode identifiers.
-3. Rewrite the Phase 0 compiler where the specification disagrees with it, and
-   add the conformance suite that pins the specification down as tests.
-4. Publish the language version policy: what a version number promises, and how
-   breaking changes are announced.
+1. **The conformance suite.** A directory of `.yev` programs with, for each one, the
+   expected outcome: standard output, the exit code, and for failures the exact
+   diagnostic phase, line, column and message. A test runner executes every case and
+   reports the ones that disagree. The suite is the contract that a second
+   implementation would be checked against, so it holds both positive programs (this
+   must compile and print this) and negative programs (this must be rejected, here,
+   with this message).
+2. **The lexical surface.** Bring the lexer to part 06: binary, octal and hexadecimal
+   literals with digit separators and type suffixes; `///` and `/** */` documentation
+   comments; multi-line text and the escape set; the frozen keyword list, which means
+   reserving the words in §6.2 that are not yet implemented so that a program cannot
+   use them as identifiers and break when the feature arrives.
+3. **Diagnostics as data.** Every diagnostic gets a stable code, so the conformance
+   suite can assert on the code as well as the message, and so documentation can link
+   to it (part [22](docs/spec/22-tooling.md) §22.3, YEV-TOOL-03).
+4. **The version policy.** `yev --version` reports three separate identities: the
+   language version, the compiler version, and the language edition the compiler
+   implements. A `VERSION` policy document states what a version number promises
+   (part [26](docs/spec/26-governance-and-versioning.md) YEV-GOV-01, YEV-GOV-02).
+5. **The decision record.** The open questions that block the lexical freeze are
+   answered in `docs/spec/OPEN-QUESTIONS.md` and written into part 06: Q-05 (Unicode
+   normalization and confusables) and Q-12 (the keyword language). Until the author
+   answers them, the phase implements the conservative reading — no normalization, no
+   confusable error, English keywords — and the tests record that reading so changing
+   it later is a visible, tested change.
 
-**Done when.** The specification is complete enough that a second implementation
-could be written from it alone, and the compiler passes the conformance suite
-generated from it.
+**Acceptance.**
 
-**Suggested order inside the phase.** Types first, because data, modules and
-errors all depend on them; then modules; then the FFI and backend policy.
+- The conformance suite exists, runs under `cargo test`, and every case in it passes.
+- Every rule in part 06 §6.1 to §6.3 has at least one positive and one negative case
+  in the suite, and a test fails if a rule has none. The mapping from requirement to
+  case is a table in `docs/spec/conformance/README.md`.
+- The reserved-word list is enforced: a program using a reserved word as an
+  identifier is rejected with the documented diagnostic.
+- `yev --version` prints the language version, the compiler version and the edition,
+  and a test asserts the exact output.
+- Continuous integration runs the conformance suite as its own step, so a red suite
+  is visible as a red suite and not as a generic test failure.
+
+**Why this phase is next.** Three reasons, in order of weight. The specification now
+exists and nothing in the repository tests it: until a rule has a test, the rule is a
+document, and a document cannot fail. The bootstrap compiler contradicts the
+specification in named places (`let` mutability, `null` as a type, the keyword set,
+the literal forms), and those contradictions must be visible and pinned before any
+phase builds on top of them, or every later phase inherits an unstated meaning. And
+every later phase's acceptance tests cite specification sections, which only works if
+the sections are frozen and the harness that checks them already exists.
 
 ---
 
-## Phase 2: Data and the type system
+## Phase 2 — The type system core
 
-**Goal.** Give programs data structures and static checking.
+**Goal.** Values have static types, checked before the program runs.
 
-**Work.** Lists, maps, tuples, records, enums and pattern matching, or whichever
-subset the specification chooses; the static type checker with the inference the
-specification asks for; mutability and aliasing rules; the type errors a
-programmer actually reads.
+**Specification implemented.** Part [07](docs/spec/07-types-and-values.md) §7.1,
+§7.3, §7.6; part [06](docs/spec/06-lexical-structure.md) §6.3 (`let`, `var`,
+`const`); part [12](docs/spec/12-errors-and-contracts.md) §12.2 for `Option` and
+`Result` as the first sum types; the non-negotiable rules YEV-PRIN-01 and YEV-TYPE-03
+to YEV-TYPE-05.
 
-**Done when.** The examples in the repository are typed and checked before
-running, and a program with a type error is rejected with a diagnostic that names
-the type it expected and the type it found.
+**Work.** The primitive types with their fixed widths; type annotations and
+inference; `let`, `var` and `const` with their specified mutability; `?T` and
+`Option<T>`; `Result<T, E>`; explicit numeric conversion and `tryConvert`; the type
+error diagnostics that name the expected type and the type found; and the migration of
+the six examples to the specified `let`/`var` rules.
+
+**Acceptance.** Every example is type-checked before it runs. A program with a type
+error is rejected with a diagnostic that names the expected type and the type found,
+and the conformance suite holds a negative case for each diagnostic. No implicit
+text-to-number conversion exists, and a test proves it. The decisions Q-01 and Q-03
+are closed and recorded.
+
+**Depends on.** Phase 1.
 
 ---
 
-## Phase 3: Modules and the package manager
+## Phase 3 — Data types and pattern matching
+
+**Goal.** Programs have data.
+
+**Specification implemented.** Part [07](docs/spec/07-types-and-values.md) §7.2 and
+§7.5; part [09](docs/spec/09-object-model.md) §9.1 for `struct`, `record` and `enum`;
+part [10](docs/spec/10-control-flow-and-patterns.md) §10.2 and §10.3.
+
+**Work.** Tuples, fixed arrays, lists, maps, sets, slices and ranges; `struct`,
+`record` and `enum` with data-carrying cases; `match` and `when` with exhaustiveness
+checking, guards and destructuring; `for`, `break`, `continue` and `loop`; the
+`Iterable` and `Iterator` protocols.
+
+**Acceptance.** A program that matches an `enum` without covering every case is
+rejected, with the missing cases named. Unreachable branches are rejected and
+duplicate patterns warn. Iteration over a list, a map and a range works, with lazy
+sequences proven not to build intermediate collections (a counting test on a
+transformation chain).
+
+**Depends on.** Phase 2.
+
+---
+
+## Phase 4 — Functions in full: generics, traits and closures
+
+**Goal.** The function surface the specification defines.
+
+**Specification implemented.** Part [08](docs/spec/08-functions-and-expressions.md) in
+full; part [09](docs/spec/09-object-model.md) §9.2 and §9.3; part [07](docs/spec/07-types-and-values.md)
+§7.4.
+
+**Work.** Function values, closures and lambdas; named, default and variadic
+parameters; overloading with ambiguity rejection; generic functions and types with
+`where` constraints; `interface` and `trait` with default implementations; extension
+functions; operator overloading under YEV-FN-04; generator functions with `yield`;
+`guard` and `defer`; the purity marker and the optimisation hints with their
+meaning-preserving tests.
+
+**Acceptance.** A generic function with a constraint compiles and rejects a type that
+does not satisfy it, with the constraint named. An overload set that is ambiguous is
+rejected. A program with `inline` and the same program without it produce identical
+output. A closure captures a value under the ownership rule and the test proves the
+rule is enforced.
+
+**Depends on.** Phase 3.
+
+---
+
+## Phase 5 — Memory and ownership
+
+**Goal.** The ownership model is enforced by the compiler.
+
+**Specification implemented.** Part [11](docs/spec/11-memory-and-ownership.md) in
+full.
+
+**Work.** Move and copy semantics with `Copyable`; shared and exclusive borrows; the
+borrow checker; lifetime inference with annotations only where inference fails;
+RAII for files and handles; the `unsafe` block with its mandatory written
+justification (YEV-MEM-09); the leak, use-after-release and uninitialised-access
+analysis.
+
+**Acceptance.** A program that uses a value after moving it is rejected, and the
+diagnostic names the move. A program with two simultaneous exclusive borrows is
+rejected. Every `unsafe` block in the repository's own sources has a justification
+that a test checks exists. A resource released by RAII is proven released by a test
+that counts open handles.
+
+**Depends on.** Phase 4.
+
+---
+
+## Phase 6 — Errors and contracts
+
+**Goal.** Failure is part of the type system, and contracts are checked.
+
+**Specification implemented.** Part [12](docs/spec/12-errors-and-contracts.md) in
+full, after Q-02 is closed.
+
+**Work.** `Result` and `Option` ergonomics (the operators that propagate and unwrap
+safely); `throws` with declared effects and `try`/`catch`; preconditions,
+postconditions and invariants; `assert` and `check` with their restriction on
+untrusted input; `panic` with a diagnostic report; the limited verification engine
+with its honest report of what it could not prove (YEV-ERR-06).
+
+**Acceptance.** A function that throws without declaring it is rejected. A `?T` used
+as a `T` without a check is rejected. An `assert` on a value that came from a file or
+a network read is rejected by the linter rule that implements YEV-ERR-05. A contract
+that a test violates fails at the documented point, with the documented message.
+
+**Depends on.** Phase 5.
+
+---
+
+## Phase 7 — Modules, packages and the build system
 
 **Goal.** Programs made of more than one file, and a way to share them.
 
-**Work.** Modules and visibility, the build description of a project, the package
-manager (`yev new`, `yev add`, `yev build`, `yev publish`), lockfiles, a registry
-and the rules for reproducible builds.
+**Specification implemented.** Part [05](docs/spec/05-projects-modules-and-imports.md)
+in full; part [15](docs/spec/15-packages-and-supply-chain.md) §15.1 to §15.4; part
+[22](docs/spec/22-tooling.md) §22.1.
 
-**Done when.** A project can depend on a published package, build offline from a
-lockfile, and be published with one command.
+**Work.** Modules with `pub`, `internal`, `protected` and `private`; the import forms
+of §5.4 including aliases, re-export and platform-conditional imports; `yev.toml` and
+`yev.lock`; the dependency resolver with cycle rejection (YEV-FILE-07); the commands
+`yev new`, `yev init`, `yev build`, `yev add`, `yev remove`, `yev update`, `yev lock`,
+`yev check`, `yev clean`; offline builds from a local package store; signing and SBOM
+generation for a published package.
 
----
+**Acceptance.** A project of three modules in two packages builds, and a cycle between
+the packages is rejected with both packages named. A build with no network connection
+succeeds from the lock file, and the produced artefact is byte-identical to the
+networked build where the specification allows it. `yev add` followed by `yev build`
+works on a clean machine. A name conflict on import is reported, and the alias fixes
+it.
 
-## Phase 4: The standard library
-
-**Goal.** The libraries every program needs, written in YEV.
-
-**Work.** Text, numbers, collections, files, time, processes, and the interfaces
-to the application engines. Everything that can be written in YEV is written in
-YEV; the host is reached only through the engines defined in Phase 7.
-
-**Done when.** The examples and the compiler's own tools use the standard library
-rather than builtins, and the library is documented.
-
----
-
-## Phase 5: Self-hosting
-
-**Goal.** The compiler is a YEV program.
-
-**Work.** Port the compiler to YEV, stage by stage: lexer, parser, checker,
-interpreter, then the command line. Keep the Rust compiler until the YEV compiler
-passes the whole suite, then make the YEV compiler build itself.
-
-**Done when.** The YEV compiler compiles itself, produces an identical compiler
-from its own source (a fixed point), and passes the full test suite when built by
-itself.
+**Depends on.** Phase 6.
 
 ---
 
-## Phase 6: Native backend
+## Phase 8 — The standard library core
 
-**Goal.** Machine code instead of interpretation.
+**Goal.** The libraries every program needs, written in YEV wherever YEV can express
+them.
 
-**Work.** An intermediate representation, optimisation passes, a code generator
-for the target list the specification chooses, the ABI, and linking. Decide
-whether the backend emits machine code directly or goes through an existing
-code-generation library, and record why.
+**Specification implemented.** Part [20](docs/spec/20-standard-library.md) §20.1 to
+§20.11, with Q-04 closed for text.
 
-**Done when.** Every example compiles to a native executable, the compiler's own
-test suite passes when the compiler itself is compiled natively, and benchmarks
-are published.
+**Work.** `yev.core`, `yev.text`, `yev.collections`, `yev.math`, `yev.time`, `yev.io`,
+`yev.net`, `yev.json` and `yev.data`, `yev.crypto` and `yev.security`,
+`yev.concurrent` primitives, `yev.storage` and `yev.db` interfaces. Each function
+documents its effect, its errors, its cost and its permissions (YEV-STD-01).
 
----
+**Acceptance.** Every function in those packages exists, is documented, and has tests
+including its error paths. The compiler's own front end uses the library rather than
+private helpers for text and collections, and a test asserts the dependency. TLS is on
+by default and a test proves certificate verification cannot be disabled in a
+production profile.
 
-## Phase 7: Application engines
-
-**Goal.** Everything an application needs beyond the language: windows, web
-pages, mobile targets, data stores, graphics, sound, and the interfaces between
-them and YEV code.
-
-**Work.** Define what an engine is, which engines ship with YEV, and the stable
-interface a YEV program uses. Engines are reached from YEV, and written against
-the YEV ABI.
-
-**Done when.** A real application, built only from YEV and the shipped engines,
-runs on the targets the specification names.
+**Depends on.** Phase 7.
 
 ---
 
-## Phase 8: Developer tools
+## Phase 9 — Concurrency
+
+**Goal.** Structured concurrency in the language.
+
+**Specification implemented.** Part [13](docs/spec/13-concurrency.md) in full, and
+part [20](docs/spec/20-standard-library.md) §20.10.
+
+**Work.** `async` and `await` with declared suspension points; `Task`, `TaskGroup`,
+`Actor`, `Channel` and `Stream`; `Sendable` checking; cooperative cancellation with
+checkpoints; the task-tree diagnostics.
+
+**Acceptance.** A task created outside a parent scope is rejected. A type that is not
+`Sendable` crossing a task boundary is rejected. A cancelled task group leaves no
+running child, proven by a test that counts live tasks. A race-detection run over the
+concurrency suite reports nothing.
+
+**Depends on.** Phase 8.
+
+---
+
+## Phase 10 — Metaprogramming and reflection
+
+**Goal.** Attributes, macros, reflection and generation.
+
+**Specification implemented.** Part [14](docs/spec/14-metaprogramming-and-reflection.md)
+in full, with Q-13 deciding the macro scope.
+
+**Work.** Annotations with compile-time verification; hygienic macros with time and
+memory limits and no network or file access without a declared permission; `derive`
+for comparison, serialisation and documentation; reflection that can be reduced or
+disabled in a release build.
+
+**Acceptance.** A macro cannot read a file or open a socket during compilation, proven
+by a test that tries. A generated `derive` output is reproducible: two builds produce
+identical generated source. Reflection disabled in a release build produces a smaller
+artefact, and a test measures it.
+
+**Depends on.** Phase 9.
+
+---
+
+## Phase 11 — YIR and the first native back end
+
+**Goal.** A real intermediate representation and machine code, instead of walking the
+tree.
+
+**Specification implemented.** Part [16](docs/spec/16-compiler-and-ir.md) in full, and
+part [31](docs/spec/31-independence-and-native-toolchain.md) §31.2.
+
+**Work.** The YIR definition and its validator; lowering from the typed and verified
+HIR; the optimisation passes of §16.3 with their correctness tests; a native back end
+for one architecture (x86-64 as the development host, ARM64 where a device is
+available), with target description, instruction selection, legalisation, register
+allocation, frame construction, scheduling, encoding, relocations, unwind tables and
+debug information; the build profiles of §16.4.
+
+**Acceptance.** Every example and every conformance case produces the same output when
+compiled natively as when interpreted, for both profiles. The YIR validator rejects a
+hand-built invalid module with a diagnostic naming the violated rule. An optimised and
+an unoptimised build of the same program produce identical output across the whole
+suite, which is the test that YEV-CMP-05 demands. The compiler produces object files,
+and a test links and runs them.
+
+**Depends on.** Phase 10.
+
+---
+
+## Phase 12 — Assembler, linker, ABI and object formats
+
+**Goal.** YEV owns its own binary toolchain for one target.
+
+**Specification implemented.** Part [31](docs/spec/31-independence-and-native-toolchain.md)
+§31.3 to §31.6.
+
+**Work.** The YEV Assembler and YMA with architecture verification and a disassembler;
+the YEV Linker with symbol resolution, relocation, link maps, strict verification and
+incremental linking; the YEV ABI for the first target with its documented calling
+convention, data layout, ownership boundary, symbol mangling and versioning; the
+object format for that target.
+
+**Acceptance.** The assembler rejects an instruction that is invalid for the target
+and accepts the ones the back end emits, with a round-trip test: back end to assembly
+to object file to executable, byte-comparable where the toolchain is deterministic.
+The linker detects an ABI version mismatch between two object files and refuses to
+produce the final file, naming both versions. A binary built with YEV's own linker
+runs the full conformance suite. No external assembler or linker is required for the
+supported target.
+
+**Depends on.** Phase 11.
+
+---
+
+## Phase 13 — Self-hosting and the reproducible bootstrap
+
+**Goal.** The compiler is a YEV program that builds itself.
+
+**Specification implemented.** Part [31](docs/spec/31-independence-and-native-toolchain.md)
+§31.8, Stage 1 to Stage 3.
+
+**Work.** Port the compiler in the pipeline order: lexer, parser, resolver, type
+checker, interpreter, then the command line, then the back end. Run both compilers
+against the whole suite at every step. Then the self build, then the reproducible
+bootstrap with the recorded Stage 0 identity.
+
+**Acceptance.** Stage 1: the Rust compiler compiles the YEV compiler source. Stage 2:
+the YEV compiler compiles itself, and the resulting compiler passes the full suite,
+including identical diagnostics and exit codes. Stage 3: a rebuild in a clean
+environment produces a fixed point — the compiler built by itself builds itself to an
+identical result — and that check runs in continuous integration. The Stage 0 identity
+is recorded in the build record.
+
+**Depends on.** Phase 12.
+
+---
+
+## Phase 14 — Debugger, YDI and the developer tools
 
 **Goal.** The tools a language is judged by.
 
-**Work.** The formatter, the language server (completion, diagnostics, rename,
-go to definition), the debugger, the documentation generator, the test runner,
-and editor integration.
+**Specification implemented.** Part [22](docs/spec/22-tooling.md) §22.2 to §22.4, part
+[23](docs/spec/23-testing-debugging-and-performance.md) §23.2 to §23.5, part
+[31](docs/spec/31-independence-and-native-toolchain.md) §31.7.
 
-**Done when.** A new user can install YEV, create a project, get editor support,
-format, test, debug and publish without leaving YEV.
+**Work.** The YDI format and its emission; the YEV Debugger with breakpoints,
+watchpoints, stepping, stack and variable inspection, ownership and resource display,
+and task tracing; the formatter; the linter with severities; the language server with
+completion, definition, references, rename and diagnostics; the documentation
+generator; the test runner; the profiler.
+
+**Acceptance.** A program is debugged end to end: a breakpoint stops it, a variable is
+read, a task tree is displayed, and the run continues to completion. The formatter is
+idempotent, and a test formats the whole repository and finds no change on the second
+pass. The language server answers completion and definition for a multi-module
+project. Every diagnostic has a stable code and a link target.
+
+**Depends on.** Phase 13.
+
+---
+
+## Phase 15 — Core, runtime and the target matrix
+
+**Goal.** The runtime is a defined component, and more than one target is real.
+
+**Specification implemented.** Part [17](docs/spec/17-core-and-runtime.md) in full;
+part [25](docs/spec/25-platform-targets-and-packaging.md) for the non-mobile targets.
+
+**Work.** The core with its ABI, allocation, panic and diagnostic interfaces; the
+runtime with scheduling, heap management and cleanup; the environments of §17.3 (native
+application, server, freestanding, WebAssembly, plugin); additional architectures
+through the Target RFC process of §31.2; the Linux, Windows, macOS, server and web
+targets as far as their toolchains allow.
+
+**Acceptance.** A freestanding program builds with the reduced core and runs without
+the runtime's scheduler. A server program builds and serves a request under the server
+runtime. Every declared target has a build in continuous integration and a
+reproducible artefact, and no target is declared supported before its tests and
+documentation exist (YEV-IND-06, §31.2).
+
+**Depends on.** Phase 13.
+
+---
+
+## Phase 16 — The interface framework and the UI engines
+
+**Goal.** Applications with interfaces, in YEV.
+
+**Specification implemented.** Part [19](docs/spec/19-user-interface.md) in full, and
+the P0 and P1 interface engines of part [18](docs/spec/18-engines.md).
+
+**Work.** The application model, the component tree, `state`, `computed` and
+`binding`; the layout engine with measurement and responsive rules; the rendering
+engine with two-dimensional drawing; the state engine with selective updates; the
+navigation engine with routes, deep links and state restoration; the animation engine;
+the resource engine; the input engine; the accessibility engine with its semantics
+tree; the localisation engine with RTL; the theme system; the preview in Studio.
+
+**Acceptance.** A multi-screen application with state, navigation, a list with
+virtualisation and an accessible form runs on the desktop target. Only the affected
+part of the tree updates on a state change, proven by a render-count test. Every
+visible element exposes a name, a role, a value and a state in the semantics tree, and
+an accessibility test walks the tree rather than the pixels (YEV-UI-11). The
+Arabic right-to-left layout is tested, not assumed.
+
+**Depends on.** Phase 14.
+
+---
+
+## Phase 17 — Mobile platform and the platform bridges
+
+**Goal.** A YEV application on Android and iOS, written only in YEV.
+
+**Specification implemented.** Part [32](docs/spec/32-mobile-platform.md), part
+[21](docs/spec/21-interop-and-platform-boundaries.md), part
+[24](docs/spec/24-security-privacy-and-accessibility.md) §24.5 to §24.8, part
+[25](docs/spec/25-platform-targets-and-packaging.md) §25.2 to §25.7.
+
+**Work.** The mobile application model and its pipeline (with Q-07 closed); the
+platform adapters for Android and then iOS; the capability layer and the permission
+broker with its seven states; the lifecycle engine and the background scheduler with
+the platform's real constraints; local database, secure storage, network and
+offline sync; notifications and deep links; the privacy manifest and the SBOM; the
+release manager and the signing flow through each platform's official tools.
+
+**Acceptance.** The reference application of YEV-ACC-20 — sign-in, navigation, a data
+model, a local database, a network call, a camera or image use, a notification, secure
+storage, synchronisation and accessibility — is built from one YEV source for both
+platforms, and its declared behaviour is compared across them. Permission refusal,
+permission revocation while running, loss of connection and process restart are all
+tested (YEV-ACC-10 to YEV-ACC-19). The package is signed with the platform's official
+tools and installs on a real device. No application logic is written in Kotlin, Java,
+Swift or Objective-C: a repository test fails if a platform-language file appears in
+the application source tree.
+
+**Depends on.** Phase 16.
+
+---
+
+## Phase 18 — Engines beyond the core
+
+**Goal.** The rest of the engine catalogue, in priority order.
+
+**Specification implemented.** Part [18](docs/spec/18-engines.md) for the P2 and P3
+engines; part [20](docs/spec/20-standard-library.md) §20.13 to §20.17.
+
+**Work.** Media and the media session; the 3D graphics engine; device engines beyond
+the mobile set; the plugin engine with capability isolation; the ML engine through
+trusted back ends; the cloud engine with distributed builds and CI integration.
+
+**Acceptance.** Each engine lands with a behavioural description, tests, documented
+constraints and a compatibility report, which is what YEV-ENG-01 and YEV-TOOL-04
+require. An engine whose name appears in this repository without those is a defect,
+and a documentation test checks that every named engine has a status.
+
+**Depends on.** Phase 17.
+
+---
+
+## How a phase is finished
+
+A phase is finished when all of the following hold on the pushed commit:
+
+1. `cargo fmt --check` reports no change.
+2. `cargo clippy --all-targets -- -D warnings` is clean.
+3. `cargo test` passes, including the conformance suite.
+4. Every example runs and produces its expected output.
+5. The phase's own acceptance tests, written in the phase, pass.
+6. The continuous integration run on GitHub is green, checked on GitHub rather than
+   assumed.
+7. The specification parts the phase implements are updated where the implementation
+   revealed that the part was wrong, and the change is recorded in the commit message.
+
+If a phase cannot be finished honestly, it stops at the true boundary: the unfinished
+part is named in the commit message and in this file, and nothing is described as
+working that does not work. A stub is never presented as an implementation, and a test
+is never weakened to make a phase look finished.
+
+## What this plan does not promise
+
+It does not promise a date for any phase. The size of the later phases — ownership
+analysis, a native back end, a self-hosted compiler, an interface framework, two
+mobile platforms — is measured in years of engineering, not in weeks, and a schedule
+invented here would be a claim this repository cannot keep. What the plan promises is
+order: each phase is buildable, testable and honest at its own boundary, and no phase
+depends on a promise from a later one.
