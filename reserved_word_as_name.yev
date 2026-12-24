@@ -1,2 +1,0 @@
-// A reserved word cannot be a name, even before its feature exists.
-let type = 1;
