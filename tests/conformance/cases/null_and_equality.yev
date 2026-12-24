@@ -1,0 +1,7 @@
+// A function that returns nothing produces null.
+fn nothing() {
+    return;
+}
+print(nothing());
+print(1 == 1.0);
+print("a" + "b");

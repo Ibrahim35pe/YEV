@@ -1,0 +1,6 @@
+// A line comment, a block comment, and a comment inside an expression.
+let a = 1; // trailing comment
+/* a block
+   comment over lines */
+let b = 2 /* inline */ + 3;
+print(a + b);

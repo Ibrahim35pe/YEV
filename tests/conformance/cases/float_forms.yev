@@ -1,0 +1,4 @@
+// Floats: a fraction, and an integer operand mixed with a float.
+print(1.5);
+print(0.75 * 2);
+print(1.0 / 4.0);

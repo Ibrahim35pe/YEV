@@ -1,0 +1,4 @@
+code: YEV1006
+line: 2
+column: 7
+message: unterminated string literal: this `"` is never closed

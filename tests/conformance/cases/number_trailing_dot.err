@@ -1,0 +1,4 @@
+code: YEV1002
+line: 2
+column: 10
+message: a number may not end with `.`: write `1.0` instead of `1.`

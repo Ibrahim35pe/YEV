@@ -1,0 +1,3 @@
+// Dividing an integer by zero is a runtime error, not a silent infinity.
+print(1);
+print(1 / 0);

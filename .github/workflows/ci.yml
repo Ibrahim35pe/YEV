@@ -35,5 +35,8 @@ jobs:
       - name: Test
         run: cargo test
 
+      - name: Run the conformance suite
+        run: cargo test --test conformance
+
       - name: Run the examples against their expected output
         run: bash tools/run-examples.sh

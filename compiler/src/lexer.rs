@@ -187,7 +187,7 @@ impl<'a> Lexer<'a> {
                 None => {
                     return Err(Diagnostic::new(
                         Phase::Lex,
-                        "YEV1007",
+                        "YEV1006",
                         "unterminated string literal: this `\"` is never closed",
                         Span::new(start, self.pos),
                     ));

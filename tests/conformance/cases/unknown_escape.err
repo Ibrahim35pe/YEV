@@ -1,0 +1,4 @@
+code: YEV1005
+line: 2
+column: 12
+message: unknown escape `\q` in a string; use \n, \t, \r, \0, \\ or \"

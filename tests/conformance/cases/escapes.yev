@@ -1,0 +1,6 @@
+// Every escape the language defines, except the NUL, which is not text.
+print("a\tb");
+print("c\\d");
+print("e\"f");
+print("line\nbreak");
+print("carriage\rreturn");

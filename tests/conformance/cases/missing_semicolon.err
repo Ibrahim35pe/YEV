@@ -1,0 +1,4 @@
+code: YEV2005
+line: 3
+column: 1
+message: expected `;` at the end of the `let` statement, found identifier `print`

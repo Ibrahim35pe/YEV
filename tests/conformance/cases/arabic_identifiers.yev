@@ -1,0 +1,5 @@
+// Identifiers may be written in any language, including Arabic.
+let اسم = "يوسف";
+let عدد = 3;
+print(اسم);
+print(عدد);

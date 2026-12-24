@@ -1,0 +1,3 @@
+// The largest and smallest signed 64-bit integers are exact.
+print(9223372036854775807);
+print(-9223372036854775807 - 1);

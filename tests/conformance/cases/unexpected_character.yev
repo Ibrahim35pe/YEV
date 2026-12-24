@@ -1,0 +1,3 @@
+// A single `&` is not an operator.
+let a = 1 & 2;
+print(a);

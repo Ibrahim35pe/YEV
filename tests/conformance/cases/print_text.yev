@@ -1,0 +1,2 @@
+// The smallest program that does something: one call, one line of output.
+print("Hello, YEV!");

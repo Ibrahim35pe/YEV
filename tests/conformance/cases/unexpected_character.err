@@ -1,0 +1,4 @@
+code: YEV1008
+line: 2
+column: 11
+message: unexpected character `&`; write `&&` for logical and
