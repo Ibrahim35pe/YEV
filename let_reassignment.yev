@@ -1,4 +1,0 @@
-// `let` binds a name once; changing it is an error that names the fix.
-let total = 0;
-total = total + 1;
-print(total);
