@@ -1,7 +1,0 @@
-// Binary, octal and hexadecimal literals, with digit separators.
-print(0b1010);
-print(0o17);
-print(0xFF);
-print(0xFFFF_FFFF);
-print(1_000_000);
-print(0b1111_0000);
