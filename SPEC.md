@@ -84,13 +84,16 @@ any global variable declared anywhere at the top level.
 
 - **Whitespace** separates tokens and is otherwise ignored.
 - **Comments** are `// to the end of the line` and `/* block comments */`.
+  `///` and `/** ... */` are documentation comments: still comments, so they
+  change no meaning.
 - **Identifiers** start with a letter or `_` and continue with letters, digits
   or `_`. Letters are Unicode letters, so identifiers may be written in any
   language, including Arabic.
-- **Keywords** are reserved: `let`, `fn`, `return`, `if`, `else`, `while`,
-  `true`, `false`.
-- **Integer literals** are decimal digits and must fit in a signed 64-bit
-  integer.
+- **Keywords** are reserved: `let`, `var`, `fn`, `return`, `if`, `else`,
+  `while`, `true`, `false`. The rest of the reserved list in part 06 §6.2 is
+  reserved too and is rejected as a name with `YEV1010`.
+- **Integer literals** are decimal, `0b` binary, `0o` octal or `0x` hexadecimal,
+  with `_` allowed between two digits, and must fit in a signed 64-bit integer.
 - **Float literals** are digits, a `.`, and more digits. `1.` is an error;
   write `1.0`.
 - **String literals** are double-quoted UTF-8 text with the escapes `\n`, `\t`,
@@ -134,7 +137,8 @@ Integer arithmetic is **checked**: overflow is an error, never a silent wrap.
 
 | Form | Meaning |
 | --- | --- |
-| `let name = expr;` | declare a variable in the current scope |
+| `let name = expr;` | declare a name in the current scope; it cannot be assigned to afterwards |
+| `var name = expr;` | declare a variable in the current scope; it can be assigned to afterwards |
 | `name = expr;` | assign to an existing variable in the nearest scope that has it |
 | `if (cond) { .. } else if (cond) { .. } else { .. }` | conditional execution; `cond` must be a `bool` |
 | `while (cond) { .. }` | repetition; `cond` must be a `bool` |

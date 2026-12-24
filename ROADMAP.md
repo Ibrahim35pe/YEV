@@ -111,6 +111,14 @@ reporting requirements of part [23](docs/spec/23-testing-debugging-and-performan
 - Continuous integration runs the conformance suite as its own step, so a red suite
   is visible as a red suite and not as a generic test failure.
 
+**State.** In progress. Done so far: the conformance harness and its cases, stable
+diagnostic codes with a document that a test keeps in step, the three-part version
+report, `let` immutable and `var` mutable with `YEV3010` and `YEV3011`, the reserved
+word list of part 06 §6.2 enforced with `YEV1010`, and binary, octal and hexadecimal
+literals with digit separators. Still open in this phase: type suffixes, multi-line
+text and interpolation, and the requirement-to-case table in
+`docs/spec/conformance/README.md`.
+
 **Why this phase is next.** Three reasons, in order of weight. The specification now
 exists and nothing in the repository tests it: until a rule has a test, the rule is a
 document, and a document cannot fail. The bootstrap compiler contradicts the

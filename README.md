@@ -68,7 +68,7 @@ fn fib(n) {
     return fib(n - 1) + fib(n - 2);
 }
 
-let i = 0;
+var i = 0;
 while (i < 10) {
     print(fib(i));      // the one builtin in Phase 0
     i = i + 1;
@@ -80,15 +80,16 @@ while (i < 10) {
 | Area | Phase 0 |
 | --- | --- |
 | Values | `int` (64-bit), `float` (64-bit), `string`, `bool`, `null` |
-| Variables | `let`, assignment, block scoping, shadowing |
+| Variables | `let` (bound once), `var` (assignable), block scoping, shadowing |
 | Operators | `+ - * / %`, `== != < <= > >=`, `&& || !`, with the usual precedence |
 | Control flow | `if` / `else if` / `else`, `while`, blocks |
 | Functions | declarations, parameters, `return`, recursion, calls before declaration |
 | Builtins | `print` (any number of arguments, space-separated, newline at the end) |
-| Comments | `// line` and `/* block */` |
+| Comments | `// line`, `/* block */`, `///` and `/** */` documentation comments |
 | Strings | UTF-8, with `\n \t \r \0 \\ \"` escapes |
+| Numbers | decimal, `0b`, `0o` and `0x` integers, `_` between digits, floats |
 | Identifiers | any Unicode letter, so YEV programs may name things in any language |
-| Checks before running | undefined variables, unknown functions, wrong argument counts, duplicate declarations, `return` outside a function |
+| Checks before running | undefined variables, unknown functions, wrong argument counts, duplicate declarations, `return` outside a function, assignment to a `let` |
 | Errors | one diagnostic per run, with the file, line, column, source line and a caret |
 | CLI | `yev run`, `yev check`, `--version`, `--help` |
 

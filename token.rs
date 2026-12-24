@@ -1,0 +1,199 @@
+//! Tokens: the vocabulary the parser reads.
+
+use crate::span::Span;
+
+/// The kind of a token, including its literal payload where it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TokenKind {
+    /// An integer literal such as `42`.
+    Int(i64),
+    /// A floating point literal such as `3.5`.
+    Float(f64),
+    /// A string literal, with escapes already resolved.
+    Str(String),
+    /// A name: a variable, function or parameter.
+    Ident(String),
+
+    // Keywords.
+    /// `let`
+    Let,
+    /// `var`
+    Var,
+    /// `fn`
+    Fn,
+    /// `return`
+    Return,
+    /// `if`
+    If,
+    /// `else`
+    Else,
+    /// `while`
+    While,
+    /// `true`
+    True,
+    /// `false`
+    False,
+
+    // Punctuation.
+    /// `(`
+    LParen,
+    /// `)`
+    RParen,
+    /// `{`
+    LBrace,
+    /// `}`
+    RBrace,
+    /// `,`
+    Comma,
+    /// `;`
+    Semi,
+
+    // Operators.
+    /// `=`
+    Assign,
+    /// `+`
+    Plus,
+    /// `-`
+    Minus,
+    /// `*`
+    Star,
+    /// `/`
+    Slash,
+    /// `%`
+    Percent,
+    /// `==`
+    EqEq,
+    /// `!=`
+    BangEq,
+    /// `<`
+    Lt,
+    /// `<=`
+    LtEq,
+    /// `>`
+    Gt,
+    /// `>=`
+    GtEq,
+    /// `&&`
+    AndAnd,
+    /// `||`
+    OrOr,
+    /// `!`
+    Bang,
+
+    /// The end of the file.
+    Eof,
+}
+
+impl TokenKind {
+    /// The keyword for an identifier, if it is a reserved word.
+    pub fn keyword(word: &str) -> Option<TokenKind> {
+        Some(match word {
+            "let" => TokenKind::Let,
+            "var" => TokenKind::Var,
+            "fn" => TokenKind::Fn,
+            "return" => TokenKind::Return,
+            "if" => TokenKind::If,
+            "else" => TokenKind::Else,
+            "while" => TokenKind::While,
+            "true" => TokenKind::True,
+            "false" => TokenKind::False,
+            _ => return None,
+        })
+    }
+
+    /// How the token is named inside an error message, for example
+    /// `` `;` `` or `` identifier `total` ``.
+    pub fn describe(&self) -> String {
+        match self {
+            TokenKind::Int(value) => format!("integer `{value}`"),
+            TokenKind::Float(value) => format!("number `{value}`"),
+            TokenKind::Str(_) => "string literal".to_string(),
+            TokenKind::Ident(name) => format!("identifier `{name}`"),
+            TokenKind::Eof => "end of file".to_string(),
+            other => format!("`{}`", other.symbol()),
+        }
+    }
+
+    /// The source text of a fixed token. Panics for tokens that carry a value.
+    fn symbol(&self) -> &'static str {
+        match self {
+            TokenKind::Let => "let",
+            TokenKind::Var => "var",
+            TokenKind::Fn => "fn",
+            TokenKind::Return => "return",
+            TokenKind::If => "if",
+            TokenKind::Else => "else",
+            TokenKind::While => "while",
+            TokenKind::True => "true",
+            TokenKind::False => "false",
+            TokenKind::LParen => "(",
+            TokenKind::RParen => ")",
+            TokenKind::LBrace => "{",
+            TokenKind::RBrace => "}",
+            TokenKind::Comma => ",",
+            TokenKind::Semi => ";",
+            TokenKind::Assign => "=",
+            TokenKind::Plus => "+",
+            TokenKind::Minus => "-",
+            TokenKind::Star => "*",
+            TokenKind::Slash => "/",
+            TokenKind::Percent => "%",
+            TokenKind::EqEq => "==",
+            TokenKind::BangEq => "!=",
+            TokenKind::Lt => "<",
+            TokenKind::LtEq => "<=",
+            TokenKind::Gt => ">",
+            TokenKind::GtEq => ">=",
+            TokenKind::AndAnd => "&&",
+            TokenKind::OrOr => "||",
+            TokenKind::Bang => "!",
+            TokenKind::Int(_) | TokenKind::Float(_) | TokenKind::Str(_) | TokenKind::Ident(_) => {
+                "literal"
+            }
+            TokenKind::Eof => "end of file",
+        }
+    }
+}
+
+/// One token: what it is, and where it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    /// The token's kind and payload.
+    pub kind: TokenKind,
+    /// Where the token appears in the source.
+    pub span: Span,
+}
+
+impl Token {
+    /// Build a token.
+    pub fn new(kind: TokenKind, span: Span) -> Self {
+        Self { kind, span }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keywords_are_recognised() {
+        assert_eq!(TokenKind::keyword("let"), Some(TokenKind::Let));
+        assert_eq!(TokenKind::keyword("while"), Some(TokenKind::While));
+        assert_eq!(TokenKind::keyword("print"), None);
+    }
+
+    #[test]
+    fn describe_names_literals_and_identifiers() {
+        assert_eq!(TokenKind::Int(7).describe(), "integer `7`");
+        assert_eq!(
+            TokenKind::Ident("total".to_string()).describe(),
+            "identifier `total`"
+        );
+        assert_eq!(
+            TokenKind::Str("hi".to_string()).describe(),
+            "string literal"
+        );
+        assert_eq!(TokenKind::Semi.describe(), "`;`");
+        assert_eq!(TokenKind::Eof.describe(), "end of file");
+    }
+}

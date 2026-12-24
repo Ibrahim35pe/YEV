@@ -1,0 +1,4 @@
+code: YEV1012
+line: 1
+column: 11
+message: `2` is not a valid digit in a binary literal
