@@ -125,7 +125,7 @@ Three layers, all run by `cargo test`:
 5. Implement its meaning in `interp.rs`.
 6. Add unit tests in each module you touched, an example in `examples/` with its
    expected output, and, when the CLI changes, a test in `compiler/tests/cli.rs`.
-7. Run `./tools/check.sh`, which is what CI runs.
+7. Run `bash tools/check.sh`, which is what CI runs.
 
 ## How to add an example
 

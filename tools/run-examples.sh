@@ -3,7 +3,7 @@
 # Run every program in examples/ with the freshly built compiler and compare its
 # output with examples/expected/<name>.out.
 #
-# Usage: ./tools/run-examples.sh
+# Usage: bash tools/run-examples.sh
 
 set -euo pipefail
 

@@ -36,4 +36,4 @@ jobs:
         run: cargo test
 
       - name: Run the examples against their expected output
-        run: ./tools/run-examples.sh
+        run: bash tools/run-examples.sh

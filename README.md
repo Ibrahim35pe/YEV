@@ -120,8 +120,8 @@ not made yet:
 ```bash
 cargo build            # build the compiler
 cargo test             # run the test suite
-./tools/check.sh       # everything CI runs: format, lint, build, test
-./tools/run-examples.sh  # run every example and compare it with its expected output
+bash tools/check.sh     # everything CI runs: format, lint, build, test
+bash tools/run-examples.sh  # run every example and compare it with its expected output
 ```
 
 The test suite covers the lexer, the parser, the resolver, the interpreter and

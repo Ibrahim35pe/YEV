@@ -3,7 +3,7 @@
 # The checks continuous integration runs, in the same order, so a contributor can
 # reproduce a red build locally.
 #
-# Usage: ./tools/check.sh
+# Usage: bash tools/check.sh
 
 set -euo pipefail
 
