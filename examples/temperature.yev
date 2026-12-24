@@ -1,0 +1,23 @@
+// Floats, unary minus, logical operators, and how the two numeric types meet.
+// Integer division truncates; mixing a float into the expression keeps the
+// fraction.
+
+fn describe(celsius) {
+    if (celsius <= 0.0 && celsius > -10.0) {
+        return "cold";
+    } else if (celsius >= 30.0 || celsius < -10.0) {
+        return "extreme";
+    } else {
+        return "mild";
+    }
+}
+
+print(describe(-40.0));
+print(describe(-4.5));
+print(describe(21.5));
+print(describe(35.0));
+
+print(7 / 2);
+print(7.0 / 2.0);
+print(-7 / 2);
+print(1.5 * 2.0);

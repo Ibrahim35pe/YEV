@@ -1,0 +1,4 @@
+// A fixture with a syntax error, used by the CLI tests.
+// The error is on line 4.
+
+1 + = 2;

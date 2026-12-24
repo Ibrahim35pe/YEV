@@ -1,0 +1,5 @@
+// A fixture that fails while running, after it has already printed a line.
+
+print("before");
+let zero = 0;
+print(1 / zero);

@@ -1,0 +1,166 @@
+//! Compiler diagnostics: one error, with a phase, a message and a span.
+
+use std::fmt::Write as _;
+
+use crate::source::Source;
+use crate::span::Span;
+
+/// Which part of the compiler produced a diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Turning characters into tokens.
+    Lex,
+    /// Turning tokens into a syntax tree.
+    Parse,
+    /// Checking names and arities before anything runs.
+    Resolve,
+    /// A program that was accepted but failed while running.
+    Runtime,
+}
+
+impl Phase {
+    /// The short label used in a rendered diagnostic.
+    pub fn label(self) -> &'static str {
+        match self {
+            Phase::Lex => "lex",
+            Phase::Parse => "parse",
+            Phase::Resolve => "check",
+            Phase::Runtime => "runtime",
+        }
+    }
+}
+
+/// A single error, from any phase of the compiler.
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    /// The phase that raised the error.
+    pub phase: Phase,
+    /// A one-line, lowercase explanation of what went wrong.
+    pub message: String,
+    /// The source range to underline.
+    pub span: Span,
+}
+
+impl Diagnostic {
+    /// Build a diagnostic.
+    pub fn new(phase: Phase, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            phase,
+            message: message.into(),
+            span,
+        }
+    }
+
+    /// Render the error for a terminal, with the offending source line and a
+    /// caret under the offending span.
+    ///
+    /// An error at the very end of a file points at the end of the last line
+    /// that has text, so `expected \`;\`, found end of file` underlines
+    /// something the reader can see.
+    pub fn render(&self, source: &Source) -> String {
+        let (mut line, mut column) = source.line_col(self.span.start);
+        let (end_line, end_column) = source.line_col(self.span.end);
+        let mut line_text = source.line_text(line);
+        if line_text.is_empty() && line > 1 {
+            while line > 1 && source.line_text(line).is_empty() {
+                line -= 1;
+            }
+            line_text = source.line_text(line);
+            column = line_text.chars().count() + 1;
+        }
+        let gutter_width = line.to_string().len();
+
+        let mut out = String::new();
+        let _ = writeln!(out, "error[{}]: {}", self.phase.label(), self.message);
+        let _ = writeln!(
+            out,
+            "{:width$}--> {}:{}:{}",
+            "",
+            source.name,
+            line,
+            column,
+            width = gutter_width + 1
+        );
+        let _ = writeln!(out, "{:width$} |", "", width = gutter_width);
+        let _ = writeln!(out, "{line} | {line_text}");
+        let caret_count = if end_line == line && end_column > column {
+            end_column - column
+        } else {
+            // The span runs past this line: underline the rest of it, or a
+            // single character for an empty span.
+            line_text.chars().count().saturating_sub(column - 1).max(1)
+        };
+        let _ = writeln!(
+            out,
+            "{:width$} | {}{}",
+            "",
+            " ".repeat(column.saturating_sub(1)),
+            "^".repeat(caret_count),
+            width = gutter_width
+        );
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_points_at_the_span() {
+        let source = Source::new("bad.yev", "let x = ;\n");
+        let diagnostic = Diagnostic::new(Phase::Parse, "expected expression", Span::new(8, 9));
+        let rendered = diagnostic.render(&source);
+        assert!(rendered.contains("error[parse]: expected expression"));
+        assert!(rendered.contains("--> bad.yev:1:9"));
+        assert!(rendered.contains("let x = ;"));
+        assert!(rendered.contains("^"));
+    }
+
+    #[test]
+    fn render_underlines_a_multi_character_span() {
+        let source = Source::new("bad.yev", "let name = 1;\n");
+        let diagnostic = Diagnostic::new(Phase::Resolve, "problem", Span::new(4, 8));
+        let rendered = diagnostic.render(&source);
+        assert!(rendered.contains("^^^^"));
+    }
+
+    #[test]
+    fn render_keeps_the_gutter_aligned_on_two_digit_lines() {
+        let text = format!("{}let x = ;\n", "\n".repeat(11));
+        let source = Source::new("bad.yev", text);
+        let offset = source.text.len() - 2;
+        let diagnostic = Diagnostic::new(
+            Phase::Parse,
+            "expected expression",
+            Span::new(offset, offset + 1),
+        );
+        let rendered = diagnostic.render(&source);
+        assert!(rendered.contains("--> bad.yev:12:9"));
+        assert!(rendered.contains("12 | let x = ;"));
+    }
+
+    #[test]
+    fn an_error_at_the_end_of_the_file_underlines_the_last_line_with_text() {
+        let source = Source::new("bad.yev", "let answer = 42\n");
+        let end = source.text.len();
+        let diagnostic = Diagnostic::new(Phase::Parse, "expected `;`", Span::new(end, end));
+        let rendered = diagnostic.render(&source);
+        assert!(
+            rendered.contains("--> bad.yev:1:16"),
+            "rendered: {rendered}"
+        );
+        assert!(
+            rendered.contains("1 | let answer = 42"),
+            "rendered: {rendered}"
+        );
+    }
+
+    #[test]
+    fn phase_labels_are_stable() {
+        assert_eq!(Phase::Lex.label(), "lex");
+        assert_eq!(Phase::Parse.label(), "parse");
+        assert_eq!(Phase::Resolve.label(), "check");
+        assert_eq!(Phase::Runtime.label(), "runtime");
+    }
+}

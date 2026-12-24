@@ -1,0 +1,2 @@
+// The smallest YEV program: call the builtin `print`.
+print("Hello, YEV!");

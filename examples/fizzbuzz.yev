@@ -1,0 +1,22 @@
+// FizzBuzz for 1..30: a while loop, the modulo operator, an if/else chain,
+// and a function whose returns are of different types. Phase 0 is dynamically
+// typed, so a function may return a string on one path and an int on another.
+
+fn label(n) {
+    if (n % 15 == 0) {
+        return "FizzBuzz";
+    }
+    if (n % 3 == 0) {
+        return "Fizz";
+    }
+    if (n % 5 == 0) {
+        return "Buzz";
+    }
+    return n;
+}
+
+let n = 1;
+while (n <= 30) {
+    print(label(n));
+    n = n + 1;
+}

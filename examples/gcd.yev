@@ -1,0 +1,15 @@
+// The Euclidean algorithm: parameters are local copies, and the loop updates
+// them until the remainder is zero.
+
+fn gcd(a, b) {
+    while (b != 0) {
+        let remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    return a;
+}
+
+print("gcd(48, 18) =", gcd(48, 18));
+print("gcd(1071, 462) =", gcd(1071, 462));
+print("gcd(17, 5) =", gcd(17, 5));

@@ -1,0 +1,125 @@
+//! End-to-end tests of the `yev` command line interface.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler crate lives inside the repository")
+        .to_path_buf()
+}
+
+fn yev(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_yev"))
+        .args(args)
+        .output()
+        .expect("the yev binary should run")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).expect("stdout is UTF-8")
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).expect("stderr is UTF-8")
+}
+
+fn fixture(name: &str) -> String {
+    root()
+        .join("tests/fixtures")
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn run_prints_the_program_output_and_exits_zero() {
+    let output = yev(&["run", &fixture("hello.yev")]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "hello from a fixture\n");
+    assert!(stderr(&output).is_empty());
+}
+
+#[test]
+fn run_executes_an_example_and_matches_its_golden_output() {
+    let example = root().join("examples/primes.yev");
+    let expected = fs::read_to_string(root().join("examples/expected/primes.out"))
+        .expect("the golden file should be readable");
+    let output = yev(&["run", &example.to_string_lossy()]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), expected);
+}
+
+#[test]
+fn check_accepts_a_valid_program_without_running_it() {
+    let output = yev(&["check", &fixture("hello.yev")]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+}
+
+#[test]
+fn check_reports_a_parse_error() {
+    let output = yev(&["check", &fixture("parse_error.yev")]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.contains("error[parse]"), "stderr: {message}");
+    assert!(message.contains("parse_error.yev:4:5"), "stderr: {message}");
+}
+
+#[test]
+fn check_reports_a_check_error() {
+    let output = yev(&["check", &fixture("check_error.yev")]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.contains("error[check]"), "stderr: {message}");
+    assert!(
+        message.contains("undefined variable `missing`"),
+        "stderr: {message}"
+    );
+}
+
+#[test]
+fn run_reports_a_runtime_error_and_keeps_the_output_printed_so_far() {
+    let output = yev(&["run", &fixture("runtime_error.yev")]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "before\n");
+    let message = stderr(&output);
+    assert!(message.contains("error[runtime]"), "stderr: {message}");
+    assert!(message.contains("division by zero"), "stderr: {message}");
+}
+
+#[test]
+fn a_missing_file_is_reported() {
+    let output = yev(&["run", "does-not-exist.yev"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("cannot read"));
+}
+
+#[test]
+fn an_unknown_command_is_a_usage_error() {
+    let output = yev(&["frobnicate", "file.yev"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("unknown command `frobnicate`"));
+}
+
+#[test]
+fn a_command_without_a_file_is_a_usage_error() {
+    let output = yev(&["run"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("needs a file"));
+}
+
+#[test]
+fn version_and_help_are_available() {
+    let version = yev(&["--version"]);
+    assert!(version.status.success());
+    assert!(stdout(&version).contains("yev 0.1"));
+
+    let help = yev(&["--help"]);
+    assert!(help.status.success());
+    let text = stdout(&help);
+    assert!(text.contains("yev run <file>"));
+    assert!(text.contains("yev check <file>"));
+}

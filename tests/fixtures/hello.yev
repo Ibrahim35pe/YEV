@@ -1,0 +1,2 @@
+// A fixture that prints one line and exits successfully.
+print("hello from a fixture");
