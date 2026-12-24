@@ -1,5 +1,0 @@
-/// A documentation comment is a comment: it changes no meaning.
-let answer = 42;
-/** A block documentation comment, for a declaration
-    that spans more than one line. */
-print(answer);
