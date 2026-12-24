@@ -1,6 +1,0 @@
-// A parameter is a name bound once by the call, like `let`.
-fn bump(count) {
-    count = count + 1;
-    return count;
-}
-print(bump(1));
