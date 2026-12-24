@@ -223,3 +223,73 @@ fn every_code_carries_its_phase_prefix() {
         }
     }
 }
+
+/// The code pairs `docs/diagnostics.md` lists under its cross-phase section.
+fn listed_pairs() -> Vec<(String, String)> {
+    let section = DOC
+        .split("## The code pairs")
+        .nth(1)
+        .expect("the document has a section on the code pairs")
+        .split("\n## ")
+        .next()
+        .expect("the section ends");
+    let mut pairs = Vec::new();
+    for line in section.lines() {
+        let line = line.trim();
+        if !line.starts_with('|') {
+            continue;
+        }
+        let codes: Vec<String> = codes_in(line);
+        if codes.len() >= 2 {
+            pairs.push((codes[0].clone(), codes[1].clone()));
+        }
+    }
+    pairs
+}
+
+#[test]
+fn the_cross_phase_table_lists_the_pairs_the_compiler_has() {
+    let pairs = listed_pairs();
+    assert!(
+        pairs.len() >= 4,
+        "the cross-phase table lists {} pairs; parsing it has probably broken",
+        pairs.len()
+    );
+
+    // One message, one code: collect every code that reports each message.
+    let mut codes_by_message: std::collections::BTreeMap<String, BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for (_, source) in SOURCES {
+        for code in codes_in(source) {
+            for message in messages_for(source, &code) {
+                codes_by_message
+                    .entry(message)
+                    .or_default()
+                    .insert(code.clone());
+            }
+        }
+    }
+
+    let mut unlisted = Vec::new();
+    for (message, codes) in codes_by_message {
+        if codes.len() < 2 {
+            continue;
+        }
+        let covered = pairs
+            .iter()
+            .all(|(first, second)| codes.contains(first) && codes.contains(second))
+            || codes.iter().all(|code| {
+                pairs
+                    .iter()
+                    .any(|(first, second)| code == first || code == second)
+            });
+        if !covered {
+            unlisted.push(format!("{message:?} is reported by {codes:?}"));
+        }
+    }
+    assert!(
+        unlisted.is_empty(),
+        "one condition, one code, except the pairs the document lists; these are unlisted:\n{}",
+        unlisted.join("\n")
+    );
+}

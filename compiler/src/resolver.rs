@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{BindKind, ElseBranch, Expr, Program, Stmt};
+use crate::ast::{BindKind, ElseBranch, Expr, Program, Stmt, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 
@@ -253,7 +253,19 @@ impl Resolver {
 
     fn check_expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         match expr {
-            Expr::Int(_, _) | Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) => {}
+            Expr::Int(value, span) => {
+                if *value > i64::MAX as i128 {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3014",
+                        format!(
+                            "the literal `{value}` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type"
+                        ),
+                        *span,
+                    ));
+                }
+            }
+            Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) => {}
             Expr::Var { name, span } => {
                 if !self.is_defined(name) {
                     return Err(Diagnostic::new(
@@ -264,7 +276,23 @@ impl Resolver {
                     ));
                 }
             }
-            Expr::Unary { operand, .. } => self.check_expr(operand)?,
+            Expr::Unary { op, operand, .. } => {
+                // The minus is what makes the lowest 64-bit value fit.
+                if let (UnOp::Neg, Expr::Int(value, span)) = (op, &**operand) {
+                    if *value > i64::MAX as i128 + 1 {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3014",
+                            format!(
+                                "the literal `{value}` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type"
+                            ),
+                            *span,
+                        ));
+                    }
+                } else {
+                    self.check_expr(operand)?;
+                }
+            }
             Expr::Binary { lhs, rhs, .. } => {
                 self.check_expr(lhs)?;
                 self.check_expr(rhs)?;

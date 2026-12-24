@@ -31,7 +31,8 @@ decimal-int   = digit { [ sep ] digit } ;
 binary-int    = "0b" bin-digit { [ sep ] bin-digit } ;
 octal-int     = "0o" oct-digit { [ sep ] oct-digit } ;
 hex-int       = "0x" hex-digit { [ sep ] hex-digit } ;
-float-literal = digit { [ sep ] digit } "." digit { [ sep ] digit } ;
+float-literal = digit { [ sep ] digit } [ "." digit { [ sep ] digit } ]
+                [ ( "e" | "E" ) [ "+" | "-" ] digit { [ sep ] digit } ] ;
 (* any int-literal or float-literal may end with a type suffix *)
 type-suffix   = "#" type-name ;
 type-name     = "Int8" | ... | "Int128" | "UInt8" | ... | "UInt128"
@@ -56,8 +57,10 @@ reserved as well: the compiler does not implement those features yet, and
 refusing the name now is what keeps a program that uses one from breaking when
 the feature arrives.
 
-An integer literal must fit in a signed 64-bit integer. A float literal must fit
-in a 64-bit float. `1.` is not a float literal: a float needs at least one digit
+An integer literal is held in 128 bits so that `-9223372036854775808` can be
+written, but a literal above 9223372036854775807 with no minus sign in front of it
+is refused: the language's integers are 64 bits. A float literal must fit in a
+64-bit float, and a number written with an exponent is a float literal. `1.` is not a float literal: a float needs at least one digit
 on both sides of the point. A `_` separator has to sit between two digits of the
 literal's own base, and a literal that names a base has no fractional part.
 

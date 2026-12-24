@@ -28,10 +28,15 @@ error[YEV2005]: expected `;` at the end of the `let` statement, found identifier
    is retired and stays retired.
 2. **A new diagnostic takes a new code.** Adding a code means adding a row here,
    in the same commit.
-3. **One condition, one code.** Two code paths that report the same condition
-   share a code. This is not decoration: writing the conformance suite found the
-   lexer reporting an unterminated string under two different codes, and the fix
-   was to merge them.
+3. **One condition, one code, within a phase.** Two code paths that report the same
+   condition in the same phase share a code. This is not decoration: writing the
+   conformance suite found the lexer reporting an unterminated string under two
+   different codes, and the fix was to merge them.
+
+   A code's first digit is its phase, so a condition that both the checker and the
+   interpreter can see keeps one code in each phase. Those pairs are the only
+   exception, they are listed below, and a test fails if a new pair appears without
+   being listed. A condition that only one phase can see never gets a second code.
 4. **The message is part of the contract.** The conformance suite asserts the
    message as well as the code, so changing a message means changing the cases
    that pin it, deliberately.
@@ -49,7 +54,6 @@ as an undocumented code.
 | `YEV1001` | unterminated block comment: this `/*` is never closed with `*/` | The span covers the comment from its opening. |
 | `YEV1002` | a number may not end with `.`: write `1.0` instead of `1.` | Part 06: a float needs digits on both sides of the point. |
 | `YEV1003` | `<text>` is not a number this compiler can represent | A float literal outside the range of a 64-bit float. |
-| `YEV1004` | integer literal `<text>` does not fit in 64 bits | Part 06: an integer literal must fit a signed 64-bit integer. |
 | `YEV1005` | unknown escape `\<char>` in a string; use `\n`, `\t`, `\r`, `\0`, `\\` or `\"` | Part 06 lists the escapes; anything else is an error. |
 | `YEV1006` | unterminated string literal: this `"` is never closed | One code for both ways a string can run out: end of file, or a trailing backslash at the end of the file. |
 | `YEV1008` | unexpected character `<char>` | Includes a hint when the character looks like half of `&&` or `\|\|`. |
@@ -62,14 +66,22 @@ as an undocumented code.
 | `YEV1015` | the value `<value>` does not fit in `<type>`, which holds `<min>` to `<max>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. |
 | `YEV1016` | `<name>` is not a numeric type name: a literal suffix must name a numeric type from part 07 | The list is part 07 §7.1. |
 | `YEV1017` | `<type>` cannot fix the type of a whole number: name an integer type, or write the literal with a fractional part | A whole-number literal cannot be a `Float32`. |
-| `YEV1022` | `<type>` cannot fix the type of a number with a fractional part: name Float16, Float32, Float64 or Decimal | A literal with a fractional part cannot be an `Int8`. |
-| `YEV1020` | the value `<value>` fits `<type>`, but this compiler holds integer literals in 64 bits: values above 9223372036854775807 arrive with the 128-bit types | Part 06 §6.4 states the same limit. |
+| `YEV1022` | `<type>` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal | A literal with a fractional part cannot be an `Int8`. |
+| `YEV1023` | an exponent needs at least one digit, as in `1e10` or `1e-3` | `1e` on its own. |
 | `YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
 | `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
 
-`YEV1007` is retired: it was the second code for the unterminated string, merged
-into `YEV1006`. The number is not reused.
+Retired codes, none of which is reused:
+
+- `YEV1007` is retired: it was the second code for the unterminated string, merged
+  into `YEV1006`.
+- `YEV1004` is retired: it said an integer literal does not fit in 64 bits. Integer literals are
+  now held in 128 bits so that the lowest 64-bit value can be written with a minus
+  sign, and the range check happens where the sign is known: `YEV3014`.
+- `YEV1020` is retired: it said a value that fits its suffix type is still too
+  large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
+  code, so `YEV3014` reports both.
 
 ## Syntactic (YEV2xxx)
 
@@ -99,6 +111,7 @@ into `YEV1006`. The number is not reused.
 | `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
 | `YEV3012` | cannot assign to `<name>`: it was declared with `const`, which binds a name to one value | Part 06 YEV-LEX-10. |
 | `YEV3013` | `<name>` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system | The constant-expression evaluator is part of Phase 2. |
+| `YEV3014` | the literal `<value>` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type | Part 06 §6.1. The literal is held in 128 bits so that `-9223372036854775808` can be written; a value above 9223372036854775807 is refused here. |
 
 ## Runtime (YEV4xxx)
 
@@ -120,6 +133,21 @@ into `YEV1006`. The number is not reused.
 | `YEV4014` | cannot apply `<operator>` to `<type>` and `<type>` | |
 | `YEV4015` | integer overflow in `<operator>` | |
 | `YEV4016` | division by zero | |
+
+## The code pairs
+
+One condition, one code, with these pairs as the stated exceptions. The test in
+`compiler/tests/diagnostics_doc.rs` reads this table and fails if two codes report
+one message without being listed here.
+
+| Condition | First code | Second code | Why both exist |
+| --- | --- | --- | --- |
+| `undefined variable <name>` | `YEV3005` | `YEV4006` | The checker rejects it before the program runs; the interpreter reports it too, because it must not depend on the checker having run. |
+| assignment to a name that was never declared | `YEV3003` | `YEV4007` | The same: the checker names the assignment, the interpreter refuses it if it ever gets there. |
+| the program's output could not be written | `YEV4002` | `YEV4003` | One code, two positions: `YEV4002` has no source position because the failure happens after the last statement, and `YEV4003` points at the `print` that failed. Two spans cannot share one row in the table of one code, so they are two codes. |
+| a call with the wrong number of arguments | `YEV3006` | `YEV3007` | `YEV3006` is the call to a known function, `YEV3007` the same condition when the callee is not a known function. Both are check-time; they are two spellings of one condition and are kept apart because the second cannot name the function's arity. |
+| a token where the grammar expected something else | `YEV2005` | `YEV2006` | `YEV2005` carries what was expected, `YEV2006` is used where the expectation has no better description than the token itself. The message shape is the same; the distinction is in the span and the hint, and merging them would lose the expectation. |
+| a call to a function that does not exist | `YEV3009` | `YEV4004` | The checker refuses the call; the interpreter refuses it as well rather than trusting that the checker ran. |
 
 ## Adding a diagnostic
 

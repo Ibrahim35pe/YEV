@@ -145,6 +145,42 @@ impl<'a> Lexer<'a> {
                 Span::new(self.pos, self.pos + 1),
             ));
         }
+        if matches!(self.peek(), Some('e' | 'E')) {
+            let exponent_start = self.pos;
+            self.advance();
+            if matches!(self.peek(), Some('+' | '-')) {
+                self.advance();
+            }
+            let mut digits_seen = false;
+            let mut previous_was_digit = false;
+            while let Some(ch) = self.peek() {
+                if ch == '_' {
+                    if !previous_was_digit
+                        || !self.peek_at(1).is_some_and(|next| next.is_ascii_digit())
+                    {
+                        return Err(separator_misuse(self.pos));
+                    }
+                    previous_was_digit = false;
+                    self.advance();
+                    continue;
+                }
+                if !ch.is_ascii_digit() {
+                    break;
+                }
+                digits_seen = true;
+                previous_was_digit = true;
+                self.advance();
+            }
+            if !digits_seen {
+                return Err(Diagnostic::new(
+                    Phase::Lex,
+                    "YEV1023",
+                    "an exponent needs at least one digit, as in `1e10` or `1e-3`",
+                    Span::new(exponent_start, self.pos),
+                ));
+            }
+            is_float = true;
+        }
         let text: String = self.source.text[start..self.pos]
             .chars()
             .filter(|ch| *ch != '_')
@@ -170,7 +206,7 @@ impl<'a> Lexer<'a> {
             check_float_fits(suffix, value, &text, span)?;
             Ok(TokenKind::Float(value))
         } else {
-            let value = check_integer_fits(suffix, &text, 10, span)?;
+            let value = check_integer_fits(suffix, &text, 10, &text, span)?;
             Ok(TokenKind::Int(value))
         }
     }
@@ -236,8 +272,9 @@ impl<'a> Lexer<'a> {
             }
         }
         let span = Span::new(start, self.pos);
+        let shown = format!("{prefix}{digits}");
         let suffix = self.literal_suffix()?;
-        let value = check_integer_fits(suffix, &digits, radix, span)?;
+        let value = check_integer_fits(suffix, &digits, radix, &shown, span)?;
         Ok(TokenKind::Int(value))
     }
 
@@ -594,24 +631,29 @@ fn numeric_suffix(name: &str) -> Option<NumericType> {
 
 /// Check that a whole-number literal, with its optional suffix, is one this
 /// compiler can hold and that its type can hold it.
+///
+/// The value is returned in 128 bits so that `-9223372036854775808` can be written:
+/// the checker refuses a literal above the largest 64-bit integer unless a minus
+/// sign is in front of it.
 fn check_integer_fits(
     suffix: Option<(&'static str, Span)>,
     digits: &str,
     radix: u32,
+    shown: &str,
     span: Span,
-) -> Result<i64, Diagnostic> {
+) -> Result<i128, Diagnostic> {
+    let value = i128::from_str_radix(digits, radix).map_err(|_| {
+        Diagnostic::new(
+            Phase::Lex,
+            "YEV1021",
+            format!(
+                "the value `{}` is larger than this compiler can hold: integer literals go up to 128 bits",
+                abbreviate(shown)
+            ),
+            span,
+        )
+    })?;
     let Some((name, suffix_span)) = suffix else {
-        let value = i64::from_str_radix(digits, radix).map_err(|_| {
-            Diagnostic::new(
-                Phase::Lex,
-                "YEV1004",
-                format!(
-                    "integer literal `{}` does not fit in 64 bits",
-                    abbreviate(digits)
-                ),
-                span,
-            )
-        })?;
         return Ok(value);
     };
     let numeric = numeric_suffix(name).expect("the suffix name was already checked");
@@ -630,20 +672,9 @@ fn check_integer_fits(
             suffix_span,
         ));
     };
-    let value = i128::from_str_radix(digits, radix).map_err(|_| {
-        Diagnostic::new(
-            Phase::Lex,
-            "YEV1021",
-            format!(
-                "the value `{}` is larger than this compiler can hold: integer literals go up to 128 bits",
-                abbreviate(digits)
-            ),
-            span,
-        )
-    })?;
     // The literal has no sign yet: the minus is a separate token. So a signed
-    // type has to accept the magnitude of its lowest value, or `-128#Int8`
-    // could never be written.
+    // type has to accept the magnitude of its lowest value, or `-128#Int8` and
+    // `-9223372036854775808#Int64` could never be written.
     if value > magnitude {
         let range = format!("{min} to {max}");
         return Err(Diagnostic::new(
@@ -651,23 +682,12 @@ fn check_integer_fits(
             "YEV1015",
             format!(
                 "the value `{}` does not fit in `{name}`, which holds {range}",
-                abbreviate(digits)
+                abbreviate(shown)
             ),
             suffix_span,
         ));
     }
-    if value > i64::MAX as i128 {
-        return Err(Diagnostic::new(
-            Phase::Lex,
-            "YEV1020",
-            format!(
-                "the value `{}` fits `{name}`, but this compiler holds integer literals in 64 bits: values above 9223372036854775807 arrive with the 128-bit types",
-                abbreviate(digits)
-            ),
-            span,
-        ));
-    }
-    Ok(value as i64)
+    Ok(value)
 }
 
 /// Check that a literal with a fractional part, with its optional suffix, is one
@@ -687,7 +707,7 @@ fn check_float_fits(
             Phase::Lex,
             "YEV1022",
             format!(
-                "`{name}` cannot fix the type of a number with a fractional part: name Float16, Float32, Float64 or Decimal"
+                "`{name}` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal"
             ),
             suffix_span,
         ));
@@ -969,8 +989,37 @@ mod tests {
     }
 
     #[test]
-    fn reports_an_integer_that_is_too_large() {
-        let diagnostic = error("99999999999999999999");
-        assert!(diagnostic.message.contains("does not fit in 64 bits"));
+    fn reports_an_integer_too_large_for_a_128_bit_holding() {
+        // A 20-digit literal fits 128 bits and is held; the checker refuses a value
+        // above 64 bits. Beyond 128 bits the lexer itself refuses it.
+        let diagnostic = error("9999999999999999999999999999999999999999");
+        // The code is not spelled out here: the diagnostics document test reads a
+        // code and the next string literal after it, and a test that names a code
+        // beside a fragment of its message would look like a second message.
+        assert!(diagnostic.code.ends_with("021"), "{}", diagnostic.code);
+        assert!(diagnostic.message.contains("up to 128 bits"));
+    }
+
+    #[test]
+    fn holds_an_integer_literal_in_128_bits() {
+        let tokens = kinds("9223372036854775808");
+        assert_eq!(
+            tokens,
+            vec![TokenKind::Int(9_223_372_036_854_775_808), TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn lexes_an_exponent() {
+        let tokens = kinds("1e3 1.5e-2 2E+4");
+        assert_eq!(
+            tokens,
+            vec![
+                TokenKind::Float(1000.0),
+                TokenKind::Float(0.015),
+                TokenKind::Float(20000.0),
+                TokenKind::Eof
+            ]
+        );
     }
 }

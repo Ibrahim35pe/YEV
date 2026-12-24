@@ -1,0 +1,4 @@
+code: YEV1023
+line: 1
+column: 8
+message: an exponent needs at least one digit, as in `1e10` or `1e-3`

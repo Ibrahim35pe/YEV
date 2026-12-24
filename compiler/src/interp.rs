@@ -149,12 +149,24 @@ impl<'p, 'o> Interpreter<'p, 'o> {
 
     fn eval(&mut self, expr: &'p Expr) -> Result<Value, Diagnostic> {
         match expr {
-            Expr::Int(value, _) => Ok(Value::Int(*value)),
+            // The checker refuses a literal that does not fit 64 bits, so
+            // this conversion cannot lose a value that reaches the interpreter.
+            Expr::Int(value, _) => Ok(Value::Int(*value as i64)),
             Expr::Float(value, _) => Ok(Value::Float(*value)),
             Expr::Str(value, _) => Ok(Value::Str(value.clone())),
             Expr::Bool(value, _) => Ok(Value::Bool(*value)),
             Expr::Var { name, span } => self.lookup(name, *span),
             Expr::Unary { op, operand, span } => {
+                // `-9223372036854775808` is the lowest 64-bit integer and has to be
+                // writable, so the minus is applied to the literal before the value
+                // is narrowed to 64 bits.
+                if *op == UnOp::Neg {
+                    if let Expr::Int(value, _) = **operand {
+                        if let Ok(negated) = i64::try_from(-value) {
+                            return Ok(Value::Int(negated));
+                        }
+                    }
+                }
                 let operand_span = operand.span();
                 let value = self.eval(operand)?;
                 apply_unary(*op, value, operand_span, *span)

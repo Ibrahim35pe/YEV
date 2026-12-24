@@ -1,4 +1,4 @@
 code: YEV1022
 line: 1
 column: 10
-message: `Int8` cannot fix the type of a number with a fractional part: name Float16, Float32, Float64 or Decimal
+message: `Int8` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal

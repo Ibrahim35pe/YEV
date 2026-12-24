@@ -170,8 +170,9 @@ pub enum ElseBranch {
 /// An expression.
 #[derive(Clone, Debug)]
 pub enum Expr {
-    /// An integer literal.
-    Int(i64, Span),
+    /// An integer literal, held in 128 bits so the lowest 64-bit value can be
+    /// written with a minus sign in front of it.
+    Int(i128, Span),
     /// A floating point literal.
     Float(f64, Span),
     /// A string literal.

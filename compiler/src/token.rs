@@ -6,7 +6,12 @@ use crate::span::Span;
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
     /// An integer literal such as `42`.
-    Int(i64),
+    ///
+    /// Held in 128 bits, not 64, so that the lowest value of a 64-bit type can be
+    /// written at all: `-9223372036854775808` needs a literal of 9223372036854775808
+    /// before the minus applies. The value a program can use is still 64 bits, and
+    /// the checker refuses a literal that does not fit it (`YEV3014`).
+    Int(i128),
     /// A floating point literal such as `3.5`.
     Float(f64),
     /// A string literal, with escapes already resolved.

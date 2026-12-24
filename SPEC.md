@@ -96,8 +96,8 @@ any global variable declared anywhere at the top level.
   with `_` allowed between two digits, and must fit in a signed 64-bit integer.
 - **Numeric suffixes** fix a literal's type: `255#UInt8`, `1.5#Float32`. The name
   must be a numeric type and the value must fit it.
-- **Float literals** are digits, a `.`, and more digits. `1.` is an error;
-  write `1.0`.
+- **Float literals** are digits, a `.`, and more digits, optionally followed by an
+  exponent such as `e10` or `e-3`. `1.` is an error; write `1.0`.
 - **String literals** are double-quoted UTF-8 text with the escapes `\n`, `\t`,
   `\r`, `\0`, `\\` and `\"`. Any other escape is an error. Text between
   `"""` delimiters is multi-line and keeps its line breaks and indentation.

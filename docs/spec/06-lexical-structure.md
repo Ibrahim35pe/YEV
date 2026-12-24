@@ -32,7 +32,7 @@ recorded here and pinned by conformance cases:
   one-line literal. There is no indentation stripping: a language that silently
   removes leading spaces makes a value depend on how the source is laid out.
 - **A literal fixes its type with `#` and the type's name**: `255#UInt8`,
-  `1.5#Float32`, `0b1010#Byte`. The type belongs to the value rather than to the
+  `1.5#Float32`, `0b1010#UInt8`. The type belongs to the value rather than to the
   name it is bound to, and `#` cannot be mistaken for an annotation or a map key.
   A suffix MUST name a numeric type from part [07](07-types-and-values.md) §7.1.
   `Byte`, `Bytes` and `Buffer` are not numeric types there: they are raw data, so
@@ -44,10 +44,17 @@ recorded here and pinned by conformance cases:
   with a fractional part the check is on the absolute value against the type's
   range: `70000.0#Float16` is rejected because binary16 holds up to 65504, and
   `1e39#Float32` because binary32 holds about 3.4e38.
-  A literal is held in a signed 64-bit integer, or in a signed 128-bit integer when
-  it carries a suffix, so a value that fits `UInt64` or `Int128` but not 64 bits is
-  refused with `YEV1020` until the compiler can hold it, and a value beyond 128 bits
-  with `YEV1021`. Those two limits are the compiler's, not the language's.
+  A decimal literal MAY also carry an exponent: `1e3`, `1E3`, `1.5e2`, `2e-2`. The
+  exponent is written `e` or `E`, may be signed, and needs at least one digit
+  (`YEV1023`). A number written with an exponent is a number with a fractional part
+  as far as its type is concerned, so it takes a float type and not an integer one.
+  An integer literal is held in 128 bits, so that the lowest 64-bit value can be
+  written with a minus sign in front of it: `-9223372036854775808` is a literal, and
+  `-9223372036854775808#Int64` is that literal with its type fixed. A value above
+  9223372036854775807 with no minus sign in front of it is refused (`YEV3014`),
+  because the language's integers are 64 bits and a program can do nothing with it;
+  a literal beyond 128 bits is refused as well (`YEV1021`). Both limits are the
+  compiler's, not the language's, and both say so.
 
 ## 6.2 The reserved words
 
@@ -118,11 +125,11 @@ false claims about what works.
 | Case sensitivity | Keywords and names are case-sensitive | The same |
 | Identifiers | A letter or `_`, then letters, digits or `_`; letters are Unicode letters | The same, plus a normalization and confusable policy |
 | Comments | `//`, `/* */`, and `///` / `/** */` accepted as comments | The same, with documentation comments attached to declarations by tooling |
-| Keywords | `let`, `var`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
+| Keywords | `let`, `var`, `const`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
 | Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
-| Float literals | Digits, `.`, digits, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
+| Float literals | Digits, `.`, digits, an optional exponent, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
 | String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
-| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; the literal itself is held in 64 bits, or 128 with a suffix (`YEV1020`, `YEV1021`) | The same, with 128-bit literals and a suffix that selects the run-time type |
+| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; an integer literal is held in 128 bits so the lowest 64-bit value can be written (`YEV3014`, `YEV1021`) | The same, with 128-bit literals and a suffix that selects the run-time type |
 | `const` | A name bound to a literal, which cannot be assigned to (`YEV3012`, `YEV3013`) | A value computed when the program is compiled |
 | Reassignment | `let` is immutable (`YEV3010`), `var` is mutable, a parameter is bound once (`YEV3011`) | The same |
 

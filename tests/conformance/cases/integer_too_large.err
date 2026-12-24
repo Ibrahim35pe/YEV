@@ -1,4 +1,4 @@
-code: YEV1004
+code: YEV3014
 line: 2
 column: 7
-message: integer literal `9223372036854775808` does not fit in 64 bits
+message: the literal `9223372036854775808` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type

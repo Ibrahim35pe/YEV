@@ -118,11 +118,13 @@ fn version_and_help_are_available() {
     let version = yev(&["--version"]);
     assert!(version.status.success());
     let text = stdout(&version);
-    assert!(text.contains("language "), "stdout: {text}");
-    assert!(text.contains("compiler "), "stdout: {text}");
-    assert!(text.contains("edition "), "stdout: {text}");
-    assert!(text.contains("channel "), "stdout: {text}");
-    assert_eq!(text.lines().count(), 4, "stdout: {text}");
+    // The exact output, not a substring: the four identities are what the version
+    // policy promises, so a change to any of them has to fail this test.
+    let expected = format!(
+        "language 0.1\ncompiler {}\nedition 2026\nchannel nightly\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert_eq!(text, expected);
 
     let help = yev(&["--help"]);
     assert!(help.status.success());
