@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{ElseBranch, Expr, Program, Stmt};
+use crate::ast::{BindKind, ElseBranch, Expr, Program, Stmt};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 
@@ -44,6 +44,8 @@ enum Binding {
     Var,
     /// A function parameter: bound once by the call.
     Param,
+    /// `const`: bound once, to a literal.
+    Const,
 }
 
 struct Resolver {
@@ -121,18 +123,33 @@ impl Resolver {
     fn check_stmt(&mut self, statement: &Stmt) -> Result<(), Diagnostic> {
         match statement {
             Stmt::Let {
-                mutable,
+                kind,
                 name,
+                name_span,
                 value,
                 ..
             } => {
                 self.check_expr(value)?;
+                if *kind == BindKind::Const && !is_literal(value) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3013",
+                        format!(
+                            "`{name}` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system"
+                        ),
+                        *name_span,
+                    ));
+                }
                 self.scopes
                     .last_mut()
                     .expect("there is always a scope")
                     .insert(
                         name.clone(),
-                        if *mutable { Binding::Var } else { Binding::Let },
+                        match kind {
+                            BindKind::Let => Binding::Let,
+                            BindKind::Var => Binding::Var,
+                            BindKind::Const => Binding::Const,
+                        },
                     );
             }
             Stmt::Assign {
@@ -160,6 +177,16 @@ impl Resolver {
                             "YEV3010",
                             format!(
                                 "cannot assign to `{name}`: it was declared with `let`, which binds a name once; declare it with `var` to let it change"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                    Binding::Const => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3012",
+                            format!(
+                                "cannot assign to `{name}`: it was declared with `const`, which binds a name to one value"
                             ),
                             *name_span,
                         ));
@@ -339,6 +366,15 @@ fn were(count: usize) -> &'static str {
     } else {
         "were"
     }
+}
+
+/// Whether an expression is a literal: the only initializer a `const` accepts
+/// until the compiler can evaluate constant expressions (part 06 YEV-LEX-10).
+fn is_literal(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Bool(..)
+    )
 }
 
 #[cfg(test)]

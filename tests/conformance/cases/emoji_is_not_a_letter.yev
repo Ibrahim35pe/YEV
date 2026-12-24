@@ -1,0 +1,3 @@
+// A name may hold Unicode letters, but an emoji is not a letter.
+let 😀 = 1;
+print(😀);

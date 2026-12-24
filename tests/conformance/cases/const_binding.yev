@@ -1,0 +1,3 @@
+// A constant binds a name to one value, written as a literal.
+const MAX_RETRIES = 4;
+print(MAX_RETRIES);

@@ -63,13 +63,28 @@ pub struct Param {
     pub span: Span,
 }
 
+/// How a declaration binds a name.
+///
+/// Part 06 YEV-LEX-10 and YEV-LEX-11: `let` binds a name once, `var` allows the
+/// name to change, and `const` binds a name to a value known when the program is
+/// compiled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindKind {
+    /// `let`: bound once.
+    Let,
+    /// `var`: may be assigned to again.
+    Var,
+    /// `const`: bound once, to a literal.
+    Const,
+}
+
 /// A statement.
 #[derive(Clone, Debug)]
 pub enum Stmt {
     /// `let name = value;` or `var name = value;`
     Let {
-        /// Whether the binding may be assigned to again.
-        mutable: bool,
+        /// How the name was bound: `let`, `var` or `const`.
+        kind: BindKind,
         /// The new variable.
         name: String,
         /// Where the name appears.

@@ -32,7 +32,7 @@ pub mod value;
 use std::io::Write;
 
 pub use diagnostic::{Diagnostic, Phase};
-pub use source::Source;
+pub use source::{read as read_source, Source};
 
 /// The version of the language this compiler implements.
 ///
@@ -46,6 +46,14 @@ pub const COMPILER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The language edition this compiler implements: the fixed reading of the
 /// rules that a program written for it is entitled to.
 pub const LANGUAGE_EDITION: &str = "2026";
+
+/// The release channel this build belongs to (part 26 §26.2).
+///
+/// The bootstrap compiler is a `nightly` build: it is built from the development
+/// branch, it may change between commits, and two builds of it are not promised to
+/// behave identically. The stable, beta and preview channels arrive with release
+/// management, which is Phase 13's work.
+pub const CHANNEL: &str = "nightly";
 
 /// Lex, parse and check a program without running it.
 pub fn compile(source: &Source) -> Result<ast::Program, Diagnostic> {

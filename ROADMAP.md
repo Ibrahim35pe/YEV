@@ -66,9 +66,10 @@ is frozen, the version policy is real, and every rule in the frozen surface has 
 that fails when the rule is broken. No feature work happens in this phase.
 
 **Specification implemented.** Part [06](docs/spec/06-lexical-structure.md) in full,
-part [26](docs/spec/26-governance-and-versioning.md) §26.1, §26.2 and §26.5, and the
-reporting requirements of part [23](docs/spec/23-testing-debugging-and-performance.md)
-§23.1.
+part [26](docs/spec/26-governance-and-versioning.md) §26.1, §26.2 (the compiler
+declares which channel it is) and §26.5, and the reporting requirements of part
+[23](docs/spec/23-testing-debugging-and-performance.md) §23.1. The channels
+themselves, as a release process rather than a declaration, are Phase 13's work.
 
 **Work.**
 
@@ -111,17 +112,21 @@ reporting requirements of part [23](docs/spec/23-testing-debugging-and-performan
 - Continuous integration runs the conformance suite as its own step, so a red suite
   is visible as a red suite and not as a generic test failure.
 
-**State.** In progress. Done: the conformance harness and its cases, stable
-diagnostic codes with a document a test keeps in step, the three-part version report
-and the version policy in [`docs/VERSION.md`](docs/VERSION.md), `let` immutable and
-`var` mutable (`YEV3010`, `YEV3011`), the reserved word list of part 06 §6.2 enforced
-(`YEV1010`), binary, octal and hexadecimal literals with digit separators
-(`YEV1011`–`YEV1014`), `#Type` literal suffixes checked against the type's range
-(`YEV1015`–`YEV1019`), multi-line text, documentation comments, and the
-requirement-to-case table in [`docs/spec/conformance/README.md`](docs/spec/conformance/README.md)
-enforced by `compiler/tests/conformance_map.rs`. Still open in this phase: controlled
-interpolation (recorded as a gap in part 06 §6.4) and the Q-05 normalization
-decision, which is the author's.
+**State.** Implemented, and resubmitted after review. The conformance harness and its
+cases; stable diagnostic codes with a document that a test keeps in step; the version
+report with its four identities and the policy in [`docs/VERSION.md`](docs/VERSION.md);
+`let` immutable, `var` mutable and a parameter bound once (`YEV3010`, `YEV3011`);
+`const` bound to a literal (`YEV3012`, `YEV3013`); the reserved word list of part 06
+§6.2 enforced (`YEV1010`) and held against the specification by
+`compiler/tests/reserved_words.rs`; binary, octal and hexadecimal literals with digit
+separators (`YEV1011`–`YEV1014`); `#Type` literal suffixes with the type's range
+checked (`YEV1015`–`YEV1019`, `YEV1020`–`YEV1022`); multi-line text; documentation
+comments; and the requirement-to-case table in
+[`docs/spec/conformance/README.md`](docs/spec/conformance/README.md), which gives every
+rule of part 06 §6.1–§6.3 a positive and a negative check and is enforced by
+`compiler/tests/conformance_map.rs`. Two things this phase does not do, both stated in
+part 06: controlled interpolation is not implemented, and the Q-05 normalization
+decision is the author's and still open.
 
 **Why this phase is next.** Three reasons, in order of weight. The specification now
 exists and nothing in the repository tests it: until a rule has a test, the rule is a

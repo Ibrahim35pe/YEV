@@ -10,7 +10,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use yev::source::Source;
-use yev::{compile, run, Diagnostic, COMPILER_VERSION, LANGUAGE_EDITION, LANGUAGE_VERSION};
+use yev::{
+    compile, run, Diagnostic, CHANNEL, COMPILER_VERSION, LANGUAGE_EDITION, LANGUAGE_VERSION,
+};
 
 /// Exit code for a successful run.
 const EXIT_OK: u8 = 0;
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
             println!("language {LANGUAGE_VERSION}");
             println!("compiler {COMPILER_VERSION}");
             println!("edition {LANGUAGE_EDITION}");
+            println!("channel {CHANNEL}");
             ExitCode::from(EXIT_OK)
         }
         Some("--help" | "-h" | "help") => {
@@ -58,8 +61,8 @@ fn main() -> ExitCode {
 fn execute(command: &str, path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
-        Err(message) => {
-            eprintln!("error: {message}");
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
             return ExitCode::from(EXIT_ERROR);
         }
     };
@@ -92,11 +95,8 @@ fn execute(command: &str, path: &str) -> ExitCode {
     ExitCode::from(EXIT_OK)
 }
 
-fn read_source(path: &str) -> Result<Source, String> {
-    let path = Path::new(path);
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-    Ok(Source::from_path(path, text))
+fn read_source(path: &str) -> Result<Source, Diagnostic> {
+    yev::read_source(Path::new(path))
 }
 
 fn report(diagnostic: &Diagnostic, source: &Source) {

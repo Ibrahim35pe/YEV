@@ -8,7 +8,8 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 4] = [
+const SOURCES: [(&str, &str); 5] = [
+    ("source.rs", include_str!("../src/source.rs")),
     ("lexer.rs", include_str!("../src/lexer.rs")),
     ("parser.rs", include_str!("../src/parser.rs")),
     ("resolver.rs", include_str!("../src/resolver.rs")),
@@ -71,16 +72,13 @@ fn every_documented_code_still_exists() {
     );
 }
 
-/// The message that follows a code in the source, so two uses of one code can be
-/// compared: the same code may sit on two code paths that report one condition,
-/// but never on two different conditions.
-fn message_after(text: &str, code: &str) -> Option<String> {
-    let start = text.find(code)? + code.len();
-    let rest = &text[start..];
-    let open = rest.find('"')?;
+/// The first string literal in `text`, which is where a diagnostic's message
+/// starts once its code has been read.
+fn first_literal(text: &str) -> Option<String> {
+    let open = text.find('"')?;
     let mut message = String::new();
     let mut escaped = false;
-    for character in rest[open + 1..].chars() {
+    for character in text[open + 1..].chars() {
         if escaped {
             message.push(character);
             escaped = false;
@@ -95,27 +93,97 @@ fn message_after(text: &str, code: &str) -> Option<String> {
     None
 }
 
+/// A message with its format placeholders flattened, so the same format string
+/// compares equal to itself whatever the arguments are.
+fn flatten_placeholders(message: &str) -> String {
+    let mut flat = String::new();
+    let mut inside = false;
+    for character in message.chars() {
+        match character {
+            '{' => inside = true,
+            '}' => {
+                if inside {
+                    flat.push_str("{}");
+                }
+                inside = false;
+            }
+            other if !inside => flat.push(other),
+            _ => {}
+        }
+    }
+    flat
+}
+
+/// Every message a code is given in one piece of source, in the order they
+/// appear. Reading each occurrence separately is the point: an earlier version
+/// of this test looked up the first message for the code and then compared every
+/// occurrence against it, so a second, different condition under the same code
+/// went unnoticed.
+fn messages_for(text: &str, code: &str) -> Vec<String> {
+    let mut messages = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = text[from..].find(code) {
+        // `find` lands inside the code's own string literal, so step over the
+        // quote that closes it before reading the message.
+        let start = from + offset + code.len();
+        let after_code = &text[start..];
+        if let Some(close) = after_code.find('"') {
+            if let Some(message) = first_literal(&after_code[close + 1..]) {
+                messages.push(flatten_placeholders(&message));
+            }
+            from = start + close + 1;
+        } else {
+            break;
+        }
+    }
+    messages
+}
+
+/// The detector itself has to work, or the test above is decoration.
+#[test]
+fn two_conditions_under_one_code_are_noticed() {
+    let text = r#"
+        Diagnostic::new(Phase::Lex, "YEV1003", "one condition", span),
+        Diagnostic::new(Phase::Lex, "YEV1003", "a different condition", span),
+        Diagnostic::new(Phase::Lex, "YEV1003", format!("one condition {value}"), span),
+    "#;
+    let messages = messages_for(text, "YEV1003");
+    assert_eq!(
+        messages,
+        vec![
+            "one condition".to_string(),
+            "a different condition".to_string(),
+            "one condition {}".to_string()
+        ]
+    );
+    assert_ne!(messages[0], messages[1], "two conditions are two messages");
+    assert_eq!(
+        messages[0],
+        messages[2].replace(" {}", ""),
+        "a format string with arguments is the same condition as the same text"
+    );
+}
+
 #[test]
 fn one_condition_gets_one_code() {
     let mut messages: std::collections::BTreeMap<String, (String, String)> =
         std::collections::BTreeMap::new();
     let mut conflicts = Vec::new();
     for (file, source) in SOURCES {
-        let mut from = 0;
-        while let Some(found) = source[from..].find("YEV").map(|offset| from + offset) {
-            if found + 7 > source.len() {
-                break;
-            }
-            let code = &source[found..found + 7];
-            if !code[3..]
-                .chars()
-                .all(|character| character.is_ascii_digit())
-            {
-                from = found + 3;
-                continue;
-            }
-            if let Some(message) = message_after(source, code) {
-                match messages.get(code) {
+        let mut seen_here: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        for code in codes_in(source) {
+            for message in messages_for(source, &code) {
+                // Two uses inside one file must agree with each other...
+                if let Some(first) = seen_here.get(&code) {
+                    if *first != message {
+                        conflicts.push(format!("{code}: {message:?} and {first:?} both in {file}"));
+                    }
+                } else {
+                    seen_here.insert(code.clone(), message.clone());
+                }
+                // ...and with every other file.
+                match messages.get(&code) {
                     Some((seen, seen_in)) if *seen != message => {
                         conflicts.push(format!(
                             "{code}: {message:?} in {file} but {seen:?} in {seen_in}"
@@ -123,11 +191,10 @@ fn one_condition_gets_one_code() {
                     }
                     Some(_) => {}
                     None => {
-                        messages.insert(code.to_string(), (message, file.to_string()));
+                        messages.insert(code.clone(), (message, file.to_string()));
                     }
                 }
             }
-            from = found + 7;
         }
     }
     assert!(
@@ -141,7 +208,7 @@ fn one_condition_gets_one_code() {
 fn every_code_carries_its_phase_prefix() {
     for (file, source) in SOURCES {
         let expected = match file {
-            "lexer.rs" => '1',
+            "source.rs" | "lexer.rs" => '1',
             "parser.rs" => '2',
             "resolver.rs" => '3',
             "interp.rs" => '4',

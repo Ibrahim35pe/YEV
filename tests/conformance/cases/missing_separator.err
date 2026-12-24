@@ -1,0 +1,4 @@
+code: YEV2005
+line: 1
+column: 11
+message: expected `;` at the end of the `let` statement, found integer `2`

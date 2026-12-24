@@ -1,0 +1,4 @@
+code: YEV3013
+line: 2
+column: 7
+message: `double_base` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system

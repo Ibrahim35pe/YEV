@@ -1,0 +1,4 @@
+code: YEV1003
+line: 1
+column: 7
+message: `99999999999999999999...99999999.0` is not a number this compiler can represent

@@ -1,6 +1,9 @@
 // A suffix after `#` fixes the type of a number, and the value has to fit.
+// The sign of a negative literal is a separate token, so the check is on the
+// magnitude: -128#Int8 is the lowest Int8 and is writable.
 print(42#Int8);
+print(-128#Int8);
 print(0xFF#UInt8);
 print(1_000#Int32);
 print(1.5#Float32);
-print(0b1010#Byte);
+print(70000.0#Float32);

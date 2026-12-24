@@ -3,42 +3,59 @@
 The conformance suite in `tests/conformance/cases/` is the contract a second
 implementation would be checked against. This file is the index that keeps the
 contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3
-appears below with at least one positive case (a program that must run and print
-the stated output) and one negative case (a program that must be rejected with the
-stated diagnostic), or with the reason it has neither.
+names, on this page, at least one positive check (something that must be accepted
+and produce a stated result) and at least one negative check (something that must be
+rejected in a stated way).
 
-A case is named by its file in `tests/conformance/cases/` without the extension;
-its expectation lives beside it in `<name>.out` or `<name>.err`. The test in
-`compiler/tests/conformance_map.rs` reads this table and fails if a rule is
-missing, if a rule that no longer exists is still listed, if a named case does not
-exist, or if a side says `none` without saying why.
+A check is one of two things:
 
-| Rule | What it requires | Positive case | Negative case |
+- `case: <name>` — a program in `tests/conformance/cases/`. On a positive side its
+  expectation is `<name>.out` and the program must run and print exactly that; on a
+  negative side its expectation is `<name>.err` and the program must be rejected with
+  that code, position and message. A case whose file is `<name>.notutf8` is bytes
+  rather than text, and exists because a source file that is not UTF-8 cannot be
+  written as a text case.
+- `test: <name>` — a test in `compiler/tests/` that checks a property of the
+  compiler rather than the behaviour of one program. Used only where a rule is about
+  the compiler's own vocabulary or its release policy, and where no single program
+  could demonstrate it.
+
+`compiler/tests/conformance_map.rs` reads this table and fails if a rule has no row,
+if a row names a rule part 06 no longer states, if a case is named on the wrong side
+of its own expectation (a positive side pointing at a rejected program, or the
+reverse), if a named case or test does not exist, or if a side is empty. The table
+is the claim; that test is what makes the claim checkable.
+
+| Rule | What it requires | Positive check | Negative check |
 | --- | --- | --- | --- |
-| YEV-LEX-01 | Source files are UTF-8. | none: the encoding is a property of the file, not of a program, so no program text can demonstrate it; the reader takes every source file as UTF-8 (`std::fs::read_to_string` in `compiler/src/main.rs`), so a file that is not UTF-8 is refused before the lexer runs | none: a case is a text file by construction, so a file that is not UTF-8 cannot be written as one, and the refusal is a property of the reader rather than of any program |
-| YEV-LEX-02 | Keywords and names are case-sensitive. | case_sensitive | case_sensitive_negative |
-| YEV-LEX-03 | Names may contain Unicode letters, under a normalization and confusable policy. | arabic_identifiers | none: the normalization form and the confusable rule are Q-05 and are still open; the conservative reading (no normalization, no confusable error) is implemented and recorded in `docs/spec/OPEN-QUESTIONS.md` |
-| YEV-LEX-04 | Whitespace and line breaks change no meaning except inside literal text. | whitespace_free | text_keeps_whitespace |
-| YEV-LEX-05 | Comments: `//`, `/* */`, `///`, `/** */`. | comments, doc_comments | unterminated_block_comment |
-| YEV-LEX-06 | Text literals: double quotes, multi-line text, the escapes, controlled interpolation. | print_text, escapes, multiline_text | unknown_escape, unterminated_string, unterminated_multiline_text |
-| YEV-LEX-07 | Numeric literals: decimal, binary, octal, hexadecimal, separators, type suffixes. | number_bases, float_forms, integer_bounds, literal_suffixes | number_trailing_dot, integer_too_large, invalid_digit_in_base, base_prefix_without_digits, digit_separator_misuse, fraction_in_base, suffix_unknown_type, suffix_does_not_fit, suffix_wrong_kind, suffix_without_name |
-| YEV-LEX-08 | The reserved list is fixed before release 1.0. | none: this is a release policy rather than a property of a program, and the list it fixes is the table in part 06 §6.2, which the compiler now enforces word for word | none: no program can demonstrate a release policy, and the enforcement side is already covered by YEV-LEX-09's cases |
-| YEV-LEX-09 | A new reserved word must not break a valid program. | reserved_word_neighbours | reserved_word_as_name |
-| YEV-LEX-10 | `const` is for values computed at compile time. | none: `const` is not implemented yet, which Phase 2 delivers; until then it is a reserved word, and `reserved_word_as_name` pins the rejection | none: no program can show what `const` computes while the word is not implemented, and the rejection of the word is what the suite can pin today |
-| YEV-LEX-11 | `let` cannot be reassigned; `var` can. | var_reassignment | let_reassignment |
+| YEV-LEX-01 | Source files are UTF-8. | case: print_text | case: source_not_utf8 |
+| YEV-LEX-02 | Keywords and names are case-sensitive. | case: case_sensitive | case: case_sensitive_negative |
+| YEV-LEX-03 | Names may contain Unicode letters, under a normalization and confusable policy. | case: arabic_identifiers | case: emoji_is_not_a_letter |
+| YEV-LEX-04 | Whitespace and line breaks change no meaning except inside literal text. | case: whitespace_free, case: text_keeps_whitespace | case: missing_separator |
+| YEV-LEX-05 | Comments: `//`, `/* */`, `///`, `/** */`. | case: comments, case: doc_comments | case: unterminated_block_comment |
+| YEV-LEX-06 | Text literals: double quotes, multi-line text, the escapes, controlled interpolation. | case: print_text, case: escapes, case: multiline_text | case: unknown_escape, case: unterminated_string, case: unterminated_multiline_text |
+| YEV-LEX-07 | Numeric literals: decimal, binary, octal, hexadecimal, separators, type suffixes. | case: number_bases, case: float_forms, case: integer_bounds, case: literal_suffixes | case: number_trailing_dot, case: integer_too_large, case: invalid_digit_in_base, case: base_prefix_without_digits, case: digit_separator_misuse, case: fraction_in_base, case: suffix_unknown_type, case: suffix_does_not_fit, case: float_suffix_does_not_fit, case: float_too_large, case: wide_integer_suffix, case: byte_is_not_numeric, case: suffix_wrong_kind, case: suffix_without_name |
+| YEV-LEX-08 | The reserved list is fixed before release 1.0. | test: the_reserved_list_matches_part_06_section_6_2 | case: reserved_word_as_name |
+| YEV-LEX-09 | A new reserved word must not break a valid program. | case: reserved_word_neighbours | case: reserved_word_as_name |
+| YEV-LEX-10 | `const` is for values computed at compile time. | case: const_binding | case: const_reassignment, case: const_not_a_literal |
+| YEV-LEX-11 | `let` cannot be reassigned; `var` can. | case: var_reassignment | case: let_reassignment, case: parameter_is_bound_once |
 
-## What this table does not claim
+## What the checks do not cover yet
 
-Two requirements of part 06 are only partly met, and the table says so rather
-than implying coverage that does not exist:
+The table is complete, and two of its entries are narrower than the rule they sit
+beside. Saying so is part of keeping it honest:
 
-- **Controlled interpolation** (part of YEV-LEX-06) is not implemented. Part 06
-  §6.4 records it as a gap, and Phase 1's evidence names it as deliberately not
-  built.
-- **The normalization and confusable policy** (YEV-LEX-03) is Q-05 and is still
-  open. The compiler implements the conservative reading: it normalizes nothing
-  and reports nothing, which is why the negative side of that rule has no case.
+- **Controlled interpolation** (part of YEV-LEX-06) is not implemented. Part 06 §6.4
+  records the gap and Phase 1's evidence names it as deliberately not built, so the
+  YEV-LEX-06 row checks the rest of the text surface.
+- **The normalization and confusable policy** (YEV-LEX-03) is Q-05 and is still open.
+  The negative check proves what the compiler does decide, that a character which is
+  not a letter cannot be part of a name; it does not prove a normalization rule,
+  because there is no rule to prove yet.
+- **`const` with a computed value** (YEV-LEX-10) is checked as far as this phase goes:
+  a `const` binds a literal, cannot be assigned to, and rejects anything else
+  (`YEV3013`). The constant-expression evaluator arrives with the type system.
 
 A case may also exist for behaviour outside part 06, such as arithmetic or
-recursion. Those cases are not listed here because they answer to other parts of
-the specification, and this table is only the part-06 contract.
+recursion. Those cases are not listed here: they answer to other parts of the
+specification, and this table is only the part-06 contract.

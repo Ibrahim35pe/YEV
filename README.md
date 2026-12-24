@@ -80,7 +80,7 @@ while (i < 10) {
 | Area | Phase 0 |
 | --- | --- |
 | Values | `int` (64-bit), `float` (64-bit), `string`, `bool`, `null` |
-| Variables | `let` (bound once), `var` (assignable), block scoping, shadowing |
+| Variables | `let` (bound once), `var` (assignable), `const` (bound to a literal), block scoping, shadowing |
 | Operators | `+ - * / %`, `== != < <= > >=`, `&& || !`, with the usual precedence |
 | Control flow | `if` / `else if` / `else`, `while`, blocks |
 | Functions | declarations, parameters, `return`, recursion, calls before declaration |

@@ -1,0 +1,4 @@
+code: YEV1020
+line: 1
+column: 7
+message: the value `18446744073709551615` fits `UInt64`, but this compiler holds integer literals in 64 bits: values above 9223372036854775807 arrive with the 128-bit types

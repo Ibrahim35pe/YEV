@@ -45,6 +45,7 @@ as an undocumented code.
 
 | Code | Message | Notes |
 | --- | --- | --- |
+| `YEV1000` | the source file could not be read: `<error>` | Raised by the reader, before any token exists, so it has no position. |
 | `YEV1001` | unterminated block comment: this `/*` is never closed with `*/` | The span covers the comment from its opening. |
 | `YEV1002` | a number may not end with `.`: write `1.0` instead of `1.` | Part 06: a float needs digits on both sides of the point. |
 | `YEV1003` | `<text>` is not a number this compiler can represent | A float literal outside the range of a 64-bit float. |
@@ -52,6 +53,7 @@ as an undocumented code.
 | `YEV1005` | unknown escape `\<char>` in a string; use `\n`, `\t`, `\r`, `\0`, `\\` or `\"` | Part 06 lists the escapes; anything else is an error. |
 | `YEV1006` | unterminated string literal: this `"` is never closed | One code for both ways a string can run out: end of file, or a trailing backslash at the end of the file. |
 | `YEV1008` | unexpected character `<char>` | Includes a hint when the character looks like half of `&&` or `\|\|`. |
+| `YEV1009` | the source file is not valid UTF-8: part 06 requires every source file to be UTF-8 | Raised by the reader. A file that is not UTF-8 is refused before the lexer sees it. |
 | `YEV1010` | `<word>` is a reserved word in YEV, kept for a part of the language that has not been implemented yet; it cannot be used as a name | Part 06 §6.2. Reserving the whole list now means a program cannot use a word that becomes a keyword later. |
 | `YEV1011` | a digit separator `_` must sit between two digits | Part 06 YEV-LEX-07. A leading, trailing or doubled `_` is a mistake, not a number. |
 | `YEV1012` | `<char>` is not a valid digit in a `<base>` literal | `0b102`, `0o9`, `0x1G`. |
@@ -59,7 +61,10 @@ as an undocumented code.
 | `YEV1014` | a base-`<n>` literal has no fractional part: write a decimal number instead | `0x1.5`. |
 | `YEV1015` | the value `<value>` does not fit in `<type>`, which holds `<min>` to `<max>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. |
 | `YEV1016` | `<name>` is not a numeric type name: a literal suffix must name a numeric type from part 07 | The list is part 07 §7.1. |
-| `YEV1017` | `<type>` cannot fix the type of a whole number, or of a number with a fractional part | An integer literal cannot be a `Float32`, and a fractional literal cannot be an `Int8`. |
+| `YEV1017` | `<type>` cannot fix the type of a whole number: name an integer type, or write the literal with a fractional part | A whole-number literal cannot be a `Float32`. |
+| `YEV1022` | `<type>` cannot fix the type of a number with a fractional part: name Float16, Float32, Float64 or Decimal | A literal with a fractional part cannot be an `Int8`. |
+| `YEV1020` | the value `<value>` fits `<type>`, but this compiler holds integer literals in 64 bits: values above 9223372036854775807 arrive with the 128-bit types | Part 06 §6.4 states the same limit. |
+| `YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
 | `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
 
@@ -92,6 +97,8 @@ into `YEV1006`. The number is not reused.
 | `YEV3009` | unknown function `<callee>` | |
 | `YEV3010` | cannot assign to `<name>`: it was declared with `let`, which binds a name once; declare it with `var` to let it change | Part 06 YEV-LEX-11, Q-01. The message names the fix. |
 | `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
+| `YEV3012` | cannot assign to `<name>`: it was declared with `const`, which binds a name to one value | Part 06 YEV-LEX-10. |
+| `YEV3013` | `<name>` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system | The constant-expression evaluator is part of Phase 2. |
 
 ## Runtime (YEV4xxx)
 

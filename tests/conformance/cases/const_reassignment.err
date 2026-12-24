@@ -1,0 +1,4 @@
+code: YEV3012
+line: 2
+column: 1
+message: cannot assign to `LIMIT`: it was declared with `const`, which binds a name to one value

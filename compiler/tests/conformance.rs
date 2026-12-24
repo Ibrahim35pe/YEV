@@ -81,7 +81,10 @@ fn the_conformance_suite_passes() {
     let mut names = BTreeSet::new();
     for entry in entries {
         let path = entry.expect("a readable directory entry").path();
-        if path.extension().is_some_and(|extension| extension == "yev") {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "yev" || extension == "notutf8")
+        {
             let name = path
                 .file_stem()
                 .expect("a case file has a name")
@@ -99,6 +102,51 @@ fn the_conformance_suite_passes() {
 
     for path in &cases {
         let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        // A `.notutf8` case is bytes, not text: it exists to prove that the reader
+        // refuses a source file that is not UTF-8 (part 06 YEV-LEX-01).
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "notutf8")
+        {
+            let error_path = dir.join(format!("{name}.err"));
+            let expected = parse_expected_error(
+                &name,
+                &fs::read_to_string(&error_path).expect("an expectation file is readable"),
+            );
+            match yev::read_source(path) {
+                Ok(_) => failures.push(format!(
+                    "{name}: expected {}, but the file was read as UTF-8",
+                    expected.code
+                )),
+                Err(diagnostic) => {
+                    let mut wrong = Vec::new();
+                    if diagnostic.code != expected.code {
+                        wrong.push(format!(
+                            "code {} (expected {})",
+                            diagnostic.code, expected.code
+                        ));
+                    }
+                    if expected.line != 1 || expected.column != 1 {
+                        wrong.push(format!(
+                            "the expectation points at {}:{}, but a file that cannot be read has no position",
+                            expected.line, expected.column
+                        ));
+                    }
+                    if diagnostic.message != expected.message {
+                        wrong.push(format!(
+                            "message {:?} (expected {:?})",
+                            diagnostic.message, expected.message
+                        ));
+                    }
+                    if wrong.is_empty() {
+                        passed += 1;
+                    } else {
+                        failures.push(format!("{name}: {}", wrong.join(", ")));
+                    }
+                }
+            }
+            continue;
+        }
         let text = fs::read_to_string(path).expect("a case file is readable");
         let source = Source::new(path.to_string_lossy().as_ref(), &text);
         let mut output = Vec::new();
@@ -211,7 +259,7 @@ fn every_expectation_belongs_to_a_case() {
             .to_string_lossy()
             .to_string();
         match path.extension().and_then(|extension| extension.to_str()) {
-            Some("yev") => {
+            Some("yev" | "notutf8") => {
                 cases.insert(stem);
             }
             Some("out" | "err") => expectations.push((stem, path)),

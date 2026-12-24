@@ -19,6 +19,8 @@ pub enum TokenKind {
     Let,
     /// `var`
     Var,
+    /// `const`
+    Const,
     /// `fn`
     Fn,
     /// `return`
@@ -90,6 +92,7 @@ impl TokenKind {
         Some(match word {
             "let" => TokenKind::Let,
             "var" => TokenKind::Var,
+            "const" => TokenKind::Const,
             "fn" => TokenKind::Fn,
             "return" => TokenKind::Return,
             "if" => TokenKind::If,
@@ -119,6 +122,7 @@ impl TokenKind {
         match self {
             TokenKind::Let => "let",
             TokenKind::Var => "var",
+            TokenKind::Const => "const",
             TokenKind::Fn => "fn",
             TokenKind::Return => "return",
             TokenKind::If => "if",

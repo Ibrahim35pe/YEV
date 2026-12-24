@@ -142,6 +142,7 @@ Integer arithmetic is **checked**: overflow is an error, never a silent wrap.
 | --- | --- |
 | `let name = expr;` | declare a name in the current scope; it cannot be assigned to afterwards |
 | `var name = expr;` | declare a variable in the current scope; it can be assigned to afterwards |
+| `const name = literal;` | bind a name to one literal value; it cannot be assigned to, and the initializer must be a literal |
 | `name = expr;` | assign to an existing variable in the nearest scope that has it |
 | `if (cond) { .. } else if (cond) { .. } else { .. }` | conditional execution; `cond` must be a `bool` |
 | `while (cond) { .. }` | repetition; `cond` must be a `bool` |

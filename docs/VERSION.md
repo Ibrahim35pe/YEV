@@ -9,6 +9,7 @@ $ yev --version
 language 0.1
 compiler 0.1.0
 edition 2026
+channel nightly
 ```
 
 | Identity | What it names | What a change promises |
@@ -16,6 +17,7 @@ edition 2026
 | `language` | The language version a program is written against: the meaning of its text. | Semantic versioning (YEV-GOV-01): MAJOR for a breaking change to a valid program, MINOR for a compatible addition, PATCH for a correction that changes no meaning. |
 | `compiler` | The version of this compiler binary. | MAJOR, MINOR and PATCH of the implementation: a new compiler version may fix a defect or add a diagnostic, and the language version stays where it was. |
 | `edition` | The language edition this compiler implements, a year. | An edition may change defaults and surface syntax while keeping old programs compiling under their own edition. `2026` is the first. |
+| `channel` | The release channel this build belongs to (part 26 §26.2). | Stable, Beta, Preview and Nightly promise different levels of stability. This build is `nightly`: it is built from the development branch, it may change between commits, and two builds of it are not promised to behave identically. |
 
 ## What the numbers mean today
 
@@ -26,6 +28,10 @@ edition 2026
 - The compiler is at `0.1.0`: the bootstrap compiler, a Rust program, described in
   [`SPEC.md`](../SPEC.md).
 - The edition is `2026`: the first edition, and the only one the compiler accepts.
+- The channel is `nightly`. Part 26 §26.2 lists four channels and what each
+  promises; the bootstrap compiler is the nightly one, and the other three arrive
+  with release management in Phase 13, which is also when the channels stop being a
+  single constant and start being a build decision.
 
 ## What is not yet promised
 

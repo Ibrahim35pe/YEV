@@ -6,7 +6,7 @@
 
 use std::mem::discriminant;
 
-use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Item, Param, Program, Stmt, UnOp};
+use crate::ast::{BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, Param, Program, Stmt, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::token::{Token, TokenKind};
@@ -73,8 +73,9 @@ impl Parser {
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
-            TokenKind::Let => self.let_stmt(false),
-            TokenKind::Var => self.let_stmt(true),
+            TokenKind::Let => self.let_stmt(BindKind::Let),
+            TokenKind::Var => self.let_stmt(BindKind::Var),
+            TokenKind::Const => self.let_stmt(BindKind::Const),
             TokenKind::If => self.if_stmt(),
             TokenKind::While => self.while_stmt(),
             TokenKind::Return => self.return_stmt(),
@@ -86,9 +87,13 @@ impl Parser {
         }
     }
 
-    fn let_stmt(&mut self, mutable: bool) -> Result<Stmt, Diagnostic> {
+    fn let_stmt(&mut self, kind: BindKind) -> Result<Stmt, Diagnostic> {
         let keyword = self.advance();
-        let word = if mutable { "var" } else { "let" };
+        let word = match kind {
+            BindKind::Let => "let",
+            BindKind::Var => "var",
+            BindKind::Const => "const",
+        };
         let (name, name_span) = self.identifier(&format!("a variable name after `{word}`"))?;
         self.expect(
             &TokenKind::Assign,
@@ -100,7 +105,7 @@ impl Parser {
             &format!("`;` at the end of the `{word}` statement"),
         )?;
         Ok(Stmt::Let {
-            mutable,
+            kind,
             name,
             name_span,
             value,

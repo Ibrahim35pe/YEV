@@ -34,8 +34,20 @@ recorded here and pinned by conformance cases:
 - **A literal fixes its type with `#` and the type's name**: `255#UInt8`,
   `1.5#Float32`, `0b1010#Byte`. The type belongs to the value rather than to the
   name it is bound to, and `#` cannot be mistaken for an annotation or a map key.
-  A suffix MUST name a numeric type from part [07](07-types-and-values.md) §7.1,
-  and the value MUST fit it (`YEV1015`).
+  A suffix MUST name a numeric type from part [07](07-types-and-values.md) §7.1.
+  `Byte`, `Bytes` and `Buffer` are not numeric types there: they are raw data, so
+  a number cannot take their type by a suffix (`YEV1016`).
+  The value MUST fit the type it names (`YEV1015`). For a whole number the check is
+  on the magnitude, because the sign is a separate token and a suffix cannot see
+  it: `-128#Int8` is the lowest `Int8` and has to be writable, and whether the
+  signed value is in range is the type checker's question (Phase 2). For a number
+  with a fractional part the check is on the absolute value against the type's
+  range: `70000.0#Float16` is rejected because binary16 holds up to 65504, and
+  `1e39#Float32` because binary32 holds about 3.4e38.
+  A literal is held in a signed 64-bit integer, or in a signed 128-bit integer when
+  it carries a suffix, so a value that fits `UInt64` or `Int128` but not 64 bits is
+  refused with `YEV1020` until the compiler can hold it, and a value beyond 128 bits
+  with `YEV1021`. Those two limits are the compiler's, not the language's.
 
 ## 6.2 The reserved words
 
@@ -79,6 +91,13 @@ let ratio: Float64 = 0.75
 ```
 
 **YEV-LEX-10.** `const` SHOULD be used for values computed at compile time.
+
+The bootstrap compiler implements `const` as a name bound to one literal: the
+initializer MUST be a literal (`YEV3013`), the name MUST NOT be assigned to
+(`YEV3012`), and the value is the literal the program wrote. That is the part of the
+rule the compiler can honour before it has a constant-expression evaluator; a `const`
+whose value is computed arrives with the type system in Phase 2, and the diagnostic
+says so rather than quietly treating the initializer as run-time work.
 **YEV-LEX-11.** `let` declares a value that cannot be reassigned. `var` declares a
 value that can be changed.
 
@@ -101,9 +120,11 @@ false claims about what works.
 | Comments | `//`, `/* */`, and `///` / `/** */` accepted as comments | The same, with documentation comments attached to declarations by tooling |
 | Keywords | `let`, `var`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
 | Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
-| Float literals | Digits, `.`, digits; `1.` is an error | The same, plus suffixes and the other literal forms |
+| Float literals | Digits, `.`, digits, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
 | String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
-| Reassignment | `let` is immutable (`YEV3010`), `var` is mutable | The same |
+| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; the literal itself is held in 64 bits, or 128 with a suffix (`YEV1020`, `YEV1021`) | The same, with 128-bit literals and a suffix that selects the run-time type |
+| `const` | A name bound to a literal, which cannot be assigned to (`YEV3012`, `YEV3013`) | A value computed when the program is compiled |
+| Reassignment | `let` is immutable (`YEV3010`), `var` is mutable, a parameter is bound once (`YEV3011`) | The same |
 
 Every gap in the last column is a compiler task. Each one is closed by a phase in
 [../ROADMAP.md](../../ROADMAP.md) and pinned by a test in the conformance suite that

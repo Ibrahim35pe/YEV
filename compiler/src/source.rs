@@ -2,6 +2,9 @@
 
 use std::path::Path;
 
+use crate::diagnostic::{Diagnostic, Phase};
+use crate::span::Span;
+
 /// One source file: its display name and its full text.
 #[derive(Clone, Debug)]
 pub struct Source {
@@ -53,6 +56,31 @@ impl Source {
     pub fn line_text(&self, line: usize) -> &str {
         self.text.lines().nth(line.saturating_sub(1)).unwrap_or("")
     }
+}
+
+/// Read a source file, and report why it cannot be read.
+///
+/// Part 06 YEV-LEX-01: the source is UTF-8. A file that is not UTF-8 is refused
+/// here, before the lexer sees it, so no part of the compiler has to guess what
+/// the bytes meant.
+pub fn read(path: &Path) -> Result<Source, Diagnostic> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        Diagnostic::new(
+            Phase::Lex,
+            "YEV1000",
+            format!("the source file could not be read: {error}"),
+            Span::new(0, 0),
+        )
+    })?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        Diagnostic::new(
+            Phase::Lex,
+            "YEV1009",
+            "the source file is not valid UTF-8: part 06 requires every source file to be UTF-8",
+            Span::new(0, 0),
+        )
+    })?;
+    Ok(Source::from_path(path, text))
 }
 
 #[cfg(test)]

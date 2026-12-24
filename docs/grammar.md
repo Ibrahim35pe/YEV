@@ -35,8 +35,10 @@ float-literal = digit { [ sep ] digit } "." digit { [ sep ] digit } ;
 (* any int-literal or float-literal may end with a type suffix *)
 type-suffix   = "#" type-name ;
 type-name     = "Int8" | ... | "Int128" | "UInt8" | ... | "UInt128"
-              | "Int" | "UInt" | "Byte"
+              | "Int" | "UInt"
               | "Float16" | "Float32" | "Float64" | "Decimal" ;
+(* `Byte`, `Bytes` and `Buffer` are raw data in part 07, not numbers, so they are
+   not literal types *)
 sep           = "_" ;
 bin-digit     = "0" | "1" ;
 oct-digit     = bin-digit | "2" | … | "7" ;
@@ -49,7 +51,7 @@ string-char    = any character except '"' and "\\" ;
 ```
 
 Keywords are reserved words, not identifiers: `let`, `var`, `fn`, `return`,
-`if`, `else`, `while`, `true`, `false`. Every other word in part 06 §6.2 is
+`if`, `else`, `while`, `const`, `true`, `false`. Every other word in part 06 §6.2 is
 reserved as well: the compiler does not implement those features yet, and
 refusing the name now is what keeps a program that uses one from breaking when
 the feature arrives.
@@ -79,8 +81,9 @@ statement   = let-statement
             | block
             | expression-statement ;
 
-let-statement      = ( "let" | "var" ) identifier "=" expression ";" ;
-(* `let` binds a name once; `var` allows assignment to it afterwards *)
+let-statement      = ( "let" | "var" | "const" ) identifier "=" expression ";" ;
+(* `let` binds a name once; `var` allows assignment to it afterwards;
+   `const` binds a name to a literal and never changes *)
 assignment         = identifier "=" expression ";" ;
 if-statement       = "if" "(" expression ")" block [ else-part ] ;
 else-part          = "else" ( if-statement | block ) ;

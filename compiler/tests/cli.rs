@@ -94,7 +94,9 @@ fn run_reports_a_runtime_error_and_keeps_the_output_printed_so_far() {
 fn a_missing_file_is_reported() {
     let output = yev(&["run", "does-not-exist.yev"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("cannot read"));
+    let message = stderr(&output);
+    assert!(message.contains("error[YEV1000]"), "stderr: {message}");
+    assert!(message.contains("could not be read"), "stderr: {message}");
 }
 
 #[test]
@@ -119,7 +121,8 @@ fn version_and_help_are_available() {
     assert!(text.contains("language "), "stdout: {text}");
     assert!(text.contains("compiler "), "stdout: {text}");
     assert!(text.contains("edition "), "stdout: {text}");
-    assert_eq!(text.lines().count(), 3, "stdout: {text}");
+    assert!(text.contains("channel "), "stdout: {text}");
+    assert_eq!(text.lines().count(), 4, "stdout: {text}");
 
     let help = yev(&["--help"]);
     assert!(help.status.success());
