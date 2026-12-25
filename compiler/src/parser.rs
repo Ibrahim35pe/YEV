@@ -576,6 +576,26 @@ impl Parser {
     fn type_syntax(&mut self) -> Result<TypeSyntax, Diagnostic> {
         let start = self.peek().span;
         let optional = self.eat(&TokenKind::Question).is_some();
+        // `(A, B)`: a tuple type, which has no name of its own.
+        if self.check(&TokenKind::LParen) {
+            self.advance();
+            let mut elements = Vec::new();
+            loop {
+                elements.push(self.type_syntax()?);
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+            let close = self.expect(&TokenKind::RParen, "`)` to close the tuple type")?;
+            return Ok(TypeSyntax {
+                name: String::new(),
+                name_span: start.merge(close.span),
+                args: Vec::new(),
+                tuple: Some(elements),
+                optional,
+                span: start.merge(close.span),
+            });
+        }
         let token = self.peek().clone();
         let (name, name_span) = match token.kind {
             TokenKind::Ident(ref name) => {
@@ -607,6 +627,7 @@ impl Parser {
             name,
             name_span,
             args,
+            tuple: None,
             optional,
             span,
         })
@@ -648,7 +669,27 @@ impl Parser {
         loop {
             if self.check(&TokenKind::Dot) {
                 self.advance();
-                let (name, name_span) = self.identifier("a field name after `.`")?;
+                // `value.0` reads one element of a tuple, `value.field` reads a field.
+                if let TokenKind::Int(index) = self.peek().kind {
+                    let token = self.advance();
+                    let index = usize::try_from(index).map_err(|_| {
+                        Diagnostic::new(
+                            Phase::Parse,
+                            "YEV2004",
+                            format!("expected an expression, found {}", token.kind.describe()),
+                            token.span,
+                        )
+                    })?;
+                    let span = expr.span().merge(token.span);
+                    expr = Expr::Element {
+                        value: Box::new(expr),
+                        index,
+                        index_span: token.span,
+                        span,
+                    };
+                    continue;
+                }
+                let (name, name_span) = self.identifier("a field name or a position after `.`")?;
                 let span = expr.span().merge(name_span);
                 expr = Expr::Field {
                     value: Box::new(expr),
@@ -762,9 +803,21 @@ impl Parser {
             },
             TokenKind::LParen => {
                 self.advance();
-                let inner = self.expression()?;
+                let first = self.expression()?;
+                // `(a, b)` is a tuple; `(a)` is just a grouping.
+                if self.eat(&TokenKind::Comma).is_some() {
+                    let mut items = vec![first];
+                    loop {
+                        items.push(self.expression()?);
+                        if self.eat(&TokenKind::Comma).is_none() {
+                            break;
+                        }
+                    }
+                    let close = self.expect(&TokenKind::RParen, "`)` to close the tuple")?;
+                    return Ok(Expr::Tuple(items, token.span.merge(close.span)));
+                }
                 self.expect(&TokenKind::RParen, "`)` to close the group")?;
-                return Ok(inner);
+                return Ok(first);
             }
             _ => {
                 return Err(Diagnostic::new(

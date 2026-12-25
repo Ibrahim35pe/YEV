@@ -405,6 +405,38 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 Value::None | Value::Err(_) => self.eval(fallback),
                 other => Ok(other),
             },
+            Expr::Tuple(items, _) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    values.push(self.eval(item)?);
+                }
+                Ok(Value::Tuple(values))
+            }
+            Expr::Element {
+                value,
+                index,
+                index_span,
+                ..
+            } => match self.eval(value)? {
+                Value::Tuple(items) => items.get(*index).cloned().ok_or_else(|| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4025",
+                        format!(
+                            "this tuple has {} values, and this reads position {}",
+                            items.len(),
+                            index
+                        ),
+                        *index_span,
+                    )
+                }),
+                other => Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4020",
+                    format!("`{}` has no field `{}`", other.type_name(), index),
+                    *index_span,
+                )),
+            },
             Expr::List(items, _) => {
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
@@ -856,6 +888,13 @@ fn values_equal(lhs: &Value, rhs: &Value) -> bool {
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),
+        (Value::Tuple(left), Value::Tuple(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
         (Value::List(left), Value::List(right)) => {
             left.len() == right.len()
                 && left

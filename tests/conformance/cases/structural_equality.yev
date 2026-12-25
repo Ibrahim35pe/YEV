@@ -1,0 +1,19 @@
+// Equality is structural: two values of one type are equal when their parts are.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+enum Shape {
+    Circle(radius: Int64),
+    Dot,
+}
+
+print((1, 2) == (1, 2));
+print((1, 2) == (1, 3));
+print(Point(x: 1, y: 2) == Point(x: 1, y: 2));
+print(Point(x: 1, y: 2) == Point(x: 1, y: 3));
+print([1, 2, 3] == [1, 2, 3]);
+print([1, 2] == [1, 3]);
+print(Circle(2) == Circle(2));
+print(Circle(2) == Dot);

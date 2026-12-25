@@ -83,6 +83,8 @@ holds itself to.
 | YEV-TYPE-09 | A type may be inferred from the initializer, and never across an interface | case: typed_declarations | case: type_mismatch |
 | YEV-TYPE-10 | Equality between incompatible types is not allowed without a comparison protocol | case: null_and_equality | case: equality_across_types |
 | YEV-TYPE-06 | `enum` with data-carrying cases, `sealed` hierarchies, and `match` | case: enum_and_match, case: destructuring_a_case_field | case: match_unknown_case, case: enum_duplicate_case |
+| YEV-TYPE-13 | Equality is structural, same-type, and total except for a float's `NaN` | case: structural_equality | case: equality_across_types |
+| YEV-TYPE-14 | Ordering is defined for two numbers of one type and nowhere else yet | case: number_ordering | case: string_ordering |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
 
 ## The rules of part 10, and their checks
@@ -101,6 +103,7 @@ holds itself to.
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
+| YEV-TYPE-15 | A container key is a type whose equality is reflexive and whose value cannot change | Part 07 §7.9; `Map` and `Set`, later in Phase 4 |
 
 ## The rules of part 10 that no program can yet exercise
 

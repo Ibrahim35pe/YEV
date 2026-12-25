@@ -26,7 +26,9 @@ interfaces.
 
 ## 7.2 Composite types
 
-- `Tuple`: a grouping of values with fixed types and a fixed element count.
+- `Tuple`: a grouping of values with fixed types and a fixed element count. Written
+  `(Int64, String)`, built `(1, "one")`, and read by position with `.0`, `.1`. Because
+  `0.1` is a float literal, a second position needs a grouping: `(pair.0).1`.
 - `Array<T, N>`: a fixed-length array, when the length is known at compile time.
 - `List<T>` and `Vector<T>`: collections whose size can change.
 - `Map<K, V>` and `Set<T>`: maps and sets built on equality and hashing.
@@ -137,8 +139,8 @@ result; inference from the initializer and from the context, with `Int64` the ty
 a whole number the context does not type and `Float64` the type of a number with a
 fractional part; `some`, `none`, `ok` and `err`; the fallback `??`; the narrowing that
 `if (x != none)` performs in the branch it guards; the two conversions of §7.6, `as`
-and `as?`; and, from §7.2, `List<T>` and `Range`, which are the two composite types
-Phase 3 built, together with the `struct`, `record` and `enum` of part
+and `as?`; and, from §7.2, `List<T>` and `Range`, which Phase 3 built, and `Tuple`,
+which Phase 4 built, together with the `struct`, `record` and `enum` of part
 [09](09-object-model.md) §9.1 and the `match` of §7.5.
 
 An enum case's fields are named, as a struct's are: `Circle(radius: Int64)`, built as
@@ -148,9 +150,9 @@ the declaration, not of the construction.
 
 What does not exist, and is not claimed here: `Decimal`, which is refused as a type
 with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
-`Bytes` and `Buffer`; the composite types of §7.2 that Phase 3 did not build, which
-are `Tuple`, `Array<T, N>`, `Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>`
-and function types; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
+`Bytes` and `Buffer`; the composite types of §7.2 that neither phase built, which
+are `Array<T, N>`, `Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>` and
+function types; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
 names beside `enum`; dimension, currency and identifier types (YEV-TYPE-11); and the
 advanced type engine of §7.7. The collection types are Phase 4's, because a map and a
 set are built on equality and hashing and the protocols that state it; `sealed` is
@@ -168,3 +170,48 @@ A float width is range-checked only. A `Float16` or `Float32` value is held in a
 significand cannot represent it exactly: `16777217.0` is a `Float32` here, and
 `float32_precision` pins that behaviour. Rounding a result to the type's precision
 arrives with the back end, and until then this part does not claim it.
+
+## 7.9 Equality, ordering and hashing
+
+A container that finds a value, and a sort, both rest on rules the language has to
+state before it can offer the container. This section states them, and it is
+normative from Phase 4.
+
+**YEV-TYPE-13.** Equality is structural, and it is defined for every type the
+language has. Two values are equal when they are of the same type and every part of
+one equals the matching part of the other. A value is equal to itself, with one
+exception: a float follows IEEE 754, so `NaN` is equal to nothing, including itself,
+and `-0.0` equals `0.0`. Equality across two different types is refused
+(`YEV3016`), never answered with `false`.
+
+**YEV-TYPE-14.** Ordering (`<`, `<=`, `>`, `>=`) is defined for two numbers of one
+type, and for no other type until that type states an ordering. Integers are ordered
+by value; floats follow IEEE 754, so a comparison with `NaN` is `false` in every
+direction. Text has equality and no ordering: `"a" < "b"` is refused (`YEV3020`),
+and text ordering arrives only with the `Comparable` interface of §7.4.
+
+**YEV-TYPE-15.** A container that finds a value by equality, such as `Map<K, V>` or
+`Set<T>`, requires a key type whose equality is reflexive and whose value cannot
+change while it is a key. A float is therefore not a key, because `NaN` is not equal
+to itself; and `List`, `Vector`, `Map`, `Set`, `Range`, `Slice` and `Span` are not
+keys, because they are mutable or they view storage they do not own. Where a key is
+a composite, every part of it obeys the same rule. Two keys that are equal must hash
+equally.
+
+| Type | Equality | Ordering | A `Map` key |
+| --- | --- | --- | --- |
+| `Bool`, `Unit` | by value | no | yes |
+| the integer types of §7.1 | by value, within one type | yes | yes |
+| `Float16`, `Float32`, `Float64` | IEEE 754 | IEEE 754 | no |
+| `String` | by the units it holds | no | yes |
+| `?T`, `Result<T, E>` | by the part that is present | no | when `T` and `E` are keys |
+| `enum`, `struct`, `record` | case and fields, field and field | no | when every field is a key |
+| `Tuple` | position by position | no | when every element is a key |
+| `List<T>`, `Vector<T>` | element by element | no | no |
+| `Range` | by both bounds | no | no |
+| `Map`, `Set` | by their contents, order-free | no | no |
+| `Slice<T>`, `Span<T>` | element by element over the view | no | no |
+
+The bootstrap implements equality for every type in that table and ordering for
+numbers; the key column is what `Map` and `Set` enforce when they arrive later in
+Phase 4.

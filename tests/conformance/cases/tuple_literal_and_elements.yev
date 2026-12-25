@@ -1,0 +1,20 @@
+// A tuple groups values of fixed types, and `.0` reads one by position.
+let pair = (1, "two");
+print(pair.0);
+print(pair.1);
+
+let typed: (Int64, String) = (7, "seven");
+print(typed.0);
+print(typed.1);
+
+// A second element read needs a grouping: `0.1` is a float literal.
+let nested = (1, (2, 3));
+print((nested.1).0);
+
+fn swap(pair: (Int64, Int64)) -> (Int64, Int64) {
+    return (pair.1, pair.0);
+}
+
+let flipped = swap((4, 5));
+print(flipped.0);
+print(flipped.1);

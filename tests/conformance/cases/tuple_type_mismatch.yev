@@ -1,0 +1,3 @@
+// A tuple annotation gives each element its type.
+let pair: (Int64, String) = (1, 2);
+print(pair.0);

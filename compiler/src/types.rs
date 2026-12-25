@@ -63,6 +63,8 @@ pub enum Type {
     List(Box<Type>),
     /// `Range`: the numbers between two bounds, produced one at a time.
     Range,
+    /// `(A, B)`: a fixed number of values of fixed types (part 07 §7.2).
+    Tuple(Vec<Type>),
 }
 
 /// The range an integer type holds.
@@ -252,6 +254,10 @@ impl fmt::Display for Type {
             Type::Enum(name) | Type::Struct(name) => f.write_str(name),
             Type::List(item) => write!(f, "List<{item}>"),
             Type::Range => f.write_str("Range"),
+            Type::Tuple(elements) => {
+                let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();
+                write!(f, "({})", rendered.join(", "))
+            }
         }
     }
 }

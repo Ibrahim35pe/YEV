@@ -911,6 +911,54 @@ impl Checker {
     fn infer(&mut self, expr: &Expr, expected: Option<&Type>) -> Result<Type, Diagnostic> {
         match expr {
             Expr::Str(_, _) => Ok(Type::String),
+            Expr::Tuple(items, span) => {
+                // The elements take their types from the context when it names them,
+                // and from their own values when it does not.
+                let wanted = match expected {
+                    Some(Type::Tuple(elements)) if elements.len() == items.len() => {
+                        Some(elements.clone())
+                    }
+                    _ => None,
+                };
+                let mut found = Vec::with_capacity(items.len());
+                for (position, item) in items.iter().enumerate() {
+                    match &wanted {
+                        Some(elements) => {
+                            found.push(self.check_expr(item, Some(&elements[position]))?)
+                        }
+                        None => found.push(self.check_expr(item, None)?),
+                    }
+                }
+                let _ = span;
+                Ok(Type::Tuple(found))
+            }
+            Expr::Element {
+                value,
+                index,
+                index_span,
+                ..
+            } => {
+                let owner = self.check_expr(value, None)?;
+                match &owner {
+                    Type::Tuple(elements) => elements.get(*index).cloned().ok_or_else(|| {
+                        Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3049",
+                            format!(
+                                "`{owner}` has {} values, and this reads position {index}",
+                                elements.len()
+                            ),
+                            *index_span,
+                        )
+                    }),
+                    other => Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3045",
+                        format!("`{other}` has no fields"),
+                        *index_span,
+                    )),
+                }
+            }
             Expr::Bool(_, _) => Ok(Type::Bool),
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(found) => Ok(found.clone()),
@@ -1213,6 +1261,18 @@ impl Checker {
 
     /// Turn a written type into the type it names.
     fn resolve_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
+        if let Some(elements) = &syntax.tuple {
+            let mut resolved = Vec::with_capacity(elements.len());
+            for element in elements {
+                resolved.push(self.resolve_type(element)?);
+            }
+            let tuple = Type::Tuple(resolved);
+            return Ok(if syntax.optional {
+                Type::Option(Box::new(tuple))
+            } else {
+                tuple
+            });
+        }
         let base = match syntax.name.as_str() {
             "Bool" => Type::Bool,
             "String" => Type::String,

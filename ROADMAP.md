@@ -16,7 +16,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | done |
 | 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | done |
 | 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 | 2 | done |
-| 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.2–§9.3 | 3 | |
+| 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | in progress: tuples and the equality rules |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |
@@ -264,6 +264,13 @@ does not satisfy it, with the constraint named. An overload set that is ambiguou
 rejected. A program with `inline` and the same program without it produce identical
 output. A closure captures a value under the ownership rule and the test proves the
 rule is enforced.
+
+**State.** In progress. Landed so far: `Tuple` in the language and in the type
+system, with `.0` reads, equality and a diagnostic for a position the tuple does not
+have (`YEV3049`); and part 07 §7.9, which states what equality, ordering and hashing
+mean for every type before the containers rest on them (YEV-TYPE-13 to YEV-TYPE-15).
+Still to come: `Array`, `Vector`, `Map`, `Set`, `Slice`, `Span`, function types, the
+`Iterable`/`Iterator` protocols and generator chains, then the function surface.
 
 **Depends on.** Phase 3.
 

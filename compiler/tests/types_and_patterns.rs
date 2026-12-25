@@ -130,3 +130,11 @@ fn a_match_that_takes_no_arm_is_refused_at_run_time() {
     assert_eq!(error.phase, yev::Phase::Runtime);
     assert_eq!(error.code, "YEV4021");
 }
+
+#[test]
+fn a_tuple_position_that_does_not_exist_is_refused_at_run_time() {
+    let error =
+        run_unchecked("let pair = (1, 2); print(pair.5);").expect_err("a tuple has two positions");
+    assert_eq!(error.phase, yev::Phase::Runtime);
+    assert_eq!(error.code, "YEV4025");
+}

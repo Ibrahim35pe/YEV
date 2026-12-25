@@ -1,0 +1,3 @@
+// `print` writes a number, a `Bool` or a `String`.
+let pair = (1, 2);
+print(pair);

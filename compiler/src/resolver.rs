@@ -436,12 +436,12 @@ impl Resolver {
                 span,
             } => check_float_type(*value, type_name, *span)?,
             Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) | Expr::None(_) => {}
-            Expr::List(items, _) => {
+            Expr::List(items, _) | Expr::Tuple(items, _) => {
                 for item in items {
                     self.check_expr(item)?;
                 }
             }
-            Expr::Field { value, .. } => self.check_expr(value)?,
+            Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
             Expr::Cast { value, .. } => self.check_expr(value)?,
             Expr::Fallback {
                 value, fallback, ..

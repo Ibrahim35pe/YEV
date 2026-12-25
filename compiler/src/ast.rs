@@ -152,6 +152,9 @@ pub struct TypeSyntax {
     pub name_span: Span,
     /// The arguments between `<` and `>`, in order.
     pub args: Vec<TypeSyntax>,
+    /// The element types when the type is a tuple, written `(A, B)`. A tuple has no
+    /// name, so `name` is empty in that case.
+    pub tuple: Option<Vec<TypeSyntax>>,
     /// Whether the type was written with `?` in front of it.
     pub optional: bool,
     /// The whole type.
@@ -384,6 +387,19 @@ pub enum Expr {
     None(Span),
     /// `[a, b, c]`, a list of values of one type.
     List(Vec<Expr>, Span),
+    /// `(a, b)`, a grouping of values of fixed types (part 07 §7.2).
+    Tuple(Vec<Expr>, Span),
+    /// `value.0`: one element of a tuple, by position.
+    Element {
+        /// The tuple being read.
+        value: Box<Expr>,
+        /// Which element, counted from zero.
+        index: usize,
+        /// Where the index appears.
+        index_span: Span,
+        /// The whole expression.
+        span: Span,
+    },
     /// `value.field`.
     Field {
         /// The value the field belongs to.
@@ -467,14 +483,16 @@ impl Expr {
             | Expr::Str(_, span)
             | Expr::Bool(_, span)
             | Expr::None(span)
-            | Expr::List(_, span) => *span,
+            | Expr::List(_, span)
+            | Expr::Tuple(_, span) => *span,
             Expr::Var { span, .. } => *span,
             Expr::Unary { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Call { span, .. }
             | Expr::Cast { span, .. }
             | Expr::Fallback { span, .. }
-            | Expr::Field { span, .. } => *span,
+            | Expr::Field { span, .. }
+            | Expr::Element { span, .. } => *span,
         }
     }
 }

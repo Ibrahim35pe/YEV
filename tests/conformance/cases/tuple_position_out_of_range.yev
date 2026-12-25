@@ -1,0 +1,3 @@
+// A tuple read names a position it has.
+let pair = (1, 2);
+print(pair.2);

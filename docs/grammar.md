@@ -84,7 +84,9 @@ struct-declaration = ( "struct" | "record" ) identifier "{" [ fields ] "}" ;
 fields           = field { "," field } ;
 field            = identifier ":" type ;
 
-type        = type-name [ "<" type { "," type } ">" ] | "?" type ;
+type        = type-name [ "<" type { "," type } ">" ]
+            | "(" type { "," type } ")"
+            | "?" type ;
 
 block       = "{" { statement } "}" ;
 
@@ -140,7 +142,8 @@ primary           = int-literal
                   | list-literal
                   | identifier
                   | "(" expression ")"
-                  | primary "." identifier ;
+                  | "(" expression "," expression { "," expression } ")"
+                  | primary "." ( identifier | int-literal ) ;
 list-literal      = "[" [ expression { "," expression } ] "]" ;
 ```
 

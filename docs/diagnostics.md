@@ -150,6 +150,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3046` | `<type>` has no field `<name>` | The field does not exist, in a construction or in a read. |
 | `YEV3047` | case `<name>` is matched twice in this `match`; only a guard tells the two arms apart | **A warning, not an error** (part 10 YEV-FLOW-03). The program is accepted and runs. The pair that warns is a guarded arm followed by an unguarded one for the same case: two guarded arms for one case leave the case uncovered, which is `YEV3039`. |
 | `YEV3048` | `<type>` is given the field `<name>` more than once | A construction by field name names each field once. The declaration-side duplicate is `YEV3032`. |
+| `YEV3049` | `<type>` has `<n>` values, and this reads position `<i>` | A tuple is read by position, and the position has to exist. |
 
 ## Runtime (YEV4xxx)
 
@@ -178,6 +179,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
 | `YEV4023` | `len` counts the values in a `List`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers. |
+| `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because
 a code is never reused: `YEV3018` is retired, never having been assigned to anything.
