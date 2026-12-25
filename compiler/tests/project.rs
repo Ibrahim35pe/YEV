@@ -887,3 +887,42 @@ fn a_public_function_may_name_a_public_type() {
     assert_eq!(String::from_utf8(output).unwrap(), "1\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_project_reads_a_standard_library_module() {
+    let directory = project_directory(
+        "yev-project-library",
+        &[(
+            "main.yev",
+            "import yev.collections.{sum, count, contains, first};\nprint(sum([1, 2, 3]));\nprint(count([1, 2, 3]));\nprint(contains([4, 5], 5));\nprint(first([7, 8]) ?? 0);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "6\n3\ntrue\n7\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_standard_library_module_is_read_as_a_module_of_the_build() {
+    // The library is one more module in the merged source, named as the build carries it
+    // rather than by a path on disk, so a diagnostic in it points at it.
+    let directory = project_directory(
+        "yev-project-library-name",
+        &[(
+            "main.yev",
+            "import yev.collections.{sum};\nprint(sum([1, 2]));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let names: Vec<&str> = project
+        .source
+        .regions()
+        .iter()
+        .map(|region| region.name.as_str())
+        .collect();
+    assert!(names.contains(&"<yev.collections>"), "regions: {names:?}");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

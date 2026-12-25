@@ -1,0 +1,53 @@
+// `yev.collections`: the operations every program needs on a list (part 20 §20.3).
+//
+// Each function states what it does, what it costs and what it does when it cannot
+// answer, which is what YEV-STD-01 asks of every function in the standard library.
+
+/// How many values `items` holds. Cost: one walk of the list.
+pub fn count<T>(items: List<T>) -> Int64 {
+    return len(items);
+}
+
+/// Whether any value in `items` is `wanted`. Cost: stops at the first match.
+///
+/// It takes a list of integers because a type parameter has equality only when a `where`
+/// clause grants it, and `where` is not built yet (part 07 §7.4): a generic `contains` is
+/// the same function the day it is.
+pub fn contains(items: List<Int64>, wanted: Int64) -> Bool {
+    for (item in items) {
+        if (item == wanted) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The first value in `items`, or `none` when the list is empty. Cost: one read.
+pub fn first<T>(items: List<T>) -> ?T {
+    if (len(items) == 0) {
+        return none;
+    }
+    return some(items[0]);
+}
+
+/// The last value in `items`, or `none` when the list is empty. Cost: one read.
+pub fn last<T>(items: List<T>) -> ?T {
+    if (len(items) == 0) {
+        return none;
+    }
+    return some(items[len(items) - 1]);
+}
+
+/// `items` with `value` after its last element. Cost: a new list, as long as the old one.
+pub fn appended<T>(items: List<T>, value: T) -> List<T> {
+    return push(items, value);
+}
+
+/// The total of a list of integers. Cost: one walk of the list.
+pub fn sum(items: List<Int64>) -> Int64 {
+    var total = 0;
+    for (item in items) {
+        total = total + item;
+    }
+    return total;
+}

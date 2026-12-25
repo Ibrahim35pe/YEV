@@ -446,26 +446,62 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
             Span::new(0, 0),
         )));
     }
-    let mut sources = Vec::new();
-    for file in &files {
-        // A file that cannot be read is reported against its own name, with no text to
-        // point into, so a module the build cannot decode is still named.
-        sources.push(
-            crate::source::read(&file.path).map_err(|diagnostic| ProjectError {
+    // The project's own modules, and every standard library module they reach through an
+    // import. The library is read the way a module of the project is, so a library
+    // function is YEV code rather than a second kind of thing.
+    let mut all: Vec<Module> = files.clone();
+    let (source, parsed) = loop {
+        let mut sources = Vec::new();
+        for file in &all {
+            let text = match crate::library_module(&file.name) {
+                Some(text) => text.to_string(),
+                None => std::fs::read_to_string(&file.path).map_err(|error| {
+                    ProjectError::without_source(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2016",
+                        format!("cannot read `{}`: {error}", file.path.display()),
+                        Span::new(0, 0),
+                    ))
+                })?,
+            };
+            sources.push(Source::new(
+                if crate::library_module(&file.name).is_some() {
+                    format!("<{}>", file.name)
+                } else {
+                    file.path.display().to_string()
+                },
+                text,
+            ));
+        }
+        let source = Source::merge(sources);
+        let parsed =
+            crate::modules::parse_modules(&source, &all).map_err(|diagnostic| ProjectError {
                 diagnostic: Box::new(diagnostic),
-                source: Some(Box::new(Source::new(
-                    file.path.display().to_string(),
-                    String::new(),
-                ))),
-            })?,
-        );
-    }
-    let source = Source::merge(sources);
-    let parsed =
-        crate::modules::parse_modules(&source, &files).map_err(|diagnostic| ProjectError {
-            diagnostic: Box::new(diagnostic),
-            source: Some(Box::new(source.clone())),
-        })?;
+                source: Some(Box::new(source.clone())),
+            })?;
+        // An import that names a standard library module the build has not read yet is
+        // added, and the loop runs again so its own imports are read too.
+        let mut missing: Vec<Module> = Vec::new();
+        for module in &parsed {
+            for import in module.program.imports() {
+                let known = all.iter().any(|file| file.name == import.module);
+                if known || missing.iter().any(|file| file.name == import.module) {
+                    continue;
+                }
+                if crate::library_module(&import.module).is_some() {
+                    missing.push(Module {
+                        name: import.module.clone(),
+                        path: PathBuf::from(format!("<{}>", import.module)),
+                    });
+                }
+            }
+        }
+        if missing.is_empty() {
+            break (source, parsed);
+        }
+        missing.sort_by(|left, right| left.name.cmp(&right.name));
+        all.extend(missing);
+    };
     let ordered = crate::modules::order(&parsed).map_err(|diagnostic| ProjectError {
         diagnostic: Box::new(diagnostic),
         source: Some(Box::new(source.clone())),

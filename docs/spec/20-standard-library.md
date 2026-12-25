@@ -186,6 +186,25 @@ stable.
 
 ## 20.18 The implemented subset
 
-The only library function that exists is `print`, which writes its arguments to
-standard output, separated by a single space, followed by a newline. Everything in
-this part is Phase 8 in [../ROADMAP.md](../../ROADMAP.md).
+The build carries a standard library as YEV modules, and reads one the way it reads a
+module of the project: `import yev.collections.{sum};` resolves against the library
+when the project does not hold a module by that name. A library module is one more module
+in the merged program, so a name in it resolves, hides and is refused exactly as a name
+in a project's own module is, and `pub` means there what it means everywhere else.
+
+What the build carries today:
+
+| Module | Functions | What they are written on |
+| --- | --- | --- |
+| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum` | `len`, `push` and indexing, which are built into the language |
+
+Two limits are the language's, not the library's, and each is written where it bites: a
+generic `contains` waits for `where` to grant a type parameter equality (part 07 §7.4), so
+it takes a list of integers; and a function that returns a value the caller may not have
+(`first`, `last`) returns `?T`, which `print` does not write, so a program writes `?? 0` or
+checks it first.
+
+Everything else in this part is not built: `yev.text`, `yev.math`, `yev.time`, `yev.io`
+beyond the file handles of part 11, `yev.net`, `yev.json`, `yev.data`, `yev.crypto`,
+`yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the rest. Each is a promise a
+command in this repository would have to prove, and none of them has one yet.

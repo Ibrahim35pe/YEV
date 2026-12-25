@@ -452,8 +452,9 @@ would have to prove, and none of them has one.
 **Goal.** The libraries every program needs, written in YEV wherever YEV can express
 them.
 
-**Specification implemented.** Part [20](docs/spec/20-standard-library.md) §20.1 to
-§20.11, with Q-04 closed for text.
+**Specification implemented.** Part [20](docs/spec/20-standard-library.md) §20.18, which
+is the honest record: the build carries a standard library as YEV modules, and the rest of
+part 20 is a proposal whose signatures the source itself calls preliminary.
 
 **Work.** `yev.core`, `yev.text`, `yev.collections`, `yev.math`, `yev.time`, `yev.io`,
 `yev.net`, `yev.json` and `yev.data`, `yev.crypto` and `yev.security`,

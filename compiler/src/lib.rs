@@ -39,6 +39,24 @@ use std::io::Write;
 pub use diagnostic::{Diagnostic, Phase};
 pub use source::{read as read_source, Source};
 
+/// The standard library, as the modules this build carries (part 20 §20.18).
+///
+/// Each entry is a module name and its text, and the build reads one the same way it
+/// reads a module of the project: a library function is YEV code, not a second kind of
+/// thing that only the compiler can see.
+pub const LIBRARY: &[(&str, &str)] = &[(
+    "yev.collections",
+    include_str!("../library/yev/collections.yev"),
+)];
+
+/// The text of a standard library module, when the build carries one by that name.
+pub fn library_module(name: &str) -> Option<&'static str> {
+    LIBRARY
+        .iter()
+        .find(|(module, _)| *module == name)
+        .map(|(_, text)| *text)
+}
+
 /// The version of the language this compiler implements.
 ///
 /// It moves when the language's rules change, independently of the compiler's
