@@ -52,8 +52,9 @@ the language builds implement it for their own element type: `List<T>` and its s
 spelling `Vector<T>`, `Array<T, N>` and `Set<T>` for `T`, `Range` for `Int64`, and
 `Map<K, V>` for `K`, because a map is iterated over its keys. `for (item in value)` walks
 a value whose type implements `Iterable<T>` and walks it through that method, so a type a
-program declares is iterated the way a list is, and a `for` over a type that implements
-no `Iterable` is refused with the type and the trait named.
+program declares is iterated the way a list is. Until that build lands, a `for` over a
+type the language does not walk is refused by `YEV3035`, which names the type and the
+types it does walk.
 
 `Iterator<T>` is stated and not built: a cursor that answers `next` has to advance, and
 advancing means a receiver a method can change. This bootstrap has no borrow, so a method
