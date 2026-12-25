@@ -463,7 +463,11 @@ fn check_integer_type(
         return Ok(());
     };
     let signed = if negated { -value } else { value };
-    if signed < min || signed > max {
+    // The maximum is a `u128`, so a value at or above zero is compared in that
+    // width and `UInt128`'s real maximum is the one the message states.
+    let below = signed < min;
+    let above = signed >= 0 && signed as u128 > max;
+    if below || above {
         let range = format!("{min} to {max}");
         return Err(does_not_fit(signed, type_name, &range, span));
     }

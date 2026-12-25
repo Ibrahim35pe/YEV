@@ -1,6 +1,6 @@
 # Phase 1: the requirement, the command, the result
 
-The review this file answers is [`phase-1-round10.md`](phase-1-round10.md).
+The review this file answers is [`phase-1-round11.md`](phase-1-round11.md).
 
 | Requirement | Command | Result |
 | --- | --- | --- |
@@ -23,6 +23,8 @@ The review this file answers is [`phase-1-round10.md`](phase-1-round10.md).
 | A literal below the lowest `Int64` refused. | `cargo run -- run tests/conformance/cases/int64_below_minimum.yev` | `error[YEV3014]` at 3:8. |
 | One table of the bound cases in part 06 §6.1. | `grep -c 'Lowest value' docs/spec/06-lexical-structure.md` | `1`. |
 | Every claim in that table held against the case files. | `cargo test --test bound_table` | `test result: ok. 1 passed`. |
+| The maximum a `YEV3015` message states for `UInt128`. | `cargo run -- run tests/conformance/cases/uint128_lower_bound.yev` | `error[YEV3015]: the value `-1` does not fit in `UInt128`, which holds 0 to 340282366920938463463374607431768211455`. |
+| Every integer suffix's range, held to its type. | `cargo test --lib integer_suffixes_hold_their_types_ranges` | `test result: ok. 1 passed`. |
 | A negated float literal's message printing the value. | `cargo run -- run tests/conformance/cases/float16_negative_upper_bound.yev` | `error[YEV3015]: the value `-65505` does not fit in `Float16`, which holds -6.5504e4 to 6.5504e4`. |
 | The accepted values at the ends of the narrower types. | `cargo test --test conformance` | Cases `literal_suffixes` and `negative_bounds` run and print their `.out` files. |
 | A literal value outside the 64-bit range refused. | `cargo test --test conformance` | Cases `integer_too_large`, `int64_below_minimum`, `int128_below_int64`, `int128_maximum`, `uint128_above_int64`: `YEV3014`. |
@@ -32,7 +34,7 @@ The review this file answers is [`phase-1-round10.md`](phase-1-round10.md).
 | Q-05 recorded as open, with the reading the compiler implements. | `sed -n '/YEV-LEX-03/,+12p' docs/spec/06-lexical-structure.md` | The paragraph records no normalization and no confusable error, and that Q-05 stays open. |
 | Formatting. | `cargo fmt --all --check` | exit 0. |
 | Linting. | `cargo clippy --all-targets -- -D warnings` | exit 0. |
-| The suite as CI runs it. | `cargo test` | `128 passed; 0 failed` across the test binaries. |
+| The suite as CI runs it. | `cargo test` | `129 passed; 0 failed` across the test binaries. |
 
 ## Not built in this phase
 
