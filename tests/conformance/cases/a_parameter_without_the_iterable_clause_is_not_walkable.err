@@ -1,0 +1,4 @@
+code: YEV3087
+line: 8
+column: 15
+message: `C` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it

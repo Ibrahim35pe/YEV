@@ -1,0 +1,15 @@
+// A type a program declares is walked through its own `items`, so `for (n in c)` works
+// wherever `c.items()` does (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+struct Numbers { a: Int64, b: Int64 }
+extension Numbers: Iterable<Int64> {
+    fn items(value: Numbers) -> List<Int64> { return [value.a, value.b]; }
+}
+fn total<C>(c: C) -> Int64 where C: Iterable<Int64> {
+    var sum = 0;
+    for (n in c) { sum = sum + n; }
+    return sum;
+}
+print(total(Numbers(3, 4)));

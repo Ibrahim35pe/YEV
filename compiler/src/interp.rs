@@ -284,6 +284,32 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                         }
                     }
                     other => {
+                        // A type that implements `Iterable<T>` is walked through its
+                        // own `items` method (part 10 §10.3), the same way a list is.
+                        let type_name = match &other {
+                            Value::Struct { name, .. } => Some(name.clone()),
+                            Value::Enum { case, .. } => {
+                                self.cases.get(case.as_str()).map(|(name, _)| name.clone())
+                            }
+                            _ => None,
+                        };
+                        if let Some(type_name) = type_name {
+                            let items = self.call(
+                                &format!("{type_name}.Iterable.items"),
+                                vec![other.clone()],
+                                iterable.span(),
+                            )?;
+                            if let Value::List(items) = items {
+                                for value in items {
+                                    match self.walk_once(body, item, value)? {
+                                        Flow::Break => break,
+                                        Flow::Continue | Flow::Normal => {}
+                                        Flow::Return(value) => return Ok(Flow::Return(value)),
+                                    }
+                                }
+                                return Ok(Flow::Normal);
+                            }
+                        }
                         return Err(Diagnostic::new(
                             Phase::Runtime,
                             "YEV4022",
@@ -692,6 +718,32 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 ),
                 span,
             ));
+        }
+        // `items` is the `Iterable` protocol's method, and the collection types the
+        // language builds implement it themselves (part 10 §10.3): a list answers its
+        // elements, a set its entries, a map its keys, a range its numbers, as a `List`
+        // of them, which is a copy.
+        // `items` is the `Iterable` protocol's method, and the collection types the
+        // language builds answer it themselves (part 10 §10.3): a list its elements, a
+        // set its entries, a map its keys, a range its numbers, as a `List` of them,
+        // which is a copy. A type a program declares answers it with its own method,
+        // which the next arm reaches.
+        if name.ends_with(".Iterable.items") {
+            let builtin = args.first().and_then(|receiver| match receiver {
+                Value::List(items) | Value::Array(items) => Some(items.clone()),
+                Value::Set(set) => Some(set.entries().to_vec()),
+                Value::Map(map) => Some(
+                    map.entries()
+                        .iter()
+                        .map(|(key, _)| key.clone())
+                        .collect::<Vec<Value>>(),
+                ),
+                Value::Range { from, to } => Some((*from..*to).map(Value::Int).collect()),
+                _ => None,
+            });
+            if let Some(elements) = builtin {
+                return Ok(Value::List(elements));
+            }
         }
         if let Some(fields) = self.structs.get(name).cloned() {
             let mut built = Vec::with_capacity(fields.len());

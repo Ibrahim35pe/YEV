@@ -192,6 +192,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3084` | `<name>` is a type the language already has, so it cannot name a type parameter | Part 07 §7.4 YEV-TYPE-16: a body reads a type parameter's name as a type, so a parameter named after a type the language has would silently mean that type. |
 | `YEV3085` | `<name>` is declared twice as a type parameter of `<function>`, and one name binds one type | YEV-TYPE-16: one declaration introduces one parameter per name. |
 | `YEV3086` | `<trait>` takes `<n>` type arguments and this clause gives `<m>` | Part 10 §10.3 with part 07 §7.4 YEV-TYPE-18: a clause names the trait's arguments, and a trait takes as many as it declares. |
+| `YEV3087` | `<name>` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it | Part 10 §10.3: a `for` over a type parameter walks it through the protocol, and the clause is what grants it. |
 
 ## Runtime (YEV4xxx)
 

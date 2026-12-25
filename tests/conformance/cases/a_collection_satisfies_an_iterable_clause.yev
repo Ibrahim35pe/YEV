@@ -1,0 +1,16 @@
+// A collection satisfies `Iterable<T>` for its own element type, so a generic function
+// that asks for it accepts a list, a set and a range (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+fn total<C>(c: C) -> Int64 where C: Iterable<Int64> {
+    var sum = 0;
+    for (n in c.items()) { sum = sum + n; }
+    return sum;
+}
+let list: List<Int64> = [1, 2, 3];
+let set: Set<Int64> = [4, 5];
+let numbers: Range = range(6, 8);
+print(total(list));
+print(total(set));
+print(total(numbers));

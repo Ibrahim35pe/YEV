@@ -150,6 +150,20 @@ struct Signature {
     where_clauses: Vec<(String, String, Vec<Type>)>,
 }
 
+/// The element type a type the language builds yields through `Iterable<T>`
+/// (part 10 §10.3): a list, a vector, an array and a set yield their element, a map its
+/// keys, and a range its numbers.
+fn builtin_iterable(found: &Type) -> Option<Type> {
+    match found {
+        Type::List(element) => Some((**element).clone()),
+        Type::Array(element, _) => Some((**element).clone()),
+        Type::Set(element) => Some((**element).clone()),
+        Type::Map(key, _) => Some((**key).clone()),
+        Type::Range => Some(Type::Int(crate::types::Width::W64)),
+        _ => None,
+    }
+}
+
 /// What a declared trait looks like to the checker: the type parameters it takes, in
 /// order, and the methods it declares.
 #[derive(Clone)]
@@ -776,7 +790,46 @@ impl Checker {
                     Type::Set(item) => (**item).clone(),
                     Type::Map(key, _) => (**key).clone(),
                     Type::Range => Type::Int(crate::types::Width::W64),
+                    // A type that implements `Iterable<T>` is walked through its own
+                    // `items` method (part 10 §10.3): the element type is the trait's
+                    // argument, from the clause when the type is a parameter and from
+                    // the implementation's own signature when it is a concrete type.
+                    Type::Param(parameter) => match self.where_clauses.get(parameter) {
+                        Some((trait_name, arguments))
+                            if trait_name == "Iterable" && arguments.len() == 1 =>
+                        {
+                            arguments[0].clone()
+                        }
+                        _ => {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3087",
+                                format!(
+                                    "`{parameter}` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it"
+                                ),
+                                iterable.span(),
+                            ));
+                        }
+                    },
                     other => {
+                        if let Some(methods) = self.trait_methods.get(&other.to_string()) {
+                            if let Some(list) = methods.get("items") {
+                                if let Some((_, signature)) =
+                                    list.iter().find(|(declared, _)| declared == "Iterable")
+                                {
+                                    if let Type::List(element) = &signature.result {
+                                        let element = (**element).clone();
+                                        self.scopes
+                                            .push([(item.clone(), element)].into_iter().collect());
+                                        for statement in body {
+                                            self.check_stmt(statement)?;
+                                        }
+                                        self.scopes.pop();
+                                        return Ok(());
+                                    }
+                                }
+                            }
+                        }
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3035",
@@ -1800,6 +1853,21 @@ impl Checker {
                 // trait's methods inside the body (YEV-TYPE-18), with `Self` standing
                 // for the parameter, and the call is recorded against the parameter so
                 // the dictionary the call site passes decides the method at run time.
+                let builtin = if name == "items" {
+                    builtin_iterable(&base_type).map(|element| {
+                        (
+                            Some("Iterable".to_string()),
+                            Signature {
+                                params: vec![base_type.clone()],
+                                result: Type::List(Box::new(element)),
+                                type_params: Vec::new(),
+                                where_clauses: Vec::new(),
+                            },
+                        )
+                    })
+                } else {
+                    None
+                };
                 let granted = match &base_type {
                     Type::Param(parameter) => self.where_clauses.get(parameter).cloned().and_then(
                         |(trait_name, arguments)| {
@@ -1854,6 +1922,7 @@ impl Checker {
                     .and_then(|methods| methods.get(name))
                     .cloned();
                 let resolved = match (inherent, from_trait) {
+                    _ if builtin.is_some() => builtin,
                     _ if granted.is_some() => granted,
                     (Some(signature), _) => Some((None, signature)),
                     (None, Some(list)) if list.len() == 1 => {
@@ -2230,6 +2299,15 @@ impl Checker {
                             }
                         }
                         Some(found) => {
+                            let builtin_satisfies = trait_name == "Iterable"
+                                && wanted.len() == 1
+                                && builtin_iterable(&found).is_some_and(|element| {
+                                    element.to_string() == wanted[0].to_string()
+                                });
+                            if builtin_satisfies {
+                                dictionary.push((parameter.clone(), found.to_string()));
+                                continue;
+                            }
                             let implements = self
                                 .implemented
                                 .get(&(found.to_string(), trait_name.clone()));

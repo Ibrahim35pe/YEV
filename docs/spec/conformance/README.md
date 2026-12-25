@@ -116,4 +116,4 @@ holds itself to.
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
-| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | case: a_generic_trait_is_implemented_for_one_element_type, case: a_map_is_walked_over_its_keys | case: a_clause_names_the_traits_argument, case: an_implementation_of_a_generic_trait_writes_the_element_type, case: a_clause_for_another_element_type_is_refused |
+| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | case: a_generic_trait_is_implemented_for_one_element_type, case: a_map_is_walked_over_its_keys, case: a_collection_answers_the_iterable_protocol, case: a_collection_satisfies_an_iterable_clause, case: a_declared_type_is_walked_through_its_items | case: a_clause_names_the_traits_argument, case: an_implementation_of_a_generic_trait_writes_the_element_type, case: a_clause_for_another_element_type_is_refused, case: a_parameter_without_the_iterable_clause_is_not_walkable |

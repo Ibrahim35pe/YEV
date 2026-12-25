@@ -1,0 +1,10 @@
+// A `for` over a type parameter walks it through the protocol, and the clause is what
+// grants it (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+fn total<C>(c: C) -> Int64 {
+    var sum = 0;
+    for (n in c) { sum = sum + n; }
+    return sum;
+}
