@@ -1,0 +1,8 @@
+// An anonymous function is a `fn` without a name, and a name it reads from outside is
+// captured as a copy taken where it is written (part 08 §8.5).
+let addOne = fn (x: Int64) -> Int64 { return x + 1; };
+print(addOne(2));
+var base = 10;
+let addBase = fn (x: Int64) -> Int64 { return x + base; };
+base = 99;
+print(addBase(1));

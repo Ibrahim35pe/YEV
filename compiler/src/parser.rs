@@ -8,8 +8,8 @@ use std::mem::discriminant;
 
 use crate::ast::{
     Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
-    Item, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax,
-    UnOp, WhereClause,
+    Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl, TraitDecl,
+    TypeSyntax, UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -1087,6 +1087,41 @@ impl Parser {
                 name: name.clone(),
                 span: token.span,
             },
+            // `fn (x: Int64) -> Int64 { ... }` is an anonymous function: a declaration
+            // without a name, written where a value is wanted (part 08 §8.5).
+            TokenKind::Fn => {
+                let keyword = self.advance();
+                self.expect(&TokenKind::LParen, "`(` after `fn`")?;
+                let mut params = Vec::new();
+                if !self.check(&TokenKind::RParen) {
+                    loop {
+                        let (param_name, span) = self.identifier("a parameter name")?;
+                        self.expect(&TokenKind::Colon, "`:` and the parameter's type")?;
+                        let annotation = Some(self.type_syntax()?);
+                        params.push(Param {
+                            name: param_name,
+                            span,
+                            annotation,
+                        });
+                        if self.eat(&TokenKind::Comma).is_none() {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&TokenKind::RParen, "`)` to close the parameter list")?;
+                let return_type = if self.eat(&TokenKind::Arrow).is_some() {
+                    Some(self.type_syntax()?)
+                } else {
+                    None
+                };
+                let (body, body_span) = self.block()?;
+                return Ok(Expr::Lambda(Box::new(Lambda {
+                    params,
+                    return_type,
+                    body,
+                    span: keyword.span.merge(body_span),
+                })));
+            }
             TokenKind::LParen => {
                 self.advance();
                 let first = self.expression()?;

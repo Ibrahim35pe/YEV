@@ -1168,6 +1168,52 @@ impl Checker {
                     .expect("the lexer checked the suffix name");
                 return self.require(found, expected, *span);
             }
+            // An anonymous function's type is the function type of its signature, and
+            // its body is checked with the parameter types bound (part 08 §8.5).
+            Expr::Lambda(lambda) => {
+                let mut inputs = Vec::new();
+                let mut scope = HashMap::new();
+                for param in &lambda.params {
+                    let syntax = param
+                        .annotation
+                        .as_ref()
+                        .expect("the parser asks for a type");
+                    let found = self.resolve_type(syntax)?;
+                    scope.insert(param.name.clone(), found.clone());
+                    inputs.push(found);
+                }
+                let output = match &lambda.return_type {
+                    Some(syntax) => self.resolve_type(syntax)?,
+                    None => Type::Unit,
+                };
+                self.scopes.push(scope);
+                let saved_returns = self.returns.clone();
+                let saved_function = self.function.clone();
+                self.returns = Some(output.clone());
+                self.function = Some("an anonymous function".to_string());
+                for statement in &lambda.body {
+                    self.check_stmt(statement)?;
+                }
+                if output != Type::Unit && !always_returns(&lambda.body, &self.matches_that_leave) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3024",
+                        format!(
+                            "`{}` declares `-> {output}` but can reach its end without a `return`",
+                            "an anonymous function"
+                        ),
+                        lambda.span,
+                    ));
+                }
+                self.returns = saved_returns;
+                self.function = saved_function;
+                self.scopes.pop();
+                return self.require(
+                    Type::Function(inputs, Box::new(output)),
+                    expected,
+                    lambda.span,
+                );
+            }
             Expr::None(span) => {
                 return match expected {
                     Some(found) if found.is_optional() => Ok(found.clone()),

@@ -233,6 +233,21 @@ pub struct WhereClause {
     pub trait_args: Vec<TypeSyntax>,
 }
 
+/// `fn (x: Int64) -> Int64 { ... }`: an anonymous function, written where a value is
+/// wanted. Its type is the function type of its signature, and a name it reads from
+/// outside is captured as a copy taken once, where it is written (part 08 §8.5).
+#[derive(Clone, Debug)]
+pub struct Lambda {
+    /// The parameters, in order.
+    pub params: Vec<Param>,
+    /// The type it returns, or `Unit` when the signature states none.
+    pub return_type: Option<TypeSyntax>,
+    /// The body, run in a scope of its own with the captured values beside it.
+    pub body: Vec<Stmt>,
+    /// The whole expression.
+    pub span: Span,
+}
+
 /// One declared parameter.
 #[derive(Clone, Debug)]
 pub struct Param {
@@ -590,6 +605,9 @@ pub enum Expr {
         /// The whole call.
         span: Span,
     },
+    /// An anonymous function, `fn (x: Int64) -> Int64 { ... }`, which is a value of the
+    /// function type of its signature (part 08 §8.5).
+    Lambda(Box<Lambda>),
     /// A call through an expression that is not a name: a field that holds a
     /// function, a position that holds one, or a parenthesised expression.
     CallValue {
@@ -616,6 +634,7 @@ impl Expr {
             | Expr::List(_, span)
             | Expr::Map(_, span)
             | Expr::Tuple(_, span) => *span,
+            Expr::Lambda(lambda) => lambda.span,
             Expr::Var { span, .. } => *span,
             Expr::Unary { span, .. }
             | Expr::Binary { span, .. }

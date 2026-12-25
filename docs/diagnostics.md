@@ -194,6 +194,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3086` | `<trait>` takes `<n>` type arguments and this clause gives `<m>` | Part 10 §10.3 with part 07 §7.4 YEV-TYPE-18: a clause names the trait's arguments, and a trait takes as many as it declares. |
 | `YEV3087` | `<name>` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it | Part 10 §10.3: a `for` over a type parameter walks it through the protocol, and the clause is what grants it. |
 | `YEV3088` | `<name>` adds an item to a `List`, and `<type>` is not one | Part 07 §7.2: `push` answers a new list, so it takes one and a value of its element type. |
+| `YEV3089` | `<name>` is declared twice as a parameter of one function | Part 08 §8.5: an anonymous function's parameters are its own, and one name binds one value. |
 
 ## Runtime (YEV4xxx)
 
@@ -220,6 +221,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4020` | `<type>` has no field `<name>` | The checker refuses it (`YEV3046`); the interpreter refuses it as well. |
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
+| `YEV4033` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. |
 | `YEV4023` | `len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |

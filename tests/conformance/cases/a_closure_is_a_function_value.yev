@@ -1,0 +1,7 @@
+// A closure is a value of the function type of its signature, so it is stored, passed
+// and called wherever a function value is (part 08 §8.5).
+fn apply(value: Int64, f: (Int64) -> Int64) -> Int64 {
+    return f(value);
+}
+let triple = fn (x: Int64) -> Int64 { return x * 3; };
+print(apply(4, triple));

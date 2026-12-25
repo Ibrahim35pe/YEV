@@ -150,7 +150,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         })
     }
 
-    fn exec_statements(&mut self, statements: &'p [Stmt]) -> Result<Flow, Diagnostic> {
+    fn exec_statements(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
         for statement in statements {
             match self.exec_stmt(statement)? {
                 Flow::Normal => {}
@@ -160,14 +160,14 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         Ok(Flow::Normal)
     }
 
-    fn exec_block(&mut self, statements: &'p [Stmt]) -> Result<Flow, Diagnostic> {
+    fn exec_block(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
         self.scopes.push(HashMap::new());
         let result = self.exec_statements(statements);
         self.scopes.pop();
         result
     }
 
-    fn exec_stmt(&mut self, statement: &'p Stmt) -> Result<Flow, Diagnostic> {
+    fn exec_stmt(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
         match statement {
             Stmt::Let { name, value, .. } => {
                 let value = self.eval(value)?;
@@ -370,7 +370,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         }
     }
 
-    fn eval(&mut self, expr: &'p Expr) -> Result<Value, Diagnostic> {
+    fn eval(&mut self, expr: &Expr) -> Result<Value, Diagnostic> {
         match expr {
             // The checker refuses a literal that does not fit its type, so this
             // value reaches the interpreter unchanged.
@@ -381,6 +381,25 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             Expr::Float(value, _) => Ok(Value::Float(*value)),
             Expr::Str(value, _) => Ok(Value::Str(value.clone())),
             Expr::Bool(value, _) => Ok(Value::Bool(*value)),
+            // An anonymous function is a value: it captures a copy of every name it
+            // could read now, and answers a closure (part 08 §8.5).
+            Expr::Lambda(lambda) => {
+                let mut captured = HashMap::new();
+                for scope in &self.scopes {
+                    for (name, value) in scope {
+                        captured.insert(name.clone(), value.clone());
+                    }
+                }
+                Ok(Value::Closure {
+                    params: lambda
+                        .params
+                        .iter()
+                        .map(|param| param.name.clone())
+                        .collect(),
+                    body: std::rc::Rc::new((**lambda).clone()),
+                    captured,
+                })
+            }
             Expr::Var { name, span } => {
                 // A case that carries no fields is written without parentheses, and
                 // is a value rather than a name.
@@ -625,6 +644,15 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     return self.call(&method, values, *span);
                 }
                 let target = self.eval(callee)?;
+                // A closure is called with the values it captured beside its parameters
+                // (part 08 §8.5).
+                if let closure @ Value::Closure { .. } = target {
+                    let mut values = Vec::with_capacity(args.len());
+                    for arg in args {
+                        values.push(self.eval(&arg.value)?);
+                    }
+                    return self.invoke_closure(closure, values, *span);
+                }
                 let Value::Function(name) = target else {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
@@ -676,6 +704,56 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         }
     }
 
+    /// Run a closure's body with its captured values and its parameters bound
+    /// (part 08 §8.5).
+    fn invoke_closure(
+        &mut self,
+        closure: Value,
+        args: Vec<Value>,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
+        let Value::Closure {
+            params,
+            body,
+            captured,
+        } = closure
+        else {
+            unreachable!("the caller matched a closure");
+        };
+        let mut scope = captured;
+        for (parameter, value) in params.iter().zip(args) {
+            scope.insert(parameter.clone(), value);
+        }
+        self.scopes.push(scope);
+        self.depth += 1;
+        if self.depth > MAX_CALL_DEPTH {
+            self.depth -= 1;
+            self.scopes.pop();
+            return Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4005",
+                format!(
+                    "maximum call depth ({MAX_CALL_DEPTH}) reached in `{}`; is a recursive call missing its base case?",
+                    "an anonymous function"
+                ),
+                span,
+            ));
+        }
+        let outcome = self.exec_block(&body.body);
+        self.depth -= 1;
+        self.scopes.pop();
+        match outcome? {
+            Flow::Return(value) => Ok(value),
+            Flow::Normal => Ok(Value::Unit),
+            Flow::Break | Flow::Continue => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4033",
+                "`break` or `continue` left an anonymous function, and a function is left by `return`".to_string(),
+                span,
+            )),
+        }
+    }
+
     fn call(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
         // A call to a generic function passes the dictionary its call site built
         // (YEV-TYPE-18), and it is in play only while that call runs.
@@ -707,6 +785,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             .cloned();
         if let Some(Value::Function(target)) = through {
             return self.call(&target, args, span);
+        }
+        if let Some(closure @ Value::Closure { .. }) = through {
+            return self.invoke_closure(closure, args, span);
         }
         if let Some(other) = through {
             return Err(Diagnostic::new(
@@ -991,12 +1072,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     }
 
     /// Run one turn of a `for` loop's body, with the item bound to one value.
-    fn walk_once(
-        &mut self,
-        body: &'p [Stmt],
-        item: &str,
-        value: Value,
-    ) -> Result<Flow, Diagnostic> {
+    fn walk_once(&mut self, body: &[Stmt], item: &str, value: Value) -> Result<Flow, Diagnostic> {
         self.scopes
             .push([(item.to_string(), value)].into_iter().collect());
         let flow = self.exec_block(body);

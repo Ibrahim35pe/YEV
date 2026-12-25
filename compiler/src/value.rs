@@ -58,6 +58,16 @@ pub enum Value {
     Set(SetValue),
     /// A function named by the program, used as a value of a function type.
     Function(String),
+    /// An anonymous function, with a copy of every name it could read when it was
+    /// written (part 08 §8.5): a capture is a copy, because there is no borrow.
+    Closure {
+        /// The parameters, in order.
+        params: Vec<String>,
+        /// The body.
+        body: std::rc::Rc<crate::ast::Lambda>,
+        /// The values it captured, by name.
+        captured: HashMap<String, Value>,
+    },
     /// The numbers from `from` up to `to`, produced one at a time.
     Range {
         /// The first number.
@@ -85,7 +95,7 @@ impl Value {
             Value::Array(_) => "an array",
             Value::Map(_) => "a map",
             Value::Set(_) => "a set",
-            Value::Function(_) => "a function",
+            Value::Function(_) | Value::Closure { .. } => "a function",
             Value::Range { .. } => "a Range",
         }
     }
@@ -145,7 +155,10 @@ impl Value {
                     .collect();
                 format!("[{}]", rendered.join(", "))
             }
+            // A function is not printable, and the checker refuses it before this point;
+            // a closure has no name, so it says what it is.
             Value::Function(name) => name.clone(),
+            Value::Closure { .. } => "<function>".to_string(),
             Value::Set(set) => {
                 let rendered: Vec<String> =
                     set.entries().iter().map(Value::to_display_string).collect();
@@ -361,6 +374,9 @@ pub fn hash_value(value: &Value) -> u64 {
         }
         // A function has no equality, and is not a key (part 07 §7.9).
         Value::Function(name) => mix(&mut hash, name.as_bytes()),
+        // A function is not a key (part 07 §7.9), so this arm exists only so a
+        // container can never be built with one.
+        Value::Closure { .. } => mix(&mut hash, b"closure"),
         // Neither is a key, for the same reason a float is not.
         Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
     }

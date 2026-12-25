@@ -870,6 +870,32 @@ impl Resolver {
                     self.check_expr(value)?;
                 }
             }
+            // An anonymous function's body is checked where it is written, with its own
+            // parameters in scope (part 08 §8.5).
+            Expr::Lambda(lambda) => {
+                let mut scope = HashMap::new();
+                for param in &lambda.params {
+                    if scope.insert(param.name.clone(), Binding::Param).is_some() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3089",
+                            format!(
+                                "`{}` is declared twice as a parameter of one function",
+                                param.name
+                            ),
+                            param.span,
+                        ));
+                    }
+                }
+                self.scopes.push(scope);
+                let saved = self.in_function;
+                self.in_function = true;
+                for statement in &lambda.body {
+                    self.check_stmt(statement)?;
+                }
+                self.in_function = saved;
+                self.scopes.pop();
+            }
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
             Expr::Index { value, index, .. } => {
                 self.check_expr(value)?;
