@@ -1,0 +1,2 @@
+// `await` takes a `Task` (part 13 §13.4).
+let queued = await(3);

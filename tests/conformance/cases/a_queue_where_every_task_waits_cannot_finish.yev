@@ -1,0 +1,15 @@
+// A queue whose tasks all wait for one another cannot finish, and the run says so
+// (part 13 §13.4).
+fn first() -> Unit {
+    await(handle_b);
+    print("first");
+}
+
+fn second() -> Unit {
+    await(handle_a);
+    print("second");
+}
+
+let handle_a = spawn(first);
+let handle_b = spawn(second);
+join(handle_a);

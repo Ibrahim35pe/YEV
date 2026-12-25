@@ -9,8 +9,8 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, CANCEL, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH,
-    RANGE, READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES,
+    Checked, ASSERT, AWAIT, CANCEL, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT,
+    PUSH, RANGE, READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES,
     WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
@@ -156,6 +156,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             next_task: 0,
             finished: Vec::new(),
             cancelled: Vec::new(),
+            current_task: None,
+            queue_steps: 0,
+            awaiting: None,
+            task_statement: None,
             deferred: vec![Vec::new()],
         }
     }
@@ -169,6 +173,35 @@ enum Flow {
     Break,
     /// `continue;` moved to the next iteration.
     Continue,
+}
+
+/// A task on the queue: the statements of its body that have not run yet, the scope they
+/// run in, and where it is. A task that suspends keeps both and comes back to the queue
+/// (part 13 §13.4), which is why a body is a statement list rather than a call.
+struct PendingTask<'p> {
+    /// The number `spawn` answered.
+    id: u64,
+    /// The task that spawned this one, so a diagnostic can name the tree (part 13 §13.4).
+    parent: Option<u64>,
+    /// The statements the body runs.
+    body: TaskBody<'p>,
+    /// The names the task has bound so far.
+    scope: HashMap<String, Value>,
+    /// The blocks the task's own scope deferred, which run as it finishes (part 10 §10.1).
+    deferred: Vec<Vec<Stmt>>,
+    /// The statement that runs next.
+    next: usize,
+    /// The task this one is waiting for, when `await` suspended it there. It stays set
+    /// while that task has not finished, and the queue carries on without this one
+    /// (part 13 §13.4).
+    blocked_on: Option<u64>,
+}
+
+/// What a task body is: the statements of a function declared with `fn`, or the body of a
+/// closure, which carries the names it captured (part 13 §13.4).
+enum TaskBody<'p> {
+    Decl(&'p [Stmt]),
+    Closure(std::rc::Rc<crate::ast::Lambda>),
 }
 
 struct Interpreter<'p, 'o, 'c, 's> {
@@ -218,7 +251,7 @@ struct Interpreter<'p, 'o, 'c, 's> {
     dicts: Vec<HashMap<String, String>>,
     /// The tasks `spawn` put on the queue and no `join` has run yet, in the order they
     /// were spawned (part 13 §13.4). A task runs when the queue reaches it, never before.
-    tasks: VecDeque<(u64, Value)>,
+    tasks: VecDeque<PendingTask<'p>>,
     /// The number the next task is given.
     next_task: u64,
     /// The tasks that have run, so `join` can tell a task that finished from one that has
@@ -228,6 +261,18 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// skipped when the queue reaches it; one that is already running cannot be stopped,
     /// because a task runs to its end until suspension exists.
     cancelled: Vec<u64>,
+    /// The task whose body is running, so `await` can refuse a call that is not in one.
+    current_task: Option<u64>,
+    /// The statements the queue has run. A pass over the queue that runs none of them
+    /// has made no progress, and a pass that makes no progress cannot finish
+    /// (part 13 §13.4).
+    queue_steps: u64,
+    /// The task a running body asked the queue to wait for: the statement that made the
+    /// call is the last one that runs before the task goes back on the queue.
+    awaiting: Option<u64>,
+    /// The statement of the running task body, so `await` can tell a statement of the body
+    /// from a call written inside a bigger one.
+    task_statement: Option<Span>,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -256,12 +301,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 }
             }
         }
-        self.leave_scope();
         // A task a program spawned runs before the run ends, in the order it was spawned:
-        // the queue is drained here, and `join` drains it early (part 13 §13.4).
-        while let Some((id, body)) = self.tasks.pop_front() {
-            self.run_task(id, body, Span::default())?;
-        }
+        // the queue is drained here, and `join` drains it early (part 13 §13.4). It is
+        // drained before the program's own scope ends, because a task reads the names the
+        // program bound at the top of it.
+        self.drain(Span::default())?;
+        self.leave_scope();
         if let Some(error) = self.release_error.take() {
             return Err(error);
         }
@@ -275,30 +320,128 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         })
     }
 
-    /// Run one task's body and record that it finished.
-    fn run_task(&mut self, id: u64, body: Value, span: Span) -> Result<(), Diagnostic> {
-        if self.cancelled.contains(&id) {
+    /// Run a task's statements until it finishes or suspends, and record that it finished
+    /// when it does.
+    fn run_task(&mut self, mut task: PendingTask<'p>) -> Result<(), Diagnostic> {
+        if self.cancelled.contains(&task.id) {
             // A task cancelled before the queue reached it never runs (part 13 §13.4).
-            self.finished.push(id);
+            self.finished.push(task.id);
             return Ok(());
         }
-        let result = match body {
-            Value::Function(name) => self.call(&name, Vec::new(), span).map(|_| ()),
-            closure @ Value::Closure { .. } => {
-                self.invoke_closure(closure, Vec::new(), span).map(|_| ())
-            }
-            other => Err(Diagnostic::new(
-                Phase::Runtime,
-                "YEV4053",
-                format!(
-                    "`spawn` takes a function that takes nothing, and {} is not one",
-                    other.type_name()
-                ),
-                span,
-            )),
+        let outer = self.current_task;
+        let outer_statement = self.task_statement;
+        // A task has its own call stack: the calls that drained the queue to reach it are
+        // not calls the task made (part 13 §13.4).
+        let outer_frames = std::mem::take(&mut self.frames);
+        self.current_task = Some(task.id);
+        self.scopes.push(task.scope);
+        self.deferred.push(task.deferred);
+        let owned_body = match &task.body {
+            TaskBody::Closure(lambda) => Some(std::rc::Rc::clone(lambda)),
+            TaskBody::Decl(_) => None,
         };
+        let statements: &[Stmt] = match (&owned_body, &task.body) {
+            (Some(lambda), _) => &lambda.body,
+            (None, TaskBody::Decl(statements)) => statements,
+            (None, TaskBody::Closure(_)) => unreachable!("the closure was taken above"),
+        };
+        let mut result = Ok(());
+        while task.next < statements.len() {
+            // A task that suspended on `await` runs its next statement only once the task
+            // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
+            if let Some(awaited) = task.blocked_on {
+                if self.finished.contains(&awaited) {
+                    task.blocked_on = None;
+                } else {
+                    task.scope = self.scopes.pop().expect("the task's scope");
+                    task.deferred = self.deferred.pop().unwrap_or_default();
+                    self.current_task = outer;
+                    self.task_statement = outer_statement;
+                    self.frames = outer_frames;
+                    self.tasks.push_back(task);
+                    return Ok(());
+                }
+            }
+            let statement = &statements[task.next];
+            self.task_statement = Some(statement.span());
+            self.queue_steps += 1;
+            match self.exec_stmt(statement) {
+                Ok(_) => {}
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+            task.next += 1;
+            // `await` asked the queue to carry on while another task has not finished: the
+            // statements after this one and the scope they run in go back on the queue, and
+            // this task resumes there (part 13 §13.4).
+            if let Some(awaited) = self.awaiting.take() {
+                if !self.finished.contains(&awaited) {
+                    task.blocked_on = Some(awaited);
+                    task.scope = self.scopes.pop().expect("the task's scope");
+                    task.deferred = self.deferred.pop().unwrap_or_default();
+                    self.current_task = outer;
+                    self.task_statement = outer_statement;
+                    self.frames = outer_frames;
+                    self.tasks.push_back(task);
+                    return Ok(());
+                }
+            }
+        }
+        task.scope = self.scopes.pop().expect("the task's scope");
+        task.deferred = self.deferred.pop().unwrap_or_default();
+        self.current_task = outer;
+        self.task_statement = outer_statement;
+        self.frames = outer_frames;
         result?;
-        self.finished.push(id);
+        // The blocks the task deferred run as its body ends, the last one first, the way a
+        // block's own deferred blocks run when it exits (part 10 §10.1).
+        for body in task.deferred.into_iter().rev() {
+            self.exec_block(&body)?;
+        }
+        self.finished.push(task.id);
+        Ok(())
+    }
+
+    /// Run the queued tasks until none is left, in the order they were spawned, and refuse
+    /// a queue where every task waits for another: nothing there can finish, so the run
+    /// says so instead of ending as if the tasks had run (part 13 §13.4).
+    fn drain(&mut self, span: Span) -> Result<(), Diagnostic> {
+        while !self.tasks.is_empty() {
+            let steps = self.queue_steps;
+            let finished = self.finished.len();
+            for _ in 0..self.tasks.len() {
+                let task = self.tasks.pop_front().expect("a queued task");
+                self.run_task(task)?;
+            }
+            if self.tasks.is_empty() {
+                break;
+            }
+            // A pass that ran no statement and finished no task left every task where it
+            // was, which is a queue that cannot finish (part 13 §13.4).
+            if self.queue_steps == steps && self.finished.len() == finished {
+                let names: Vec<String> = self
+                    .tasks
+                    .iter()
+                    .map(|task| match task.parent {
+                        Some(parent) => {
+                            format!("task {} (spawned by task {})", task.id + 1, parent + 1)
+                        }
+                        None => format!("task {} (spawned by the program)", task.id + 1),
+                    })
+                    .collect();
+                return Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4060",
+                    format!(
+                        "no task on the queue can finish: {} are waiting for one another, and nothing is left to run",
+                        names.join(", ")
+                    ),
+                    span,
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -1523,10 +1666,119 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             SPAWN => {
                 let body = args.into_iter().next().expect("one argument");
+                let body_type = body.type_name();
+                if let Value::Closure {
+                    params,
+                    body,
+                    captured,
+                } = body
+                {
+                    if !params.is_empty() {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4053",
+                            format!(
+                                "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                            ),
+                            span,
+                        ));
+                    }
+                    let id = self.next_task;
+                    self.next_task += 1;
+                    self.tasks.push_back(PendingTask {
+                        id,
+                        parent: self.current_task,
+                        body: TaskBody::Closure(body),
+                        scope: captured,
+                        deferred: Vec::new(),
+                        next: 0,
+                        blocked_on: None,
+                    });
+                    return Ok(Value::Task(id));
+                }
+                let Value::Function(name) = body else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4053",
+                        format!(
+                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                        ),
+                        span,
+                    ));
+                };
+                let Some(declaration) = self
+                    .functions
+                    .get(name.as_str())
+                    .and_then(|set| set.iter().find(|declaration| declaration.params.is_empty()))
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4053",
+                        format!(
+                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                        ),
+                        span,
+                    ));
+                };
                 let id = self.next_task;
                 self.next_task += 1;
-                self.tasks.push_back((id, body));
+                self.tasks.push_back(PendingTask {
+                    id,
+                    parent: self.current_task,
+                    body: TaskBody::Decl(&declaration.body),
+                    scope: HashMap::new(),
+                    deferred: Vec::new(),
+                    next: 0,
+                    blocked_on: None,
+                });
                 return Ok(Value::Task(id));
+            }
+            AWAIT => {
+                let task = args.into_iter().next().expect("one argument");
+                let Value::Task(id) = task else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4059",
+                        format!(
+                            "`await` waits for a `Task`, and {} is not one",
+                            task.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                if self.current_task.is_some() && !self.frames.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4062",
+                        format!(
+                            "`await` is written in `{}`, which a task body called: a task suspends between the statements of its own body",
+                            self.frames.last().expect("a call in progress").0
+                        ),
+                        span,
+                    ));
+                }
+                if self.current_task.is_some() && self.task_statement != Some(span) {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4061",
+                        "`await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body"
+                            .to_string(),
+                        span,
+                    ));
+                }
+                if self.current_task.is_none() {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4058",
+                        "`await` is written in a task body and nowhere else: the program itself has no queue to wait for"
+                            .to_string(),
+                        span,
+                    ));
+                }
+                if !self.finished.contains(&id) {
+                    self.awaiting = Some(id);
+                }
+                return Ok(Value::Unit);
             }
             CANCEL => {
                 let task = args.into_iter().next().expect("one argument");
@@ -1559,17 +1811,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 };
-                while !self.finished.contains(&id) {
-                    let Some((next, body)) = self.tasks.pop_front() else {
-                        return Err(Diagnostic::new(
-                            Phase::Runtime,
-                            "YEV4055",
-                            "`join` waits for a task that is not on the queue: a task cannot wait for itself"
-                                .to_string(),
-                            span,
-                        ));
-                    };
-                    self.run_task(next, body, span)?;
+                if !self.finished.contains(&id) {
+                    self.drain(span)?;
+                }
+                if !self.finished.contains(&id) {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4055",
+                        "`join` waits for a task that is not on the queue: a task cannot wait for itself"
+                            .to_string(),
+                        span,
+                    ));
                 }
                 return Ok(Value::Unit);
             }

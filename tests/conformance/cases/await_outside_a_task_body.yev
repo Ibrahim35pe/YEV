@@ -1,0 +1,7 @@
+// `await` is written in a task body and nowhere else (part 13 §13.4).
+fn other() -> Unit {
+    print("other");
+}
+
+let handle = spawn(other);
+await(handle);

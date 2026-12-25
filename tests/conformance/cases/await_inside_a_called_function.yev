@@ -1,0 +1,18 @@
+// A task suspends between the statements of its own body, so a function the body calls
+// cannot `await` for it (part 13 §13.4).
+fn other() -> Unit {
+    print("other");
+}
+
+fn helper() -> Unit {
+    await(handle);
+}
+
+fn waiter() -> Unit {
+    helper();
+    print("after");
+}
+
+let second = spawn(waiter);
+let handle = spawn(other);
+join(second);

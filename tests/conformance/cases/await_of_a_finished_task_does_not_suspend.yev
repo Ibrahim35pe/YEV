@@ -1,0 +1,15 @@
+// `await` on a task that has already finished runs the statement after it at once
+// (part 13 §13.4).
+fn other() -> Unit {
+    print("other");
+}
+
+fn waiter() -> Unit {
+    print("waiter start");
+    await(handle);
+    print("waiter done");
+}
+
+let handle = spawn(other);
+let second = spawn(waiter);
+join(second);

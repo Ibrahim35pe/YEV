@@ -1,0 +1,8 @@
+// A task body is a function value, so a closure that captured a name is one too
+// (part 13 §13.4).
+let base = 7;
+let queued = spawn(fn () -> Unit {
+    print(base);
+});
+join(queued);
+print("main");

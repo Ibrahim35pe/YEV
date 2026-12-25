@@ -1,0 +1,16 @@
+// `await` suspends the task that made the call and the queue runs the task it waits for
+// (part 13 §13.4).
+fn other() -> Unit {
+    print("other");
+}
+
+fn waiter() -> Unit {
+    print("waiter start");
+    await(handle);
+    print("waiter done");
+}
+
+let second = spawn(waiter);
+let handle = spawn(other);
+join(second);
+print("main");

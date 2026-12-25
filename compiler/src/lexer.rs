@@ -783,7 +783,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "init",
     "operator",
     "async",
-    "await",
     "throws",
     "try",
     "catch",
