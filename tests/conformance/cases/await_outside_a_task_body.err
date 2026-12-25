@@ -1,4 +1,4 @@
 code: YEV4058
 line: 7
 column: 1
-message: `await` is written in a task body and nowhere else: the program itself has no queue to wait for
+message: `await` may be written in a task body and nowhere else: the program itself has no queue to wait for

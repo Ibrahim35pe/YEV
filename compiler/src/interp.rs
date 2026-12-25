@@ -1817,7 +1817,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4058",
-                        "`await` is written in a task body and nowhere else: the program itself has no queue to wait for"
+                        "`await` may be written in a task body and nowhere else: the program itself has no queue to wait for"
                             .to_string(),
                         span,
                     ));
