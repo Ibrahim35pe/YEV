@@ -27,6 +27,8 @@ fn run_unchecked(text: &str) -> Result<String, Diagnostic> {
         case_patterns: HashMap::new(),
         literal_kinds: HashMap::new(),
         method_calls: HashMap::new(),
+        dictionaries: HashMap::new(),
+        canonical_types: HashMap::new(),
     };
     let mut output = Vec::new();
     yev::interp::run(&program, &checked, &mut output)?;

@@ -75,6 +75,8 @@ pub enum TokenKind {
     Break,
     /// `continue`
     Continue,
+    /// `where`
+    Where,
 
     // Punctuation.
     /// `(`
@@ -168,6 +170,7 @@ impl TokenKind {
             "loop" => TokenKind::Loop,
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
+            "where" => TokenKind::Where,
             _ => return None,
         })
     }
@@ -219,6 +222,7 @@ impl TokenKind {
             TokenKind::Loop => "loop",
             TokenKind::Break => "break",
             TokenKind::Continue => "continue",
+            TokenKind::Where => "where",
             TokenKind::Dot => ".",
             TokenKind::LBracket => "[",
             TokenKind::RBracket => "]",

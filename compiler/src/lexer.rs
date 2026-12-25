@@ -729,6 +729,7 @@ pub fn reserved_words() -> Vec<&'static str> {
         "continue",
         "extension",
         "trait",
+        "where",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();
@@ -757,7 +758,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "interface",
     "union",
     "alias",
-    "where",
     "extends",
     "implements",
     "init",

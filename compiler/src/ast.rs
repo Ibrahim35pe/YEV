@@ -199,6 +199,8 @@ pub struct FnDecl {
     /// The type parameters it declares, `<T, U>`, with where each name appears
     /// (part 07 §7.4 YEV-TYPE-16).
     pub type_params: Vec<(String, Span)>,
+    /// The `where` clauses that constrain them (part 07 §7.4 YEV-TYPE-18).
+    pub where_clauses: Vec<WhereClause>,
     /// The declared parameters, in order.
     pub params: Vec<Param>,
     /// The type the function returns, or `Unit` when the declaration states none.
@@ -207,6 +209,21 @@ pub struct FnDecl {
     pub body: Vec<Stmt>,
     /// The whole declaration.
     pub span: Span,
+}
+
+/// `where T: Show`: a type parameter constrained to a trait (part 07 §7.4
+/// YEV-TYPE-18). The clause grants that trait's methods on the parameter inside the
+/// body, and it is discharged at the call site, where the type is known.
+#[derive(Clone, Debug)]
+pub struct WhereClause {
+    /// The type parameter the clause constrains.
+    pub parameter: String,
+    /// Where the parameter's name appears.
+    pub parameter_span: Span,
+    /// The trait it is constrained to.
+    pub trait_name: String,
+    /// Where the trait's name appears.
+    pub trait_span: Span,
 }
 
 /// One declared parameter.

@@ -185,6 +185,10 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3078` | `<name>` cannot be compared: a type parameter has equality only when a `where` clause grants it, and `where` is not built yet | Part 07 §7.9 YEV-TYPE-13 with §7.4 YEV-TYPE-18: nothing is known about a parameter until a clause says so, and the message names that rather than blaming a function the type does not hold. |
 | `YEV3079` | `<name>` has a type parameter, so it is not a value: its type comes from a call, and a value has one type | Part 07 §7.2 with §7.4 YEV-TYPE-17: a generic function's type is settled per call, so the name alone cannot be a function value. |
 | `YEV3074` | `<name>` in `<function>` is `<type>` in one argument and `<type>` in another | YEV-TYPE-17 and YEV-TYPE-22: two arguments that settle one parameter on two types is refused rather than settled by argument order, and the message names the parameter beside the function it belongs to. |
+| `YEV3080` | `<type>` does not satisfy `<trait>`, and `<function>` needs it for `<parameter>` | Part 07 §7.4 YEV-TYPE-18: a `where` clause is discharged at the call site, where the type is known; the type that would be bound is named, the trait, the function that asked and the parameter it asked about. |
+| `YEV3081` | `<name>` is not a type parameter of `<function>`, so `where` cannot constrain it | YEV-TYPE-18: a clause constrains a parameter the declaration introduces, and a clause on any other name constrains nothing. |
+| `YEV3082` | `<name>` is not a trait the file declares, and a `where` clause names one | YEV-TYPE-18: a clause grants a trait's methods, so it has to name a trait. |
+| `YEV3083` | `<name>` already has a `where` clause, and a parameter is constrained by one trait | YEV-TYPE-18: a clause constrains a parameter to one trait in this phase; relating parameters and naming associated types arrive with the rest of the type engine (§7.7). |
 
 ## Runtime (YEV4xxx)
 

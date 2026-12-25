@@ -108,12 +108,12 @@ interface Comparable<T> {
 
 ### Generic functions and types: the rules the build follows
 
-YEV-TYPE-16, YEV-TYPE-17 and YEV-TYPE-19 are built: `fn name<T>(...)` declares type
-parameters, a call infers them from its arguments, and a body is checked with the
-parameter standing for any type, so `value + 1` on a `T` is refused. YEV-TYPE-18,
-YEV-TYPE-20, YEV-TYPE-21 and YEV-TYPE-22 are stated and not built: `where` is still a
-reserved word refused with `YEV1010`, and recursion, the run-time cost and the
-diagnostic's shape follow it.
+YEV-TYPE-16, YEV-TYPE-17, YEV-TYPE-18 and YEV-TYPE-19 are built: `fn name<T>(...)`
+declares type parameters, a call infers them from its arguments, `where T: Show`
+constrains one, and a body is checked with the parameter standing for any type, so
+`value + 1` on a `T` is refused and `value.show()` is allowed only where a clause grants
+`Show`. YEV-TYPE-20, YEV-TYPE-21 and YEV-TYPE-22 are stated and not built: recursion,
+the run-time cost and the diagnostic's shape follow them.
 
 **YEV-TYPE-16.** A type parameter stands for one type at a time: every type the language has, with no kind system and no subtyping, so a
 `T` may be a number, a `Bool`, a `String`, a tuple, a struct, an enum, a list, a map, a
@@ -139,7 +139,15 @@ a value of type `T` inside the body. It does not relate two parameters to each o
 it does not name an associated type; both are stated here as arriving with the rest of
 the type engine (§7.7). The case this decides: inside `fn render<T>(value: T) -> String
 where T: Show`, `value.show()` is allowed and `value + 1` is not, because the clause
-grants `Show`'s methods and nothing else.
+grants `Show`'s methods and nothing else. A clause constrains a parameter the
+declaration introduces, to a trait the file declares, and one parameter carries one
+clause: a clause on any other name is refused where it is written (`YEV3081`), a clause
+naming something that is not a trait (`YEV3082`), and a second clause for one parameter
+(`YEV3083`). A `T` with no clause keeps having no methods (`YEV3064`), and the clause
+grants its trait's methods and nothing else, so arithmetic on a `T` stays refused. An
+`extension` written for a builtin's other spelling, `extension Int`, is an
+implementation for `Int64`, because a method is dispatched per type and not per
+spelling.
 
 **YEV-TYPE-19.** A generic body is checked against the type parameter as a rigid type: only what the `where` clause
 grants may be done with it, and what the body does must hold for every type the call

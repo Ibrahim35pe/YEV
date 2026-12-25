@@ -30,6 +30,13 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
         mangled: program
             .methods()
             .map(|(type_name, declaration, method)| {
+                // A method is registered under the type its written name stands for,
+                // which is the name a call site records (part 07 §7.4 YEV-TYPE-18).
+                let type_name = checked
+                    .canonical_types
+                    .get(type_name)
+                    .map(String::as_str)
+                    .unwrap_or(type_name);
                 let name = match &declaration.trait_name {
                     Some((trait_name, _)) => format!("{type_name}.{trait_name}.{}", method.name),
                     None => format!("{type_name}.{}", method.name),
@@ -71,6 +78,7 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
             })
             .collect(),
         checked,
+        dicts: Vec::new(),
     };
     interpreter.run_program(program)
 }
@@ -100,6 +108,10 @@ struct Interpreter<'p, 'o, 'c> {
     /// What the checker learned: the type of each arithmetic expression, so a
     /// fixed width is enforced here as well as when the program is compiled.
     checked: &'c Checked,
+    /// The dictionaries the calls in progress passed: the type each `where`
+    /// constrained parameter was bound to, innermost last (part 07 §7.4
+    /// YEV-TYPE-18). A method call on a `T` reads its method from here.
+    dicts: Vec<HashMap<String, String>>,
 }
 
 impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
@@ -560,7 +572,12 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             Expr::CallValue { callee, args, span } => {
                 // A method call: the checker recorded which method the dot reaches,
                 // because a value carries no type at run time.
-                if let Some(method) = self.checked.method_calls.get(&span.start).cloned() {
+                if let Some(method) = self
+                    .checked
+                    .method_calls
+                    .get(&span.start)
+                    .map(|method| self.resolve_method(method))
+                {
                     let Expr::Field { value: base, .. } = &**callee else {
                         unreachable!("the checker records a method call only for a field")
                     };
@@ -591,7 +608,58 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         }
     }
 
+    /// The type a `where`-constrained parameter was bound to, resolved through the
+    /// dictionaries already in play so a nested generic call passes the type it was
+    /// given rather than the parameter's name (YEV-TYPE-18).
+    fn resolve_type_key(&self, key: &str) -> String {
+        let mut found = key.to_string();
+        loop {
+            let mut moved = false;
+            for frame in self.dicts.iter().rev() {
+                if let Some(next) = frame.get(&found) {
+                    if next != &found {
+                        found = next.clone();
+                        moved = true;
+                        break;
+                    }
+                }
+            }
+            if !moved {
+                return found;
+            }
+        }
+    }
+
+    /// The method a recorded call reaches, with a call on a type parameter replaced by
+    /// the type the call site passed: `T.Show.show` becomes `Int64.Show.show`.
+    fn resolve_method(&self, key: &str) -> String {
+        match key.split_once('.') {
+            Some((head, rest)) => format!("{}.{}", self.resolve_type_key(head), rest),
+            None => key.to_string(),
+        }
+    }
+
     fn call(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
+        // A call to a generic function passes the dictionary its call site built
+        // (YEV-TYPE-18), and it is in play only while that call runs.
+        let frame = self.checked.dictionaries.get(&span.start).map(|entries| {
+            entries
+                .iter()
+                .map(|(parameter, key)| (parameter.clone(), self.resolve_type_key(key)))
+                .collect::<HashMap<String, String>>()
+        });
+        let pushed = frame.is_some();
+        if let Some(frame) = frame {
+            self.dicts.push(frame);
+        }
+        let result = self.call_with(name, args, span);
+        if pushed {
+            self.dicts.pop();
+        }
+        result
+    }
+
+    fn call_with(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
         // A call through a variable is a call through the function the variable
         // holds, which the checker has already proved is a function.
         let through = self

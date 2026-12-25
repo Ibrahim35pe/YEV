@@ -9,7 +9,7 @@ use std::mem::discriminant;
 use crate::ast::{
     Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
     Item, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax,
-    UnOp,
+    UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -91,11 +91,35 @@ impl Parser {
         } else {
             None
         };
+        // `where T: Show, U: Show`: one clause per parameter, written after the
+        // result and before the body (part 07 §7.4 YEV-TYPE-18).
+        let mut where_clauses = Vec::new();
+        if self.eat(&TokenKind::Where).is_some() {
+            loop {
+                let (parameter, parameter_span) =
+                    self.identifier("a type parameter name after `where`")?;
+                self.expect(
+                    &TokenKind::Colon,
+                    "`:` and the trait the parameter is constrained to",
+                )?;
+                let (trait_name, trait_span) = self.identifier("a trait name")?;
+                where_clauses.push(WhereClause {
+                    parameter,
+                    parameter_span,
+                    trait_name,
+                    trait_span,
+                });
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+        }
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
             name,
             name_span,
             type_params,
+            where_clauses,
             params,
             return_type,
             body,
