@@ -1,0 +1,2 @@
+// Int128's highest value is outside the range this compiler holds: refused.
+print(170141183460469231731687303715884105727#Int128);

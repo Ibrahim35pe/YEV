@@ -52,25 +52,35 @@ recorded here and pinned by conformance cases:
   written with a minus sign in front of it: `-9223372036854775808` is a literal, and
   `-9223372036854775808#Int64` is that literal with its type fixed.
 
-  The two limits, stated once and completely, because they are the compiler's and not
-  the language's:
+  The limits, stated once and completely, because they are the compiler's and not the
+  language's:
 
-  - **A value a program can hold is a 64-bit signed integer**, so a literal whose value
-    falls outside −9223372036854775808 to 9223372036854775807 is refused with
-    `YEV3014` even when the type its suffix names would hold it. That makes the
-    following bounds unwritable today: everything above 9223372036854775807, which
-    includes `UInt64`'s highest value (18446744073709551615) and `UInt128`'s values
-    above 9223372036854775807, and everything below −9223372036854775808, which
-    includes `Int128`'s values below that point. The cases `integer_too_large`,
-    `wide_integer_suffix` and `int128_below_int64` pin the three sides of this.
-  - **A literal's digits are held in a signed 128-bit integer**, so a magnitude beyond
+  - **A literal's value has to lie within −9223372036854775808 to 9223372036854775807**,
+    the range this compiler's integers hold, whatever type its suffix names. A value
+    outside it is refused with `YEV3014`. This applies to a value the lexer can hold;
+    one it cannot hold is refused earlier, by the second rule.
+  - **A literal's digits have to fit a signed 128-bit integer**, so a magnitude beyond
     170141183460469231731687303715884105727 is refused by the lexer with `YEV1021`.
-    That is `Int128`'s lowest value (its magnitude is one more than that) and
-    `UInt128`'s highest value. The cases `int128_minimum` and `uint128_maximum` pin
-    them.
 
-  Both limits lift with the 128-bit types in Phase 2. Until then a bound that is
-  refused is refused, and this paragraph names every one of them.
+  Between them the two rules refuse exactly four bounds of the types in part
+  [07](07-types-and-values.md) §7.1, and no others:
+
+  | Bound | Value | Refused with |
+  | --- | --- | --- |
+  | `UInt64`'s highest | 18446744073709551615 | `YEV3014` |
+  | `Int128`'s highest | 170141183460469231731687303715884105727 | `YEV3014` |
+  | `Int128`'s lowest | −170141183460469231731687303715884105728 | `YEV1021` |
+  | `UInt128`'s highest | 340282366920938463463374607431768211455 | `YEV1021` |
+
+  Every other bound is writable: both bounds of `Int8`, `Int16`, `Int32`, `Int64`,
+  `UInt8`, `UInt16` and `UInt32`, `UInt64`'s values up to 9223372036854775807, the
+  bounds of `Float16` (±65504), `Float32` (±3.4e38) and the finite range of `Float64`
+  and `Decimal`. The conformance cases that pin all of this are `literal_suffixes`,
+  `integer_bounds`, `int64_minimum`, `integer_too_large`, `wide_integer_suffix`,
+  `int128_maximum`, `int128_below_int64`, `int128_minimum`, `uint128_above_int64` and
+  `uint128_maximum`.
+
+  Both limits lift with the 128-bit types in Phase 2.
 
 ## 6.2 The reserved words
 
@@ -147,7 +157,7 @@ false claims about what works.
 | Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
 | Float literals | Digits, `.`, digits, an optional exponent, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
 | String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
-| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; an integer literal is held in 128 bits so the lowest 64-bit value can be written, and a value outside the 64-bit range is refused (`YEV3014`), as is a magnitude beyond 128 bits (`YEV1021`) | The same, with 128-bit literals and a suffix that selects the run-time type |
+| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; an integer literal is held in 128 bits so the lowest 64-bit value can be written; a value outside the 64-bit range is refused (`YEV3014`) and a magnitude beyond a signed 128-bit integer is refused (`YEV1021`), which leaves four bounds of the wider types unwritable (see §6.1) | The same, with 128-bit literals and a suffix that selects the run-time type |
 | `const` | A name bound to a literal, which cannot be assigned to (`YEV3012`, `YEV3013`) | A value computed when the program is compiled |
 | Reassignment | `let` is immutable (`YEV3010`), `var` is mutable, a parameter is bound once (`YEV3011`) | The same |
 

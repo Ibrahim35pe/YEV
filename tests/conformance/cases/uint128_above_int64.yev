@@ -1,0 +1,2 @@
+// A UInt128 value above the 64-bit range is refused, even though the type holds it.
+print(9223372036854775808#UInt128);

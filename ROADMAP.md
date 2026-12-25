@@ -120,7 +120,8 @@ report with its four identities and the policy in [`docs/VERSION.md`](docs/VERSI
 §6.2 enforced (`YEV1010`) and held against the specification by
 `compiler/tests/reserved_words.rs`; binary, octal and hexadecimal literals with digit
 separators (`YEV1011`–`YEV1014`); `#Type` literal suffixes with the type's range
-checked (`YEV1015`–`YEV1019`, `YEV1020`–`YEV1022`); multi-line text; documentation
+checked (`YEV1015`–`YEV1019`, `YEV1021`–`YEV1023`) and the 64-bit range enforced
+(`YEV3014`); multi-line text; documentation
 comments; and the requirement-to-case table in
 [`docs/spec/conformance/README.md`](docs/spec/conformance/README.md), which gives every
 rule of part 06 §6.1–§6.3 a positive and a negative check and is enforced by
