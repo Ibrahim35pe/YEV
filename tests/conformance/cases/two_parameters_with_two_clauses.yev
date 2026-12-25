@@ -1,0 +1,14 @@
+// One clause per parameter, and each call passes both (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "n"; }
+}
+extension String: Show {
+    fn show(value: String) -> String { return value; }
+}
+fn pair<T, U>(a: T, b: U) -> String where T: Show, U: Show {
+    return a.show() + b.show();
+}
+print(pair(1, "hi"));

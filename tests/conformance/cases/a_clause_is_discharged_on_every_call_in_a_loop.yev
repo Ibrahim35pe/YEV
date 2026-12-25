@@ -1,0 +1,16 @@
+// The dictionary a call passes is in play for that call only, so a call in a loop
+// passes its own each time round (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "an Int64"; }
+}
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+var i = 0;
+while (i < 3) {
+    print(render(i));
+    i = i + 1;
+}
