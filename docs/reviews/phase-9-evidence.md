@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `3586081c62e82ce73372af9233933773672263de`, the tree of the commit the rows were generated at
+command printed. Generated at tree `655fac8f7705fec1ebf411132f4df295f3390e5b`, the tree of the commit the rows were generated at
 (a push rewrites commits, and a tree sha names the same content whatever it rewrites them
 to); a row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
@@ -12,7 +12,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 388 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `388` |
+| The conformance suite holds 389 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `389` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -36,8 +36,8 @@ no longer reproduces is worse than no row.
 | Joining a task cancelled before it ran is refused | `./target/debug/yev run tests/conformance/cases/join_of_a_cancelled_task_is_refused.yev` | "error[YEV4064]: `join` waits for a task that was cancelled, and a task that did not run to its end answers nothing" |
 | `await` inside a `defer` block names the block it is written in | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4063]: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers (in task 1, spawned by the program)" |
 | A queue whose tasks all wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_queue_where_every_task_waits_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
-| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
+| A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
+| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
 | The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
 | A group counts the members that have not finished | `./target/debug/yev run tests/conformance/cases/a_group_counts_its_live_members.yev` | `0 / 2 / one / two / 0 / done` |
 | A cancelled group drained by `join_group` leaves no live member | `./target/debug/yev run tests/conformance/cases/a_cancelled_group_leaves_no_live_member.yev` | `1 / other / 0 / done` |
@@ -53,8 +53,9 @@ no longer reproduces is worse than no row.
 | `group_live` needs a `TaskGroup` | `./target/debug/yev run tests/conformance/cases/group_live_needs_a_group.yev` | "error[YEV3138]: `group_live` takes a `TaskGroup`, and `Int64` is not one" |
 | `spawn_in` needs a function that takes nothing | `./target/debug/yev run tests/conformance/cases/spawn_in_needs_a_function_that_takes_nothing.yev` | "error[YEV3139]: `spawn_in` takes a function that takes nothing, and `Int64` is not one" |
 | A group whose members wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_group_whose_members_wait_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
+| An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A handle is not the `err` half of a `Result` | `./target/debug/yev run tests/conformance/cases/err_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A `Result` holding a handle is not a task's result | `./target/debug/yev run tests/conformance/cases/a_file_inside_a_result_does_not_cross_into_a_task.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
-| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
+| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
