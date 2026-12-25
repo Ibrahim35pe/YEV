@@ -848,6 +848,15 @@ the compiler it produced.
 
 ---
 
+## Recorded for a later phase
+
+Work found while building that is sound and does not belong in the phase that found it. A row
+here is a promise of a phase, not of a date.
+
+| What | Why it waits | Where it belongs |
+| --- | --- | --- |
+| A function that cannot suspend is assignable where a function that may suspend is expected | It is sound and the language refuses it today, because two function types are the same type only when their effects agree (part [07](docs/spec/07-types-and-values.md) §7.2). Widening that rule touches every inference and every case that has a function value in it, so it wants its own commit and its own review rather than a fix inside Phase 9B | the phase that next touches function types and inference |
+
 ## How a phase is finished
 
 A phase is finished when all of the following hold on the pushed commit:
