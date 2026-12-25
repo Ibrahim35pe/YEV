@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `d9594cd4ef570144dfa5eba2a7a6aff9460bddad`, the tree of the commit the rows were generated at
+command printed. Generated at tree `6662a468b452798422aebe03fb12ed179a54d631`, the tree of the commit the rows were generated at
 (a push rewrites commits, and a tree sha names the same content whatever it rewrites them
 to); a row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
@@ -12,7 +12,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 370 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `369` |
+| The conformance suite holds 370 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `370` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -24,6 +24,7 @@ no longer reproduces is worse than no row.
 | A task answers the value its body returns, and `join` answers it | `./target/debug/yev run tests/conformance/cases/a_task_answers_the_value_its_body_returns.yev` | `42` |
 | A `return` in a task body ends it where it stands | `./target/debug/yev run tests/conformance/cases/a_return_ends_a_task_body.yev` | `early start / other` |
 | A `return` before an `await` ends the task body, so the `await` never runs | `./target/debug/yev run tests/conformance/cases/a_return_before_an_await_ends_the_body.yev` | `start / other` |
+| A child outlives the task that spawned it, which is why the first acceptance item is open | `./target/debug/yev run tests/conformance/cases/a_child_outlives_the_scope_that_spawned_it.yev` | `parent ends / child 1 / child 2 / child 3 / done` |
 | `await` waits for a `Task` | `./target/debug/yev run tests/conformance/cases/await_needs_a_task.yev` | "error[YEV3135]: `await` waits for a `Task`, and `Int64` is not one" |
 | `await` may be written in a task body and nowhere else | `./target/debug/yev run tests/conformance/cases/await_outside_a_task_body.yev` | "error[YEV4058]: `await` may be written in a task body and nowhere else: the program itself has no queue to wait for" |
 | `await` is a statement of a task body, not a call inside a bigger statement | `./target/debug/yev run tests/conformance/cases/await_inside_a_bigger_statement.yev` | "error[YEV4061]: `await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body (in task 1, spawned by the program)" |
