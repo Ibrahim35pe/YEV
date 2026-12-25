@@ -79,6 +79,9 @@ pub const SPAWN: &str = "spawn";
 /// `join(task)`: runs the queue until that task has finished (part 13 §13.4).
 pub const JOIN: &str = "join";
 
+/// `cancel(task)`: asks a task to stop at its next checkpoint (part 13 §13.4).
+pub const CANCEL: &str = "cancel";
+
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
@@ -97,7 +100,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN => Some(Some(1)),
+        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL => Some(Some(1)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -2708,6 +2711,18 @@ impl Checker {
                         Phase::Resolve,
                         "YEV3132",
                         format!("`join` waits for a `Task`, and `{found}` is not one"),
+                        span,
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
+            CANCEL => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::Task) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3134",
+                        format!("`cancel` asks a `Task` to stop, and `{found}` is not one"),
                         span,
                     ));
                 }

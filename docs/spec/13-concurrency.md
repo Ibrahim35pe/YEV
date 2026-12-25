@@ -78,6 +78,12 @@ and a `Task` is a handle with no equality and no place as a `Map` key, because t
 names changes under it. `spawn` and `join` are builtin functions rather than keywords, so
 `spawn` left the reserved list of part 06 §6.2 when it gained a meaning.
 
+`cancel(task)` is the first piece of the cancellation rule: a task that has not started is
+skipped when the queue reaches it, and the program carries on. A task that is already running
+cannot be stopped, because a task runs to its end until there is a suspension point, so the
+checkpoint a running task would stop at arrives with suspension rather than being promised
+now.
+
 What is not built is suspension: a task's body runs to its end when the queue reaches it, so
 `await`, `async`, cancellation and `Sendable` are still rules without code, and `async`,
 `await`, `actor` and `task` are still reserved words (`YEV1010`). The queue is what they will

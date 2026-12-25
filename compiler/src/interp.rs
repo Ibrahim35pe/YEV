@@ -9,8 +9,9 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
-    READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
+    Checked, ASSERT, CANCEL, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH,
+    RANGE, READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES,
+    WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -154,6 +155,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             tasks: VecDeque::new(),
             next_task: 0,
             finished: Vec::new(),
+            cancelled: Vec::new(),
             deferred: vec![Vec::new()],
         }
     }
@@ -222,6 +224,10 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The tasks that have run, so `join` can tell a task that finished from one that has
     /// not started.
     finished: Vec<u64>,
+    /// The tasks a program asked to stop (part 13 §13.4). A task that has not started is
+    /// skipped when the queue reaches it; one that is already running cannot be stopped,
+    /// because a task runs to its end until suspension exists.
+    cancelled: Vec<u64>,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -271,25 +277,27 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
 
     /// Run one task's body and record that it finished.
     fn run_task(&mut self, id: u64, body: Value, span: Span) -> Result<(), Diagnostic> {
-        match body {
-            Value::Function(name) => {
-                self.call(&name, Vec::new(), span)?;
-            }
-            closure @ Value::Closure { .. } => {
-                self.invoke_closure(closure, Vec::new(), span)?;
-            }
-            other => {
-                return Err(Diagnostic::new(
-                    Phase::Runtime,
-                    "YEV4053",
-                    format!(
-                        "`spawn` takes a function that takes nothing, and {} is not one",
-                        other.type_name()
-                    ),
-                    span,
-                ))
-            }
+        if self.cancelled.contains(&id) {
+            // A task cancelled before the queue reached it never runs (part 13 §13.4).
+            self.finished.push(id);
+            return Ok(());
         }
+        let result = match body {
+            Value::Function(name) => self.call(&name, Vec::new(), span).map(|_| ()),
+            closure @ Value::Closure { .. } => {
+                self.invoke_closure(closure, Vec::new(), span).map(|_| ())
+            }
+            other => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4053",
+                format!(
+                    "`spawn` takes a function that takes nothing, and {} is not one",
+                    other.type_name()
+                ),
+                span,
+            )),
+        };
+        result?;
         self.finished.push(id);
         Ok(())
     }
@@ -1519,6 +1527,24 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 self.next_task += 1;
                 self.tasks.push_back((id, body));
                 return Ok(Value::Task(id));
+            }
+            CANCEL => {
+                let task = args.into_iter().next().expect("one argument");
+                let Value::Task(id) = task else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4057",
+                        format!(
+                            "`cancel` asks a `Task` to stop, and {} is not one",
+                            task.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                if !self.cancelled.contains(&id) {
+                    self.cancelled.push(id);
+                }
+                return Ok(Value::Unit);
             }
             JOIN => {
                 let task = args.into_iter().next().expect("one argument");

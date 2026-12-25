@@ -513,7 +513,8 @@ concurrency suite reports nothing.
 
 **State.** In progress. The design is recorded in part 13 §13.4, and its first piece is built:
 the queue. `spawn(f: () -> Unit) -> Task` puts a call on the queue, `join(task)` drains it
-until that task has finished, and a run drains what is left before it ends. Suspension is not
+until that task has finished, `cancel(task)` skips a task that has not started, and a run
+drains what is left before it ends. Suspension is not
 built, so `await`, `async`, cancellation and `Sendable` are still rules without code, and
 `async`, `await`, `actor` and `task` are still reserved words (`YEV1010`).
 

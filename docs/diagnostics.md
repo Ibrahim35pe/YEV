@@ -143,6 +143,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3125` | `import <module>` names another module, and a file on its own has no other file: a project is built with `yev run <dir>` | Part 05 §5.6: an import resolves in a project, and a single file has no other file to resolve against. |
 | `YEV3126` | `<name>` is a method of an extension declared in `<module>`, and that extension does not say `pub` | Part 05 §5.6 YEV-FILE-08: a method of a private extension is reachable only where it is declared. |
 | `YEV3131` | `spawn` takes a function that takes nothing and answers nothing, and `<type>` is not one | Part 13 §13.4: a task is a call with no arguments whose answer nobody reads, so its body is `() -> Unit`. |
+| `YEV3134` | `cancel` asks a `Task` to stop, and `<type>` is not one | Part 13 §13.4: `cancel` takes the value `spawn` answered. |
 | `YEV3133` | `<type>` cannot be compared: a task names a place in the queue, and the queue changes under it | Part 13 §13.4: a `Task` has no equality, and the reason is the queue rather than a function's, which is what `YEV3057` says. |
 | `YEV3132` | `join` waits for a `Task`, and `<type>` is not one | Part 13 §13.4: `join` takes the value `spawn` answered. |
 | `YEV3127` | `<name>` says `pub` and its signature names `<type>`, which does not say `pub`: what a module exports is what says `pub`, and a public signature is part of what it exports | Part 05 §5.6 YEV-FILE-08: a public signature names only reachable types, refused where it is written. |
@@ -281,6 +282,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4020` | `<type>` has no field `<name>` | The checker refuses it (`YEV3046`); the interpreter refuses it as well. |
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
+| `YEV4057` | `cancel` asks a `Task` to stop, and `<type>` is not one | Part 13 §13.4: the checker refuses it (`YEV3134`); the interpreter refuses it as well. |
 | `YEV4055` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. |
 | `YEV4034` | cannot open `<path>`: `<reason>` | Part 11 §11.5: `open` or `create` failed, and whether the file is there is not known before the program runs. |
 | `YEV4035` | cannot write to `<path>`: `<reason>` | Part 11 §11.5: a write, or the flush at release, failed. |
