@@ -1,0 +1,4 @@
+// A float width is range-checked only: Float32 holds 16777217, which is not
+// exactly representable in 24 bits of significand.
+let wide: Float32 = 16777217.0;
+print(wide);

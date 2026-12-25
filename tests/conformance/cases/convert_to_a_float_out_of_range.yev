@@ -1,0 +1,2 @@
+// A whole number converted to a float type is refused when the type cannot hold it.
+print(100000 as Float16);

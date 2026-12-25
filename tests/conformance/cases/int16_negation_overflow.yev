@@ -1,0 +1,3 @@
+// Negating the lowest Int16 leaves the type.
+let small: Int16 = -32768;
+print(-small);

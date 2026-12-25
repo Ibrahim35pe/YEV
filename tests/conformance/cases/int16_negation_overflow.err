@@ -1,0 +1,4 @@
+code: YEV4017
+line: 3
+column: 7
+message: the value `32768` is outside the range of `Int16`, which holds -32768 to 32767

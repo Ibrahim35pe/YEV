@@ -1,0 +1,2 @@
+// Equality needs one type on both sides, or a comparison protocol.
+print(1 == "1");
