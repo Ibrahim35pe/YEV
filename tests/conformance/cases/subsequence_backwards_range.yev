@@ -1,0 +1,5 @@
+// The start of the range cannot come after its end.
+let items = [10, 20];
+for (value in subsequence(items, 2, 1)) {
+    print(value);
+}

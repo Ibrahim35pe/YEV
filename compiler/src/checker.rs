@@ -46,6 +46,8 @@ pub const KEYS: &str = "keys";
 
 /// `values(map)`: the map's values, in the order they were written.
 pub const VALUES: &str = "values";
+/// The builtin that copies a range of a sequence: part 07 §7.2.
+pub const SUBSEQUENCE: &str = "subsequence";
 
 /// The builtins that are not declared in the program, with their arity.
 pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
@@ -56,6 +58,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         LEN => Some(Some(1)),
         GET | HAS => Some(Some(2)),
         KEYS | VALUES => Some(Some(1)),
+        SUBSEQUENCE => Some(Some(3)),
         _ => None,
     }
 }
@@ -1664,6 +1667,29 @@ impl Checker {
                 self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.require(Type::Range, expected, span)
+            }
+            SUBSEQUENCE => {
+                // A copy of a range, not a view: the result is a new `List<T>`, and the
+                // bounds are checked when the program runs because they may be computed.
+                let container = self.check_expr(&args[0].value, None)?;
+                let element = match &container {
+                    Type::List(element) => (**element).clone(),
+                    Type::Array(element, _) => (**element).clone(),
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3072",
+                            format!(
+                                "`{callee}` copies a range of a `List`, a `Vector` or an `Array`, and `{other}` is not one"
+                            ),
+                            span,
+                        ));
+                    }
+                };
+                let index = Type::Int(crate::types::Width::W64);
+                self.check_expr(&args[1].value, Some(&index))?;
+                self.check_expr(&args[2].value, Some(&index))?;
+                self.require(Type::List(Box::new(element)), expected, span)
             }
             LEN => {
                 let found = self.check_expr(&args[0].value, None)?;

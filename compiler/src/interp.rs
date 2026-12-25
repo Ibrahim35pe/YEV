@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
-use crate::checker::{Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, RANGE, SOME, VALUES};
+use crate::checker::{
+    Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, RANGE, SOME, SUBSEQUENCE, VALUES,
+};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::types::Type;
@@ -703,6 +705,40 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                         .collect()
                 };
                 return Ok(Value::List(parts));
+            }
+            SUBSEQUENCE => {
+                let mut values = args.into_iter();
+                let container = values.next().expect("three arguments");
+                let from = expect_int(values.next().expect("three arguments"), span)?;
+                let to = expect_int(values.next().expect("three arguments"), span)?;
+                let items = match container {
+                    Value::List(items) | Value::Array(items) => items,
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4031",
+                            format!(
+                                "`subsequence` copies a range of a `List` or an `Array`, and {} is not one",
+                                other.type_name()
+                            ),
+                            span,
+                        ));
+                    }
+                };
+                if from < 0 || to < from || to as usize > items.len() {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4032",
+                        format!(
+                            "`subsequence` takes positions from {} to {}, and this sequence has {} values",
+                            from,
+                            to,
+                            items.len()
+                        ),
+                        span,
+                    ));
+                }
+                return Ok(Value::List(items[from as usize..to as usize].to_vec()));
             }
             LEN => {
                 return match args.into_iter().next().expect("one argument") {

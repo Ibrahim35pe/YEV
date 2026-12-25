@@ -177,6 +177,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3069` | two traits give `<type>` a method called `<method>`, and `<type>` declares none of its own: the call would have no one answer | YEV-OBJ-12: an ambiguity is refused rather than settled by declaration order. An inherent method of that name settles it, and then it is the one called. |
 | `YEV3070` | `<name>` is not a trait the file declares, and `extension <type>: <name>` implements one | YEV-OBJ-10: an implementation names a trait that exists. |
 | `YEV3071` | trait `<name>` is declared more than once | YEV-OBJ-09: a trait is declared once, so an implementation names one set of methods. |
+| `YEV3072` | `<name>` copies a range of a `List`, a `Vector` or an `Array`, and `<type>` is not one | Part 07 §7.2: `subsequence` is the copy of a range, and only a sequence has a range to copy. |
 
 ## Runtime (YEV4xxx)
 
@@ -209,6 +210,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4028` | `<name>` needs `<wanted>`, and `<type>` is not one | The checker refuses the same call (`YEV3055`); the interpreter refuses it as well. |
 | `YEV4029` | `<name>` is `<type>`, and only a function can be called | The checker refuses the same call (`YEV3056`); the interpreter refuses it as well. |
 | `YEV4030` | this call is on `<type>`, and only a function can be called | The checker refuses the same call (`YEV3058`); the interpreter refuses it as well. |
+| `YEV4031` | `subsequence` copies a range of a `List` or an `Array`, and `<type>` is not one | The checker refuses the same call (`YEV3072`); the interpreter refuses it as well. |
+| `YEV4032` | `subsequence` takes positions from `<from>` to `<to>`, and this sequence has `<n>` values | The bounds are checked when the program runs, because they may be computed: a start below zero, an end before the start, or an end past the last value is refused rather than clamped. |
 | `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because

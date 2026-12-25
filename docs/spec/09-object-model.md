@@ -44,7 +44,8 @@ traits and interfaces that give them their meaning.
 declaration may take one of them (`YEV3043`), because a compiler that picked one
 reading silently would type the program one way and run it another:
 
-- the builtin functions `print`, `some`, `ok`, `err`, `range` and `len`, which a
+- the builtin functions `print`, `some`, `ok`, `err`, `range`, `len`, `get`, `has`,
+  `keys`, `values` and `subsequence`, which a
   function, a type or a case may not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
   `Array`, `Range` and the numeric types of part 07 §7.1, which a function, a type or

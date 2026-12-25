@@ -1,0 +1,5 @@
+// The range a copy asks for has to be inside the sequence.
+let items = [10, 20];
+for (value in subsequence(items, 0, 3)) {
+    print(value);
+}

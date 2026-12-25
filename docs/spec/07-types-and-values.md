@@ -64,6 +64,17 @@ interfaces.
   types and not their names, so a call through a value takes positional arguments
   (`YEV2009`). The effects are not written yet, because `async` and `throws` do not
   exist.
+- A copy of a range: `subsequence(items, from, to)` takes a `List<T>`, a `Vector<T>` or
+  an `Array<T, N>` and answers a new `List<T>` holding the values from position `from`
+  up to position `to`. It is a copy and not a view: it owns its values, it shares no
+  storage with the sequence it came from, and a later change to that sequence cannot
+  reach it. `from` and `to` are whole numbers, and the copy is refused when the range
+  is not inside the sequence, when `from` is below zero, or when `to` is before `from`
+  (`YEV4032`); an empty range is not an error and answers an empty list. An array's
+  length is part of its type and a copy's length is known only when the program runs,
+  so the copy of an array is a `List<T>`: the kind is kept where the kind can be
+  stated. This function is not a `Slice<T>` and does not become one; a slice is a view
+  with a lifetime, and Phase 5 builds it.
 
 ## 7.3 Optional types and results
 

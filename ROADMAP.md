@@ -279,9 +279,13 @@ YEV-TYPE-15 enforced before the program runs (`YEV3054`); function types,
 stored, passed, returned and called through the value that holds it, wherever that
 value is held; and `extension` with inherent methods, so a type declares the methods a
 value of it answers to, resolved against the type of the value the dot is written on
-(`YEV3060` to `YEV3064`). Still to come: `trait` with explicit implementation and the
-resolution rules of part 09 §9.1 YEV-OBJ-09 to YEV-OBJ-13, the `Iterable`/`Iterator`
-protocols and generator chains, then the function surface. `Slice<T>` and `Span<T>` are
+(`YEV3060` to `YEV3064`). `trait` with explicit implementation and the
+resolution rules of part 09 §9.1 YEV-OBJ-09 to YEV-OBJ-13; and the copy of a range,
+`subsequence`, which is a copy and not a view (part 07 §7.2). Still to come: the
+`Iterable`/`Iterator` protocols and the generator chains of part 10 YEV-FLOW-04 and
+YEV-FLOW-05, which need a generic element type (`Iterable<T>`) and therefore generic
+types and functions, and so come after them in the function surface; then the rest of
+the function surface. `Slice<T>` and `Span<T>` are
 Phase 5's: they are views with lifetimes, and a type whose meaning changes when borrow
 checking arrives must not be built first. `sealed` (YEV-OBJ-14) has moved out of this
 phase to the one that brings modules: a single-file compiler has no case that tells a
