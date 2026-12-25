@@ -140,6 +140,14 @@ impl Parser {
             } else {
                 Item::Stmt(self.statement()?)
             };
+            if let (Some(span), false) = (sealed_span, matches!(declaration, Item::Trait(_))) {
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2046",
+                    "`sealed` is written before a `trait`, and this is not one".to_string(),
+                    span,
+                ));
+            }
             items.push(mark_public(declaration, public_span)?);
         }
         Ok(Program { items })

@@ -157,27 +157,21 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             sealed: false,
                         },
                     );
-                    // A case is known by the name it is written with: a pattern names it
-                    // bare and the checker resolves it against the type being matched, so
-                    // giving it a name of its own would leave every pattern naming
-                    // something the enum does not declare.
+                    // A case carries its module's name like every other declaration: a
+                    // case is written bare, so without it a private enum's case would be
+                    // reachable from anywhere in the project.
                     for case in &declaration.cases {
-                        if let Some((_, other)) = link.envs.iter().find_map(|env| {
-                            env.cases
-                                .get(&case.name)
-                                .map(|_| (&env.module, env.module.as_str()))
-                        }) {
-                            return Err(Diagnostic::new(
-                                Phase::Resolve,
-                                "YEV3124",
-                                format!(
-                                    "`{}` is a case of an enum in `{other}` and of one in `{}`, and a case is named by its own name until the checker resolves it against the type being matched",
-                                    case.name, module.name
-                                ),
-                                case.name_span,
-                            ));
-                        }
-                        env.cases.insert(case.name.clone(), case.name.clone());
+                        let case_internal = format!("{prefix}{}", case.name);
+                        env.cases.insert(case.name.clone(), case_internal.clone());
+                        link.decls.insert(
+                            case_internal,
+                            Decl {
+                                module: module.name.clone(),
+                                public: declaration.public,
+                                trait_decl: false,
+                                sealed: false,
+                            },
+                        );
                     }
                 }
                 Item::Trait(declaration) => {
@@ -249,6 +243,21 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                                 format!(
                                     "`{name}` arrives twice in `{}`, and a name that arrives twice is refused rather than resolved by order",
                                     module.name
+                                ),
+                                import.span,
+                            ));
+                        }
+                    }
+                    // What a selective import brings is a declaration of another module,
+                    // so it has to say `pub`, whether or not the name is used.
+                    if let Some(declared) = link.decls.get(internal) {
+                        if declared.module != module.name && !declared.public {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3122",
+                                format!(
+                                    "`{name}` is declared in `{}`, and it does not say `pub`: what a module exports is what says `pub`",
+                                    declared.module
                                 ),
                                 import.span,
                             ));
@@ -416,7 +425,9 @@ impl Rewriter<'_> {
             Item::Enum(declaration) => {
                 declaration.name = format!("{}{}", self.env.prefix, declaration.name);
                 for case in &mut declaration.cases {
-                    // A case keeps its own name: `analyse` records it as it is written.
+                    // A case carries the module's name and its own, which is the name
+                    // `analyse` records for a reference to it.
+                    case.name = format!("{}{}", self.env.prefix, case.name);
                     for field in &mut case.fields {
                         self.ty(&mut field.annotation)?;
                     }
@@ -704,7 +715,16 @@ impl Rewriter<'_> {
                     self.bind(binding);
                 }
             }
-            Pattern::Binding { name, .. } => self.bind(name),
+            Pattern::Binding { name, span } => {
+                // A bare name in a pattern is a case when it names one, and a binding
+                // otherwise; the parser cannot tell, so it is decided here where the
+                // module's cases are known.
+                if self.env.cases.contains_key(name.as_str()) {
+                    *name = self.name(name, *span)?;
+                } else {
+                    self.bind(name);
+                }
+            }
             Pattern::Wildcard(_) => {}
         }
         Ok(())

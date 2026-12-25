@@ -651,7 +651,7 @@ fn an_enum_in_a_module_declares_and_matches_its_cases() {
     let directory = project_directory(
         "yev-project-enum-module",
         &[
-            ("main.yev", "import domain.Colours.{Colour, code};\nprint(code(Red));\n"),
+            ("main.yev", "import domain.Colours.{Colour, code, Red};\nprint(code(Red));\n"),
             (
                 "domain/Colours.yev",
                 "pub enum Colour { Red, Blue }\npub fn code(c: Colour) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\n",
@@ -706,5 +706,69 @@ fn a_top_level_let_hides_an_import() {
     let mut output = Vec::new();
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(String::from_utf8(output).unwrap(), "5\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_private_enums_case_is_not_reachable_from_another_module() {
+    let directory = project_directory(
+        "yev-project-private-case",
+        &[
+            ("main.yev", "let c = Red;\nprint(1);\n"),
+            ("domain/Colours.yev", "enum Colour { Red, Blue }\n"),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = yev::compile_project(&project).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV3005");
+    assert!(
+        diagnostic.message.contains("`Red`"),
+        "message: {}",
+        diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_private_name_taken_by_a_selective_import_is_refused() {
+    let directory = project_directory(
+        "yev-project-private-selective",
+        &[
+            ("main.yev", "import domain.Util.{secret};\nprint(1);\n"),
+            (
+                "domain/Util.yev",
+                "fn secret() -> Int64 {\n    return 7;\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3122");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn two_modules_may_each_declare_a_case_with_one_name() {
+    let directory = project_directory(
+        "yev-project-two-cases",
+        &[
+            (
+                "main.yev",
+                "import domain.One.{One, one, Red};\nimport domain.Two.{Two, two, Green};\nprint(one(Red));\nprint(two(Green));\n",
+            ),
+            (
+                "domain/One.yev",
+                "pub enum One { Red, Blue }\npub fn one(c: One) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\n",
+            ),
+            (
+                "domain/Two.yev",
+                "pub enum Two { Red, Green }\npub fn two(c: Two) -> Int64 {\n    match c {\n        when Red { return 3; }\n        when Green { return 4; }\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n4\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }

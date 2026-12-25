@@ -129,6 +129,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 | `YEV2040` | `<module>` has a statement at the top level, and only the entry module `<entry>` runs: a module is declarations | Part 05 §5.6: a module holds declarations, and the program is what the entry module runs. |
 | `YEV2041` | the entry module `<entry>` is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds. |
+| `YEV2046` | `sealed` is written before a `trait`, and this is not one | Part 09 YEV-OBJ-14: `sealed` says who may implement a trait, so it is written before a `trait` and before nothing else. |
 | `YEV2037` | two sources answer to the module name `<name>`, and a name resolves to one file | Part 05 §5.6: a name resolves to one file, so two sources with one name are refused before an order is decided. |
 | `YEV2038` | `entry` names `<path>`, and it is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds, and an entry file that is not under the source root is not one of them. |
 
@@ -138,7 +139,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | --- | --- | --- |
 | `YEV3122` | `<name>` is declared in `<module>`, and it does not say `pub`: what a module exports is what says `pub` | Part 05 §5.6 YEV-FILE-08: another module reaches only what says `pub`. |
 | `YEV3123` | `<trait>` is sealed, and it is implemented in `<module>` rather than in `<module>`, the module that declares it | Part 09 YEV-OBJ-14: a sealed trait is implemented only where it is declared. |
-| `YEV3124` | `<name>` is a case of an enum in `<module>` and of one in `<module>`, and a case is named by its own name until the checker resolves it against the type being matched | Part 05 §5.6: two modules may not declare one case name yet, because a case is written bare and matched against the type being matched. |
 | `YEV3125` | `import <module>` names another module, and a file on its own has no other file: a project is built with `yev run <dir>` | Part 05 §5.6: an import resolves in a project, and a single file has no other file to resolve against. |
 | `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
 | `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |

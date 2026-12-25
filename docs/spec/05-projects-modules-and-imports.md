@@ -153,6 +153,11 @@ is refused rather than followed (YEV2035): `src/a/loop -> src` would make one fi
 to a name for every turn of the loop, and a link out of `src/` would put a module's file
 outside the project, which is the one-name-one-file rule undone.
 
+A case of an enum carries its module's name like every other declaration, so two modules
+may each declare `Red`, and a case is reached from another module by importing its name.
+A bare name in a pattern is a case when it names one and a binding otherwise, which is
+decided where the module's cases are known.
+
 An import names a module of the project: one that names nothing the project holds is
 refused before anything is resolved through it (YEV2033), because a name that resolves to
 no file is not a name this build can answer for.
