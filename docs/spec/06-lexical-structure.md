@@ -40,12 +40,20 @@ recorded here and pinned by conformance cases:
   The value MUST fit the type it names (`YEV3015`). The check happens in the
   checker, not in the lexer, because the sign of a literal is a separate token:
   `-128#Int8` is the lowest `Int8` and fits, while `128#Int8` does not, and only the
-  checker knows which of the two it is looking at. Both ends of every type are
-  therefore guarded, and each has a case: `int8_upper_bound`, `int8_lower_bound`,
-  `int16_upper_bound`, `int16_lower_bound`, `int32_upper_bound`, `int32_lower_bound`,
-  `uint8_upper_bound`, `uint16_upper_bound`, `uint32_upper_bound`,
-  `float16_upper_bound`, `float32_upper_bound`, and `literal_suffixes` for the values
-  that must be accepted. For a number with a fractional part the check is on the
+  checker knows which of the two it is looking at.
+
+  The cases that pin the ends of the narrower types are `int8_upper_bound`,
+  `int8_lower_bound`, `int16_upper_bound`, `int16_lower_bound`, `int32_upper_bound`,
+  `int32_lower_bound`, `uint8_upper_bound`, `uint8_lower_bound`, `uint16_upper_bound`,
+  `uint16_lower_bound`, `uint32_upper_bound` and `uint32_lower_bound`; for the wider
+  integers `uint64_lower_bound`, `uint128_lower_bound`, `wide_integer_suffix`,
+  `int128_maximum`, `int128_below_int64`, `int128_minimum`, `uint128_above_int64` and
+  `uint128_maximum`; for the floats `float16_upper_bound`,
+  `float16_negative_upper_bound`, `float32_upper_bound` and
+  `float32_negative_upper_bound`; and for the values that must be accepted,
+  `literal_suffixes` and `negative_bounds`. `Float64` and `Decimal` have no case at
+  either end, because a literal beyond `f64::MAX` is refused earlier as `YEV1003`
+  before any suffix is read. For a number with a fractional part the check is on the
   absolute value against the type's range: `70000.0#Float16` is refused because
   binary16 holds up to 65504, and `1e39#Float32` because binary32 holds up to
   3.4028234663852886e38, which is the bound the message states. A negated literal is
