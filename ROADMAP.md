@@ -480,7 +480,8 @@ production profile.
 an extension for each type the language already compares or orders), `yev.collections`
 (`count`, `contains`, `first`, `last`, `appended`, `sum`, `distinct`, `sorted`, and the
 generic `map`, `filter`, `any`, `all`, `fold`, which take a function value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
-`signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`), each
+`signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`, `split`,
+`join`), each
 written in YEV on what the language already has, with a project test per module; and the
 three text builtins those functions are written on, `text_length`, `text_slice` and
 `text_byte`, with their refusals. Not built: the rest of part 20 §20.1–§20.11, which the

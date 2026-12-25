@@ -199,7 +199,7 @@ What the build carries today:
 | `yev.core` | `identity`, and the traits `Eq` (with an extension for `Int64`, `Float64`, `String` and `Bool`) and `Ord` (for `Int64` and `Float64`) | `where`, traits, `==` and `<`, which the language has |
 | `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct`, `sorted` | `len`, `push`, indexing, function values and `yev.core`'s `Eq` and `Ord`, which the language has |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
-| `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
+| `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim`, `split`, `join` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
 
 A name the project itself holds is the project's: the library fills a module name the
 project does not have, and never replaces a module it has. A project that writes
@@ -223,10 +223,12 @@ Unicode. `contains`, `startsWith` and `endsWith` compare bytes with `text_byte` 
 a `Bool`; none of them fails, and none of them cuts the text, so a text that is not ASCII
 is searched like any other. A byte comparison answers what a character search would,
 because in UTF-8 a character begins with a byte that no continuation byte equals, so a
-match cannot start in the middle of a character. What §20.2 lists beyond these five
-(`replace`, `split`, `join`, `toUpper`, `toLower`, `normalize`, `parseInt`, `parseFloat`,
-`format`, `graphemes`) needs the character tables and the `Result` of YEV-STD-02, and is
-not built.
+match cannot start in the middle of a character. `split` cuts at each place the separator appears and
+`join` puts it between two parts and nowhere else; a separator of nothing cuts nowhere, so
+`split` answers the text itself rather than one part per byte, which is the reading a caller
+means. What §20.2 lists beyond these seven (`replace`, `toUpper`, `toLower`, `normalize`,
+`parseInt`, `parseFloat`, `format`, `graphemes`) needs the character tables, a `Result`
+(YEV-STD-02) or a format language, and is not built.
 
 `map`, `filter`, `any`, `all` and `fold` take a function value and are written for any
 type, because none of them needs to compare two values: a function value carries the types

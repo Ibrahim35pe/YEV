@@ -972,7 +972,7 @@ fn a_project_reads_the_text_library() {
         "yev-project-library-text",
         &[(
             "main.yev",
-            "import yev.text.{length, contains, startsWith, endsWith, trim};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\n",
+            "import yev.text.{length, contains, startsWith, endsWith, trim, split, join};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\nlet parts = split(\"a,b,c\", \",\");\nprint(len(parts));\nprint(parts[0]);\nprint(parts[2]);\nprint(join(parts, \"-\"));\nlet whole = split(\"abc\", \"\");\nprint(len(whole));\nprint(whole[0]);\nlet absent = split(\"abc\", \"z\");\nprint(len(absent));\nprint(join([], \",\"));\nprint(join([\"only\"], \",\"));\nlet wide = split(\"aébéc\", \"é\");\nprint(len(wide));\nprint(wide[1]);\n",
         )],
     );
     let project = read_project(&directory).expect("a project");
@@ -981,7 +981,7 @@ fn a_project_reads_the_text_library() {
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(
         String::from_utf8(output).unwrap(),
-        "3\ntrue\nfalse\ntrue\ntrue\ntrue\nyev\n2\n"
+        "3\ntrue\nfalse\ntrue\ntrue\ntrue\nyev\n2\n3\na\nc\na-b-c\n1\nabc\n1\n\nonly\n3\nb\n"
     );
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }

@@ -109,3 +109,51 @@ pub fn trim(text: String) -> String {
     }
     return text_slice(text, start, end);
 }
+
+/// `text` cut at each place `separator` appears, in order, with the text between the cuts
+/// kept even when it is empty. Cost: one comparison per byte of `text`.
+///
+/// A `separator` of nothing cuts nowhere, so the answer is the text itself: a cut at every
+/// position would answer one part per byte, which is not what a reader of `split` means. A
+/// `separator` that does not appear leaves one part, the whole text, and a text that is
+/// empty is one empty part.
+pub fn split(text: String, separator: String) -> List<String> {
+    let size = text_length(text);
+    let separatorSize = text_length(separator);
+    var parts: List<String> = [];
+    if (separatorSize == 0) {
+        parts = push(parts, text);
+        return parts;
+    }
+    var start = 0;
+    var at = 0;
+    while (at + separatorSize <= size) {
+        if (matchesAt(text, separator, at)) {
+            parts = push(parts, text_slice(text, start, at));
+            at = at + separatorSize;
+            start = at;
+        } else {
+            at = at + 1;
+        }
+    }
+    parts = push(parts, text_slice(text, start, size));
+    return parts;
+}
+
+/// `parts` one after another with `separator` between two of them, and nothing before the
+/// first or after the last. Cost: one copy of every part, and one of the separators.
+///
+/// An empty list joins to the empty text, and a list of one part joins to that part.
+pub fn join(parts: List<String>, separator: String) -> String {
+    var joined = "";
+    var first = true;
+    for (part in parts) {
+        if (first) {
+            joined = part;
+            first = false;
+        } else {
+            joined = joined + separator + part;
+        }
+    }
+    return joined;
+}
