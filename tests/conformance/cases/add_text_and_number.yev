@@ -1,0 +1,2 @@
+// Text and a number are different types, and `+` is defined for one or the other.
+print("a" + 1);

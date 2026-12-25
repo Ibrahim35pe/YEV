@@ -1,2 +1,2 @@
-// A UInt128 value above the 64-bit range is refused, even though the type holds it.
+// A UInt128 value above the 64-bit range is a literal this compiler holds.
 print(9223372036854775808#UInt128);

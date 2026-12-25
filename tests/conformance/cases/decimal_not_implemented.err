@@ -1,0 +1,4 @@
+code: YEV3026
+line: 2
+column: 13
+message: `Decimal` is part 07's exact decimal type, and this compiler does not implement it: its arithmetic arrives with the back end

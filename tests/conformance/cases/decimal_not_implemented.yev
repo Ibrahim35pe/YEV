@@ -1,0 +1,2 @@
+// Part 07 lists Decimal; this compiler does not implement it yet.
+let amount: Decimal = 1.0;

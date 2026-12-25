@@ -1,0 +1,2 @@
+// A conversion is between numbers.
+print("a" as Int64);

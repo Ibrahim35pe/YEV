@@ -1,1 +1,2 @@
+// UInt64's highest value is a literal this compiler holds.
 print(18446744073709551615#UInt64);
