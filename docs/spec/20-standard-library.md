@@ -196,7 +196,8 @@ What the build carries today:
 
 | Module | Functions | What they are written on |
 | --- | --- | --- |
-| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold` | `len`, `push`, indexing and function values, which are built into the language |
+| `yev.core` | `identity`, and the trait `Eq` with an extension for `Int64`, `Float64`, `String` and `Bool` | `where`, traits and `==`, which the language has |
+| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct` | `len`, `push`, indexing, function values and `yev.core`'s `Eq`, which the language has |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
 | `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
 
@@ -206,14 +207,14 @@ project does not have, and never replaces a module it has. A project that writes
 lacks still reaches the library.
 
 A library module's own import is read the same way, because one name means one thing in a
-program. If a library module ever imports another and the project holds that name, the
-project's module answers, and the library is written against what the project declares: a
-name the project's module does not declare is refused at the import that asks for it, and
-nothing silently reaches a second copy of a module the project has replaced. Replacing a
-library module is therefore a whole replacement rather than a patch over part of one. No
-library module imports another today; the rule is stated here and two project tests hold
-it, one with the library's two modules and one with the project's module answering for the
-library's import.
+program. `yev.collections` imports `yev.core` for `Eq`, so when a project holds
+`src/yev/core.yev` its module answers for the library too, and the library is written
+against what the project declares: a name the project's module does not declare is refused
+at the import that asks for it, and nothing silently reaches a second copy of a module the
+project has replaced. Replacing a library module is therefore a whole replacement rather
+than a patch over part of one. Three project tests hold the rule: one with a library of two
+modules where the second imports the first, one with the project's module answering for
+that import, and one where a project's own `yev.core` answers for `yev.collections`.
 
 `yev.text` counts and cuts bytes, because that is what the language's text builtins do
 (part [09](09-object-model.md) §9.4): `length("é")` is 2, and `trim` removes the four
@@ -232,20 +233,30 @@ type, because none of them needs to compare two values: a function value carries
 it takes and answers (part 07 §7.2), so `map<T, U>(items: List<T>, f: (T) -> U) -> List<U>`
 is one function for every pair of types.
 
-Two limits are the language's, not the library's, and each is written where it bites: a
-`contains` over a list of any type waits for a trait that compares two values, and the
-library carries none yet. `where` can ask a type parameter for a trait (part 07 §7.4), but
-no trait here declares equality, so `contains` takes a list of integers and `yev.math` has
-one function per type (`absInt`, `absFloat`). The same limit decides what a collection
-function may do: `filter`, `any`, `all` and `fold` ask the caller's function and never
-compare, which is why they are written for any type and `contains`, `sorted`, `distinct`
-and `binarySearch` are not. The other limit is that a function that returns a value the
-caller may not have (`first`, `last`) returns `?T`, which `print` does not write, so a
-program writes `?? 0` or checks it first.
+`yev.core` carries equality as a trait, `Eq`, with an extension for each type whose
+equality `==` already has (`Int64`, `Float64`, `String`, `Bool`), because a generic function
+may ask a type for a comparison but the language does not decide one for a type parameter on
+its own (part 07 §7.4). That is what makes `contains` and `distinct` generic: they ask
+`where T: Eq` and the type answers. A type the library does not answer for is refused where
+a function asks it for equality, which is the honest outcome: a program states which types
+it can compare, and `yev.math` keeps one function per numeric type for the same reason.
+
+Ordering and hashing are what remains out of reach, and each is named with the reason it is
+not built. `sorted` and `binarySearch` need a trait that orders two values, and text has
+equality and no ordering (part 07 §7.9, YEV-TYPE-14), so such a trait would cover the
+numbers and nothing else; `groupBy` needs a key type a `Map` accepts (YEV-TYPE-15), which is
+a rule about the key and not about the collection. `flatMap` needs a type parameter to stand
+for a list of `T` and to be flattened, `zip` needs a pair type in the result, `chunked`
+needs a length in the type, and `reduce` is `fold` whose answer is `?A`, which a program
+writes as `fold` and a check.
+
+The other limit is that a function that returns a value the caller may not have (`first`,
+`last`) returns `?T`, which `print` does not write, so a program writes `?? 0` or checks it
+first.
 
 Everything else in this part is not built: the rest of `yev.collections` (`flatMap`,
-`reduce`, `groupBy`, `sorted`, `distinct`, `zip`, `chunked`, `binarySearch`, and a
-`contains` over any type), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
+`reduce`, `groupBy`, `sorted`, `zip`, `chunked`, `binarySearch`), the rest of `yev.core`
+(`typeOf`, `clone`, `drop`, `swap`, `default`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
 `pow`, the trigonometric functions, `random` and the rest), the rest of `yev.text`, and
 `yev.core`, `yev.time`, `yev.io` beyond the file handles of part 11, `yev.net`, `yev.json`,
 `yev.data`, `yev.crypto`, `yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the

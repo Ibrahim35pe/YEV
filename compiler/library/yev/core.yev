@@ -1,0 +1,51 @@
+// `yev.core`: the fundamental operations every program has (part 20 §20.1).
+//
+// A function here states what it does, what it costs and what it does when it cannot
+// answer, which is what YEV-STD-01 asks of every function in the standard library.
+
+/// `value`, unchanged. Cost: nothing.
+///
+/// It exists so that a program can pass a value where a function is wanted, and so that a
+/// function written for any type has one thing to be tested with.
+pub fn identity<T>(value: T) -> T {
+    return value;
+}
+
+/// Equality, as a trait a generic function can ask a type for: `where T: Eq`.
+///
+/// It is what `==` already means for a type (part 07 §7.9, YEV-TYPE-13), written once so
+/// that a function over any type can compare two of its values. The language does not
+/// decide equality for a type parameter on its own: a function asks for this trait, and a
+/// type answers with an extension. `yev.core` carries one for each type whose equality
+/// `==` has, so a program that compares integers, floats, text or booleans needs nothing
+/// of its own.
+///
+/// A type the build does not answer for is refused where a function asks it for equality,
+/// which is the point: a program says which types it can compare.
+pub trait Eq {
+    fn eq(value: Self, other: Self) -> Bool;
+}
+
+pub extension Int64: Eq {
+    fn eq(value: Int64, other: Int64) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Float64: Eq {
+    fn eq(value: Float64, other: Float64) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension String: Eq {
+    fn eq(value: String, other: String) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Bool: Eq {
+    fn eq(value: Bool, other: Bool) -> Bool {
+        return value == other;
+    }
+}

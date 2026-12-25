@@ -45,6 +45,7 @@ pub use source::{read as read_source, Source};
 /// reads a module of the project: a library function is YEV code, not a second kind of
 /// thing that only the compiler can see.
 pub const LIBRARY: &[(&str, &str)] = &[
+    ("yev.core", include_str!("../library/yev/core.yev")),
     (
         "yev.collections",
         include_str!("../library/yev/collections.yev"),

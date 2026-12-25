@@ -1,3 +1,5 @@
+import yev.core.{Eq};
+
 // `yev.collections`: the operations every program needs on a list (part 20 §20.3).
 //
 // Each function states what it does, what it costs and what it does when it cannot
@@ -10,16 +12,27 @@ pub fn count<T>(items: List<T>) -> Int64 {
 
 /// Whether any value in `items` is `wanted`. Cost: stops at the first match.
 ///
-/// It takes a list of integers because a type parameter has equality only when a `where`
-/// clause grants it, and `where` is not built yet (part 07 §7.4): a generic `contains` is
-/// the same function the day it is.
-pub fn contains(items: List<Int64>, wanted: Int64) -> Bool {
+/// It is written for any type whose equality is declared: `where T: Eq` asks the type for
+/// it (part 07 §7.4), and `yev.core` answers for the types the language compares with `==`.
+pub fn contains<T>(items: List<T>, wanted: T) -> Bool where T: Eq {
     for (item in items) {
-        if (item == wanted) {
+        if (item.eq(wanted)) {
             return true;
         }
     }
     return false;
+}
+
+/// `items` without a repeat, keeping the first of each value and the order they were in.
+/// Cost: one walk, and a comparison against the values kept so far.
+pub fn distinct<T>(items: List<T>) -> List<T> where T: Eq {
+    var kept: List<T> = [];
+    for (item in items) {
+        if (!contains(kept, item)) {
+            kept = push(kept, item);
+        }
+    }
+    return kept;
 }
 
 /// The first value in `items`, or `none` when the list is empty. Cost: one read.
