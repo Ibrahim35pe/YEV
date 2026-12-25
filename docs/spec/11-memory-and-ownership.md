@@ -54,9 +54,28 @@ records what the block relies on and why the safe alternative is not available.
 
 ## 11.5 The implemented subset
 
-The bootstrap compiler has no pointers, no references and no ownership rules to
-check: values are cloned and scopes are a stack of maps. Its guarantee is narrower
-and honest: no undefined behaviour is reachable from a YEV program, and integer
-arithmetic is checked, so overflow is a reported error rather than a silent wrap.
+The bootstrap compiler has no pointers and no references: values are cloned and scopes are
+a stack of maps. Its guarantee is narrower and honest: no undefined behaviour is reachable
+from a YEV program, and integer arithmetic is checked, so overflow is a reported error
+rather than a silent wrap.
+
+**What is `Copyable` here.** Every type the language builds is a value and a copy of one is
+a whole copy: the numbers, `Bool`, `String`, a tuple, an `Array<T, N>`, a `List<T>`, a
+`Vector<T>`, a `Map<K, V>`, a `Set<T>`, an `Option`, a `Result`, an enum, a struct, a
+function value and a `Range`. `push` and `subsequence` answer new values and change
+nothing, which is what a copy means. So `YEV-MEM-02` has nothing to refuse for them: a
+copy is not a move, and a name keeps its value after another name is bound to it.
+
+**What is not, and what a move means.** A resource is not `Copyable`. A handle a program
+opens has one owner; binding it to a second name moves it, the first name is dead, and
+using the first name afterwards is refused where it is used, naming the line the move
+happened on. That is the first rule this phase builds, because it is the one a program
+meets first and the one a resource cannot do without.
+
+**What arrives in this phase, in order.** A resource with RAII release, so a scope that
+ends closes what it opened and a test can count the handles; the move rule over it; then
+borrows, which need a reference to borrow through, and with them `YEV-MEM-03` and the
+lifetime inference of `YEV-MEM-04`; then `unsafe` with its written justification
+(`YEV-MEM-09`) and the test that every `unsafe` block in the repository carries one.
 
 This part is Phase 5 in [../ROADMAP.md](../../ROADMAP.md).
