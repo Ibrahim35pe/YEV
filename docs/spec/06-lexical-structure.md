@@ -42,23 +42,13 @@ recorded here and pinned by conformance cases:
   `-128#Int8` is the lowest `Int8` and fits, while `128#Int8` does not, and only the
   checker knows which of the two it is looking at.
 
-  The cases that pin the ends of the narrower types are `int8_upper_bound`,
-  `int8_lower_bound`, `int16_upper_bound`, `int16_lower_bound`, `int32_upper_bound`,
-  `int32_lower_bound`, `uint8_upper_bound`, `uint8_lower_bound`, `uint16_upper_bound`,
-  `uint16_lower_bound`, `uint32_upper_bound` and `uint32_lower_bound`; for the wider
-  integers `uint64_lower_bound`, `uint128_lower_bound`, `wide_integer_suffix`,
-  `int128_maximum`, `int128_below_int64`, `int128_minimum`, `uint128_above_int64` and
-  `uint128_maximum`; for the floats `float16_upper_bound`,
-  `float16_negative_upper_bound`, `float32_upper_bound` and
-  `float32_negative_upper_bound`; and for the values that must be accepted,
-  `literal_suffixes` and `negative_bounds`. `Float64` and `Decimal` have no case at
-  either end, because a literal beyond `f64::MAX` is refused earlier as `YEV1003`
-  before any suffix is read. For a number with a fractional part the check is on the
-  absolute value against the type's range: `70000.0#Float16` is refused because
-  binary16 holds up to 65504, and `1e39#Float32` because binary32 holds up to
-  3.4028234663852886e38, which is the bound the message states. A negated literal is
-  checked against the same bound with its sign kept, so the message prints the value
-  the program wrote: `-65505.0#Float16` reports `-65505`.
+  For a number with a fractional part the check is on the absolute value against
+  the type's range: `70000.0#Float16` is refused because binary16 holds up to 65504,
+  and `1e39#Float32` because binary32 holds up to 3.4028234663852886e38, which is the
+  bound the message states. A negated literal is checked against the same bound with
+  its sign kept, so the message prints the value the program wrote:
+  `-65505.0#Float16` reports `-65505`. The cases that pin each end of each type are
+  named once, in the table at the end of this section.
   A decimal literal MAY also carry an exponent: `1e3`, `1E3`, `1.5e2`, `2e-2`. The
   exponent is written `e` or `E`, may be signed, and needs at least one digit
   (`YEV1023`). A number written with an exponent is a number with a fractional part
@@ -86,15 +76,26 @@ recorded here and pinned by conformance cases:
   | `Int128`'s lowest | −170141183460469231731687303715884105728 | `YEV1021` |
   | `UInt128`'s highest | 340282366920938463463374607431768211455 | `YEV1021` |
 
-  The cases that pin this are `literal_suffixes` and `negative_bounds` for the values
-  that must be accepted, `integer_bounds` and `int64_minimum` for the 64-bit bounds,
-  `int8_upper_bound`, `int8_lower_bound`, `int16_upper_bound`, `int16_lower_bound`,
-  `int32_upper_bound`, `int32_lower_bound`, `uint8_upper_bound`, `uint16_upper_bound`
-  and `uint32_upper_bound` for the narrower types, `float16_upper_bound`,
-  `float16_negative_upper_bound`, `float32_upper_bound` and
-  `float32_negative_upper_bound` for the floats, and `integer_too_large`,
-  `wide_integer_suffix`, `int128_maximum`, `int128_below_int64`, `int128_minimum`,
-  `uint128_above_int64` and `uint128_maximum` for the limits above.
+  The cases that pin the ends of the types in part [07](07-types-and-values.md) §7.1
+  are in this table, and nowhere else in this part. A cell names the case that holds
+  a value at that end, and the cases that refuse a value past it.
+
+  | Type | Lowest value | Highest value |
+  | --- | --- | --- |
+  | `Int8` | `negative_bounds` accepts `-128#Int8`; `int8_lower_bound` refuses `-129#Int8` with `YEV3015` | `literal_suffixes` accepts `127#Int8`; `int8_upper_bound` refuses `128#Int8` with `YEV3015` |
+  | `Int16` | `negative_bounds` accepts `-32768#Int16`; `int16_lower_bound` refuses `-32769#Int16` with `YEV3015` | `literal_suffixes` accepts `32767#Int16`; `int16_upper_bound` refuses `32768#Int16` with `YEV3015` |
+  | `Int32` | `negative_bounds` accepts `-2147483648#Int32`; `int32_lower_bound` refuses `-2147483649#Int32` with `YEV3015` | `literal_suffixes` accepts `2147483647#Int32`; `int32_upper_bound` refuses `2147483648#Int32` with `YEV3015` |
+  | `Int64` | `int64_minimum` accepts `-9223372036854775808#Int64`; `int64_below_minimum` refuses `-9223372036854775809#Int64` with `YEV3014` | `integer_bounds` accepts `9223372036854775807`; `integer_too_large` refuses `9223372036854775808` with `YEV3014` |
+  | `Int128` | `int128_minimum` refuses `-170141183460469231731687303715884105728#Int128` with `YEV1021`; `int128_below_int64` refuses `-170141183460469231731687303715884105727#Int128` with `YEV3014` | `int128_maximum` refuses `170141183460469231731687303715884105727#Int128` with `YEV3014` |
+  | `UInt8` | `uint8_lower_bound` refuses `-1#UInt8` with `YEV3015` | `literal_suffixes` accepts `0xFF#UInt8`; `uint8_upper_bound` refuses `256#UInt8` with `YEV3015`; `based_literal_suffix_does_not_fit` refuses `0x100#UInt8` with `YEV3015` |
+  | `UInt16` | `uint16_lower_bound` refuses `-1#UInt16` with `YEV3015` | `literal_suffixes` accepts `65535#UInt16`; `uint16_upper_bound` refuses `65536#UInt16` with `YEV3015` |
+  | `UInt32` | `uint32_lower_bound` refuses `-1#UInt32` with `YEV3015` | `literal_suffixes` accepts `4294967295#UInt32`; `uint32_upper_bound` refuses `4294967296#UInt32` with `YEV3015` |
+  | `UInt64` | `uint64_lower_bound` refuses `-1#UInt64` with `YEV3015` | `wide_integer_suffix` refuses `18446744073709551615#UInt64` with `YEV3014` |
+  | `UInt128` | `uint128_lower_bound` refuses `-1#UInt128` with `YEV3015` | `uint128_maximum` refuses `340282366920938463463374607431768211455#UInt128` with `YEV1021`; `uint128_above_int64` refuses `9223372036854775808#UInt128` with `YEV3014` |
+  | `Float16` | `negative_bounds` accepts `-65504.0#Float16`; `float16_negative_upper_bound` refuses `-65505.0#Float16` with `YEV3015` | `literal_suffixes` accepts `65504.0#Float16`; `float16_upper_bound` refuses `65505.0#Float16` with `YEV3015`; `float_suffix_does_not_fit` refuses `70000.0#Float16` with `YEV3015` |
+  | `Float32` | `negative_bounds` accepts `-3.4e38#Float32`; `float32_negative_upper_bound` refuses `-3.5e38#Float32` with `YEV3015` | `literal_suffixes` accepts `70000.0#Float32`; `float32_upper_bound` refuses `3.4028235e38#Float32` with `YEV3015` |
+  | `Float64` | no case at either end: a literal past `f64::MAX` is refused as `YEV1003` before a suffix is read, which `float_too_large` shows | no case, for the same reason |
+  | `Decimal` | no case at either end, for the same reason | no case, for the same reason |
 
   Both limits lift with the 128-bit types in Phase 2.
 

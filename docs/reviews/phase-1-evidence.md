@@ -1,10 +1,10 @@
 # Phase 1: the requirement, the command, the result
 
-The review this file answers is [`phase-1-round9.md`](phase-1-round9.md).
+The review this file answers is [`phase-1-round10.md`](phase-1-round10.md).
 
 | Requirement | Command | Result |
 | --- | --- | --- |
-| A conformance suite that runs under `cargo test`. | `cargo test --test conformance` | `test result: ok. 2 passed`. 82 programs in `tests/conformance/cases/`, 82 expectation files. |
+| A conformance suite that runs under `cargo test`. | `cargo test --test conformance` | `test result: ok. 2 passed`. 83 programs in `tests/conformance/cases/`, 83 expectation files. |
 | A test that fails when a case has no expectation, or an expectation has no case. | `cargo test --test conformance every_expectation_belongs_to_a_case` | `test result: ok. 1 passed`. |
 | Part 06 §6.1–§6.3 mapped to cases, checked by a test. | `cargo test --test conformance_map` | `test result: ok. 3 passed`. Table: `docs/spec/conformance/README.md`. |
 | The reserved words of part 06 §6.2 held against the specification. | `cargo test --test reserved_words` | `test result: ok. 2 passed`. |
@@ -20,16 +20,19 @@ The review this file answers is [`phase-1-round9.md`](phase-1-round9.md).
 | `const` with a computed initializer refused. | `cargo run -- run tests/conformance/cases/const_not_a_literal.yev` | `error[YEV3013]` at 2:7. |
 | A suffixed literal checked against its type's upper bound. | `cargo test --test conformance` | Cases `int8_upper_bound`, `int16_upper_bound`, `int32_upper_bound`, `uint8_upper_bound`, `uint16_upper_bound`, `uint32_upper_bound`, `float16_upper_bound`, `float32_upper_bound`: `YEV3015`. |
 | A suffixed literal checked against its type's lower bound. | `cargo test --test conformance` | Cases `int8_lower_bound`, `int16_lower_bound`, `int32_lower_bound`, `uint8_lower_bound`, `uint16_lower_bound`, `uint32_lower_bound`, `uint64_lower_bound`, `uint128_lower_bound`: `YEV3015`. |
+| A literal below the lowest `Int64` refused. | `cargo run -- run tests/conformance/cases/int64_below_minimum.yev` | `error[YEV3014]` at 3:8. |
+| One table of the bound cases in part 06 §6.1. | `grep -c 'Lowest value' docs/spec/06-lexical-structure.md` | `1`. |
+| Every claim in that table held against the case files. | `cargo test --test bound_table` | `test result: ok. 1 passed`. |
 | A negated float literal's message printing the value. | `cargo run -- run tests/conformance/cases/float16_negative_upper_bound.yev` | `error[YEV3015]: the value `-65505` does not fit in `Float16`, which holds -6.5504e4 to 6.5504e4`. |
 | The accepted values at the ends of the narrower types. | `cargo test --test conformance` | Cases `literal_suffixes` and `negative_bounds` run and print their `.out` files. |
-| A literal value outside the 64-bit range refused. | `cargo test --test conformance` | Cases `integer_too_large`, `int128_below_int64`, `int128_maximum`, `uint128_above_int64`: `YEV3014`. |
+| A literal value outside the 64-bit range refused. | `cargo test --test conformance` | Cases `integer_too_large`, `int64_below_minimum`, `int128_below_int64`, `int128_maximum`, `uint128_above_int64`: `YEV3014`. |
 | A literal magnitude beyond a signed 128-bit integer refused. | `cargo test --test conformance` | Cases `int128_minimum`, `uint128_maximum`: `YEV1021`. |
 | Base literals, digit separators, exponents, multi-line text, the escapes, comments, documentation comments, Unicode names, case sensitivity. | `cargo test --test conformance` | Cases `number_bases`, `float_forms`, `exponent_forms`, `multiline_text`, `escapes`, `print_text`, `comments`, `doc_comments`, `arabic_identifiers`, `case_sensitive`. |
 | Q-12 recorded in part 06. | `sed -n '/The language of the keywords/,+5p' docs/spec/06-lexical-structure.md` | The paragraph records the author's decision of 25 December 2026. |
 | Q-05 recorded as open, with the reading the compiler implements. | `sed -n '/YEV-LEX-03/,+12p' docs/spec/06-lexical-structure.md` | The paragraph records no normalization and no confusable error, and that Q-05 stays open. |
 | Formatting. | `cargo fmt --all --check` | exit 0. |
 | Linting. | `cargo clippy --all-targets -- -D warnings` | exit 0. |
-| The suite as CI runs it. | `cargo test` | `127 passed; 0 failed` across the test binaries. |
+| The suite as CI runs it. | `cargo test` | `128 passed; 0 failed` across the test binaries. |
 
 ## Not built in this phase
 
