@@ -1,0 +1,2 @@
+// `async` names nothing yet, so it is kept for the phase that gives it a meaning (part 13).
+let async = 1;

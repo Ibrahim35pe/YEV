@@ -1,0 +1,4 @@
+code: YEV1010
+line: 2
+column: 5
+message: `actor` is a reserved word in YEV, kept for a part of the language that has not been implemented yet; it cannot be used as a name

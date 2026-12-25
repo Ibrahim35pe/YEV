@@ -44,5 +44,30 @@ fn channel<T>(capacity: Int = 0) -> Channel<T>
 ## 13.4 The implemented subset
 
 The bootstrap compiler has no concurrency: a program is one thread of execution and
-a call stack of at most 200 frames. This part is Phase 9 in
-[../ROADMAP.md](../../ROADMAP.md).
+a call stack of at most 200 frames. `async`, `await` and `actor` are reserved words, so a
+program that names something with one of them is refused where it is written (`YEV1010`)
+rather than at a call that quietly ran in order.
+
+This phase fixes the meaning before it writes the code, so no construct arrives with a
+semantics that a later phase has to change:
+
+- One thread and one queue. A spawned task goes on a queue that the program's own run drains,
+  a task runs until it suspends, and the order is the queue's. A program therefore behaves the
+  same on every machine until a parallel executor is a thing this part states and builds; a
+  scheduler that ran tasks in an order the machine chose would make every program a test of
+  its own timing.
+- `await` is the only suspension point, and a function that suspends says `async` in its
+  signature. Nothing suspends where the program did not write it, so a function that does not
+  say `async` runs to completion when it is called.
+- Cancellation is cooperative. A task is asked to stop and stops at its next checkpoint, which
+  is an `await` or an explicit checkpoint, and a task group does not answer while a child of
+  it still runs.
+- `Sendable` is checked where a value crosses a task boundary: a type that holds a reference or
+  a resource is refused there rather than shared between two tasks.
+- The task tree is what a diagnostic names. Every task has a parent, and a report about a
+  stopped run names the tasks in progress with their parents, the way a panic names the calls
+  that led to it (part 12 §12.8).
+
+None of that is built yet. Two conformance cases record the refusal that exists today
+(`async` and `actor` as names), and each bullet above becomes a rule with a case of its own as
+it is built, in this order.
