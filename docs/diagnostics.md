@@ -106,6 +106,12 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2009` | a call through a value takes its arguments in order: a function type has no parameter names to fill | A call whose callee is a field, a position or a parenthesised expression is a call through a function value, and a function type names its parameters' types, not their names. |
 | `YEV2010` | an `extension` names the type it adds methods to, such as `extension Int64` | Part 09 §9.1 YEV-OBJ-11: the type comes before the block, and it is a name. |
 | `YEV2013` | an `extension Type: Trait` names the trait it implements | Part 09 §9.1 YEV-OBJ-10: the trait comes after the colon, and it is a name. |
+| `YEV2015` | `<key>` is not a key this compiler reads: `yev.toml` declares `name` and `entry`, and a key it does not use is a promise nobody keeps | Part 05 §5.6: a manifest key this build does not honour is refused rather than accepted and ignored. |
+| `YEV2016` | cannot read `<path>`: `<reason>`; a project is a directory with a `yev.toml` in it | Part 05 §5.6: a directory without a readable manifest is not a project. |
+| `YEV2017` | a line of `yev.toml` is `key = "value"` | Part 05 §5.6: the manifest is read one `key = "value"` line at a time. |
+| `YEV2019` | `<key>` takes a value in double quotes, as in `<key> = "..."` | Part 05 §5.6: a value is quoted text, and an unquoted one is not a value this reader understands. |
+| `YEV2018` | `yev.toml` declares no `name` | Part 05 §5.6: a project has a name, and it has no default. |
+| `YEV2020` | `yev.toml` declares no `entry`, so the build does not know where to start | Part 05 §5.6: a project says where it starts, and it has no default. |
 | `YEV2014` | a hint such as `inline` is written before a `fn` declaration | Part 08 §8.4: the hints are written before a `fn`, and one written before anything else names nothing. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 

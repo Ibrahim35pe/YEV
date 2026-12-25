@@ -24,6 +24,7 @@ pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
 pub mod parser;
+pub mod project;
 pub mod resolver;
 pub mod source;
 pub mod span;
