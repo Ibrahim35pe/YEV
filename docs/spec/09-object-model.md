@@ -59,10 +59,11 @@ rather than settling one order of preference.
 
 YEV-OBJ-09 to YEV-OBJ-13 are built: a `trait` declares method signatures with `Self`,
 `extension Type: Trait` implements them, a call resolves to the type's own method first
-and a trait's second, and the refusals are `YEV3065` to `YEV3071`. What is not built is
-a trait method with a body (a default implementation), a trait as a type a value can be
-held as, and a generic function whose `where` clause asks for a trait; each is stated
-here as arriving with the function surface. The rules are written in full so that the
+and a trait's second, and the refusals are `YEV3065` to `YEV3071`. A generic function whose
+`where` clause asks for a trait is built, and a trait may take type parameters, so a
+clause can name them (`where C: Iterable<Int64>`, part 10 §10.3). What is not built is a
+trait method with a body (a default implementation) and a trait as a type a value can be
+held as; both are stated here as arriving with the function surface. The rules are written in full so that the
 code has one answer per question instead of one per file.
 
 **YEV-OBJ-09 (what a trait declares).** A `trait` declares a set of methods, each a

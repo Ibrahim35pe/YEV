@@ -45,7 +45,11 @@ so that transformation chains do not create unnecessary intermediate collections
 ### The protocols as this bootstrap carries them
 
 `Iterable<T>` is a trait with one type parameter and one method, `fn items(value: Self)
--> List<T>`, which answers the value's elements in their order. A type implements it for
+-> List<T>`, which answers the value's elements in their order. A program declares it
+where it needs it, `trait Iterable<T> { fn items(value: Self) -> List<T>; }`, because
+this bootstrap has no standard library to declare it once for every program; when there
+is one (part 20) the declaration moves there and nothing else about the protocol
+changes. A type implements it for
 one element type, `extension Numbers: Iterable<Int64>`, and a generic function that needs
 the elements asks for it in a clause, `where C: Iterable<Int64>`. The collection types
 the language builds implement it for their own element type: `List<T>` and its second
