@@ -1,7 +1,7 @@
 // The Euclidean algorithm: a parameter is bound once, so the loop works on
 // local variables of its own, which it updates until the remainder is zero.
 
-fn gcd(a, b) {
+fn gcd(a: Int64, b: Int64) -> Int64 {
     var x = a;
     var y = b;
     while (y != 0) {

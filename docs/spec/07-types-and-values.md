@@ -77,6 +77,21 @@ an explicit default case.
 
 **YEV-TYPE-08.** A numeric conversion that can lose data MUST be explicit. A
 conversion that can fail MUST be available as `tryConvert`.
+
+YEV spells the two conversions `as` and `as?`. `as?` is the fallible form this rule
+requires:
+
+- `value as T` converts a number to another numeric type. Between whole numbers it
+  never fails: the value is reduced modulo the target's width and read in the target's
+  sign, so `300 as UInt8` is `44`. From a number with a fractional part to a whole
+  number it truncates towards zero. To a type that cannot hold the value it is refused
+  while the program runs, with `YEV4017`.
+- `value as? T` gives `?T`: `some(value)` when the value fits the target, `none` when
+  it does not. It never refuses, so a program that would rather handle the absence
+  says so by writing `as?`.
+
+No conversion is implicit. `1 + 1.0` is refused, and a program that means it writes
+`1 as Float64 + 1.0`.
 **YEV-TYPE-09.** A type MAY be inferred from context, initialisation and generic
 types. It MUST NOT be inferred across a public interface boundary in a way that
 changes the ABI.
@@ -107,12 +122,27 @@ where the analyser can prove it, and a documented runtime failure otherwise.
 
 ## 7.8 The implemented subset, and the distance to this part
 
-The bootstrap compiler is dynamically typed: a value carries its type and the
-interpreter checks types while running. Its five types are `int` (signed 64-bit),
-`float` (signed 64-bit), `string` (UTF-8), `bool` and `null`.
+Phase 2 made the compiler statically typed: a program is type-checked before it runs,
+and a program that mixes types is refused with a diagnostic that names the expected
+type and the type found (`YEV3016`).
 
-This part requires static types with inference, the primitive and composite types
-above, optional and result types, generics, and sum types with exhaustiveness
-checking. The distance is not a detail: it is the subject of Phases 2, 3 and 4 in
-[../ROADMAP.md](../../ROADMAP.md). Until those phases land, no document may claim
-that YEV is statically typed in its implementation.
+What exists: `Bool`, `String`, `Unit`; the ten integer types of §7.1 with their fixed
+widths; `Float16`, `Float32` and `Float64`; `?T`, written `Option<T>` in a type, and
+`Result<T, E>`; a type annotation on a declaration, on a parameter and on a function's
+result; inference from the initializer and from the context, with `Int64` the type of
+a whole number the context does not type and `Float64` the type of a number with a
+fractional part; `some`, `none`, `ok` and `err`; the fallback `??`; the narrowing that
+`if (x != none)` performs in the branch it guards; and the two conversions of §7.6,
+`as` and `as?`.
+
+What does not exist, and is not claimed here: `Decimal`, which is refused as a type
+with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
+`Bytes` and `Buffer`; the composite types of §7.2; generics and constraints (§7.4);
+sum types and `match` (§7.5); dimension, currency and identifier types (YEV-TYPE-11);
+and the advanced type engine of §7.7. Those are Phases 3, 4, 10 and 17.
+
+The interpreter holds every whole number in a signed 128-bit integer, and it holds the
+type of every arithmetic expression, so a narrower type's range is enforced when the
+program runs: a result that leaves its type's range is refused with `YEV4017`. Two
+bounds of `UInt128` are therefore not reachable in this implementation, and §6.1 of
+part [06](06-lexical-structure.md) names them.

@@ -81,19 +81,22 @@ part [20](20-standard-library.md), so the standard library cannot be frozen befo
 ## Q-03 — `null` and optional types
 
 **Where it appears.** Draft §7.3: "`null` is not the default value of any type"; the
-language uses `?T` and `Option<T>`. The bootstrap compiler: `null` is one of five
-value types, produced by a bare `return;` or by a function that falls off its end, and
-documented in `SPEC.md` §3.4.
+language uses `?T` and `Option<T>`.
 
 **The conflict.** A type named `null` that a program can hold, print and compare is the
 opposite of "no type has a null default".
 
-**What the merge did.** Part [07](07-types-and-values.md) keeps the specification's
-model. The compiler's `null` is recorded as an implementation gap in §7.8 and part
-[12](12-errors-and-contracts.md) §12.7.
+**Closed in Phase 2.** YEV has no `null`. Absence is `none`, and `none` is a value of
+an optional type only: a program that writes `let x: ?Int64 = none` says what may be
+absent, and a program that writes `let x = none` is refused because the type has to
+come from somewhere (`YEV3021`). `?T` and `Option<T>` are the same type, written the
+short way in a declaration and the explicit way in an interface. A `?T` is used as a
+`T` only after a check (`if (x != none)`) or with a fallback (`x ?? 0`), and neither
+form is implicit (YEV-TYPE-05).
 
-**What it blocks.** Phase 2. Until the type checker exists, `null` is the only way to
-express "no value", and the examples rely on it.
+**Where it is recorded.** Part [07](07-types-and-values.md) §7.3 and §7.8, part
+[12](12-errors-and-contracts.md) §12.7, and the conformance cases
+`null_and_equality`, `optional_fallback`, `optional_narrowing` and `none_needs_a_type`.
 
 ---
 

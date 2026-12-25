@@ -1,7 +1,7 @@
 // Every prime below 50, counted: nested loops, early returns, and boolean
 // logic inside a condition.
 
-fn is_prime(n) {
+fn is_prime(n: Int64) -> Bool {
     if (n < 2) {
         return false;
     }

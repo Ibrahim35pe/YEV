@@ -79,9 +79,15 @@ Q-02, for the author to confirm before release 1.0.
 
 ## 12.7 The implemented subset
 
-The bootstrap compiler reports one error per run, in four phases (`lex`, `parse`,
-`check`, `runtime`), with the file, line, column, the offending source line and a
-caret under the offending span. It has no `Result`, no `Option`, no `throws`, no
-`try`, no contracts and no `panic`. Its `null` is a value of a fifth type, which
-this specification replaces with optional types (see part
-[07](07-types-and-values.md)).
+The compiler reports one error per run, in four phases (`lex`, `parse`, `check`,
+`runtime`), with the file, line, column, the offending source line and a caret under
+the offending span.
+
+`Result` and `Option` exist as types from Phase 2 on, with `ok`, `err`, `some`, `none`
+and the fallback `??`, and a `?T` is never used as a `T` without a check or a fallback
+(YEV-TYPE-05). `throws`, `try`, `catch`, preconditions, postconditions, invariants,
+`assert`, `panic` and the verification engine of this part do not exist yet: they are
+Phase 6.
+
+There is no `null`. Absence is `none` of an optional type, which settles Q-03 in
+[OPEN-QUESTIONS.md](OPEN-QUESTIONS.md): a value of no type is not a value.

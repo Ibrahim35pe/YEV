@@ -59,20 +59,19 @@ recorded here and pinned by conformance cases:
 
   The limits, because they are the compiler's and not the language's:
 
-  - **A literal's value has to lie within −9223372036854775808 to 9223372036854775807**,
-    the range this compiler's integers hold, whatever type its suffix names. A value
-    outside it is refused with `YEV3014`. This applies to a value the lexer can hold;
-    one it cannot hold is refused earlier, by the second rule.
-  - **A literal's digits have to fit a signed 128-bit integer**, so a magnitude beyond
-    170141183460469231731687303715884105727 is refused by the lexer with `YEV1021`.
+  - **The compiler's integers are signed 128-bit**, so a literal's digits have to fit a
+    signed 128-bit integer: a magnitude beyond 170141183460469231731687303715884105727
+    is refused by the lexer with `YEV1021`.
+  - **A literal's value has to fit the type it takes**: the type its suffix names, or
+    `Int64` when the program names no type and the context gives none. A value outside
+    that range is refused by the checker with `YEV3015`, which is the same rule that
+    refuses `128#Int8`.
 
-  Between them the two rules refuse four bounds of the types in part
+  Between them the two rules refuse two bounds of the types in part
   [07](07-types-and-values.md) §7.1:
 
   | Bound | Value | Refused with |
   | --- | --- | --- |
-  | `UInt64`'s highest | 18446744073709551615 | `YEV3014` |
-  | `Int128`'s highest | 170141183460469231731687303715884105727 | `YEV3014` |
   | `Int128`'s lowest | −170141183460469231731687303715884105728 | `YEV1021` |
   | `UInt128`'s highest | 340282366920938463463374607431768211455 | `YEV1021` |
 
@@ -85,19 +84,21 @@ recorded here and pinned by conformance cases:
   | `Int8` | `negative_bounds` accepts `-128#Int8`; `int8_lower_bound` refuses `-129#Int8` with `YEV3015` | `literal_suffixes` accepts `127#Int8`; `int8_upper_bound` refuses `128#Int8` with `YEV3015` |
   | `Int16` | `negative_bounds` accepts `-32768#Int16`; `int16_lower_bound` refuses `-32769#Int16` with `YEV3015` | `literal_suffixes` accepts `32767#Int16`; `int16_upper_bound` refuses `32768#Int16` with `YEV3015` |
   | `Int32` | `negative_bounds` accepts `-2147483648#Int32`; `int32_lower_bound` refuses `-2147483649#Int32` with `YEV3015` | `literal_suffixes` accepts `2147483647#Int32`; `int32_upper_bound` refuses `2147483648#Int32` with `YEV3015` |
-  | `Int64` | `int64_minimum` accepts `-9223372036854775808#Int64`; `int64_below_minimum` refuses `-9223372036854775809#Int64` with `YEV3014` | `integer_bounds` accepts `9223372036854775807`; `integer_too_large` refuses `9223372036854775808` with `YEV3014` |
-  | `Int128` | `int128_minimum` refuses `-170141183460469231731687303715884105728#Int128` with `YEV1021`; `int128_below_int64` refuses `-170141183460469231731687303715884105727#Int128` with `YEV3014` | `int128_maximum` refuses `170141183460469231731687303715884105727#Int128` with `YEV3014` |
+  | `Int64` | `int64_minimum` accepts `-9223372036854775808#Int64`; `int64_below_minimum` refuses `-9223372036854775809#Int64` with `YEV3015` | `integer_bounds` accepts `9223372036854775807`; `integer_too_large` refuses `9223372036854775808` with `YEV3015` |
+  | `Int128` | `int128_minimum` refuses `-170141183460469231731687303715884105728#Int128` with `YEV1021` | `int128_maximum` accepts `170141183460469231731687303715884105727#Int128`; `int128_below_int64` accepts `-170141183460469231731687303715884105727#Int128` |
   | `UInt8` | `uint8_lower_bound` refuses `-1#UInt8` with `YEV3015` | `literal_suffixes` accepts `0xFF#UInt8`; `uint8_upper_bound` refuses `256#UInt8` with `YEV3015`; `based_literal_suffix_does_not_fit` refuses `0x100#UInt8` with `YEV3015` |
   | `UInt16` | `uint16_lower_bound` refuses `-1#UInt16` with `YEV3015` | `literal_suffixes` accepts `65535#UInt16`; `uint16_upper_bound` refuses `65536#UInt16` with `YEV3015` |
   | `UInt32` | `uint32_lower_bound` refuses `-1#UInt32` with `YEV3015` | `literal_suffixes` accepts `4294967295#UInt32`; `uint32_upper_bound` refuses `4294967296#UInt32` with `YEV3015` |
-  | `UInt64` | `uint64_lower_bound` refuses `-1#UInt64` with `YEV3015` | `wide_integer_suffix` refuses `18446744073709551615#UInt64` with `YEV3014` |
-  | `UInt128` | `uint128_lower_bound` refuses `-1#UInt128` with `YEV3015` | `uint128_maximum` refuses `340282366920938463463374607431768211455#UInt128` with `YEV1021`; `uint128_above_int64` refuses `9223372036854775808#UInt128` with `YEV3014` |
+  | `UInt64` | `uint64_lower_bound` refuses `-1#UInt64` with `YEV3015` | `wide_integer_suffix` accepts `18446744073709551615#UInt64` |
+  | `UInt128` | `uint128_lower_bound` refuses `-1#UInt128` with `YEV3015` | `uint128_maximum` refuses `340282366920938463463374607431768211455#UInt128` with `YEV1021`; `uint128_above_int64` accepts `9223372036854775808#UInt128` |
   | `Float16` | `negative_bounds` accepts `-65504.0#Float16`; `float16_negative_upper_bound` refuses `-65505.0#Float16` with `YEV3015` | `literal_suffixes` accepts `65504.0#Float16`; `float16_upper_bound` refuses `65505.0#Float16` with `YEV3015`; `float_suffix_does_not_fit` refuses `70000.0#Float16` with `YEV3015` |
   | `Float32` | `negative_bounds` accepts `-3.4e38#Float32`; `float32_negative_upper_bound` refuses `-3.5e38#Float32` with `YEV3015` | `literal_suffixes` accepts `70000.0#Float32`; `float32_upper_bound` refuses `3.4028235e38#Float32` with `YEV3015` |
   | `Float64` | no case at either end: a literal past `f64::MAX` is refused as `YEV1003` before a suffix is read, which `float_too_large` shows | no case, for the same reason |
-  | `Decimal` | no case at either end, for the same reason | no case, for the same reason |
+  | `Decimal` | no case: `Decimal` is refused as a type until its exact arithmetic exists (`YEV3026`) | no case, for the same reason |
 
-  Both limits lift with the 128-bit types in Phase 2.
+  The compiler's integers are 128 bits wide from Phase 2 on. The lowest `Int128` and
+  the upper half of `UInt128` need an unsigned 128-bit value to hold, which arrives
+  with the back end; until then they are the two bounds above.
 
 ## 6.2 The reserved words
 
@@ -115,7 +116,7 @@ grouped the way the source document groups it.
 | Applications | `application`, `screen`, `component`, `state`, `computed`, `binding`, `theme`, `resource`, `permission` |
 | Safety and platforms | `platform`, `capability`, `foreign`, `extern`, `target`, `feature` |
 
-Plus the two boolean literals, `true` and `false`, which are reserved and are not
+Plus the literals `true`, `false` and `none`, which are reserved and are not
 identifiers.
 
 **The language of the keywords is English, and that is decided.** The author
@@ -146,8 +147,9 @@ The bootstrap compiler implements `const` as a name bound to one literal: the
 initializer MUST be a literal (`YEV3013`), the name MUST NOT be assigned to
 (`YEV3012`), and the value is the literal the program wrote. That is the part of the
 rule the compiler can honour before it has a constant-expression evaluator; a `const`
-whose value is computed arrives with the type system in Phase 2, and the diagnostic
-says so rather than quietly treating the initializer as run-time work.
+whose value is computed is refused with a diagnostic that says so, rather than
+quietly treating the initializer as run-time work, and the evaluator is not part of
+any phase yet.
 **YEV-LEX-11.** `let` declares a value that cannot be reassigned. `var` declares a
 value that can be changed.
 
@@ -170,11 +172,11 @@ false claims about what works.
 | Case sensitivity | Keywords and names are case-sensitive | The same |
 | Identifiers | A letter or `_`, then letters, digits or `_`; letters are Unicode letters | The same, plus a normalization and confusable policy |
 | Comments | `//`, `/* */`, and `///` / `/** */` accepted as comments | The same, with documentation comments attached to declarations by tooling |
-| Keywords | `let`, `var`, `const`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
-| Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
+| Keywords | `let`, `var`, `const`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`, `as`, `as?`, `none`; every other §6.2 word is reserved and rejected as a name (`YEV1010`) | The full table in §6.2 |
+| Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, digits that must fit a signed 128-bit integer | The same, and the suffix selects a run-time type |
 | Float literals | Digits, `.`, digits, an optional exponent, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
 | String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
-| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range at both ends (`YEV3015`); an integer literal is held in 128 bits so the lowest 64-bit value can be written; a value outside the 64-bit range is refused (`YEV3014`) and a magnitude beyond a signed 128-bit integer is refused (`YEV1021`), which leaves four bounds of the wider types unwritable (see §6.1) | The same, with 128-bit literals and a suffix that selects the run-time type |
+| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range at both ends (`YEV3015`); a magnitude beyond a signed 128-bit integer is refused (`YEV1021`), which leaves two bounds of the wider types unwritable (see §6.1) | The same, with a suffix that selects the run-time type |
 | `const` | A name bound to a literal, which cannot be assigned to (`YEV3012`, `YEV3013`) | A value computed when the program is compiled |
 | Reassignment | `let` is immutable (`YEV3010`), `var` is mutable, a parameter is bound once (`YEV3011`) | The same |
 

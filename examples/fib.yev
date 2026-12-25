@@ -1,7 +1,7 @@
 // Recursion, parameters, return values and a while loop.
 // Prints the first ten Fibonacci numbers.
 
-fn fib(n) {
+fn fib(n: Int64) -> Int64 {
     if (n < 2) {
         return n;
     }

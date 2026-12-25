@@ -1,44 +1,60 @@
 //! Runtime values.
 //!
-//! Phase 0 is dynamically typed: every value carries its own type and the
-//! interpreter checks types as it runs. A static type system is a later phase
-//! and its design is still open (see `SPEC.md`).
+//! The checker decides every expression's type before the program runs, so a
+//! value here carries no type tag that the program can observe. The variants are
+//! the shapes a value can have: a scalar, the absent value of an optional, and the
+//! two halves of a `Result`.
 
 use std::fmt;
 
 /// A value the interpreter can hold.
 #[derive(Clone, Debug)]
 pub enum Value {
-    /// The value of a bare `return;`, and of a function that falls off its end.
-    Null,
+    /// `Unit`: the value of a bare `return;`, and of a function that falls off
+    /// its end.
+    Unit,
     /// `true` or `false`.
     Bool(bool),
-    /// A 64-bit signed integer.
-    Int(i64),
-    /// A 64-bit float.
+    /// A whole number. Held in 128 bits, which is the widest integer this
+    /// compiler has; a narrower type's range is enforced by the checker and, at
+    /// run time, by the interpreter.
+    Int(i128),
+    /// A number with a fractional part.
     Float(f64),
     /// A UTF-8 string.
     Str(String),
+    /// `none`: the absent value of an optional type.
+    None,
+    /// `some(value)`: a present optional.
+    Some(Box<Value>),
+    /// `ok(value)`: a `Result` that succeeded.
+    Ok(Box<Value>),
+    /// `err(value)`: a `Result` that failed.
+    Err(Box<Value>),
 }
 
 impl Value {
-    /// The type's name, as it appears in error messages.
+    /// The type's name, as it appears in the interpreter's own error messages.
     pub fn type_name(&self) -> &'static str {
         match self {
-            Value::Null => "null",
-            Value::Bool(_) => "bool",
-            Value::Int(_) => "int",
-            Value::Float(_) => "float",
-            Value::Str(_) => "string",
+            Value::Unit => "Unit",
+            Value::Bool(_) => "Bool",
+            Value::Int(_) => "a whole number",
+            Value::Float(_) => "a number with a fractional part",
+            Value::Str(_) => "String",
+            Value::None | Value::Some(_) => "an optional",
+            Value::Ok(_) | Value::Err(_) => "a Result",
         }
     }
 
     /// How `print` writes this value.
     ///
-    /// Floats print without a trailing `.0`, so `2.0` prints as `2`.
+    /// Floats print without a trailing `.0`, so `2.0` prints as `2`. The checker
+    /// refuses `print` of an optional or a `Result`, so the shapes below are
+    /// written only when the interpreter is asked for one directly.
     pub fn to_display_string(&self) -> String {
         match self {
-            Value::Null => "null".to_string(),
+            Value::Unit => "unit".to_string(),
             Value::Bool(value) => value.to_string(),
             Value::Int(value) => value.to_string(),
             Value::Float(value) => {
@@ -49,15 +65,19 @@ impl Value {
                 }
             }
             Value::Str(value) => value.clone(),
+            Value::None => "none".to_string(),
+            Value::Some(value) => format!("some({})", value.to_display_string()),
+            Value::Ok(value) => format!("ok({})", value.to_display_string()),
+            Value::Err(value) => format!("err({})", value.to_display_string()),
         }
     }
 
-    /// Whether this value is a number (`int` or `float`).
+    /// Whether this value is a number.
     pub fn is_number(&self) -> bool {
         matches!(self, Value::Int(_) | Value::Float(_))
     }
 
-    /// This value as a float, for mixed `int`/`float` arithmetic.
+    /// This value as a float, for a comparison that mixes the two numeric shapes.
     pub fn as_float(&self) -> Option<f64> {
         match self {
             Value::Int(value) => Some(*value as f64),
@@ -79,19 +99,26 @@ mod tests {
 
     #[test]
     fn type_names() {
-        assert_eq!(Value::Null.type_name(), "null");
-        assert_eq!(Value::Bool(true).type_name(), "bool");
-        assert_eq!(Value::Int(1).type_name(), "int");
-        assert_eq!(Value::Float(1.0).type_name(), "float");
-        assert_eq!(Value::Str(String::new()).type_name(), "string");
+        assert_eq!(Value::Unit.type_name(), "Unit");
+        assert_eq!(Value::Bool(true).type_name(), "Bool");
+        assert_eq!(Value::Int(1).type_name(), "a whole number");
+        assert_eq!(
+            Value::Float(1.0).type_name(),
+            "a number with a fractional part"
+        );
+        assert_eq!(Value::Str(String::new()).type_name(), "String");
+        assert_eq!(Value::None.type_name(), "an optional");
     }
 
     #[test]
     fn display_strings() {
-        assert_eq!(Value::Null.to_display_string(), "null");
         assert_eq!(Value::Bool(false).to_display_string(), "false");
         assert_eq!(Value::Int(-7).to_display_string(), "-7");
         assert_eq!(Value::Str("hi".to_string()).to_display_string(), "hi");
+        assert_eq!(
+            Value::Some(Box::new(Value::Int(1))).to_display_string(),
+            "some(1)"
+        );
     }
 
     #[test]
@@ -113,5 +140,13 @@ mod tests {
         assert!(!Value::Str("1".to_string()).is_number());
         assert_eq!(Value::Int(2).as_float(), Some(2.0));
         assert_eq!(Value::Bool(true).as_float(), None);
+    }
+
+    #[test]
+    fn a_128_bit_integer_prints_in_full() {
+        assert_eq!(
+            Value::Int(i128::MAX).to_display_string(),
+            "170141183460469231731687303715884105727"
+        );
     }
 }

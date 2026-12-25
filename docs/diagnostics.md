@@ -83,7 +83,11 @@ the lexer cannot see the sign of a literal, so it refused `-128#Int8`. The check
 moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
-  code, so `YEV3014` reports both.
+  code, so `YEV3014` reported both.
+- `YEV3014` is retired: it refused a literal outside the 64-bit range this compiler
+  used to hold. Phase 2 widened the compiler's integers to 128 bits, so that condition
+  is gone; a literal that does not fit the type it takes is `YEV3015`, and a magnitude
+  beyond a signed 128-bit integer is `YEV1021`.
 
 ## Syntactic (YEV2xxx)
 
@@ -95,6 +99,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2004` | expected an expression, found `<token>` | |
 | `YEV2005` | expected `<what>`, found `<token>` | The general expectation error: a statement's `;`, a declaration's name, a closing bracket. |
 | `YEV2006` | expected `<what>`, found `<token>` | Used where the expectation has no better description than the token itself. |
+| `YEV2007` | expected a type name, found `<token>` | Part 07: a declaration, a parameter, a result or a conversion names a type, and a type begins with a name. |
 
 ## Static checks (YEV3xxx)
 
@@ -114,7 +119,17 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3012` | cannot assign to `<name>`: it was declared with `const`, which binds a name to one value | Part 06 YEV-LEX-10. |
 | `YEV3013` | `<name>` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system | The constant-expression evaluator is part of Phase 2. |
 | `YEV3015` | the value `<value>` does not fit in `<type>`, which holds `<range>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. Raised by the checker, because the sign of a literal is a separate token and only the checker knows whether the value being typed is the literal or its negation: `-128#Int8` fits, `128#Int8` does not. |
-| `YEV3014` | the literal `<value>` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system | Part 06 §6.1. The literal is held in 128 bits so that `-9223372036854775808` can be written; a value outside the 64-bit range is refused here, even when the type its suffix names would hold it. |
+| `YEV3016` | expected `<expected>`, found `<found>` | Part 07. The type checker's one message for a value in a place that wants another type: a declaration, an assignment, an argument, a result, an operand or a condition. It always names both types. |
+| `YEV3017` | `<name>` is not a type | A type name that part 07 §7.1 does not list. |
+| `YEV3019` | `-` cannot be applied to `<type>` | Negation is for a signed number; an unsigned type has no negative values. |
+| `YEV3020` | `<operator>` cannot be applied to `<type>` and `<type>` | The two operands are not a pair the operator is defined for, which includes two different numeric types: YEV converts a number only where the program says so, with `as`. |
+| `YEV3021` | the type of `<what>` has to come from somewhere: write the type it is | `none` and the halves of a `Result` take their type from the context; where there is no context, the program writes the type. |
+| `YEV3022` | `??` needs an optional value on its left, and `<type>` is not optional | The fallback unwraps an optional or a `Result`. |
+| `YEV3023` | `print` cannot write a value of type `<type>`: a program prints a number, a `Bool` or a `String` | An optional and a `Result` are not text: a program unwraps one before printing it (part 07 YEV-TYPE-05). |
+| `YEV3024` | `<name>` declares `-> <type>` but can reach its end without a `return` | A function that promises a value returns one on every path. |
+| `YEV3025` | `as` converts between numeric types, and this converts `<from>` to `<to>` | Part 07 §7.6: the two conversions are between numbers. |
+| `YEV3026` | `Decimal` is part 07's exact decimal type, and this compiler does not implement it: its arithmetic arrives with the back end | Part 07 §7.8 records the gap. |
+| `YEV3027` | `<name>` takes `<n>` type argument, and this has `<m>` | `Option` takes one type argument and `Result` takes two; a type that takes none takes none. |
 
 ## Runtime (YEV4xxx)
 
@@ -136,6 +151,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4014` | cannot apply `<operator>` to `<type>` and `<type>` | |
 | `YEV4015` | integer overflow in `<operator>` | |
 | `YEV4016` | division by zero | |
+| `YEV4017` | the value `<value>` is outside the range of `<type>`, which holds `<range>` | Part 07 §7.1: a fixed width is enforced while the program runs as well as when it is compiled, so an `Int8` that reaches 128 stops the program instead of wrapping. |
 
 ## The code pairs
 

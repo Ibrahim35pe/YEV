@@ -1,8 +1,8 @@
-// FizzBuzz for 1..30: a while loop, the modulo operator, an if/else chain,
-// and a function whose returns are of different types. Phase 0 is dynamically
-// typed, so a function may return a string on one path and an int on another.
+// FizzBuzz for 1..30: a while loop, the modulo operator, an if/else chain, and a
+// function that returns one type on every path. A number that is not a multiple of
+// three or five is printed as itself, so `label` has a single String to return.
 
-fn label(n) {
+fn label(n: Int64) -> String {
     if (n % 15 == 0) {
         return "FizzBuzz";
     }
@@ -12,11 +12,16 @@ fn label(n) {
     if (n % 5 == 0) {
         return "Buzz";
     }
-    return n;
+    return "";
 }
 
 var n = 1;
 while (n <= 30) {
-    print(label(n));
+    let word = label(n);
+    if (word == "") {
+        print(n);
+    } else {
+        print(word);
+    }
     n = n + 1;
 }
