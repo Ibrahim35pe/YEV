@@ -1,0 +1,9 @@
+// A handle moved into an inner block belongs to that block, so it is released when the
+// block ends and what was written through it is in the file (part 11 §11.5).
+let out = create("/tmp/yev-conformance-moved.txt");
+{
+    let inner = out;
+    write_text(inner, "written through the moved handle");
+}
+let input = open("/tmp/yev-conformance-moved.txt");
+print(read_text(input));

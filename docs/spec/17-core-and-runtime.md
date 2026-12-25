@@ -45,10 +45,11 @@ standard output. There is no scheduler, no heap management beyond the host's, no
 module loading and no C compatibility layer. This part is Phase 15 in
 [../ROADMAP.md](../../ROADMAP.md).
 
-**The one bound the bootstrap does set.** A program that runs two million statements
-is stopped with `YEV4042` rather than left to run, because a program that reaches that
-number is a loop that does not end. The bound is a property of this interpreter and not
-of the language: a program that legitimately needs more is a program this bootstrap
-cannot run yet, and the diagnostic says so instead of hanging. The conformance suite
-runs the cases it is given, so a case that loops fails the suite with this diagnostic
-instead of hanging it.
+**The one ceiling the bootstrap does set.** A program that runs twenty million
+statements and loop turns is stopped with `YEV4042` rather than left to run. The number
+is a property of this interpreter and not of the language: a program that reaches it is
+a program this bootstrap cannot run yet, and the diagnostic says that instead of
+hanging. The ceiling is high enough that a loop which would finish is not mistaken for
+one that does not, and low enough that a run which does not end is reported in seconds.
+The conformance suite runs the cases it is given, so a case that loops fails the suite
+with this diagnostic instead of hanging it.

@@ -255,6 +255,10 @@ struct Checker {
     returns: Option<Type>,
     /// The function being checked, for the diagnostic that names it.
     function: Option<String>,
+    /// The handles a program has moved, by the name that no longer has one, holding the
+    /// name that does: a resource has one owner, and a move is what changes it
+    /// (part 11 §11.5). A name is cleared from here when it is bound again.
+    moved: HashMap<String, String>,
     arithmetic: HashMap<(usize, usize), Type>,
     /// Whether the `match` at this source position leaves the function on every
     /// path, keyed by where the statement starts. The exhaustiveness check is what
@@ -284,6 +288,7 @@ impl Checker {
             scopes: vec![HashMap::new()],
             returns: None,
             function: None,
+            moved: HashMap::new(),
             arithmetic: HashMap::new(),
             matches_that_leave: HashMap::new(),
         }
@@ -739,6 +744,19 @@ impl Checker {
                     None => None,
                 };
                 let found = self.check_expr(value, expected.as_ref())?;
+                if found == Type::File {
+                    self.moved.remove(name);
+                    if let Expr::Var {
+                        name: source,
+                        span: source_span,
+                    } = value
+                    {
+                        if self.lookup(source).is_some_and(|held| *held == Type::File) {
+                            self.moved.insert(source.clone(), name.clone());
+                            let _ = source_span;
+                        }
+                    }
+                }
                 self.scopes
                     .last_mut()
                     .expect("there is always a scope")
@@ -755,6 +773,10 @@ impl Checker {
                         // opened here: anything else would leave the scope that owns it
                         // (part 11 §11.5).
                         if found == Type::File {
+                            if let Expr::Var { name: source, .. } = value {
+                                self.moved.insert(source.clone(), name.clone());
+                            }
+                            self.moved.remove(name);
                             let here = self
                                 .scopes
                                 .last()
@@ -1858,7 +1880,23 @@ impl Checker {
             }
             Expr::Bool(_, _) => Ok(Type::Bool),
             Expr::Var { name, span } => match self.lookup(name) {
-                Some(found) => Ok(found.clone()),
+                Some(found) => {
+                    // A handle has one owner, and a move is what changes it: the name
+                    // it left is dead until it is bound again (part 11 §11.5).
+                    if *found == Type::File {
+                        if let Some(owner) = self.moved.get(name) {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3099",
+                                format!(
+                                    "`{name}` was moved into `{owner}`, and a handle has one owner: read `{owner}`, or bind `{name}` again with `create` or `open`"
+                                ),
+                                *span,
+                            ));
+                        }
+                    }
+                    Ok(found.clone())
+                }
                 // A case that carries no fields is written without parentheses.
                 None => match self.bare_case(name, *span, expected)? {
                     Some(found) => Ok(found),

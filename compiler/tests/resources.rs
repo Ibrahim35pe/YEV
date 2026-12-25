@@ -100,3 +100,24 @@ print("done");
     let written = std::fs::read_to_string(&path).expect("the file the program wrote");
     assert_eq!(written, "top level");
 }
+
+#[test]
+fn a_handle_moved_into_an_inner_scope_is_released_there() {
+    let path = path("moved");
+    // The handle is opened outside the block and moved into it, so the block that owns
+    // it after the move is the one that releases it (part 11 §11.5).
+    let program = format!(
+        r#"
+let out = create("{path}");
+{{
+    let inner = out;
+    write_text(inner, "moved");
+}}
+let input = open("{path}");
+print(read_text(input));
+"#
+    );
+    let (out, open) = run(&program);
+    assert_eq!(out, "moved\n");
+    assert_eq!(open, 0);
+}

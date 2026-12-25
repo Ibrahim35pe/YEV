@@ -1,0 +1,5 @@
+// A handle has one owner: binding it to a second name moves it, and the name it left
+// cannot be read (part 11 §11.5).
+let first = open("/tmp/yev-conformance-resource.txt");
+let second = first;
+print(read_text(first));

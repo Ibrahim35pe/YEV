@@ -31,11 +31,12 @@ struct OpenFile {
     span: Span,
 }
 
-/// How many statements a program may run before the interpreter stops it. A program
-/// that runs this long is a loop that does not end, and stopping it with an error is
-/// better than letting it run: the conformance suite runs the cases it is given, and a
-/// case that loops would hang the suite instead of failing it.
-pub const MAX_STEPS: u64 = 2_000_000;
+/// How many statements and loop turns a program may run before the interpreter stops it.
+/// The number is a ceiling on this interpreter, not a statement about the program: a
+/// program that reaches it is a program this bootstrap cannot run, and saying so is
+/// better than a run that never ends. It is high enough that a real loop is not
+/// mistaken for one that does not end.
+pub const MAX_STEPS: u64 = 20_000_000;
 
 /// How deep calls may nest before the interpreter stops with an error, so a
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
@@ -284,6 +285,21 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         }
     }
 
+    /// Move a handle to the scope that is running: the scope that owns a handle is the
+    /// scope that releases it, so the move has to move the release with it
+    /// (part 11 §11.5).
+    fn move_handle(&mut self, handle: u64) {
+        for scope in &mut self.owned {
+            if let Some(position) = scope.iter().position(|held| *held == handle) {
+                scope.remove(position);
+                break;
+            }
+        }
+        if let Some(scope) = self.owned.last_mut() {
+            scope.push(handle);
+        }
+    }
+
     /// Keep a file the program opened and give the program its number.
     fn open_file(&mut self, file: OpenFile) -> u64 {
         let handle = self.files.len() as u64;
@@ -346,7 +362,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 Phase::Runtime,
                 "YEV4042",
                 format!(
-                    "this program ran {MAX_STEPS} statements without finishing: a loop that never ends is stopped here, not left to run"
+                    "this program ran {MAX_STEPS} statements, the most this interpreter runs: a program that needs more is one this bootstrap cannot run yet"
                 ),
                 span,
             ));
@@ -358,11 +374,17 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         self.tick(statement.span())?;
         match statement {
             Stmt::Let { name, value, .. } => {
-                let value = self.eval(value)?;
+                let evaluated = self.eval(value)?;
+                // A handle bound from another name is moved, not copied: the scope that
+                // owns it after the move is the one the binding is written in, and that
+                // is the scope that releases it (part 11 §11.5).
+                if let (Expr::Var { .. }, Value::File(handle)) = (value, &evaluated) {
+                    self.move_handle(*handle);
+                }
                 self.scopes
                     .last_mut()
                     .expect("there is always a scope")
-                    .insert(name.clone(), value);
+                    .insert(name.clone(), evaluated);
                 Ok(Flow::Normal)
             }
             Stmt::Assign {

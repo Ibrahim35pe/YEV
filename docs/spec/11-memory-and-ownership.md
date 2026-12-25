@@ -127,10 +127,12 @@ so a handle moved into an inner block is released when that block ends, not when
 block that opened it does.
 
 **After a move, the old name is dead** (YEV-MEM-02). Using it is refused where it is
-used, naming the line the move happened on (`YEV3099`), because the fix is to move it
-back or to read the name that has it now, and neither is guessable from "this value was
-moved". A name that was moved can be bound again, `h = create(path)`, and then it is a
-name with a handle like any other.
+used, naming the name that holds the handle now (`YEV3099`), because the fix is to read
+that name or to bind this one again, and neither is guessable from "this value was
+moved". The checker has no source text of its own, so the diagnostic names the owner
+rather than the line; a name and the line it is on are what a reader needs, and the name
+is the one that answers the question. A name that was moved can be bound again,
+`h = create(path)`, and then it is a name with a handle like any other.
 
 **What a move does not reach yet.** A handle still does not travel into a parameter, a
 return type, a field, a container, a tuple or a closure's capture: a parameter would

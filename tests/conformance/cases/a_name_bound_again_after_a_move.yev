@@ -1,0 +1,13 @@
+// A name that was moved can be bound again, and then it holds a handle like any other
+// (part 11 §11.5).
+let first = create("/tmp/yev-conformance-again.txt");
+let second = first;
+{
+    let first = create("/tmp/yev-conformance-again-second.txt");
+    write_text(first, "bound again");
+}
+{
+    let input = open("/tmp/yev-conformance-again-second.txt");
+    print(read_text(input));
+}
+print("done");
