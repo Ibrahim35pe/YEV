@@ -205,13 +205,27 @@ project does not have, and never replaces a module it has. A project that writes
 `src/yev/math.yev` therefore runs its own `yev.math`, and an import of a name the project
 lacks still reaches the library.
 
+A library module's own import is read the same way, because one name means one thing in a
+program. If a library module ever imports another and the project holds that name, the
+project's module answers, and the library is written against what the project declares: a
+name the project's module does not declare is refused at the import that asks for it, and
+nothing silently reaches a second copy of a module the project has replaced. Replacing a
+library module is therefore a whole replacement rather than a patch over part of one. No
+library module imports another today; the rule is stated here and two project tests hold
+it, one with the library's two modules and one with the project's module answering for the
+library's import.
+
 `yev.text` counts and cuts bytes, because that is what the language's text builtins do
 (part [09](09-object-model.md) §9.4): `length("é")` is 2, and `trim` removes the four
 one-byte spaces it names (space, tab, line feed, carriage return) and no other space in
-Unicode. `contains`, `startsWith` and `endsWith` compare bytes and answer a `Bool`; none of
-them fails. What §20.2 lists beyond these five (`replace`, `split`, `join`, `toUpper`,
-`toLower`, `normalize`, `parseInt`, `parseFloat`, `format`, `graphemes`) needs the
-character tables and the `Result` of YEV-STD-02, and is not built.
+Unicode. `contains`, `startsWith` and `endsWith` compare bytes with `text_byte` and answer
+a `Bool`; none of them fails, and none of them cuts the text, so a text that is not ASCII
+is searched like any other. A byte comparison answers what a character search would,
+because in UTF-8 a character begins with a byte that no continuation byte equals, so a
+match cannot start in the middle of a character. What §20.2 lists beyond these five
+(`replace`, `split`, `join`, `toUpper`, `toLower`, `normalize`, `parseInt`, `parseFloat`,
+`format`, `graphemes`) needs the character tables and the `Result` of YEV-STD-02, and is
+not built.
 
 Two limits are the language's, not the library's, and each is written where it bites: a
 generic `contains` waits for `where` to grant a type parameter equality (part 07 §7.4), so

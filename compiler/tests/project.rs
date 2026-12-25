@@ -8,7 +8,7 @@ use std::path::Path;
 
 use yev::project::{
     is_module_name, module_name, module_path, modules, parse_manifest, read_manifest, read_project,
-    Manifest,
+    read_project_with, Manifest,
 };
 use yev::Source;
 
@@ -1008,6 +1008,78 @@ fn a_projects_own_module_wins_over_a_library_module_of_that_name() {
     let mut output = Vec::new();
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(String::from_utf8(output).unwrap(), "99\n7\n3\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn the_text_library_reads_text_that_is_not_ascii() {
+    // A character that is more than one byte begins at one byte and continues at the next,
+    // so a search that cut the text at every position would be refused here. These answer
+    // the same thing a character search would, and none of them fails.
+    let directory = project_directory(
+        "yev-project-library-text-wide",
+        &[(
+            "main.yev",
+            "import yev.text.{length, contains, startsWith, endsWith, trim};\nprint(contains(\"aéb\", \"b\"));\nprint(contains(\"aéb\", \"c\"));\nprint(contains(\"aéb\", \"éb\"));\nprint(startsWith(\"éa\", \"é\"));\nprint(startsWith(\"éa\", \"a\"));\nprint(endsWith(\"aé\", \"é\"));\nprint(endsWith(\"aé\", \"a\"));\nprint(trim(\" é \"));\nprint(length(trim(\" é \")));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "true\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\né\n2\n"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+/// A standard library of two modules where one imports the other, handed to
+/// `read_project_with` so the rule part 20 §20.18 states for a library module's own import
+/// is exercised rather than promised.
+fn a_library_of_two_modules(name: &str) -> Option<&'static str> {
+    match name {
+        "yev.base" => Some("pub fn base() -> Int64 {\n    return 1;\n}\n"),
+        "yev.uses" => {
+            Some("import yev.base.{base};\npub fn uses() -> Int64 {\n    return base() + 1;\n}\n")
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_library_module_imports_another_library_module() {
+    let directory = project_directory(
+        "yev-project-library-imports",
+        &[("main.yev", "import yev.uses.{uses};\nprint(uses());\n")],
+    );
+    let project = read_project_with(&directory, &a_library_of_two_modules).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "2\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_projects_module_answers_for_a_library_modules_import() {
+    // One name means one thing: a project that holds `yev.base` replaces it for every
+    // reader, the library's own modules included (§20.18).
+    let directory = project_directory(
+        "yev-project-library-import-shadowed",
+        &[
+            ("main.yev", "import yev.uses.{uses};\nprint(uses());\n"),
+            (
+                "yev/base.yev",
+                "pub fn base() -> Int64 {\n    return 10;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project_with(&directory, &a_library_of_two_modules).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "11\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
 

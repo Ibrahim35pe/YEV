@@ -14,8 +14,29 @@ pub fn length(text: String) -> Int64 {
     return text_length(text);
 }
 
+/// Whether the bytes of `wanted` are at `position` in `text`. Cost: one comparison per
+/// byte of `wanted`, and it stops at the first byte that differs.
+///
+/// It compares bytes and never cuts the text, so a position inside a character is a
+/// position like any other: a caller that wants the next character start finds it with
+/// `text_byte`.
+fn matchesAt(text: String, wanted: String, position: Int64) -> Bool {
+    let size = text_length(wanted);
+    var at = 0;
+    while (at < size) {
+        if (text_byte(text, position + at) != text_byte(wanted, at)) {
+            return false;
+        }
+        at = at + 1;
+    }
+    return true;
+}
+
 /// Whether `wanted` appears in `text`. Cost: one comparison per byte of `text`.
 ///
+/// It compares bytes, so it never fails on a text that is not ASCII, and it answers the
+/// same thing a character search would: in UTF-8 a character begins with a byte that no
+/// continuation byte equals, so a byte match cannot start in the middle of a character.
 /// An empty `wanted` is in every text, so it answers `true`, and a `wanted` longer than
 /// `text` answers `false`.
 pub fn contains(text: String, wanted: String) -> Bool {
@@ -29,7 +50,7 @@ pub fn contains(text: String, wanted: String) -> Bool {
     }
     var position = 0;
     while (position + wantedSize <= size) {
-        if (text_slice(text, position, position + wantedSize) == wanted) {
+        if (matchesAt(text, wanted, position)) {
             return true;
         }
         position = position + 1;
@@ -39,25 +60,27 @@ pub fn contains(text: String, wanted: String) -> Bool {
 
 /// Whether `text` begins with `prefix`. Cost: one comparison of `prefix`'s length.
 ///
-/// An empty `prefix` begins every text, so it answers `true`.
+/// It compares bytes and never fails, for the reason `contains` gives. An empty `prefix`
+/// begins every text, so it answers `true`.
 pub fn startsWith(text: String, prefix: String) -> Bool {
     let size = text_length(prefix);
     if (size > text_length(text)) {
         return false;
     }
-    return text_slice(text, 0, size) == prefix;
+    return matchesAt(text, prefix, 0);
 }
 
 /// Whether `text` ends with `suffix`. Cost: one comparison of `suffix`'s length.
 ///
-/// An empty `suffix` ends every text, so it answers `true`.
+/// It compares bytes and never fails, for the reason `contains` gives. An empty `suffix`
+/// ends every text, so it answers `true`.
 pub fn endsWith(text: String, suffix: String) -> Bool {
     let size = text_length(suffix);
     let total = text_length(text);
     if (size > total) {
         return false;
     }
-    return text_slice(text, total - size, total) == suffix;
+    return matchesAt(text, suffix, total - size);
 }
 
 /// Whether `byte` is one of the four bytes `trim` removes: space, tab, line feed and

@@ -1,2 +1,2 @@
-// A byte is inside the text it is read from (part 09 §9.2).
+// A byte is inside the text it is read from (part 09 §9.4).
 print(text_byte("abc", 3));

@@ -428,6 +428,15 @@ impl ProjectError {
 
 /// Read a project from its directory: the manifest, the modules, and the program.
 pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
+    read_project_with(directory, &crate::library_module)
+}
+
+/// Read a project against a standard library given as a function from a module name to its
+/// text, which is how the build carries one and how a test hands over a library of its own.
+pub fn read_project_with(
+    directory: &Path,
+    library: &dyn Fn(&str) -> Option<&'static str>,
+) -> Result<Project, ProjectError> {
     let manifest = read_manifest(directory).map_err(ProjectError::without_source)?;
     let root = directory.join(SOURCE_ROOT);
     let files = modules(&root).map_err(ProjectError::without_source)?;
@@ -465,7 +474,7 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
         if held.iter().any(|module| module == name) {
             None
         } else {
-            crate::library_module(name)
+            library(name)
         }
     };
     let (source, parsed) = loop {
@@ -509,7 +518,7 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
                 if known || missing.iter().any(|file| file.name == import.module) {
                     continue;
                 }
-                if crate::library_module(&import.module).is_some() {
+                if library(&import.module).is_some() {
                     missing.push(Module {
                         name: import.module.clone(),
                         path: PathBuf::from(format!("<{}>", import.module)),
