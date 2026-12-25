@@ -187,22 +187,9 @@ pub fn parse_modules(
 /// entry runs.
 pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnostic> {
     let mut items = Vec::new();
-    let mut declared: Vec<(&str, &str)> = Vec::new();
+    // Two modules may declare one name: each module's declarations carry a name of their
+    // own once the linker has run, and what a program reaches is what it imports.
     for module in ordered.iter().filter(|module| module.name != entry) {
-        for (name, span) in top_level_names(&module.program) {
-            if let Some((_, other)) = declared.iter().find(|(seen, _)| *seen == name) {
-                return Err(Diagnostic::new(
-                    Phase::Resolve,
-                    "YEV2039",
-                    format!(
-                        "`{name}` is declared in `{other}` and in `{}`, and a project's modules are one namespace until each module has its own",
-                        module.name
-                    ),
-                    span,
-                ));
-            }
-            declared.push((name, module.name.as_str()));
-        }
         if let Some(statement) = module.program.statements().next() {
             return Err(Diagnostic::new(
                 Phase::Resolve,
@@ -224,43 +211,6 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
             Span::new(0, 0),
         ));
     };
-    for (name, span) in top_level_names(&entry_module.program) {
-        if let Some((_, other)) = declared.iter().find(|(seen, _)| *seen == name) {
-            return Err(Diagnostic::new(
-                Phase::Resolve,
-                "YEV2039",
-                format!(
-                    "`{name}` is declared in `{other}` and in `{entry}`, and a project's modules are one namespace until each module has its own"
-                ),
-                span,
-            ));
-        }
-        declared.push((name, entry));
-    }
     items.extend(entry_module.program.items.iter().cloned());
     Ok(Program { items })
-}
-
-/// Every name a module declares at its top level, and where it is written.
-fn top_level_names(program: &Program) -> Vec<(&str, Span)> {
-    let mut names = Vec::new();
-    for item in &program.items {
-        match item {
-            crate::ast::Item::Fn(declaration) => {
-                names.push((declaration.name.as_str(), declaration.name_span))
-            }
-            crate::ast::Item::Struct(declaration) => {
-                names.push((declaration.name.as_str(), declaration.name_span))
-            }
-            crate::ast::Item::Enum(declaration) => {
-                names.push((declaration.name.as_str(), declaration.name_span))
-            }
-            crate::ast::Item::Trait(declaration) => {
-                names.push((declaration.name.as_str(), declaration.name_span))
-            }
-            crate::ast::Item::Extension(_) | crate::ast::Item::Import(_) => {}
-            crate::ast::Item::Stmt(_) => {}
-        }
-    }
-    names
 }

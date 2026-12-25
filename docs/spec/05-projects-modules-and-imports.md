@@ -148,14 +148,6 @@ A wildcard import does not exist here. YEV-FILE-04 says it must not be the defau
 must warn about collisions; a bootstrap that has no wildcard has nothing to warn about,
 and adding one to satisfy a sentence about warnings would be the wrong trade.
 
-**An import is refused until names resolve across files.** The forms above are
-parsed, and nothing resolves through them yet, and the build reads every module of a project without
-resolving a name through one: the resolver refuses an `import` (YEV3110)
-rather than accepting it and letting a program run as if the names had arrived. A word
-that brings nothing is the shape this project keeps removing, and an import that quietly
-did nothing would be exactly that. This paragraph goes when the module graph lands, in the
-same commit that makes the forms resolve.
-
 The source tree and the entry are read as files, so a symbolic link where one is expected
 is refused rather than followed (YEV2035): `src/a/loop -> src` would make one file answer
 to a name for every turn of the loop, and a link out of `src/` would put a module's file
@@ -181,10 +173,9 @@ modules there is a unit to compare against, so the keyword does what it says and
 read every module under `src/`, and run the entry module's top-level statements with every
 module's declarations in scope; a diagnostic in a module names that module's file and its
 own line, not the entry file's, and a panic's stack names the file of each call when the
-program is made of more than one. `yev run <file>` still reads one file. **A project's
-imports are still refused too**: the build reads several files and resolves nothing
-through them yet, so `import` is refused everywhere until the rewrite lands, and the
-paragraph above says why.
+program is made of more than one. `yev run <file>` still reads one file, and a file
+that imports anything is refused there because there is no project to resolve the name
+in.
 
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no

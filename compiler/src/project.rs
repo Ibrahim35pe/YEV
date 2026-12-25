@@ -470,13 +470,23 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
         diagnostic: Box::new(diagnostic),
         source: Some(Box::new(source.clone())),
     })?;
-    let modules: Vec<crate::modules::ModuleSource> = ordered
+    let ordered: Vec<crate::modules::ModuleSource> = ordered
         .into_iter()
         .map(|module| crate::modules::ModuleSource {
             name: module.name.clone(),
             program: module.program.clone(),
         })
         .collect();
+    // What every name means once the modules are one program, and then the rewrite that
+    // makes the tree say it.
+    let link = crate::link::analyse(&ordered, &entry).map_err(|diagnostic| ProjectError {
+        diagnostic: Box::new(diagnostic),
+        source: Some(Box::new(source.clone())),
+    })?;
+    let modules = crate::link::rewrite(&ordered, &link).map_err(|diagnostic| ProjectError {
+        diagnostic: Box::new(diagnostic),
+        source: Some(Box::new(source.clone())),
+    })?;
     Ok(Project {
         name: manifest.name,
         entry,

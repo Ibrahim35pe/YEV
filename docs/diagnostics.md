@@ -128,7 +128,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2035` | `<path>` is a symbolic link, and a module is a file: a link can answer to a name outside the project, or to many names at once | Part 05 §5.6: the source tree and the entry are read as files, so a link is refused rather than followed; `src/a/loop -> src` would give one file a name for every turn of the loop. |
 | `YEV2014` | a hint such as `inline` is written before a `fn` declaration | Part 08 §8.4: the hints are written before a `fn`, and one written before anything else names nothing. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
-| `YEV2039` | `<name>` is declared in `<module>` and in `<module>`, and a project's modules are one namespace until each module has its own | Part 05 §5.6: two modules declaring one name is refused rather than one of them quietly winning, until each module has a namespace of its own. |
 | `YEV2040` | `<module>` has a statement at the top level, and only the entry module `<entry>` runs: a module is declarations | Part 05 §5.6: a module holds declarations, and the program is what the entry module runs. |
 | `YEV2041` | the entry module `<entry>` is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds. |
 | `YEV2037` | two sources answer to the module name `<name>`, and a name resolves to one file | Part 05 §5.6: a name resolves to one file, so two sources with one name are refused before an order is decided. |
@@ -138,7 +137,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 
 | Code | Message | Notes |
 | --- | --- | --- |
-| `YEV3110` | `import <module>` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored | Part 05 §5.6: an import that brought nothing would be a word that changes nothing, so it is refused until the build reads the modules of a project. |
 | `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
 | `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |
 | `YEV3119` | `<name>` arrives twice in `<module>`, and a name that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: two imports bringing one name are refused. |

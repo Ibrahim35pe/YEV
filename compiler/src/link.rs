@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::Item;
+use crate::ast::{Expr, Item, Pattern, Program, Stmt};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::modules::ModuleSource;
 use crate::span::Span;
@@ -60,16 +60,16 @@ pub struct Decl {
     pub module: String,
     /// Whether it says `pub`.
     pub public: bool,
-    /// Whether it is a trait.
-    pub trait_decl: bool,
 }
 
 /// What the whole project's names mean.
 #[derive(Debug)]
 pub struct Link {
-    /// One environment per module. Nothing here depends on the order they are given in:
-    /// every module's own names are collected before any import is resolved, so a module
-    /// may be handed over before or after the modules it imports.
+    /// One environment per module, in the order they were given. Every module's own names
+    /// are collected before any import is read, so a module may be handed over before or
+    /// after the modules it imports; a name a module *imported* is another matter, because
+    /// what one module takes from another is read in one pass, so a chain of imports must
+    /// arrive dependencies first (which is the order the module graph produces).
     pub envs: Vec<ModuleEnv>,
     /// Every declaration, by the name it is known by.
     pub decls: BTreeMap<String, Decl>,
@@ -110,7 +110,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
-                            trait_decl: false,
                         },
                     );
                 }
@@ -122,7 +121,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
-                            trait_decl: false,
                         },
                     );
                 }
@@ -134,7 +132,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
-                            trait_decl: false,
                         },
                     );
                     for case in &declaration.cases {
@@ -145,7 +142,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             Decl {
                                 module: module.name.clone(),
                                 public: declaration.public,
-                                trait_decl: false,
                             },
                         );
                     }
@@ -158,7 +154,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
-                            trait_decl: true,
                         },
                     );
                 }
@@ -279,4 +274,432 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
 
 fn last_part(module: &str) -> &str {
     module.rsplit('.').next().unwrap_or(module)
+}
+
+/// Give every module's declarations a name of their own, and rewrite what refers to them.
+///
+/// The entry module keeps the names it wrote. Every other module's declarations are
+/// written `<module>::<name>`, and every reference to one is rewritten to match, so two
+/// modules can declare one name and a qualified name such as `User.Point` becomes the
+/// name the rest of the compiler already knows how to look up.
+///
+/// What `pub` will refuse once the visibility check lands: a name that resolves to another
+/// module's declaration which does not say `pub`.
+pub fn rewrite(ordered: &[ModuleSource], link: &Link) -> Result<Vec<ModuleSource>, Diagnostic> {
+    let mut rewritten = Vec::new();
+    for module in ordered {
+        let env = link
+            .env(&module.name)
+            .expect("every module has an environment");
+        let mut rewriter = Rewriter {
+            env,
+            scopes: Vec::new(),
+            type_parameters: Vec::new(),
+        };
+        let mut program = module.program.clone();
+        rewriter.program(&mut program)?;
+        rewritten.push(ModuleSource {
+            name: module.name.clone(),
+            program,
+        });
+    }
+    Ok(rewritten)
+}
+
+/// One module's rewrite: its environment, and the names bound inside the declaration it is
+/// walking, so a local binding keeps its name and hides an import.
+struct Rewriter<'a> {
+    env: &'a ModuleEnv,
+    scopes: Vec<Vec<String>>,
+    type_parameters: Vec<String>,
+}
+
+impl Rewriter<'_> {
+    fn program(&mut self, program: &mut Program) -> Result<(), Diagnostic> {
+        // An import is not part of the merged program: what it brought is in the names.
+        program
+            .items
+            .retain(|item| !matches!(item, Item::Import(_)));
+        for item in &mut program.items {
+            self.item(item)?;
+        }
+        Ok(())
+    }
+
+    fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
+        match item {
+            Item::Fn(declaration) => {
+                declaration.name = format!("{}{}", self.env.prefix, declaration.name);
+                self.function(declaration)?;
+            }
+            Item::Struct(declaration) => {
+                declaration.name = format!("{}{}", self.env.prefix, declaration.name);
+                for field in &mut declaration.fields {
+                    self.ty(&mut field.annotation)?;
+                }
+            }
+            Item::Enum(declaration) => {
+                declaration.name = format!("{}{}", self.env.prefix, declaration.name);
+                for case in &mut declaration.cases {
+                    case.name = format!("{}{}", self.env.prefix, case.name);
+                    for field in &mut case.fields {
+                        self.ty(&mut field.annotation)?;
+                    }
+                }
+            }
+            Item::Trait(declaration) => {
+                declaration.name = format!("{}{}", self.env.prefix, declaration.name);
+                self.type_parameters = declaration
+                    .type_params
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                for method in &mut declaration.methods {
+                    for param in &mut method.params {
+                        if let Some(annotation) = &mut param.annotation {
+                            self.ty(annotation)?;
+                        }
+                    }
+                    if let Some(result) = &mut method.return_type {
+                        self.ty(result)?;
+                    }
+                }
+                self.type_parameters.clear();
+            }
+            Item::Extension(declaration) => {
+                // The type the extension adds to, and the trait it implements, are names
+                // like any other; the methods are functions named after the type, so their
+                // names carry the type's rewritten name too.
+                let written = declaration.type_name.clone();
+                let internal = self.type_name(&written);
+                declaration.type_name = internal.clone();
+                if let Some((trait_name, trait_span)) = &declaration.trait_name {
+                    let resolved = self.type_name(trait_name);
+                    declaration.trait_name = Some((resolved, *trait_span));
+                }
+                for method in &mut declaration.methods {
+                    let method_name = match method.name.split_once('.') {
+                        Some((_, method)) => method.to_string(),
+                        None => method.name.clone(),
+                    };
+                    method.name = format!("{internal}.{method_name}");
+                    self.function(method)?;
+                }
+            }
+            Item::Stmt(statement) => {
+                self.scopes.push(Vec::new());
+                self.statement(statement)?;
+                self.scopes.pop();
+            }
+            Item::Import(_) => {}
+        }
+        Ok(())
+    }
+
+    fn function(&mut self, declaration: &mut crate::ast::FnDecl) -> Result<(), Diagnostic> {
+        self.scopes.push(Vec::new());
+        self.type_parameters = declaration
+            .type_params
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        for param in &mut declaration.params {
+            if let Some(annotation) = &mut param.annotation {
+                self.ty(annotation)?;
+            }
+            self.bind(&param.name);
+        }
+        if let Some(result) = &mut declaration.return_type {
+            self.ty(result)?;
+        }
+        for clause in &mut declaration.where_clauses {
+            clause.trait_name = self.type_name(&clause.trait_name);
+            for argument in &mut clause.trait_args {
+                self.ty(argument)?;
+            }
+        }
+        for condition in declaration.requires.iter_mut() {
+            self.expr(condition)?;
+        }
+        for condition in declaration.ensures.iter_mut() {
+            self.expr(condition)?;
+        }
+        self.statements(&mut declaration.body)?;
+        self.scopes.pop();
+        self.type_parameters.clear();
+        Ok(())
+    }
+
+    /// A name written in this module, as the merged program knows it.
+    fn name(&self, written: &str) -> String {
+        if self.bound(written) {
+            return written.to_string();
+        }
+        match self.env.resolve(written) {
+            Some(internal) => internal.to_string(),
+            None => written.to_string(),
+        }
+    }
+
+    /// A type written in this module, as the merged program knows it.
+    fn type_name(&self, written: &str) -> String {
+        if self.type_parameters.iter().any(|param| param == written) {
+            return written.to_string();
+        }
+        if let Some((qualifier, rest)) = written.rsplit_once('.') {
+            if !self.bound(qualifier) {
+                if let Some(prefix) = self.env.qualifier(qualifier) {
+                    return format!("{prefix}{rest}");
+                }
+            }
+        }
+        self.name(written)
+    }
+
+    fn bound(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .any(|scope| scope.iter().any(|bound| bound == name))
+    }
+
+    fn bind(&mut self, name: &str) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.push(name.to_string());
+        }
+    }
+
+    fn ty(&mut self, ty: &mut crate::ast::TypeSyntax) -> Result<(), Diagnostic> {
+        if !ty.name.is_empty() {
+            ty.name = self.type_name(&ty.name);
+        }
+        for argument in &mut ty.args {
+            self.ty(argument)?;
+        }
+        if let Some(tuple) = &mut ty.tuple {
+            for element in tuple {
+                self.ty(element)?;
+            }
+        }
+        if let Some(output) = &mut ty.output {
+            self.ty(output)?;
+        }
+        Ok(())
+    }
+
+    fn statements(&mut self, statements: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        for statement in statements {
+            self.statement(statement)?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self, statement: &mut Stmt) -> Result<(), Diagnostic> {
+        match statement {
+            Stmt::Let {
+                name,
+                annotation,
+                value,
+                ..
+            } => {
+                if let Some(annotation) = annotation {
+                    self.ty(annotation)?;
+                }
+                self.expr(value)?;
+                // The name is bound after its value is read, so `let x = x;` reads the
+                // outer `x`, as it does in the resolver.
+                self.bind(name);
+            }
+            Stmt::Assign { value, .. } => self.expr(value)?,
+            Stmt::Expr(expr) => self.expr(expr)?,
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.expr(cond)?;
+                self.scopes.push(Vec::new());
+                self.statements(then_branch)?;
+                self.scopes.pop();
+                match else_branch {
+                    Some(crate::ast::ElseBranch::Block(block)) => {
+                        self.scopes.push(Vec::new());
+                        self.statements(block)?;
+                        self.scopes.pop();
+                    }
+                    Some(crate::ast::ElseBranch::If(statement)) => self.statement(statement)?,
+                    None => {}
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                self.expr(cond)?;
+                self.scopes.push(Vec::new());
+                self.statements(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Return { value, .. } => {
+                if let Some(value) = value {
+                    self.expr(value)?;
+                }
+            }
+            Stmt::For {
+                item,
+                iterable,
+                body,
+                ..
+            } => {
+                self.expr(iterable)?;
+                self.scopes.push(Vec::new());
+                self.bind(item);
+                self.statements(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Loop { body, .. } => {
+                self.scopes.push(Vec::new());
+                self.statements(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Guard {
+                condition,
+                otherwise,
+                ..
+            } => {
+                self.expr(condition)?;
+                self.scopes.push(Vec::new());
+                self.statements(otherwise)?;
+                self.scopes.pop();
+            }
+            Stmt::Defer { body, .. } => {
+                self.scopes.push(Vec::new());
+                self.statements(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Match { value, arms, .. } => {
+                self.expr(value)?;
+                for arm in arms {
+                    self.scopes.push(Vec::new());
+                    self.pattern(&mut arm.pattern)?;
+                    if let Some(guard) = &mut arm.guard {
+                        self.expr(guard)?;
+                    }
+                    self.statements(&mut arm.body)?;
+                    self.scopes.pop();
+                }
+            }
+            Stmt::Block { stmts, .. } => {
+                self.scopes.push(Vec::new());
+                self.statements(stmts)?;
+                self.scopes.pop();
+            }
+        }
+        Ok(())
+    }
+
+    fn pattern(&mut self, pattern: &mut Pattern) -> Result<(), Diagnostic> {
+        match pattern {
+            Pattern::Case { name, bindings, .. } => {
+                *name = self.name(name);
+                for binding in bindings.iter_mut().flatten() {
+                    self.bind(binding);
+                }
+            }
+            Pattern::Binding { name, .. } => self.bind(name),
+            Pattern::Wildcard(_) => {}
+        }
+        Ok(())
+    }
+
+    fn expr(&mut self, expr: &mut Expr) -> Result<(), Diagnostic> {
+        match expr {
+            Expr::Int(_, _)
+            | Expr::IntTyped { .. }
+            | Expr::FloatTyped { .. }
+            | Expr::Float(_, _)
+            | Expr::Str(_, _)
+            | Expr::Bool(_, _)
+            | Expr::None(_) => {}
+            Expr::List(items, _) | Expr::Tuple(items, _) => {
+                for item in items {
+                    self.expr(item)?;
+                }
+            }
+            Expr::Map(entries, _) => {
+                for (key, value) in entries {
+                    self.expr(key)?;
+                    self.expr(value)?;
+                }
+            }
+            Expr::Index { value, index, .. } => {
+                self.expr(value)?;
+                self.expr(index)?;
+            }
+            Expr::Element { value, .. } => self.expr(value)?,
+            Expr::Field { value, name, .. } => {
+                // `User.Point`: a qualifier and a name, which the merged program knows as
+                // one name.
+                if let Expr::Var {
+                    name: qualifier, ..
+                } = value.as_ref()
+                {
+                    if !self.bound(qualifier) {
+                        if let Some(prefix) = self.env.qualifier(qualifier) {
+                            let resolved = format!("{prefix}{name}");
+                            *expr = Expr::Var {
+                                name: resolved,
+                                span: expr.span(),
+                            };
+                            return Ok(());
+                        }
+                    }
+                }
+                self.expr(value)?;
+            }
+            Expr::Cast { value, target, .. } => {
+                self.expr(value)?;
+                self.ty(target)?;
+            }
+            Expr::Fallback {
+                value, fallback, ..
+            } => {
+                self.expr(value)?;
+                self.expr(fallback)?;
+            }
+            Expr::Var { name, .. } => *name = self.name(name),
+            Expr::Try { value, .. } => self.expr(value)?,
+            Expr::Borrow { value, .. } => self.expr(value)?,
+            Expr::Unary { operand, .. } => self.expr(operand)?,
+            Expr::Binary { lhs, rhs, .. } => {
+                self.expr(lhs)?;
+                self.expr(rhs)?;
+            }
+            Expr::Call { callee, args, .. } => {
+                *callee = self.name(callee);
+                for arg in args {
+                    self.expr(&mut arg.value)?;
+                }
+            }
+            Expr::Lambda(lambda) => {
+                self.scopes.push(Vec::new());
+                for param in &mut lambda.params {
+                    if let Some(annotation) = &mut param.annotation {
+                        self.ty(annotation)?;
+                    }
+                    self.bind(&param.name);
+                }
+                if let Some(result) = &mut lambda.return_type {
+                    self.ty(result)?;
+                }
+                self.statements(&mut lambda.body)?;
+                self.scopes.pop();
+            }
+            Expr::CallValue { callee, args, .. } => {
+                self.expr(callee)?;
+                for arg in args {
+                    self.expr(&mut arg.value)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }

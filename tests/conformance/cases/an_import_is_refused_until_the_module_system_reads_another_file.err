@@ -1,4 +1,0 @@
-code: YEV3110
-line: 2
-column: 1
-message: `import domain.User` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored

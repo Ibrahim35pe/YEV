@@ -184,21 +184,6 @@ impl Resolver {
     }
 
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
-        // An import is a word that will bring names from another file. Until the build
-        // reads the modules of a project there is no other file, so it is refused here
-        // rather than accepted and ignored: a program that says `import domain.User;`
-        // and gets `User` from nowhere has been told something that is not true.
-        if let Some(import) = program.imports().next() {
-            return Err(Diagnostic::new(
-                Phase::Resolve,
-                "YEV3110",
-                format!(
-                    "`import {}` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored",
-                    import.module
-                ),
-                import.span,
-            ));
-        }
         for function in program.functions() {
             self.reject_builtin(&function.name, function.name_span)?;
             // A name may hold more than one declaration when they take different numbers

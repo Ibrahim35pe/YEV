@@ -273,7 +273,7 @@ fn a_project_of_several_modules_runs_the_entry_and_sees_every_module() {
     .expect("a manifest");
     std::fs::write(
         directory.join("src/main.yev"),
-        "print(helper(2));\nprint(\"done\");\n",
+        "import domain.Util;\nprint(Util.helper(2));\nprint(\"done\");\n",
     )
     .expect("a file");
     std::fs::write(
@@ -350,28 +350,6 @@ fn project_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
 }
 
 #[test]
-fn one_name_declared_in_two_modules_is_refused() {
-    let directory = project_directory(
-        "yev-project-two-modules-one-name",
-        &[
-            (
-                "main.yev",
-                "fn helper() -> Int64 {\n    return 1;\n}\nprint(helper());\n",
-            ),
-            (
-                "domain/Util.yev",
-                "fn helper() -> Int64 {\n    return 2;\n}\n",
-            ),
-        ],
-    );
-    let project = read_project(&directory).expect("a project");
-    let diagnostic = project.program().expect_err("a refusal");
-    assert_eq!(diagnostic.code, "YEV2039");
-    assert!(diagnostic.message.contains("`helper`"));
-    std::fs::remove_dir_all(&directory).expect("cleanup");
-}
-
-#[test]
 fn a_statement_in_a_module_other_than_the_entry_is_refused() {
     let directory = project_directory(
         "yev-project-module-statement",
@@ -424,28 +402,6 @@ fn an_error_in_the_last_module_names_that_module_and_not_the_first() {
 }
 
 #[test]
-fn a_duplicate_name_points_at_the_declaration_that_repeats_it() {
-    let directory = project_directory(
-        "yev-project-duplicate-span",
-        &[
-            (
-                "main.yev",
-                "fn helper() -> Int64 {\n    return 1;\n}\nprint(helper());\n",
-            ),
-            ("zone/Zed.yev", "fn helper() -> Int64 {\n    return 2;\n}\n"),
-        ],
-    );
-    let project = read_project(&directory).expect("a project");
-    let diagnostic = project.program().expect_err("a refusal");
-    assert_eq!(diagnostic.code, "YEV2039");
-    let rendered = diagnostic.render(&project.source);
-    // The modules other than the entry are merged first, so the entry's `helper` is the
-    // one that repeats a name and the caret is on it.
-    assert!(rendered.contains("main.yev:1:4"), "rendered: {rendered}");
-    std::fs::remove_dir_all(&directory).expect("cleanup");
-}
-
-#[test]
 fn a_statement_in_another_module_points_at_that_statement() {
     let directory = project_directory(
         "yev-project-statement-span",
@@ -492,7 +448,7 @@ fn a_panic_frame_names_the_file_of_the_call() {
     let directory = project_directory(
         "yev-project-panic-frame",
         &[
-            ("main.yev", "print(outer(1));\n"),
+            ("main.yev", "import zone.Zed;\nprint(Zed.outer(1));\n"),
             (
                 "zone/Zed.yev",
                 "pub fn inner(n: Int64) -> Int64 {\n    panic(\"stop\");\n}\npub fn outer(n: Int64) -> Int64 {\n    return inner(n);\n}\n",
@@ -503,10 +459,85 @@ fn a_panic_frame_names_the_file_of_the_call() {
     let compiled = yev::compile_project(&project).expect("the project compiles");
     let mut output = Vec::new();
     let diagnostic = yev::execute(&compiled, &mut output).expect_err("the run stops");
-    let rendered = diagnostic.render(&project.source);
+    // The message carries the stack, and no header, so this is what a frame naming the file
+    // has to show: the rendered report always names the file the diagnostic is in.
     assert!(
-        rendered.contains("zone/Zed.yev"),
-        "the frame names the file of the call: {rendered}"
+        diagnostic.message.contains("in ")
+            && diagnostic.message.contains("main.yev")
+            && diagnostic.message.contains("zone/Zed.yev"),
+        "each frame names its own file: {}",
+        diagnostic.message
     );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_project_resolves_the_three_import_forms() {
+    let directory = project_directory(
+        "yev-project-imports",
+        &[
+            (
+                "main.yev",
+                "import domain.Util;\nimport domain.Util as U;\nimport domain.Util.{helper};\nprint(Util.helper(2));\nprint(U.helper(3));\nprint(helper(4));\n",
+            ),
+            (
+                "domain/Util.yev",
+                "pub fn helper(n: Int64) -> Int64 {\n    return n * 21;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "42\n63\n84\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn two_modules_may_declare_one_name_and_each_call_its_own() {
+    let directory = project_directory(
+        "yev-project-namespaces",
+        &[
+            (
+                "main.yev",
+                "import domain.Util.{helper};\nfn local() -> Int64 {\n    return 1;\n}\nprint(local());\nprint(helper());\n",
+            ),
+            (
+                "domain/Util.yev",
+                "fn local() -> Int64 {\n    return 2;\n}\npub fn helper() -> Int64 {\n    return local();\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    // Each `local` is the one in its own module, which is what the namespace is for.
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n2\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_name_that_arrives_twice_is_refused_in_a_project() {
+    let directory = project_directory(
+        "yev-project-two-imports",
+        &[
+            (
+                "main.yev",
+                "import domain.Util.{helper};\nimport domain.Other.{helper};\nprint(helper());\n",
+            ),
+            (
+                "domain/Util.yev",
+                "pub fn helper() -> Int64 {\n    return 1;\n}\n",
+            ),
+            (
+                "domain/Other.yev",
+                "pub fn helper() -> Int64 {\n    return 2;\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3119");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
