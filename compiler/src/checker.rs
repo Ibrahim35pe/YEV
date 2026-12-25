@@ -681,6 +681,34 @@ impl Checker {
                     (parameter.clone(), (trait_name.clone(), arguments.clone()))
                 })
                 .collect();
+            // `requires` is checked where the parameters are in scope, and `ensures`
+            // where they are and `result` is the value the function returns (part 12
+            // §12.8).
+            for clause in &function.requires {
+                self.check_expr(clause, Some(&Type::Bool))?;
+            }
+            let mut ensures_scope = self.scopes.pop().expect("the parameter scope");
+            if signature.result != Type::Unit {
+                ensures_scope.insert("result".to_string(), signature.result.clone());
+            }
+            for clause in &function.ensures {
+                if signature.result == Type::Unit {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3108",
+                        format!(
+                            "`ensures` says what the value the function returns has to satisfy, and `{}` returns nothing",
+                            function.name
+                        ),
+                        clause.span(),
+                    ));
+                }
+                self.scopes.push(ensures_scope.clone());
+                let checked = self.check_expr(clause, Some(&Type::Bool));
+                self.scopes.pop();
+                checked?;
+            }
+            self.scopes.push(ensures_scope);
             for statement in &function.body {
                 self.check_stmt(statement)?;
             }
@@ -3207,6 +3235,8 @@ fn always_returns(statements: &[Stmt], matches: &HashMap<usize, bool>) -> bool {
         // A call that ends the run never comes back, so the function does not reach its
         // end after one (part 12 §12.8).
         Some(statement) if ends_the_run(statement) => true,
+        // A bare block leaves when what it holds leaves.
+        Some(Stmt::Block { stmts, .. }) => always_returns(stmts, matches),
         // A `match` leaves when its arms cover every case and every arm returns. That
         // is what the exhaustiveness check computes, so the answer is read from there
         // rather than guessed from the last arm's guard.

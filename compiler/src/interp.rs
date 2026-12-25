@@ -1527,22 +1527,84 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 .collect(),
         );
         self.frames.push((name.to_string(), span));
-        let result = self.exec_scoped(&declaration.body);
+        // `requires` is checked when the function is called, with its parameters bound
+        // and before its body runs (part 12 §12.8).
+        self.check_clauses(
+            &declaration.requires,
+            "YEV4047",
+            "a precondition did not hold",
+        )?;
+        let outcome = self.exec_scoped(&declaration.body);
+        let returned = match outcome? {
+            Flow::Normal => Value::Unit,
+            Flow::Return(value) => value,
+            // The checker refuses a `break` that is not inside a loop, so a
+            // function body never hands one back.
+            Flow::Break | Flow::Continue => {
+                self.frames.pop();
+                self.leave_scope();
+                self.depth -= 1;
+                return Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4019",
+                    "`break` and `continue` leave a loop, and this is not inside one".to_string(),
+                    span,
+                ));
+            }
+        };
+        // `ensures` is checked when it returns, with `result` standing for what it
+        // returns (part 12 §12.8).
+        if !declaration.ensures.is_empty() {
+            self.enter_scope(
+                [("result".to_string(), returned.clone())]
+                    .into_iter()
+                    .collect(),
+            );
+            let checked = self.check_clauses(
+                &declaration.ensures,
+                "YEV4048",
+                "a postcondition did not hold",
+            );
+            self.leave_scope();
+            checked?;
+        }
         self.frames.pop();
         self.leave_scope();
         self.depth -= 1;
-        match result? {
-            Flow::Normal => Ok(Value::Unit),
-            Flow::Return(value) => Ok(value),
-            // The checker refuses a `break` that is not inside a loop, so a
-            // function body never hands one back.
-            Flow::Break | Flow::Continue => Err(Diagnostic::new(
-                Phase::Runtime,
-                "YEV4019",
-                "`break` and `continue` leave a loop, and this is not inside one".to_string(),
-                span,
-            )),
+        Ok(returned)
+    }
+
+    /// Check the clauses of a contract, in order, and stop the run at the first that
+    /// does not hold. They are checked, never proven (part 12 §12.8, YEV-ERR-06).
+    fn check_clauses(
+        &mut self,
+        clauses: &[Expr],
+        code: &'static str,
+        what: &str,
+    ) -> Result<(), Diagnostic> {
+        for clause in clauses {
+            let held = self.eval(clause)?;
+            match held {
+                Value::Bool(true) => {}
+                Value::Bool(false) => {
+                    return Err(self.panic_report(
+                        code,
+                        what,
+                        "the condition this function declares was not met",
+                        clause.span(),
+                    ))
+                }
+                other => {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4049",
+                        format!("a clause needs a `Bool`, found {}", other.type_name()),
+                        clause.span(),
+                    ))
+                }
+            }
         }
+        Ok(())
     }
 
     /// Run one turn of a `for` loop's body, with the item bound to one value.

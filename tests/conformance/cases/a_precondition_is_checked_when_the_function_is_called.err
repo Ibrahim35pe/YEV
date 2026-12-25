@@ -1,0 +1,4 @@
+code: YEV4047
+line: 4
+column: 10
+message: a precondition did not hold: the condition this function declares was not met (at `half`, line 9)

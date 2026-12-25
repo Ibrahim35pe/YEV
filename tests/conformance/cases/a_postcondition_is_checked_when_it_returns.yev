@@ -1,0 +1,8 @@
+// `ensures` is checked when the function returns, with `result` standing for what it
+// returns (part 12 §12.8).
+fn double(n: Int64) -> Int64
+ensures result > n;
+{
+    return n;
+}
+print(double(3));

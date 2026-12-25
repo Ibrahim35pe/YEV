@@ -118,13 +118,22 @@ when it is `ok`, and when it is `err` the function returns that error at once. I
 the one form of propagation that needs no unwinding: the error travels as a value, and
 the signature already says it may.
 
-**`requires` and `ensures`** are the contracts this phase does not build yet: a
-condition written on a function, to be checked when it is called and when it returns,
-and reported as a panic naming the clause that did not hold. When they arrive they will
-be checked and never proven: YEV-ERR-06 forbids presenting an unproven property as
-verified, so no proof will be claimed, and the phase that adds a verifier adds the report
-of what it could not prove. An invariant waits for a type with a lifetime, which this
-phase does not have.
+**`requires` and `ensures`** are built, and they are checked, never proven: a condition
+written after a function's signature, checked when it is called and when it returns, and
+reported as a panic naming the clause that did not hold (`YEV4047`, `YEV4048`). `result`
+in an `ensures` clause is the value the function returns, and a function that returns
+`Unit` has no `result` to constrain (`YEV3108`). YEV-ERR-06 forbids presenting an
+unproven property as verified, so nothing here is called a proof: the phase that adds a
+verifier adds the report of what it could not prove. An invariant waits for a type with a
+lifetime, which this phase does not have.
+
+**A loop whose condition is constant is not analysed.** `loop { ... }` is the form for a
+loop that cannot fall through, and the return analysis counts it as leaving; a `while`
+is counted as leaving only when nothing it can do leaves, which a constant condition
+does not tell it. `while (true)` is therefore not treated as `loop`, and that is a
+decision rather than an oversight: recognising one constant is not an analysis, and a
+special case for `true` would suggest the compiler reasons about conditions it does not
+reason about.
 
 **What stays out.** `throws`, `try` and `catch` wait for Q-02: the source documents both
 decide the question and list it as undecided, and a language that answers it before its

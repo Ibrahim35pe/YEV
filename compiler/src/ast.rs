@@ -214,6 +214,12 @@ pub struct FnDecl {
     pub params: Vec<Param>,
     /// The type the function returns, or `Unit` when the declaration states none.
     pub return_type: Option<TypeSyntax>,
+    /// `requires <condition>`: what has to hold when the function is called, checked at
+    /// run time and never presented as proven (part 12 §12.8).
+    pub requires: Vec<Expr>,
+    /// `ensures <condition>`: what has to hold when it returns, with `result` naming the
+    /// value it returns.
+    pub ensures: Vec<Expr>,
     /// The body, run in a fresh scope.
     pub body: Vec<Stmt>,
     /// The whole declaration.

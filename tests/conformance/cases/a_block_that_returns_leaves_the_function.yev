@@ -1,0 +1,7 @@
+// A bare block that always returns leaves the function it is written in.
+fn answer(n: Int64) -> Int64 {
+    {
+        return n + 1;
+    }
+}
+print(answer(41));

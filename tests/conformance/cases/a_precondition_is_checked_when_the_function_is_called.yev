@@ -1,0 +1,9 @@
+// `requires` is checked when the function is called, and a call that does not meet it
+// stops the run (part 12 §12.8).
+fn half(n: Int64) -> Int64
+requires n >= 0;
+{
+    return n / 2;
+}
+print(half(8));
+print(half(-2));

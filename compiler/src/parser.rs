@@ -168,6 +168,22 @@ impl Parser {
                 }
             }
         }
+        // `requires <condition>` and `ensures <condition>`, written after the signature
+        // and before the body, one clause per `;` (part 12 §12.8). They are contextual
+        // words rather than reserved ones: a name may still be called `requires`.
+        let mut requires = Vec::new();
+        let mut ensures = Vec::new();
+        loop {
+            let clause = match &self.peek().kind {
+                TokenKind::Ident(name) if name == "requires" => &mut requires,
+                TokenKind::Ident(name) if name == "ensures" => &mut ensures,
+                _ => break,
+            };
+            self.advance();
+            let condition = self.expression()?;
+            clause.push(condition);
+            self.expect(&TokenKind::Semi, "`;` after the clause")?;
+        }
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
             name,
@@ -177,6 +193,8 @@ impl Parser {
             where_clauses,
             params,
             return_type,
+            requires,
+            ensures,
             body,
             span: keyword.span.merge(body_span),
         })
