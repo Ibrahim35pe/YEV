@@ -1,0 +1,4 @@
+// A group is not an element of a container (part 13 §13.4.7).
+let g = group();
+let items = [g];
+print("ok");

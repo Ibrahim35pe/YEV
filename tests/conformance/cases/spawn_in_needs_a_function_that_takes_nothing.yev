@@ -1,0 +1,4 @@
+// `spawn_in` puts a call on the queue, so its second argument is a function that takes
+// nothing (part 13 §13.4.7).
+let g = group();
+let t = spawn_in(g, 1);

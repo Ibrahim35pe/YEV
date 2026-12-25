@@ -1,0 +1,11 @@
+// A group belongs to the scope that made it: a task that held one could cancel the outer
+// group's members (part 13 §13.4.7).
+fn sneak() -> Unit {
+    cancel_group(outer);
+    print("cancelled from a task");
+}
+
+let outer = group();
+let t = spawn(sneak);
+join_group(outer);
+print("done");

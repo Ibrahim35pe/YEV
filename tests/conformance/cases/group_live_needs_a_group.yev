@@ -1,0 +1,4 @@
+// `group_live` counts the members of a `TaskGroup`, and nothing else is one
+// (part 13 §13.4.7).
+let n = group_live(1);
+print(n);

@@ -521,9 +521,11 @@ refusals for a bigger statement (`YEV4061`), a called function (`YEV4062`), a `d
 task stops between its statements and a stopped task answers nothing (`YEV4064`); the diagnostic
 for a queue whose tasks wait for one another (`YEV4060`); a failure inside a task naming that
 task and its parent; and the boundary rule, which keeps a `File` from crossing into or out of a
-task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
-`actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `TaskGroup`,
-`Channel` and `Stream`. Of the four acceptance items the first is open: every task is named
+task (`YEV3096`, `YEV3095`, `YEV4066`); a group of tasks, which `spawn_in` adds a member to,
+`join_group` drains, `cancel_group` stops and `group_live` counts, with the group refused where
+it would leave the scope that owns it (`YEV3137`, `YEV4068`). Not built: `async` and
+`actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `Channel` and
+`Stream`. Of the four acceptance items the first is open: every task is named
 after a parent, but a parent does not wait for the children it spawned, so a child outlives the
 scope that made it and there is no parent scope to reject a task against (part 13 §13.4.7).
 The third is about a group's direct members, because cancelling a group is not transitive.

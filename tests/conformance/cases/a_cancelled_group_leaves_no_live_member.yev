@@ -1,0 +1,21 @@
+// A cancelled group drained by `join_group` leaves no running member: the count is read
+// after the drain, because a member asked to stop but not yet reached is still there to run
+// (part 13 §13.4.7).
+fn victim() -> Unit {
+    print("victim start");
+    await(other_task);
+    print("victim end");
+}
+
+fn other() -> Unit {
+    print("other");
+}
+
+let g = group();
+let other_task = spawn(other);
+let v = spawn_in(g, victim);
+cancel_group(g);
+print(group_live(g));
+join_group(g);
+print(group_live(g));
+print("done");

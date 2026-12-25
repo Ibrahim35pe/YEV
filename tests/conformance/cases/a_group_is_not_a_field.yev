@@ -1,0 +1,7 @@
+// A group is not a field, because a struct holding one would carry it across a boundary
+// (part 13 §13.4.7).
+struct Holder {
+    g: TaskGroup,
+}
+
+print("ok");

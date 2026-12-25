@@ -1221,7 +1221,17 @@ fn does_not_fit<T: std::fmt::Display>(
 fn is_builtin_type_name(name: &str) -> bool {
     matches!(
         name,
-        "Bool" | "String" | "Unit" | "Option" | "Result" | "List" | "Range" | "File"
+        "Bool"
+            | "String"
+            | "Unit"
+            | "Option"
+            | "Result"
+            | "List"
+            | "Array"
+            | "Range"
+            | "File"
+            | "Task"
+            | "TaskGroup"
     ) || crate::types::numeric_from_name(name).is_some()
 }
 

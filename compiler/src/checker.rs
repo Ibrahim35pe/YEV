@@ -86,6 +86,21 @@ pub const CANCEL: &str = "cancel";
 /// (part 13 §13.4).
 pub const AWAIT: &str = "await";
 
+/// `group()`: an empty group of tasks (part 13 §13.4.7).
+pub const GROUP: &str = "group";
+
+/// `spawn_in(group, f)`: puts a call on the queue as a member of a group.
+pub const SPAWN_IN: &str = "spawn_in";
+
+/// `join_group(group)`: runs the queue until every member has finished.
+pub const JOIN_GROUP: &str = "join_group";
+
+/// `cancel_group(group)`: asks every member to stop.
+pub const CANCEL_GROUP: &str = "cancel_group";
+
+/// `group_live(group)`: how many members have not finished.
+pub const GROUP_LIVE: &str = "group_live";
+
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
@@ -104,9 +119,10 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL | AWAIT => {
-            Some(Some(1))
-        }
+        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL | AWAIT
+        | JOIN_GROUP | CANCEL_GROUP | GROUP_LIVE => Some(Some(1)),
+        GROUP => Some(Some(0)),
+        SPAWN_IN => Some(Some(2)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -1429,6 +1445,19 @@ impl Checker {
             Expr::Lambda(lambda) => {
                 // An anonymous function copies every name it can see (part 08 §8.5), so
                 // a resource in scope would be copied out of the scope that owns it.
+                if self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .any(|scope| scope.values().any(|found| *found == Type::TaskGroup))
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3137",
+                        "a `TaskGroup` is a handle to a set of tasks, and it stays in the scope that owns it: it is not passed, returned, stored in a field, an element or a type argument, captured by an anonymous function, or compared".to_string(),
+                        lambda.span,
+                    ));
+                }
                 if self.scopes.iter().rev().any(|scope| {
                     scope
                         .values()
@@ -1712,6 +1741,7 @@ impl Checker {
                         return Err(cannot_infer("an empty list", *span));
                     }
                 };
+                self.refuse_group(&element, *span)?;
                 if matches!(element, Type::File | Type::Ref(_, _)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -1914,6 +1944,7 @@ impl Checker {
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
             Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
+            Type::TaskGroup => false,
             Type::Param(_) => false,
         }
     }
@@ -1955,6 +1986,14 @@ impl Checker {
                 span,
             ));
         }
+        if *found == Type::TaskGroup {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3137",
+                "a `TaskGroup` is a handle to a set of tasks, and it stays in the scope that owns it: it is not passed, returned, stored in a field, an element or a type argument, captured by an anonymous function, or compared".to_string(),
+                span,
+            ));
+        }
         Err(Diagnostic::new(
             Phase::Resolve,
             "YEV3057",
@@ -1968,6 +2007,7 @@ impl Checker {
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
             Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
+            Type::TaskGroup => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -2059,6 +2099,9 @@ impl Checker {
                         }
                         None => found.push(self.check_expr(item, None)?),
                     }
+                }
+                for element in &found {
+                    self.refuse_group(element, *span)?;
                 }
                 if found
                     .iter()
@@ -2571,6 +2614,7 @@ impl Checker {
                 // reaches the argument, as it does for `ok` and `err`.
                 let wanted = expected.and_then(|found| found.inner().cloned());
                 let inner = self.check_expr(&args[0].value, wanted.as_ref())?;
+                self.refuse_group(&inner, args[0].value.span())?;
                 self.require(Type::Option(Box::new(inner)), expected, span)
             }
             OK | ERR => {
@@ -2584,7 +2628,8 @@ impl Checker {
                     unreachable!("the match above accepts only a Result")
                 };
                 let wanted_half = if callee == OK { ok } else { error };
-                self.check_expr(&args[0].value, Some(&wanted_half))?;
+                let found_half = self.check_expr(&args[0].value, Some(&wanted_half))?;
+                self.refuse_group(&found_half, args[0].value.span())?;
                 Ok(wanted)
             }
             GET => {
@@ -2756,6 +2801,88 @@ impl Checker {
                 // `await` is a statement of a task body, so the value it would answer has
                 // nowhere to go: a task's result is read with `join` (part 13 §13.4.3).
                 self.require(Type::Unit, expected, span)
+            }
+            GROUP => self.require(Type::TaskGroup, expected, span),
+            SPAWN_IN => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if found != Type::TaskGroup {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3138",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and `{found}` is not one",
+                            SPAWN_IN
+                        ),
+                        args[0].value.span(),
+                    ));
+                }
+                let body = self.check_expr(&args[1].value, None)?;
+                let Type::Function(inputs, output) = &body else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3139",
+                        format!(
+                            "`spawn_in` takes a function that takes nothing, and `{body}` is not one"
+                        ),
+                        args[1].value.span(),
+                    ));
+                };
+                if !inputs.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3139",
+                        format!(
+                            "`spawn_in` takes a function that takes nothing, and `{body}` is not one"
+                        ),
+                        args[1].value.span(),
+                    ));
+                }
+                self.require(Type::Task(output.clone()), expected, span)
+            }
+            JOIN_GROUP => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if found != Type::TaskGroup {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3138",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and `{found}` is not one",
+                            JOIN_GROUP
+                        ),
+                        args[0].value.span(),
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
+            CANCEL_GROUP => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if found != Type::TaskGroup {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3138",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and `{found}` is not one",
+                            CANCEL_GROUP
+                        ),
+                        args[0].value.span(),
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
+            GROUP_LIVE => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if found != Type::TaskGroup {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3138",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and `{found}` is not one",
+                            GROUP_LIVE
+                        ),
+                        args[0].value.span(),
+                    ));
+                }
+                self.require(Type::Int(crate::types::Width::W64), expected, span)
             }
             TEXT_BYTE => {
                 let found = self.check_expr(&args[0].value, None)?;
@@ -3127,6 +3254,21 @@ impl Checker {
         self.arithmetic.insert((span.start, span.end), found);
     }
 
+    /// Refuse a `TaskGroup` where it would be stored: a group is a handle to a set of
+    /// tasks, and a copy in a container would be a second owner of the same members
+    /// (part 13 §13.4.7).
+    fn refuse_group(&self, found: &Type, span: Span) -> Result<(), Diagnostic> {
+        if *found == Type::TaskGroup {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3137",
+                "a `TaskGroup` is a handle to a set of tasks, and it stays in the scope that owns it: it is not passed, returned, stored in a field, an element or a type argument, captured by an anonymous function, or compared".to_string(),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     /// Require a type the context expects, and report the difference when they
     /// disagree.
     fn require(
@@ -3140,6 +3282,14 @@ impl Checker {
                 Phase::Resolve,
                 "YEV3096",
                 "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                span,
+            ));
+        }
+        if found == Type::TaskGroup && expected.is_some_and(|wanted| *wanted != Type::TaskGroup) {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3137",
+                "a `TaskGroup` is a handle to a set of tasks, and it stays in the scope that owns it: it is not passed, returned, stored in a field, an element or a type argument, captured by an anonymous function, or compared".to_string(),
                 span,
             ));
         }
@@ -3378,6 +3528,20 @@ impl Checker {
                     ));
                 }
                 Type::File
+            }
+            "TaskGroup" => {
+                // A group is a handle to a set of tasks, so its type is written on a
+                // binding and nowhere else: not on a parameter, a return type, a field,
+                // an element type or a type argument (part 13 §13.4.7).
+                if place != Place::Binding {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3137",
+                        "a `TaskGroup` is a handle to a set of tasks, and it stays in the scope that owns it: it is not passed, returned, stored in a field, an element or a type argument, captured by an anonymous function, or compared".to_string(),
+                        syntax.name_span,
+                    ));
+                }
+                Type::TaskGroup
             }
             "Decimal" => {
                 return Err(Diagnostic::new(

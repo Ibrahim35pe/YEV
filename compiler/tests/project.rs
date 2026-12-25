@@ -1310,6 +1310,26 @@ fn a_project_awaits_a_task_and_the_queue_carries_on() {
 }
 
 #[test]
+fn a_project_cancels_a_group_and_drains_it() {
+    // The phase's third acceptance item: a cancelled group, drained by `join_group`, leaves
+    // no live member (part 13 §13.4.7). The assertion inside the program is the check, so a
+    // count that did not reach zero fails the project rather than passing silently.
+    let directory = project_directory(
+        "yev-project-group-cancel",
+        &[(
+            "main.yev",
+            "fn worker() -> Unit {\n    print(\"worker\");\n}\nlet g = group();\nlet first = spawn_in(g, worker);\ncancel_group(g);\njoin_group(g);\nassert(group_live(g) == 0, \"a cancelled group leaves no live member\");\nprint(\"done\");\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "done\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_core_library() {
     // `identity` answers any type, and `Eq` is what a generic function asks a type for, so a
     // project can write one over any type the build answers for.

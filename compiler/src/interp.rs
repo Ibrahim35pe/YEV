@@ -9,9 +9,9 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, AWAIT, CANCEL, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT,
-    PUSH, RANGE, READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES,
-    WRITE_TEXT,
+    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CREATE, ERR, GET, GROUP, GROUP_LIVE, HAS, JOIN,
+    JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT, SOME, SPAWN, SPAWN_IN,
+    SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -154,6 +154,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             dicts: Vec::new(),
             tasks: VecDeque::new(),
             next_task: 0,
+            groups: Vec::new(),
             finished: Vec::new(),
             results: std::collections::HashMap::new(),
             cancelled: Vec::new(),
@@ -176,6 +177,16 @@ enum Flow {
     Break,
     /// `continue;` moved to the next iteration.
     Continue,
+}
+
+/// A group of tasks: the members `spawn_in` added, and whether the group has been asked
+/// to stop (part 13 §13.4.7).
+struct Group {
+    /// The tasks `spawn_in` put in it, in the order it put them there.
+    members: Vec<u64>,
+    /// Whether `cancel_group` has asked its members to stop. A group that has been asked
+    /// is not closed, so a member added afterwards stops at once.
+    cancelled: bool,
 }
 
 /// A task on the queue: the statements of its body that have not run yet, the scope they
@@ -259,6 +270,10 @@ struct Interpreter<'p, 'o, 'c, 's> {
     tasks: VecDeque<PendingTask<'p>>,
     /// The number the next task is given.
     next_task: u64,
+    /// The groups `group` made, by the number it gave them: their members, in the order
+    /// `spawn_in` put them there, and whether the group has been asked to stop
+    /// (part 13 §13.4.7).
+    groups: Vec<Group>,
     /// The tasks that have run, so `join` can tell a task that finished from one that has
     /// not started.
     finished: Vec<u64>,
@@ -332,6 +347,77 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 Span::default(),
             )
         })
+    }
+
+    /// Put a call on the queue as a task whose parent is the task that is running, and
+    /// answer the number the task is known by (part 13 §13.4).
+    fn enqueue(&mut self, body: Value, span: Span) -> Result<u64, Diagnostic> {
+        let body_type = body.type_name();
+        let id = self.next_task;
+        match body {
+            Value::Closure {
+                params,
+                body,
+                captured,
+            } => {
+                if !params.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4053",
+                        format!(
+                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.next_task += 1;
+                self.tasks.push_back(PendingTask {
+                    id,
+                    parent: self.current_task,
+                    body: TaskBody::Closure(body),
+                    scope: captured,
+                    deferred: Vec::new(),
+                    next: 0,
+                    started: false,
+                    blocked_on: None,
+                });
+                Ok(id)
+            }
+            Value::Function(name) => {
+                let Some(declaration) = self
+                    .functions
+                    .get(name.as_str())
+                    .and_then(|set| set.iter().find(|declaration| declaration.params.is_empty()))
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4053",
+                        format!(
+                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                        ),
+                        span,
+                    ));
+                };
+                self.next_task += 1;
+                self.tasks.push_back(PendingTask {
+                    id,
+                    parent: self.current_task,
+                    body: TaskBody::Decl(&declaration.body),
+                    scope: HashMap::new(),
+                    deferred: Vec::new(),
+                    next: 0,
+                    started: false,
+                    blocked_on: None,
+                });
+                Ok(id)
+            }
+            _ => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4053",
+                format!("`spawn` takes a function that takes nothing, and {body_type} is not one"),
+                span,
+            )),
+        }
     }
 
     /// Run a task's statements until it finishes or suspends, and record that it finished
@@ -1755,74 +1841,120 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             SPAWN => {
                 let body = args.into_iter().next().expect("one argument");
-                let body_type = body.type_name();
-                if let Value::Closure {
-                    params,
-                    body,
-                    captured,
-                } = body
-                {
-                    if !params.is_empty() {
-                        return Err(Diagnostic::new(
-                            Phase::Runtime,
-                            "YEV4053",
-                            format!(
-                                "`spawn` takes a function that takes nothing, and {body_type} is not one"
-                            ),
-                            span,
-                        ));
-                    }
-                    let id = self.next_task;
-                    self.next_task += 1;
-                    self.tasks.push_back(PendingTask {
-                        id,
-                        parent: self.current_task,
-                        body: TaskBody::Closure(body),
-                        scope: captured,
-                        deferred: Vec::new(),
-                        next: 0,
-                        started: false,
-                        blocked_on: None,
-                    });
-                    return Ok(Value::Task(id));
-                }
-                let Value::Function(name) = body else {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4053",
-                        format!(
-                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
-                        ),
-                        span,
-                    ));
-                };
-                let Some(declaration) = self
-                    .functions
-                    .get(name.as_str())
-                    .and_then(|set| set.iter().find(|declaration| declaration.params.is_empty()))
-                else {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4053",
-                        format!(
-                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
-                        ),
-                        span,
-                    ));
-                };
-                let id = self.next_task;
-                self.next_task += 1;
-                self.tasks.push_back(PendingTask {
-                    id,
-                    parent: self.current_task,
-                    body: TaskBody::Decl(&declaration.body),
-                    scope: HashMap::new(),
-                    deferred: Vec::new(),
-                    next: 0,
-                    started: false,
-                    blocked_on: None,
-                });
+                let id = self.enqueue(body, span)?;
                 return Ok(Value::Task(id));
+            }
+            SPAWN_IN => {
+                let mut values = args.into_iter();
+                let group = values.next().expect("two arguments");
+                let body = values.next().expect("two arguments");
+                let Value::Group(group) = group else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4067",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and {} is not one",
+                            SPAWN_IN,
+                            group.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                let id = self.enqueue(body, span)?;
+                if let Some(held) = self.groups.get_mut(group as usize) {
+                    held.members.push(id);
+                    // A group that was asked to stop is not closed: the member is accepted
+                    // and stops at once, because it has not started (part 13 §13.4.7).
+                    if held.cancelled && !self.cancelled.contains(&id) {
+                        self.cancelled.push(id);
+                    }
+                }
+                return Ok(Value::Task(id));
+            }
+            GROUP => {
+                let id = self.groups.len() as u64;
+                self.groups.push(Group {
+                    members: Vec::new(),
+                    cancelled: false,
+                });
+                return Ok(Value::Group(id));
+            }
+            JOIN_GROUP => {
+                let group = args.into_iter().next().expect("one argument");
+                let Value::Group(_) = group else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4067",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and {} is not one",
+                            JOIN_GROUP,
+                            group.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                // The queue is drained, and a member that is on it is one of the tasks the
+                // drain runs: a group cannot answer while a member is still to run
+                // (part 13 §13.4.7).
+                self.drain(span)?;
+                return Ok(Value::Unit);
+            }
+            CANCEL_GROUP => {
+                let group = args.into_iter().next().expect("one argument");
+                let Value::Group(group) = group else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4067",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and {} is not one",
+                            CANCEL_GROUP,
+                            group.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                // Every member is asked to stop, and a member stops when the queue next
+                // reaches it (part 13 §13.4.5). A member that owns a group of its own keeps
+                // that group's members: this asks the members this group owns.
+                let members = match self.groups.get_mut(group as usize) {
+                    Some(held) => {
+                        held.cancelled = true;
+                        held.members.clone()
+                    }
+                    None => Vec::new(),
+                };
+                for id in members {
+                    if !self.finished.contains(&id) && !self.cancelled.contains(&id) {
+                        self.cancelled.push(id);
+                    }
+                }
+                return Ok(Value::Unit);
+            }
+            GROUP_LIVE => {
+                let group = args.into_iter().next().expect("one argument");
+                let Value::Group(group) = group else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4067",
+                        format!(
+                            "`{}` takes a `TaskGroup`, and {} is not one",
+                            GROUP_LIVE,
+                            group.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                let live = self
+                    .groups
+                    .get(group as usize)
+                    .map(|held| {
+                        held.members
+                            .iter()
+                            .filter(|id| !self.finished.contains(id))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                return Ok(Value::Int(live as i128));
             }
             AWAIT => {
                 let task = args.into_iter().next().expect("one argument");
@@ -2212,6 +2344,23 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                                 "YEV4066",
                                 format!(
                                     "a task body reads `{}`, which is a `File` the program opened, and a handle does not cross into a task: it stays in the scope that opened it",
+                                    crate::link::written_name(name)
+                                ),
+                                span,
+                            ));
+                        }
+                    }
+                }
+                // A group belongs to the scope that made it, for the same reason: a task
+                // that held one could cancel the outer group's members (part 13 §13.4.7).
+                if matches!(value, Value::Group(_)) {
+                    if let Some(base) = self.task_scope_base {
+                        if index < base {
+                            return Err(Diagnostic::new(
+                                Phase::Runtime,
+                                "YEV4068",
+                                format!(
+                                    "a task body reads `{}`, which is a `TaskGroup` the program made, and a group does not cross into a task: it stays in the scope that owns it",
                                     crate::link::written_name(name)
                                 ),
                                 span,

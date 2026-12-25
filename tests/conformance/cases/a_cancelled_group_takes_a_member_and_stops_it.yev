@@ -1,0 +1,13 @@
+// A cancelled group is not closed: `spawn_in` on it is accepted, and the new member stops
+// at once, because it has not started (part 13 §13.4.7).
+fn late() -> Unit {
+    print("late ran");
+}
+
+let g = group();
+cancel_group(g);
+let t = spawn_in(g, late);
+print(group_live(g));
+join_group(g);
+print(group_live(g));
+print("done");

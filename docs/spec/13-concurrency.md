@@ -19,7 +19,7 @@ of its lifecycle.
 | `Stream` | An asynchronous flow of values. | Supports cancellation, back pressure and error handling. |
 | `Mutex` / `Atomic` | Low-level synchronisation tools. | Require careful use and documented concurrency level. |
 
-The bootstrap will build a slice of the `TaskGroup` row: a group that can be cancelled and counted
+The bootstrap builds a slice of the `TaskGroup` row: a group that can be cancelled and counted
 (§13.4.7). Owning the members' results, and cancelling the rest when one member fails, wait for a
 `Task` that carries an error instead of ending the run, which is why the second of the two is
 unreachable here rather than merely unbuilt (§13.4.7).
@@ -160,10 +160,10 @@ same only when they are the same value, and the queue a handle names changes und
 ### 13.4.4 What crosses a task boundary
 
 YEV-CONC-01 asks that a value crossing a task boundary be `Sendable` or transfer its
-ownership. This build will have two types that cannot cross: a resource, because a `File` belongs
-to the scope that opened it and is released when that scope ends, and a `TaskGroup`, because a
-copy of a handle would be a second owner of the same members. The rule for a resource is built,
-and enforced in the three places a value can cross:
+ownership. This build has two types that cannot cross: a resource, because a `File` belongs to
+the scope that opened it and is released when that scope ends, and a `TaskGroup`, because a copy
+of a handle would be a second owner of the same members. The rule for a resource is enforced in
+the three places a value can cross:
 
 | The crossing | Where it is refused |
 | --- | --- |
@@ -175,9 +175,10 @@ A task may open a file of its own: the handle is bound in the task's scope, and 
 and releases it there, which is the ordinary rule and not an exception.
 
 A `TaskGroup` is refused as a closure capture, as a task's result, as a field, an element or a
-type argument, as a `==` operand and as a `Map` key (§13.4.7), which is every crossing a value
-has. Those refusals arrive with the group: the sentence is their design, and the group is not
-built.
+type argument, and as a `==` operand (§13.4.7), which is every crossing a value has; a `Map` key
+is a type argument, and is refused with the rest. A task body that reads the program's group is
+refused when it runs (`YEV4068`), for the reason the third refusal exists: a copy in another
+scope would let `cancel_group` stop members that scope does not own.
 
 Everything else crosses: numbers, `Bool`, `String`, `Unit`, a `Task<T>` and the composite types
 built from them, because a value of those is copied and the copy belongs to whoever holds it.
@@ -226,12 +227,10 @@ that failed rather than the chain of tasks that waited for it.
 
 ### 13.4.7 A group of tasks
 
-The next increment builds `TaskGroup`, and this paragraph is its design rather than a description
-of the build. This is a slice of the `TaskGroup` row in §13.1, and §13.1 says so under its table.
-A group is a set of tasks one part of a program owns together, and the increment will add five
-calls:
+This is a slice of the `TaskGroup` row in §13.1, and §13.1 says so under its table. A group is a
+set of tasks one part of a program owns together, and the build has five calls for it:
 
-| Call | What it will do |
+| Call | What it does |
 | --- | --- |
 | `group() -> TaskGroup` | an empty group |
 | `spawn_in(g: TaskGroup, f: () -> T) -> Task<T>` | puts a call on the queue as a member of `g`, and answers the member's task |
@@ -242,8 +241,8 @@ calls:
 These are scope-free names rather than the `withTaskGroup` of part 20, because this build has no
 builtin that takes a block of statements: a block form needs a closure whose body the callee
 runs, and a task body is a statement list the queue resumes rather than a closure. Part 20 should
-record `withTaskGroup` as the target and this as the slice that will exist, the way §13.3
-records the target shapes.
+record `withTaskGroup` as the target and this as the slice that exists, the way §13.3 records the
+target shapes.
 
 `join_group` answers `Unit`, because a member's value is read from the member's own `Task<T>`
 with `join` (§13.4.3) and a group is not the owner of it. Owning the members' results, and
@@ -271,13 +270,17 @@ A cancelled group is not closed: `spawn_in` on it is accepted, and the new membe
 when the queue reaches it, because it has not started. Closing a group would need a state and a
 diagnostic for a call on it, and this slice does not have one. `cancel_group` is not transitive:
 it asks the members it owns, and a member that owns a group of its own is a task whose own group
-belongs to that task.
+belongs to that task. No program here reaches a state where that difference shows, because the
+program's own statements are the only place a group is cancelled and they run before the queue
+drains, while a task body cannot read the program's group at all (`YEV4068`): the rule is stated
+for the scope the group will have when a task can make one that outlives it.
 
 A `TaskGroup` does not cross into a task, for the reason §13.4.4 gives: a copy would be a second
 owner of the same members, and `cancel_group` from inside that task would stop the outer group's
 members. It is refused as a closure capture, as the result of a task, as a field, an element or
-a type argument, as a `==` operand (`YEV3137`) and as a `Map` key, the way a `Task` is refused
-for the last two.
+a type argument, and as a `==` operand, each with `YEV3137` and the one message that states the
+rule, and a task body that reads the program's group is refused when it runs (`YEV4068`). A `Map`
+key is a type argument and is refused with the rest.
 
 On §13.1's "a task MUST be inside a parent scope", the phase's first acceptance item is open.
 Every task this build makes is named after a parent - the task that spawned it, or the program -
@@ -319,6 +322,6 @@ meaning (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are no
 (`YEV3009`), `channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are
 not types (`YEV3017`). A task's result has a place
 (§13.4.3), the boundary rule is enforced (§13.4.4), a running task stops at its next statement
-(§13.4.5), a failure names the task that raised it (§13.4.6), and a group of tasks is designed in
-§13.4.7 and not built; a failure in a task body is still not a result at all, and it ends the run
-with its diagnostic the way a panic does.
+(§13.4.5), a failure names the task that raised it (§13.4.6), and a group of tasks exists
+(§13.4.7); a failure in a task body is still not a result at all, and it ends the run with its
+diagnostic the way a panic does.

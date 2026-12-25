@@ -1,0 +1,16 @@
+// A group whose members await one another is refused by the queue itself, exactly as any
+// queue that cannot finish is (part 13 §13.4.7).
+fn first() -> Unit {
+    print("first");
+    await(second_task);
+}
+
+fn second() -> Unit {
+    print("second");
+    await(first_task);
+}
+
+let g = group();
+let first_task = spawn_in(g, first);
+let second_task = spawn_in(g, second);
+join_group(g);

@@ -1,0 +1,20 @@
+// A group counts the members that have not finished, and `join_group` runs the queue until
+// they all have (part 13 §13.4.7).
+fn one() -> Unit {
+    print("one");
+}
+
+fn two() -> Unit {
+    print("two");
+}
+
+let g = group();
+print(group_live(g));
+let a = spawn_in(g, one);
+let b = spawn_in(g, two);
+print(group_live(g));
+join_group(g);
+print(group_live(g));
+join(a);
+join(b);
+print("done");

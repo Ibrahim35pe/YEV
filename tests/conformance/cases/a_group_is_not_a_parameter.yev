@@ -1,0 +1,5 @@
+// A group is not passed to a function: a parameter is a second name in another scope
+// (part 13 §13.4.7).
+fn take(g: TaskGroup) -> Unit {
+    print("g");
+}
