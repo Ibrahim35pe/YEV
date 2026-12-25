@@ -328,3 +328,73 @@ fn a_source_root_that_is_a_link_is_refused() {
     assert!(diagnostic.message.contains("src"));
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+/// A project directory with the given modules, and a manifest naming `src/main.yev`.
+fn project_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"demo\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    for (path, text) in files {
+        std::fs::write(directory.join("src").join(path), text).expect("a file");
+    }
+    directory
+}
+
+#[test]
+fn one_name_declared_in_two_modules_is_refused() {
+    let directory = project_directory(
+        "yev-project-two-modules-one-name",
+        &[
+            (
+                "main.yev",
+                "fn helper() -> Int64 {\n    return 1;\n}\nprint(helper());\n",
+            ),
+            (
+                "domain/Util.yev",
+                "fn helper() -> Int64 {\n    return 2;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = project.program().expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2039");
+    assert!(diagnostic.message.contains("`helper`"));
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_statement_in_a_module_other_than_the_entry_is_refused() {
+    let directory = project_directory(
+        "yev-project-module-statement",
+        &[
+            ("main.yev", "print(1);\n"),
+            ("domain/Util.yev", "print(2);\n"),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = project.program().expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2040");
+    assert!(diagnostic.message.contains("domain.Util"));
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_project_whose_entry_is_not_one_of_its_modules_is_refused() {
+    // `entry` names a module the project holds, so a build that starts from a module
+    // that is not in the list is refused rather than merged with nothing.
+    let source = yev::Source::new("other.yev", "fn f() -> Int64 {\n    return 1;\n}\n");
+    let program =
+        yev::parser::parse(yev::lexer::tokenize(&source).expect("tokens")).expect("a program");
+    let modules = [yev::modules::ModuleSource {
+        name: "other".to_string(),
+        program,
+    }];
+    let ordered: Vec<&yev::modules::ModuleSource> = modules.iter().collect();
+    let diagnostic = yev::modules::merge(&ordered, "main").expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2041");
+}
