@@ -378,7 +378,9 @@ impl Resolver {
                                 "YEV3070",
                                 format!(
                                     "`{}` is not a trait the file declares, and `extension {}: {}` implements one",
-                                    trait_name, declaration.type_name, trait_name
+                                    crate::link::written_name(trait_name),
+                                    crate::link::written_name(&declaration.type_name),
+                                    crate::link::written_name(trait_name)
                                 ),
                                 *trait_span,
                             ));

@@ -1227,6 +1227,32 @@ fn a_message_names_another_modules_type_the_way_a_reader_writes_it() {
 }
 
 #[test]
+fn a_method_of_a_type_in_another_module_is_called() {
+    // A method call records the type it is on as the interpreter registers it, and a type of
+    // another module is `domain::Point` there: the call and the registration have to be the
+    // same string, which they were not when the display name and the key were separated.
+    let directory = project_directory(
+        "yev-project-method-other-module",
+        &[
+            (
+                "main.yev",
+                "import domain.{Point};\nimport yev.core.{Eq};\nlet point = Point(x: 3);\nprint(point.twice());\nprint(point.eq(Point(x: 3)));\nprint(point.eq(Point(x: 4)));\n",
+            ),
+            (
+                "domain.yev",
+                "import yev.core.{Eq};\n\npub struct Point {\n    x: Int64,\n}\n\npub extension Point {\n    fn twice(value: Point) -> Int64 {\n        return value.x * 2;\n    }\n}\n\npub extension Point: Eq {\n    fn eq(value: Point, other: Point) -> Bool {\n        return value.x == other.x;\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "6\ntrue\nfalse\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_core_library() {
     // `identity` answers any type, and `Eq` is what a generic function asks a type for, so a
     // project can write one over any type the build answers for.

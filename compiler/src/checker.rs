@@ -561,7 +561,7 @@ impl Checker {
                         "YEV3082",
                         format!(
                             "`{}` is not a trait the file declares, and a `where` clause names one",
-                            clause.trait_name
+                            crate::link::written_name(&clause.trait_name)
                         ),
                         clause.trait_span,
                     ));
@@ -1936,6 +1936,16 @@ impl Checker {
                 span,
             ));
         }
+        if matches!(found, Type::Task) {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3133",
+                format!(
+                    "`{found}` cannot be compared: a task names a place in the queue, and the queue changes under it"
+                ),
+                span,
+            ));
+        }
         Err(Diagnostic::new(
             Phase::Resolve,
             "YEV3057",
@@ -2477,11 +2487,16 @@ impl Checker {
                 for (argument, wanted) in args.iter().zip(rest.iter()) {
                     self.check_expr(&argument.value, Some(wanted))?;
                 }
+                // The key the interpreter registers a method under is built from the name
+                // the compiler keys on, not from the one a message says (part 05 §5.6): the
+                // two were the same string until a message stopped printing `::`.
                 self.method_calls.insert(
                     span.start,
                     match trait_name {
-                        Some(trait_name) => format!("{base_type}.{trait_name}.{name}"),
-                        None => format!("{base_type}.{name}"),
+                        Some(trait_name) => {
+                            format!("{}.{trait_name}.{name}", base_type.internal())
+                        }
+                        None => format!("{}.{name}", base_type.internal()),
                     },
                 );
                 return self.require(signature.result.clone(), expected, span);

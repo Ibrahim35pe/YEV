@@ -43,8 +43,8 @@ fn channel<T>(capacity: Int = 0) -> Channel<T>
 
 ## 13.4 The implemented subset
 
-The bootstrap compiler has no concurrency: a program is one thread of execution and
-a call stack of at most 200 frames. `async`, `await` and `actor` are reserved words, so a
+The bootstrap compiler has no suspension and no parallelism: a program is one thread of
+execution and a call stack of at most 200 frames. `async`, `await` and `actor` are reserved words, so a
 program that names something with one of them is refused where it is written (`YEV1010`)
 rather than at a call that quietly ran in order.
 
@@ -71,7 +71,9 @@ semantics that a later phase has to change:
 The first piece of it is built: the queue. `spawn(f: () -> Unit) -> Task` puts a call of `f`
 on the queue and answers the task; `join(task: Task)` runs the queue, in the order the tasks
 were spawned, until that task has finished; and a run drains what is left of the queue before
-it ends, so every spawned task runs exactly once. A task cannot wait for itself (`YEV4055`),
+it ends, so every spawned task runs once — unless a task ends the run, because a panic or a
+failed assertion in a task stops the program where it stands and the tasks behind it never
+run. A task cannot wait for itself (`YEV4055`),
 and a `Task` is a handle with no equality and no place as a `Map` key, because the queue it
 names changes under it. `spawn` and `join` are builtin functions rather than keywords, so
 `spawn` left the reserved list of part 06 §6.2 when it gained a meaning.
