@@ -79,7 +79,7 @@ pub const SPAWN: &str = "spawn";
 /// `join(task)`: runs the queue until that task has finished (part 13 §13.4).
 pub const JOIN: &str = "join";
 
-/// `cancel(task)`: asks a task to stop at its next checkpoint (part 13 §13.4).
+/// `cancel(task)`: skips a task that has not started (part 13 §13.4).
 pub const CANCEL: &str = "cancel";
 
 /// `write_text(file, text)`: writes at the handle's position.

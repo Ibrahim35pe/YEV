@@ -84,6 +84,24 @@ cannot be stopped, because a task runs to its end until there is a suspension po
 checkpoint a running task would stop at arrives with suspension rather than being promised
 now.
 
+**How suspension will be built.** The interpreter walks the syntax tree with a recursive
+evaluator, so a frame cannot be paused where it stands. Two routes were considered and are
+rejected for this increment: rewriting the evaluator as continuation-passing, which changes
+every expression and every call for one construct, and one OS thread per task with a
+hand-off, which would give the phase a parallelism it has not stated and an order the machine
+decides.
+
+What this phase will build instead is a subset that is real suspension and keeps the queue's
+order. A task's body runs from the queue one statement at a time, with the task's own scope
+held beside it, and `await(t)` written as a statement in a task body means: if `t` has not
+finished, put the statements after this one back on the queue and let the queue carry on. A
+task's state is then the statements it has left and its scope, which the queue holds already,
+so nothing is copied out of a frame. Two limits follow from the subset and are refusals rather
+than surprises: `await` outside a task body's statement is refused when it runs, and a task
+body written as a closure is refused when it is spawned, because a closure's body is not a
+statement list the queue can resume. When the evaluator becomes resumable, `await` widens to
+expressions inside an `async fn` without changing what it means where it already works.
+
 What is not built is suspension: a task's body runs to its end when the queue reaches it, so
 `await`, `async`, cancellation and `Sendable` are still rules without code, and `async`,
 `await`, `actor` and `task` are still reserved words (`YEV1010`). The queue is what they will
