@@ -1,0 +1,12 @@
+// Declaration order decides nothing: the implementation is written last, and the
+// call is written first (YEV-TYPE-18).
+print(render(2));
+trait Show {
+    fn show(value: Self) -> String;
+}
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "an Int64"; }
+}

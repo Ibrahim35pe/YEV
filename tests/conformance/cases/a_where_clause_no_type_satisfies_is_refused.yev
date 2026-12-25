@@ -1,0 +1,12 @@
+// The type the call binds is the type the clause must hold for, and `String` does
+// not implement `Show` here (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "an Int64"; }
+}
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+print(render("hi"));

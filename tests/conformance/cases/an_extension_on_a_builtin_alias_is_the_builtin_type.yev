@@ -1,0 +1,12 @@
+// `Int` and `Int64` are one type, so a method written for `Int` is the method a
+// call on an `Int64` reaches (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int: Show {
+    fn show(value: Int) -> String { return "an Int"; }
+}
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+print(render(3));

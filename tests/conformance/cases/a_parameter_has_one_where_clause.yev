@@ -1,0 +1,10 @@
+// A parameter is constrained by one trait in this phase (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+trait Name {
+    fn name(value: Self) -> String;
+}
+fn render<T>(value: T) -> String where T: Show, T: Name {
+    return "x";
+}

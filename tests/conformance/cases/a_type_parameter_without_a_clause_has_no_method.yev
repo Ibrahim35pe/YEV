@@ -1,0 +1,8 @@
+// A `T` with no clause has no methods: the trait's methods come from the clause
+// (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+fn render<T>(value: T) -> String {
+    return value.show();
+}

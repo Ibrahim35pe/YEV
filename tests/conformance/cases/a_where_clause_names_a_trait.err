@@ -1,0 +1,4 @@
+code: YEV3082
+line: 2
+column: 43
+message: `Nope` is not a trait the file declares, and a `where` clause names one

@@ -88,6 +88,7 @@ holds itself to.
 | YEV-TYPE-15 | A container key is a type whose equality is reflexive and whose value cannot change | case: map_key_types | case: float_cannot_be_a_key, case: list_cannot_be_a_key, case: set_of_floats |
 | YEV-TYPE-16 | A type parameter stands for one type at a time | case: generic_identity, case: generic_first | case: generic_parameter_in_no_parameter |
 | YEV-TYPE-17 | A call infers its type arguments | case: generic_identity, case: generic_first | case: generic_arguments_disagree, case: generic_parameter_in_no_parameter |
+| YEV-TYPE-18 | `where` constrains a parameter to a trait | case: a_where_clause_grants_the_trait_method, case: a_generic_function_passes_its_clause_on, case: two_types_through_one_generic_function, case: an_implementation_written_after_the_call_site_counts, case: an_extension_on_a_builtin_alias_is_the_builtin_type | case: a_where_clause_no_type_satisfies_is_refused, case: a_type_parameter_without_a_clause_has_no_method, case: a_where_clause_does_not_grant_arithmetic, case: a_where_clause_on_an_undeclared_parameter_is_refused, case: a_where_clause_names_a_trait, case: a_parameter_has_one_where_clause |
 | YEV-TYPE-19 | A generic body is checked once, against the parameter | case: generic_identity | case: generic_body_is_rigid |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
 
@@ -107,7 +108,6 @@ holds itself to.
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
-| YEV-TYPE-18 | `where` constrains a parameter to a trait | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-20 | Recursion with no bound is allowed and stopped at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-21 | The interpreter needs no type at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-22 | A diagnostic names a type parameter beside its function | Part 07 §7.4; the build follows the text |

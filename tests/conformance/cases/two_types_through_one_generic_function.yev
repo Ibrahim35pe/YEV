@@ -1,0 +1,16 @@
+// One generic function, two types, one dictionary each: the call site decides the
+// method, and neither call shares the other's answer (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "an Int64"; }
+}
+extension String: Show {
+    fn show(value: String) -> String { return "a String"; }
+}
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+print(render(4));
+print(render("hi"));

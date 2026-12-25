@@ -1,0 +1,4 @@
+// A clause grants a trait's methods, so it names a trait (YEV-TYPE-18).
+fn render<T>(value: T) -> String where T: Nope {
+    return "x";
+}

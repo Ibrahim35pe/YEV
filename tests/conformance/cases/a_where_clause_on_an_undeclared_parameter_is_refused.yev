@@ -1,0 +1,7 @@
+// A clause constrains a parameter the declaration introduces (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+fn render<T>(value: T) -> String where U: Show {
+    return "x";
+}

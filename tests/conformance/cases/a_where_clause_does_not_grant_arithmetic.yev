@@ -1,0 +1,8 @@
+// A clause grants that trait's methods and nothing else (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+fn render<T>(value: T) -> String where T: Show {
+    print(value + 1);
+    return value.show();
+}

@@ -1,0 +1,15 @@
+// A nested generic call propagates the dictionary it was given, without restating
+// the clause (YEV-TYPE-18).
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension Int64: Show {
+    fn show(value: Int64) -> String { return "an Int64"; }
+}
+fn label<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+fn render<T>(value: T) -> String where T: Show {
+    return label(value);
+}
+print(render(9));
