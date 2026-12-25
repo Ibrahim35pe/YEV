@@ -181,6 +181,20 @@ after release this phase exists to make impossible. The phase that adds a refere
 a named lifetime is the phase that adds the second lifetime; until then the compiler
 says so instead of guessing.
 
+### `unsafe`
+
+YEV reserves the word `unsafe` and has no construct that uses it: a YEV program in this
+bootstrap holds no pointer, so there is nothing for an unsafe block to reach and no safe
+alternative to weigh. A keyword that changed nothing would be the `sealed` mistake
+again, so it is not accepted as one, and `YEV-MEM-09` has no program-level case to
+satisfy yet.
+
+The rule still has a subject, which is the compiler's own Rust: every `unsafe` construct
+in `compiler/src` carries a `// SAFETY:` line saying what it relies on, and
+`compiler/tests/unsafe_justification.rs` fails when one does not. That test is the
+placeholder `YEV-MEM-09` keeps until the phase that gives YEV a foreign-function
+boundary and, with it, a place where a program's own unsafe block means something.
+
 **What the tests prove.** A conformance case writes text inside a scope and reads the
 file after that scope has ended, so the text is there only if the release flushed it. A
 second case opens handles in a function that leaves through `return` and through a
