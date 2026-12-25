@@ -327,8 +327,27 @@ meaning (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are no
 (`YEV3017`). Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
 §13.4.1 gives it and nothing else does: `sleep` and `withTimeout` are unknown functions
 (`YEV3009`), `channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are
-not types (`YEV3017`). A task's result has a place
-(§13.4.3), the boundary rule is enforced (§13.4.4), a running task stops at its next statement
-(§13.4.5), a failure names the task that raised it (§13.4.6), a group of tasks exists (§13.4.7),
-and a parent does not finish before its children (§13.4.9); a failure in a task body is still not
-a result at all, and it ends the run with its diagnostic the way a panic does.
+not types (`YEV3017`).
+
+That is one gap rather than six, and it is the same gap each time: a wait that starts inside
+something a task's state does not hold. `async` on a signature is a call that may suspend, and a
+call's frame is not in a task's state, which is why `await` written in a called function is
+refused (`YEV4062`, §13.4.2). `Channel` is a receive that waits where it is written, which is a
+call; `Stream` is the same wait over a sequence; an `Actor` is a task whose body waits for the
+next message inside a loop, and a loop's position is not in a task's state either (`YEV4061`),
+so the loop a mailbox needs cannot suspend. `sleep` and `withTimeout` are that wait once more: a
+call that has to give the queue a turn.
+
+What they wait for is one thing: a task's state that holds a call's frames and a loop's
+position, so a task can suspend inside a call and inside an iteration rather than only between
+the statements of its body. That is a different interpreter, not a wider statement list: the one
+this build has evaluates a body by recursing into calls, and a frame on that stack cannot be kept
+and resumed. Until it exists `await` is the whole of suspension here, and these four are reserved
+rather than half-built, because a `Channel` whose `receive` did not wait and an `Actor` whose
+loop could not suspend would be programs that look concurrent and run in one fixed order.
+
+A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
+stops at its next statement (§13.4.5), a failure names the task that raised it (§13.4.6), a
+group of tasks exists (§13.4.7), and a parent does not finish before its children (§13.4.8); a
+failure in a task body is still not a result at all, and it ends the run with its diagnostic the
+way a panic does.

@@ -527,7 +527,9 @@ tasks, which `spawn_in` adds a member to, `join_group` drains, `cancel_group` st
 (`YEV3137`, `YEV4068`); and a parent that does not finish before the tasks it spawned, so a
 task's scope is the interval from its `spawn` to its children's end and there are no orphan tasks
 (part 13 §13.4.8). Not built: `async` and `actor`, which are still reserved words with no meaning
-(`YEV1010`), `task`, `Channel` and `Stream`. Of the four acceptance items the first is met by the
+(`YEV1010`), `task`, `Channel` and `Stream`, which wait for a task state that holds a call's
+frames and a loop's position, so a task can suspend inside a call and inside an iteration
+(part 13 §13.4.9). Of the four acceptance items the first is met by the
 parent rule: every task is spawned by a task or by the program, and the spawning task's scope does
 not end before the child's (part 13 §13.4.8). The third is about a group's direct members,
 because cancelling a group is not transitive.
