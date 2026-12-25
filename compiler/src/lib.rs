@@ -3,10 +3,10 @@
 //! The pipeline is:
 //!
 //! ```text
-//! source text -> lexer -> tokens -> parser -> AST -> resolver -> interpreter
+//! source text -> lexer -> tokens -> parser -> AST -> resolver -> checker -> interpreter
 //! ```
 //!
-//! [`compile`] runs everything up to and including the resolver, which is what
+//! [`compile`] runs everything up to and including the checker, which is what
 //! `yev check` reports. [`run`] compiles and then executes the program.
 //!
 //! ```

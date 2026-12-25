@@ -49,6 +49,42 @@ fn rules_in_part_06() -> BTreeSet<String> {
     rules
 }
 
+/// The rules part 07 states, in the order it states them.
+fn rules_in_part_07() -> BTreeSet<String> {
+    let text = read("docs/spec/07-types-and-values.md");
+    let mut rules = BTreeSet::new();
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find("**YEV-TYPE-") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find(".**") else { break };
+        rules.insert(after[..end].to_string());
+        rest = &after[end..];
+    }
+    rules
+}
+
+/// The rules of part 07 the map puts in its table of rules no program can yet
+/// exercise, read from the table's first column.
+fn rules_without_cases_in_part_07() -> BTreeSet<String> {
+    let text = read("docs/spec/conformance/README.md");
+    let section = text
+        .split("## The rules of part 07 that no program can yet exercise")
+        .nth(1)
+        .unwrap_or_default();
+    let mut rules = BTreeSet::new();
+    for line in section.lines() {
+        let line = line.trim();
+        if !line.starts_with('|') {
+            continue;
+        }
+        let first = line.split('|').nth(1).unwrap_or_default().trim();
+        if first.starts_with("YEV-TYPE-") {
+            rules.insert(first.to_string());
+        }
+    }
+    rules
+}
+
 /// The checks a cell names, as `case: <name>` or `test: <name>` entries.
 fn checks_in(rule: &str, side: &str, cell: &str) -> Vec<Check> {
     let mut checks = Vec::new();
@@ -78,22 +114,33 @@ fn checks_in(rule: &str, side: &str, cell: &str) -> Vec<Check> {
 /// The rows of the map table.
 fn rows() -> Vec<Row> {
     let text = read("docs/spec/conformance/README.md");
+    // The table of rules no program can yet exercise lists rule names too, and it
+    // is not a table of checks.
+    let text = text
+        .split("## The rules of part 07 that no program can yet exercise")
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let mut rows = Vec::new();
     for line in text.lines() {
         let line = line.trim();
-        if !line.starts_with("| YEV-LEX-") {
+        if !(line.starts_with("| YEV-LEX-") || line.starts_with("| YEV-TYPE-")) {
             continue;
         }
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        assert_eq!(
-            cells.len(),
-            6,
-            "the map row `{line}` does not have five columns"
+        // Part 06's rows carry five columns and part 07's carry four; the checks
+        // are the last two in either shape.
+        assert!(
+            cells.len() == 5 || cells.len() == 6,
+            "the map row `{line}` has {} cells",
+            cells.len()
         );
+        let positive = cells[cells.len() - 3];
+        let negative = cells[cells.len() - 2];
         rows.push(Row {
             rule: cells[1].to_string(),
-            positive: checks_in(cells[1], "positive", cells[3]),
-            negative: checks_in(cells[1], "negative", cells[4]),
+            positive: checks_in(cells[1], "positive", positive),
+            negative: checks_in(cells[1], "negative", negative),
         });
     }
     rows
@@ -123,7 +170,10 @@ fn test_names() -> BTreeSet<String> {
 #[test]
 fn the_map_names_every_rule_and_only_real_rules() {
     let stated = rules_in_part_06();
-    let rows = rows();
+    let rows: Vec<Row> = rows()
+        .into_iter()
+        .filter(|row| row.rule.starts_with("YEV-LEX-"))
+        .collect();
     assert!(
         !stated.is_empty(),
         "part 06 states no rules the map could name"
@@ -137,6 +187,45 @@ fn the_map_names_every_rule_and_only_real_rules() {
         "map rows for rules part 06 no longer states: {extra:?}"
     );
     assert_eq!(rows.len(), stated.len(), "a rule is listed twice");
+}
+
+#[test]
+fn the_map_names_every_rule_of_part_07() {
+    let stated = rules_in_part_07();
+    assert!(
+        !stated.is_empty(),
+        "part 07 states no rules the map could name"
+    );
+    let mapped: BTreeSet<String> = rows()
+        .iter()
+        .map(|row| row.rule.clone())
+        .filter(|rule| rule.starts_with("YEV-TYPE-"))
+        .collect();
+    let without_cases = rules_without_cases_in_part_07();
+    let mut missing: Vec<&String> = stated
+        .difference(&mapped)
+        .filter(|rule| !without_cases.contains(*rule))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "rules of part 07 with no map row and no stated gap: {missing:?}"
+    );
+    for rule in &without_cases {
+        assert!(
+            stated.contains(rule),
+            "the gap table names {rule}, which part 07 does not state"
+        );
+        assert!(
+            !mapped.contains(rule),
+            "{rule} is in both the map and the gap table"
+        );
+    }
+    let extra: Vec<&String> = mapped.difference(&stated).collect();
+    assert!(
+        extra.is_empty(),
+        "map rows for rules part 07 no longer states: {extra:?}"
+    );
 }
 
 #[test]

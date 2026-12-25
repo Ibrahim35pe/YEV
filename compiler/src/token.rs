@@ -7,10 +7,11 @@ use crate::span::Span;
 pub enum TokenKind {
     /// An integer literal such as `42`.
     ///
-    /// Held in 128 bits, not 64, so that the lowest value of a 64-bit type can be
-    /// written at all: `-9223372036854775808` needs a literal of 9223372036854775808
-    /// before the minus applies. The value a program can use is still 64 bits, and
-    /// the checker refuses a literal that does not fit it (`YEV3014`).
+    /// Held in a signed 128-bit integer, which is the widest this compiler has, so
+    /// that the lowest value of a 64-bit type can be written at all:
+    /// `-9223372036854775808` needs a literal of 9223372036854775808 before the
+    /// minus applies. A value that does not fit the type it takes is refused by the
+    /// checker with `YEV3015`.
     Int(i128),
     /// An integer literal whose suffix fixes its type, with the type's name.
     IntTyped(i128, &'static str),

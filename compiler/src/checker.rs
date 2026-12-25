@@ -437,14 +437,23 @@ impl Checker {
                 Ok(Type::Bool)
             }
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                // Text has no ordering in part 07: it has equality and nothing more.
+                if self.number_beside_a_literal(lhs, rhs)?.is_some() {
+                    return Ok(Type::Bool);
+                }
                 let left = self.check_expr(lhs, None)?;
-                if !(left.is_numeric() || left == Type::String) {
-                    return Err(binary_error(op, &left, &left, span));
+                if !left.is_numeric() {
+                    let right = self.check_expr(rhs, None)?;
+                    return Err(binary_error(op, &left, &right, span));
                 }
                 self.check_expr(rhs, Some(&left))?;
                 Ok(Type::Bool)
             }
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
+                if let Some(found) = self.number_beside_a_literal(lhs, rhs)? {
+                    self.record(span, found.clone());
+                    return Ok(found);
+                }
                 let left = self.check_expr(lhs, None)?;
                 if op == BinOp::Add && left == Type::String {
                     self.check_expr(rhs, Some(&Type::String))?;
@@ -463,6 +472,26 @@ impl Checker {
                 Ok(left)
             }
         }
+    }
+
+    /// A number on one side and an untyped literal on the other: the literal takes
+    /// the number's type, whichever side it is written on.
+    fn number_beside_a_literal(
+        &mut self,
+        lhs: &Expr,
+        rhs: &Expr,
+    ) -> Result<Option<Type>, Diagnostic> {
+        let (literal, other) = match (untyped_number(lhs), untyped_number(rhs)) {
+            (true, false) => (lhs, rhs),
+            (false, true) => (rhs, lhs),
+            _ => return Ok(None),
+        };
+        let found = self.check_expr(other, None)?;
+        if !found.is_numeric() {
+            return Ok(None);
+        }
+        self.check_expr(literal, Some(&found))?;
+        Ok(Some(found))
     }
 
     fn check_call(
@@ -490,7 +519,10 @@ impl Checker {
                 self.require(Type::Unit, expected, span)
             }
             SOME => {
-                let inner = self.check_expr(&args[0], None)?;
+                // `some(4)` in an `?Int8` place is an `Int8`: the expectation
+                // reaches the argument, as it does for `ok` and `err`.
+                let wanted = expected.and_then(|found| found.inner().cloned());
+                let inner = self.check_expr(&args[0], wanted.as_ref())?;
                 self.require(Type::Option(Box::new(inner)), expected, span)
             }
             OK | ERR => {
@@ -678,6 +710,21 @@ fn always_returns(statements: &[Stmt]) -> bool {
                     ElseBranch::Block(statements) => always_returns(statements),
                     ElseBranch::If(nested) => always_returns(std::slice::from_ref(&**nested)),
                 }
+        }
+        _ => false,
+    }
+}
+
+/// Whether an expression is a number written without a type.
+fn untyped_number(expr: &Expr) -> bool {
+    match expr {
+        Expr::Int(_, _) | Expr::Float(_, _) => true,
+        Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+            ..
+        } => {
+            matches!(&**operand, Expr::Int(_, _) | Expr::Float(_, _))
         }
         _ => false,
     }

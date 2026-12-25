@@ -187,13 +187,14 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     };
                     if let Some(value) = literal {
                         if let Some(negated) = value.checked_neg() {
-                            return Ok(Value::Int(negated));
+                            return self.enforce_width(*span, Value::Int(negated));
                         }
                     }
                 }
                 let operand_span = operand.span();
                 let value = self.eval(operand)?;
-                apply_unary(*op, value, operand_span, *span)
+                let value = apply_unary(*op, value, operand_span, *span)?;
+                self.enforce_width(*span, value)
             }
             Expr::Binary {
                 op: BinOp::And,
@@ -610,13 +611,19 @@ fn division_by_zero(span: Span) -> Diagnostic {
 fn convert(value: Value, target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic> {
     if target.is_integer() {
         let bounds = target.integer_bounds().expect("an integer type has bounds");
+        let from_a_fraction = matches!(value, Value::Float(_));
+        let written = value.to_display_string();
         let integer = match value {
             Value::Int(number) => number,
             Value::Float(number) => {
                 if !number.is_finite() {
-                    return refuse(target, fallible, span);
+                    return refuse(&number.to_string(), target, fallible, span);
                 }
-                number.trunc() as i128
+                let truncated = number.trunc();
+                if truncated < i128::MIN as f64 || truncated > i128::MAX as f64 {
+                    return refuse(&number.to_string(), target, fallible, span);
+                }
+                truncated as i128
             }
             other => unreachable!(
                 "the checker accepts only a numeric conversion, not {}",
@@ -633,6 +640,12 @@ fn convert(value: Value, target: &Type, fallible: bool, span: Span) -> Result<Va
         }
         if fits {
             return Ok(Value::Int(integer));
+        }
+        // A whole number reduced to a narrower whole type wraps, which is a
+        // defined answer. A number with a fractional part that does not fit is
+        // refused instead: a wrapped fraction would be a value nobody asked for.
+        if from_a_fraction {
+            return refuse(&written, target, fallible, span);
         }
         return Ok(Value::Int(wrap(integer, target)));
     }
@@ -654,14 +667,14 @@ fn convert(value: Value, target: &Type, fallible: bool, span: Span) -> Result<Va
         });
     }
     if !fits {
-        return refuse(target, fallible, span);
+        return refuse(&number.to_string(), target, fallible, span);
     }
     Ok(Value::Float(number))
 }
 
 /// A value the target cannot hold: `none` for the fallible conversion, and a
 /// diagnostic for the plain one.
-fn refuse(target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic> {
+fn refuse(value: &str, target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic> {
     if fallible {
         return Ok(Value::None);
     }
@@ -672,7 +685,7 @@ fn refuse(target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic
             let bound = target.float_bound().expect("a float type has a bound");
             format!("-{bound:e} to {bound:e}")
         });
-    Err(out_of_range("value", target, &bounds, span))
+    Err(out_of_range(value, target, &bounds, span))
 }
 
 /// A value outside the range of the type it is being put into.
