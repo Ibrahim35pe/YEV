@@ -1,0 +1,11 @@
+// A name outside the outermost anonymous function is a copy at every depth, so an
+// assignment to it in a nested one goes nowhere either (part 08 §8.5).
+let outer = 1;
+let outside = fn () -> Int64 {
+    let inside = fn () -> Int64 {
+        outer = 2;
+        return outer;
+    };
+    return inside();
+};
+print(outside());

@@ -98,6 +98,12 @@ point does not change what the anonymous function sees, and a captured name cann
 assigned to inside the body, because it is a copy and the assignment would be lost. A
 function value is still not comparable and not printable (`YEV3057`).
 
+A name written on an argument is a field name in a construction, `Point(x: 3)`, and
+nothing at all in a call: the bootstrap binds a call's arguments by position and has no
+parameter names to fill, so a named argument at a call is refused (`YEV3098`) rather than
+accepted and ignored. An argument that reads as though it chose a parameter and did not
+would be the worst of the two outcomes, so it is not available.
+
 `inline`, `noinline` and `tailrec` are written before a `fn` and are hints about cost:
 the compiler accepts them, records them, and the program means the same with them and
 without them. `compiler/tests/hints.rs` is what holds that: it runs one program with each

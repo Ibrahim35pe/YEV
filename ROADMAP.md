@@ -16,7 +16,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | done |
 | 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | done |
 | 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 | 2 | done |
-| 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | complete at `99c39c4b`; `Iterator<T>` and the lazy chains moved to Phase 5, `sealed` to the module phase |
+| 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | complete; the review round that closed it is in `docs/reviews/`; `Iterator<T>` and the lazy chains moved to Phase 5, `sealed` to the module phase |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |

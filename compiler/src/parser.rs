@@ -36,6 +36,7 @@ impl Parser {
             // `fn`: the compiler accepts them and the program's meaning is the same
             // with them and without them (part 08 §8.4).
             let mut hints = Vec::new();
+            let mut first_hint: Option<Span> = None;
             while let TokenKind::Ident(name) = &self.peek().kind {
                 if !matches!(name.as_str(), "inline" | "noinline" | "tailrec") {
                     break;
@@ -43,14 +44,18 @@ impl Parser {
                 let hint = name.clone();
                 let span = self.peek().span;
                 self.advance();
-                hints.push(hint.clone());
+                first_hint.get_or_insert(span);
+                // The same hint written twice says what it said once.
+                if !hints.contains(&hint) {
+                    hints.push(hint.clone());
+                }
+            }
+            if let Some(span) = first_hint {
                 if !self.check(&TokenKind::Fn) {
                     return Err(Diagnostic::new(
                         Phase::Parse,
                         "YEV2014",
-                        format!(
-                            "`{hint}` is a hint, and a hint is written before a `fn` declaration"
-                        ),
+                        "a hint such as `inline` is written before a `fn` declaration".to_string(),
                         span,
                     ));
                 }

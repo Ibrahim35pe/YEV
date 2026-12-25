@@ -937,11 +937,12 @@ impl Resolver {
                         ));
                     }
                 }
-                self.scopes.push(scope);
                 // A name from outside is captured as a copy, so assigning to it inside
                 // the body would be a write that goes nowhere (part 08 §8.5): the depth
-                // this lambda's own scopes begin at is what tells the two apart.
+                // this lambda's own scopes begin at is what tells the two apart, and it
+                // is the depth before the lambda's own parameters are in scope.
                 self.captured_from.push(self.scopes.len());
+                self.scopes.push(scope);
                 let saved = self.in_function;
                 self.in_function = true;
                 for statement in &lambda.body {
@@ -1010,6 +1011,19 @@ impl Resolver {
                 args,
                 ..
             } => {
+                // A name written on an argument is a field name in a construction and
+                // nothing at all in a call, and a name that looks deliberate and
+                // computes something else is worse than a refusal (part 08 §8.5).
+                if !self.is_a_constructor(callee) {
+                    if let Some(named) = args.iter().find(|arg| arg.name.is_some()) {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3098",
+                            "a call takes its arguments in order: named arguments are not implemented, so a name written here would be ignored".to_string(),
+                            named.name_span.unwrap_or(*callee_span),
+                        ));
+                    }
+                }
                 for arg in args {
                     self.check_expr(&arg.value)?;
                 }

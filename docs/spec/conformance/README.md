@@ -138,7 +138,7 @@ contract this page holds itself to.
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
-| YEV-FN-04 | Operator overloading is constrained so that it cannot change the meaning of a fundamental operator | Part 08 §8.5; `ROADMAP.md` defers it by name to a later phase, because it needs the type engine's §7.7 |
+| YEV-FN-04 | Operator overloading is constrained so that it cannot change the meaning of a fundamental operator | Part 08 §8.4; `ROADMAP.md` defers it by name to a later phase, because it needs the type engine's §7.7 |
 
 ## The rules of part 09 that no program can yet exercise
 

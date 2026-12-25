@@ -1753,7 +1753,7 @@ impl Checker {
                         None => found.push(self.check_expr(item, None)?),
                     }
                 }
-                if found.iter().any(|element| *element == Type::File) {
+                if found.contains(&Type::File) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",

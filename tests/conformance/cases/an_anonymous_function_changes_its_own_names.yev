@@ -1,0 +1,22 @@
+// An anonymous function's own names are its own: a local it declares changes, a name
+// it shadows is its own, and a loop inside it runs (part 08 §8.5). Only a name from
+// outside is a copy.
+let total = fn () -> Int64 {
+    var sum = 0;
+    var n = 0;
+    while (n < 4) {
+        sum = sum + n;
+        n = n + 1;
+    }
+    return sum;
+};
+print(total());
+
+let shadow = 10;
+let inner = fn () -> Int64 {
+    var shadow = 3;
+    shadow = shadow + 1;
+    return shadow;
+};
+print(inner());
+print(shadow);

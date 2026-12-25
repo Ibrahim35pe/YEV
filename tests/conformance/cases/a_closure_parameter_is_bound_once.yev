@@ -1,0 +1,7 @@
+// A parameter is bound once by the call, and an anonymous function's parameter is a
+// parameter like any other (part 08 §8.5, YEV-FN-02).
+let step = fn (n: Int64) -> Int64 {
+    n = n + 1;
+    return n;
+};
+print(step(1));

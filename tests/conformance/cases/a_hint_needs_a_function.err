@@ -1,4 +1,4 @@
 code: YEV2014
 line: 2
 column: 1
-message: `inline` is a hint, and a hint is written before a `fn` declaration
+message: a hint such as `inline` is written before a `fn` declaration
