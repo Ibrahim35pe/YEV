@@ -194,6 +194,8 @@ struct PendingTask<'p> {
     deferred: Vec<Vec<Stmt>>,
     /// The statement that runs next.
     next: usize,
+    /// Whether the task has run a statement.
+    started: bool,
     /// The task this one is waiting for, when `await` suspended it there. It stays set
     /// while that task has not finished, and the queue carries on without this one
     /// (part 13 §13.4).
@@ -335,7 +337,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// Run a task's statements until it finishes or suspends, and record that it finished
     /// when it does.
     fn run_task(&mut self, mut task: PendingTask<'p>) -> Result<(), Diagnostic> {
-        if self.cancelled.contains(&task.id) {
+        if self.cancelled.contains(&task.id) && !task.started {
             // A task cancelled before the queue reached it never runs (part 13 §13.4).
             self.finished.push(task.id);
             return Ok(());
@@ -390,6 +392,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if task.next >= statements.len() {
                 break;
             }
+            task.started = true;
             let statement = &statements[task.next];
             self.task_statement = Some(statement.span());
             self.queue_steps += 1;
@@ -464,7 +467,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         if let Err(error) = result {
             // The task that failed is the one that names itself first: an error that already
             // carries a task is the inner task's, and the outer ones add nothing.
-            if error.message.contains(" (in task ") {
+            if error.noted {
                 return Err(error);
             }
             // A failure inside a task names the task and the task that spawned it, which is
@@ -478,6 +481,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 code: error.code,
                 message: format!("{} (in task {}, {parent})", error.message, task.id + 1),
                 span: error.span,
+                noted: true,
             });
         }
         // A stopped task produced no value, so `join` refuses it rather than answering one
@@ -1777,6 +1781,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         scope: captured,
                         deferred: Vec::new(),
                         next: 0,
+                        started: false,
                         blocked_on: None,
                     });
                     return Ok(Value::Task(id));
@@ -1814,6 +1819,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     scope: HashMap::new(),
                     deferred: Vec::new(),
                     next: 0,
+                    started: false,
                     blocked_on: None,
                 });
                 return Ok(Value::Task(id));
@@ -1923,7 +1929,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4064",
-                        "`join` waits for a task that was cancelled before it ran, and a task that never ran answers nothing"
+                        "`join` waits for a task that was cancelled, and a task that did not run to its end answers nothing"
                             .to_string(),
                         span,
                     ));

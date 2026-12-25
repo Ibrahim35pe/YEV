@@ -46,6 +46,9 @@ pub struct Diagnostic {
     pub message: String,
     /// The source range to underline.
     pub span: Span,
+    /// Whether the message already names the task that raised it, so a task the error
+    /// passes through on its way out does not name itself as well (part 13 §13.4.6).
+    pub noted: bool,
 }
 
 impl Diagnostic {
@@ -56,6 +59,7 @@ impl Diagnostic {
             code,
             message: message.into(),
             span,
+            noted: false,
         }
     }
 

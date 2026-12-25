@@ -523,7 +523,7 @@ for a queue whose tasks wait for one another (`YEV4060`); a failure inside a tas
 task and its parent; and the boundary rule, which keeps a `File` from crossing into or out of a
 task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
 `actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `TaskGroup`,
-`Channel`, `Stream`, `TaskGroup` and the dependencies YEV-CONC-05 also asks for.
+`Channel` and `Stream`.
 
 **Depends on.** Phase 8.
 

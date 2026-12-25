@@ -1,10 +1,13 @@
 // A task asked to stop stops at its next statement, which is the checkpoint cancellation
-// reaches (part 13 §13.4.5).
+// reaches, and what it deferred runs as it ends (part 13 §13.4.5).
 fn other() -> Unit {
     print("other");
 }
 
 fn victim() -> Unit {
+    defer {
+        print("victim defer");
+    }
     print("victim start");
     await(other_handle);
     print("victim end");

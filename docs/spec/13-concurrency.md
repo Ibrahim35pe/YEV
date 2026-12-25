@@ -170,6 +170,14 @@ and releases it there, which is the ordinary rule and not an exception.
 Everything else crosses: numbers, `Bool`, `String`, `Unit`, and the composite types built from
 them, because a value of those is copied and the copy belongs to whoever holds it.
 
+The check is written against `File` because `File` is the only resource this build has. When a
+second one arrives - a `Channel`, a socket - the rule is about resources, not about `File`, and
+the three refusals generalize with it rather than gaining a case of their own. That is the
+whole of `Sendable` this subset needs, and it is why the rule is written as what cannot cross
+rather than as a trait a type must implement: there is no way in this build to declare a type
+that holds a handle indirectly, because a `File` cannot be a field, an element or a type
+argument either.
+
 ### 13.4.5 Cancellation stops a running task
 
 A task asked to stop stops between two of its statements. `cancel(task)` is asked once, and the
@@ -202,14 +210,6 @@ members have not finished, which is how the phase's test counts what a cancelled
 running. A group will not be a scope of its own: it will not own its members' results, and it
 will not close them when the block that made it ends.
 
-The check is written against `File` because `File` is the only resource this build has. When a
-second one arrives - a `Channel`, a socket - the rule is about resources, not about `File`, and
-the three refusals generalize with it rather than gaining a case of their own. That is the
-whole of `Sendable` this subset needs, and it is why the rule is written as what cannot cross
-rather than as a trait a type must implement: there is no way in this build to declare a type
-that holds a handle indirectly, because a `File` cannot be a field, an element or a type
-argument either.
-
 YEV-CONC-03 asks for checkpoints in long operations. A task body's own `await` is a checkpoint,
 and a task body that loops has none: a loop cannot contain an `await` until the state a task
 keeps grows to hold the loop's position, so a long loop in a task runs to its end. That is the
@@ -221,8 +221,8 @@ reaches it, and a task that is running stops at its next statement, which is the
 cancellation reaches (§13.4.5). The program carries on either way.
 
 What remains unbuilt in this part: `async` and `actor` are still reserved words with no
-meaning (`YEV1010`), `task` is still reserved, `TaskGroup`, `Channel` and `Stream` do not
-exist, and a running task cannot be stopped at a checkpoint. A task's result has a place
-(§13.4.3) and the boundary rule is enforced (§13.4.4), and a failure in a task body is not a
-result at all: it ends the run with its diagnostic, the way a panic does. Those are what the
-next increments add, in that order, on the queue that is built.
+meaning (`YEV1010`), `task` is still reserved, and `TaskGroup`, `Channel` and `Stream` do not
+exist. A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a
+running task stops at its next statement (§13.4.5), and a failure names the task that raised it
+(§13.4.6); a failure in a task body is still not a result at all, and it ends the run with its
+diagnostic the way a panic does.
