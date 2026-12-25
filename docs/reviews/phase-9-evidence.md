@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `e6a7a278ddd59049b5fada5d70f8f44fca20accf`, the tree of the commit the rows were generated at
+command printed. Generated at tree `a0e0e8042dab88a1206f72ffb6d68b835e9a6a52`, the tree of the commit the rows were generated at
 (a push rewrites commits, and a tree sha names the same content whatever it rewrites them
 to); a row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
@@ -37,7 +37,7 @@ no longer reproduces is worse than no row.
 | `await` inside a `defer` block names the block it is written in | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4063]: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers (in task 1, spawned by the program)" |
 | A queue whose tasks all wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_queue_where_every_task_waits_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
-| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.02s` |
+| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
 | The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
 | A group counts the members that have not finished | `./target/debug/yev run tests/conformance/cases/a_group_counts_its_live_members.yev` | `0 / 2 / one / two / 0 / done` |
 | A cancelled group drained by `join_group` leaves no live member | `./target/debug/yev run tests/conformance/cases/a_cancelled_group_leaves_no_live_member.yev` | `1 / other / 0 / done` |
