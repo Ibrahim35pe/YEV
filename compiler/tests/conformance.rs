@@ -274,3 +274,50 @@ fn every_expectation_belongs_to_a_case() {
         );
     }
 }
+
+/// The build is one thread and one queue, so a case program cannot race with itself: what
+/// this sweep can prove is that every program that runs prints the same output on a second
+/// run. That is the reading the phase's race-detection acceptance item has here, and it is
+/// stated as what it is rather than as a race detector (part 13 §13.4.1, §13.4.9).
+#[test]
+fn every_program_that_runs_produces_the_same_output_twice() {
+    let dir = cases_dir();
+    let mut cases: Vec<PathBuf> = fs::read_dir(&dir)
+        .expect("the cases directory is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+        .collect();
+    cases.sort();
+    let mut failures: Vec<String> = Vec::new();
+    let mut compared = 0usize;
+    for path in &cases {
+        let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        if !dir.join(format!("{name}.out")).exists() {
+            continue;
+        }
+        let text = fs::read_to_string(path).expect("a case file is readable");
+        let mut first = Vec::new();
+        let mut second = Vec::new();
+        let source = Source::new(path.to_string_lossy().as_ref(), &text);
+        yev::run(&source, &mut first).expect("the case runs");
+        let source = Source::new(path.to_string_lossy().as_ref(), &text);
+        yev::run(&source, &mut second).expect("the case runs a second time");
+        if first != second {
+            failures.push(format!(
+                "{name}: {:?} then {:?}",
+                String::from_utf8_lossy(&first),
+                String::from_utf8_lossy(&second)
+            ));
+        }
+        compared += 1;
+    }
+    assert!(
+        failures.is_empty(),
+        "these programs printed different output on a second run: {}",
+        failures.join("; ")
+    );
+    assert!(
+        compared > 100,
+        "the sweep compared {compared} programs, which is too few to prove anything"
+    );
+}

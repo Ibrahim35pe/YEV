@@ -344,7 +344,9 @@ the statements of its body. That is a different interpreter, not a wider stateme
 this build has evaluates a body by recursing into calls, and a frame on that stack cannot be kept
 and resumed. Until it exists `await` is the whole of suspension here, and these four are reserved
 rather than half-built, because a `Channel` whose `receive` did not wait and an `Actor` whose
-loop could not suspend would be programs that look concurrent and run in one fixed order.
+loop could not suspend would be programs that look concurrent and run in one fixed order. That
+increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only thing this part is
+waiting for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
 stops at its next statement (§13.4.5), a failure names the task that raised it (§13.4.6), a

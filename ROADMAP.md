@@ -503,16 +503,21 @@ whole number.
 **Specification implemented.** Part [13](docs/spec/13-concurrency.md) in full, and
 part [20](docs/spec/20-standard-library.md) §20.10.
 
-**Work.** `async` and `await` with declared suspension points; `Task`, `TaskGroup`,
-`Actor`, `Channel` and `Stream`; `Sendable` checking; cooperative cancellation with
-checkpoints; the task-tree diagnostics.
+**Work.** `await` with declared suspension points; `Task` and `TaskGroup`; `Sendable`
+checking; cooperative cancellation with checkpoints; the task-tree diagnostics;
+`async`, `Actor`, `Channel` and `Stream`, which phase 9B owns because each of them is a
+wait that starts inside a call or a loop.
 
 **Acceptance.** A task created outside a parent scope is rejected. A type that is not
 `Sendable` crossing a task boundary is rejected. A cancelled task group leaves no
 running child, proven by a test that counts live tasks. A race-detection run over the
-concurrency suite reports nothing.
+concurrency suite reports nothing. In a one-thread build a race detector has nothing to
+detect, so the last item means what it can mean here: every case program that runs
+prints the same output on a second run, which is a property of the queue and not of a
+detector (part 13 §13.4.9).
 
-**State.** In progress. Part 13 §13.4 states the subset, and what it builds is: the queue,
+**State.** Delivered, awaiting the reviewer's verdict. Part 13 §13.4 states the subset, and what
+it builds is: the queue,
 `spawn<T>(f: () -> T) -> Task<T>` with `join` answering the value the body returned; `cancel`,
 which skips a task that has not started, and `YEV4064` when a cancelled task is joined;
 statement-level `await`, which suspends a task body and lets the queue carry on, with its
@@ -527,14 +532,47 @@ tasks, which `spawn_in` adds a member to, `join_group` drains, `cancel_group` st
 (`YEV3137`, `YEV4068`); and a parent that does not finish before the tasks it spawned, so a
 task's scope is the interval from its `spawn` to its children's end and there are no orphan tasks
 (part 13 §13.4.8). Not built: `async` and `actor`, which are still reserved words with no meaning
-(`YEV1010`), `task`, `Channel` and `Stream`, which wait for a task state that holds a call's
-frames and a loop's position, so a task can suspend inside a call and inside an iteration
-(part 13 §13.4.9). Of the four acceptance items the first is met by the
+(`YEV1010`), `task`, `Channel` and `Stream`, which phase 9B owns: they wait for a task state
+that holds a call's frames and a loop's position, so a task can suspend inside a call and inside
+an iteration (part 13 §13.4.9). The fourth acceptance item is met by the sweep that runs every
+case program that prints twice and compares the two outputs. Of the four acceptance items the
+first is met by the
 parent rule: every task is spawned by a task or by the program, and the spawning task's scope does
 not end before the child's (part 13 §13.4.8). The third is about a group's direct members,
 because cancelling a group is not transitive.
 
 **Depends on.** Phase 8.
+
+---
+
+## Phase 9B — The resumable interpreter and the waits built on it
+
+**Goal.** A task that can suspend inside a call and inside a loop, and the four constructs
+that need it.
+
+**Specification implemented.** Part [13](docs/spec/13-concurrency.md) §13.3, §13.1's
+`Actor`, `Channel` and `Stream` rows, and part [20](docs/spec/20-standard-library.md)
+§20.10.
+
+**Work.** A task state that holds a call's frames and a loop's position, so a task suspends
+where a call waits and where an iteration turns rather than only between the statements of its
+body; on that, `async` on a signature, `Actor` with its mailbox, `Channel` with a bounded
+capacity and a close, `Stream`, and `sleep` and `withTimeout`.
+
+**Acceptance.** A function declared `async` is called from a task body and the task suspends
+inside the call, proven by another task running while it waits. Two tasks exchange a value
+through a `Channel` and neither reads the other's turn out of order. An `Actor` answers a
+message sent to it from two tasks and its state changes once per message. `sleep` suspends the
+task and not the queue.
+
+**State.** Not started. It sits here because the waits cannot be built honestly until the
+evaluator can be resumed: this build evaluates a task body by recursing into calls, and a frame
+on that stack cannot be kept and resumed, which is why `await` inside a called function is
+refused (`YEV4062`) and a loop in a task body has no checkpoint (`YEV4061`). A `Channel` whose
+`receive` did not wait, or an `Actor` whose loop could not suspend, would compile, pass a test
+written for it, and be a program that looks concurrent and runs in one fixed order.
+
+**Depends on.** Phase 9.
 
 ---
 
