@@ -145,6 +145,33 @@ collections that own their elements is where they open.
 runtime releases it in, so a move transfers the handle between the runtime's per-scope
 lists: a checked program's release happens once, in the scope that ended up owning it.
 
+### Borrows, and the lifetime they have
+
+Everything the language builds is a copy, and borrowing a copy buys nothing: the
+borrower cannot change what the owner sees, so a borrow of a number or a list is a
+longer way to write a copy. A resource is the one thing worth borrowing, because it is
+the one thing that cannot be copied: `&h` lends the handle for the length of a call
+without moving it, and a function that takes `&File` can read and write the handle while
+the caller keeps owning it.
+
+**A borrow is an argument, and its lifetime is the call.** `f(&h)` and `f(&mut h)` are
+the two forms: a shared borrow, which several arguments of one call may take, and an
+exclusive borrow, which one call may take and which no other borrow of the same handle
+may sit beside. `f(&mut h, &h)` is refused, because the exclusive borrow promises that
+nothing else is reading; `f(&h, &h)` is allowed, because two reads promise nothing. The
+borrow ends where the call does, so nothing has to be written down: YEV-MEM-04 asks the
+compiler to infer lifetimes, and here there is one lifetime to infer, the call the
+borrow is passed to.
+
+**What that refuses, and why it is not a gap.** A borrow cannot be bound to a name, put
+in a container, returned, stored in a field, or captured by an anonymous function: each
+of those would need a lifetime longer than the call, and there is no second lifetime to
+give it. Those are refusals (`YEV3100`), not a missing feature: a borrow that outlived
+its call would be a reference to a handle whose owner has released it, which is the use
+after release this phase exists to make impossible. The phase that adds a reference with
+a named lifetime is the phase that adds the second lifetime; until then the compiler
+says so instead of guessing.
+
 **What the tests prove.** A conformance case writes text inside a scope and reads the
 file after that scope has ended, so the text is there only if the release flushed it. A
 second case opens handles in a function that leaves through `return` and through a
