@@ -281,11 +281,14 @@ value is held; and `extension` with inherent methods, so a type declares the met
 value of it answers to, resolved against the type of the value the dot is written on
 (`YEV3060` to `YEV3064`). `trait` with explicit implementation and the
 resolution rules of part 09 §9.1 YEV-OBJ-09 to YEV-OBJ-13; and the copy of a range,
-`subsequence`, which is a copy and not a view (part 07 §7.2). Still to come: the
-`Iterable`/`Iterator` protocols and the generator chains of part 10 YEV-FLOW-04 and
-YEV-FLOW-05, which need a generic element type (`Iterable<T>`) and therefore generic
-types and functions, and so come after them in the function surface; then the rest of
-the function surface. `Slice<T>` and `Span<T>` are
+`subsequence`, which is a copy and not a view (part 07 §7.2). The `Iterable<T>` protocol of part 10
+YEV-FLOW-04 is built: a trait with a type parameter, implemented by a declared type or
+by the collections the language builds, granted by a `where` clause, with `for (item in
+value)` walking any type that implements it. `Iterator<T>`, and with it the generator
+chains of YEV-FLOW-05, are Phase 5's: a cursor has to advance a receiver a method can
+change, which is a borrow, and a chain that answers a collection needs either that cursor
+or a collection that grows, and no builtin appends to a list (part 10 §10.4 states it).
+Then the rest of the function surface. `Slice<T>` and `Span<T>` are
 Phase 5's: they are views with lifetimes, and a type whose meaning changes when borrow
 checking arrives must not be built first. `sealed` (YEV-OBJ-14) has moved out of this
 phase to the one that brings modules: a single-file compiler has no case that tells a

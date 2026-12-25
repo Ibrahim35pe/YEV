@@ -82,6 +82,12 @@ that contains no `break` returns, and the return analysis treats it that way
 condition is checked before its first turn.
 
 What does not exist, and is not claimed here: `Iterator<T>`, for the reason §10.3
-states; generators and transformation chains, the rest of YEV-FLOW-05; and `guard` and
-`defer`, which are Phase 4's. A `for` loop over a type that implements no `Iterable` is
+states, and with it the rest of YEV-FLOW-05. A transformation chain that answers a
+collection needs one of two things this bootstrap has neither of: a cursor that advances
+through a sequence, which is `Iterator<T>` and waits for borrows, or a collection that
+grows, and no builtin appends to a list, so a `List<T>` a program holds is the one it
+built. `for (item in value)` over a `Range` still walks one number at a time and builds no
+list, which is the part of YEV-FLOW-05 that exists; a chain of library calls that answers
+a list is deferred with `Iterator<T>` rather than built eagerly and called lazy. `guard`
+and `defer` are Phase 4's and are not built either. A `for` loop over a type that implements no `Iterable` is
 refused (`YEV3035`).
