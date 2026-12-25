@@ -1084,6 +1084,26 @@ fn a_projects_module_answers_for_a_library_modules_import() {
 }
 
 #[test]
+fn a_project_reads_the_collection_functions() {
+    let directory = project_directory(
+        "yev-project-library-collections",
+        &[(
+            "main.yev",
+            "import yev.collections.{map, filter, any, all, fold};\nfn twice(value: Int64) -> Int64 {\n    return value * 2;\n}\nfn isEven(value: Int64) -> Bool {\n    return value % 2 == 0;\n}\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nfn shout(text: String) -> String {\n    return text + \"!\";\n}\nlet numbers: List<Int64> = [1, 2, 3, 4];\nlet doubled = map(numbers, twice);\nprint(doubled[0]);\nprint(doubled[3]);\nprint(len(doubled));\nlet evens = filter(numbers, isEven);\nprint(len(evens));\nprint(evens[1]);\nprint(any(numbers, isEven));\nprint(all(numbers, isEven));\nprint(fold(numbers, 0, add));\nlet words: List<String> = [\"yev\", \"lang\"];\nlet shouted = map(words, shout);\nprint(shouted[1]);\nprint(len(map(words, shout)));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "2\n8\n4\n2\n4\ntrue\nfalse\n10\nlang!\n2\n"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_math_library() {
     let directory = project_directory(
         "yev-project-library-math",

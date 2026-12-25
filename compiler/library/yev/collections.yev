@@ -51,3 +51,63 @@ pub fn sum(items: List<Int64>) -> Int64 {
     }
     return total;
 }
+
+/// `items` with `f` applied to each value, in order. Cost: one walk, and a new list as long
+/// as the old one.
+///
+/// It is written for any two types, because a function value carries the types it takes and
+/// answers: `map` needs no equality and no ordering of what it walks.
+pub fn map<T, U>(items: List<T>, f: (T) -> U) -> List<U> {
+    var mapped: List<U> = [];
+    for (item in items) {
+        mapped = push(mapped, f(item));
+    }
+    return mapped;
+}
+
+/// The values in `items` that `keep` answers `true` for, in the order they were in. Cost:
+/// one walk, one call of `keep` per value, and a new list.
+pub fn filter<T>(items: List<T>, keep: (T) -> Bool) -> List<T> {
+    var kept: List<T> = [];
+    for (item in items) {
+        if (keep(item)) {
+            kept = push(kept, item);
+        }
+    }
+    return kept;
+}
+
+/// Whether `holds` answers `true` for at least one value in `items`. Cost: stops at the
+/// first value it does, so an empty list costs nothing and answers `false`.
+pub fn any<T>(items: List<T>, holds: (T) -> Bool) -> Bool {
+    for (item in items) {
+        if (holds(item)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether `holds` answers `true` for every value in `items`. Cost: stops at the first value
+/// it does not, so an empty list costs nothing and answers `true`.
+pub fn all<T>(items: List<T>, holds: (T) -> Bool) -> Bool {
+    for (item in items) {
+        if (!holds(item)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `initial` with `step` applied to each value in turn, left to right: the answer for
+/// `[1, 2]` is `step(step(initial, 1), 2)`. Cost: one walk and one call of `step` per value.
+///
+/// The accumulator may be a different type from the values, which is what makes a list of
+/// one thing into one thing of another.
+pub fn fold<T, A>(items: List<T>, initial: A, step: (A, T) -> A) -> A {
+    var total = initial;
+    for (item in items) {
+        total = step(total, item);
+    }
+    return total;
+}

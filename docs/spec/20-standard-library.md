@@ -196,7 +196,7 @@ What the build carries today:
 
 | Module | Functions | What they are written on |
 | --- | --- | --- |
-| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum` | `len`, `push` and indexing, which are built into the language |
+| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold` | `len`, `push`, indexing and function values, which are built into the language |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
 | `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
 
@@ -227,16 +227,25 @@ match cannot start in the middle of a character. What §20.2 lists beyond these 
 `format`, `graphemes`) needs the character tables and the `Result` of YEV-STD-02, and is
 not built.
 
-Two limits are the language's, not the library's, and each is written where it bites: a
-generic `contains` waits for `where` to grant a type parameter equality (part 07 §7.4), so
-it takes a list of integers, and `yev.math` has one function per type (`absInt`,
-`absFloat`) for the same reason; and a function that returns a value the caller may not
-have (`first`, `last`) returns `?T`, which `print` does not write, so a program writes
-`?? 0` or checks it first.
+`map`, `filter`, `any`, `all` and `fold` take a function value and are written for any
+type, because none of them needs to compare two values: a function value carries the types
+it takes and answers (part 07 §7.2), so `map<T, U>(items: List<T>, f: (T) -> U) -> List<U>`
+is one function for every pair of types.
 
-Everything else in this part is not built: the rest of `yev.collections` (`map`,
-`filter`, `flatMap`, `reduce`, `fold`, `any`, `all`, `groupBy`, `sorted`, `distinct`, `zip`,
-`chunked`, `binarySearch`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
+Two limits are the language's, not the library's, and each is written where it bites: a
+`contains` over a list of any type waits for a trait that compares two values, and the
+library carries none yet. `where` can ask a type parameter for a trait (part 07 §7.4), but
+no trait here declares equality, so `contains` takes a list of integers and `yev.math` has
+one function per type (`absInt`, `absFloat`). The same limit decides what a collection
+function may do: `filter`, `any`, `all` and `fold` ask the caller's function and never
+compare, which is why they are written for any type and `contains`, `sorted`, `distinct`
+and `binarySearch` are not. The other limit is that a function that returns a value the
+caller may not have (`first`, `last`) returns `?T`, which `print` does not write, so a
+program writes `?? 0` or checks it first.
+
+Everything else in this part is not built: the rest of `yev.collections` (`flatMap`,
+`reduce`, `groupBy`, `sorted`, `distinct`, `zip`, `chunked`, `binarySearch`, and a
+`contains` over any type), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
 `pow`, the trigonometric functions, `random` and the rest), the rest of `yev.text`, and
 `yev.core`, `yev.time`, `yev.io` beyond the file handles of part 11, `yev.net`, `yev.json`,
 `yev.data`, `yev.crypto`, `yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the

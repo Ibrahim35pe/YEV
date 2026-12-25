@@ -477,12 +477,14 @@ by default and a test proves certificate verification cannot be disabled in a
 production profile.
 
 **State.** In progress. Landed: `yev.collections` (`count`, `contains`, `first`, `last`,
-`appended`, `sum`), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
+`appended`, `sum`, and the generic `map`, `filter`, `any`, `all`, `fold`, which take a
+function value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
 `signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`), each
 written in YEV on what the language already has, with a project test per module; and the
 three text builtins those functions are written on, `text_length`, `text_slice` and
 `text_byte`, with their refusals. Not built: the rest of part 20 §20.1–§20.11, which the
-acceptance above still asks for.
+acceptance above still asks for, and a `contains`, `sorted`, `distinct` or `binarySearch`
+over any type, which waits for a trait that compares two values.
 
 **Depends on.** Phase 7.
 
