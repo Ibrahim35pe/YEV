@@ -44,6 +44,12 @@ pub enum TokenKind {
     True,
     /// `false`
     False,
+    /// `as`
+    As,
+    /// `as?`
+    AsQuestion,
+    /// `none`
+    None,
 
     // Punctuation.
     /// `(`
@@ -58,6 +64,14 @@ pub enum TokenKind {
     Comma,
     /// `;`
     Semi,
+    /// `:`
+    Colon,
+    /// `->`
+    Arrow,
+    /// `?`
+    Question,
+    /// `??`
+    QuestionQuestion,
 
     // Operators.
     /// `=`
@@ -109,6 +123,8 @@ impl TokenKind {
             "while" => TokenKind::While,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
+            "as" => TokenKind::As,
+            "none" => TokenKind::None,
             _ => return None,
         })
     }
@@ -141,6 +157,13 @@ impl TokenKind {
             TokenKind::While => "while",
             TokenKind::True => "true",
             TokenKind::False => "false",
+            TokenKind::As => "as",
+            TokenKind::AsQuestion => "as?",
+            TokenKind::None => "none",
+            TokenKind::Colon => ":",
+            TokenKind::Arrow => "->",
+            TokenKind::Question => "?",
+            TokenKind::QuestionQuestion => "??",
             TokenKind::LParen => "(",
             TokenKind::RParen => ")",
             TokenKind::LBrace => "{",

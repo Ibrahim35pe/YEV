@@ -6,7 +6,9 @@
 
 use std::mem::discriminant;
 
-use crate::ast::{BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, Param, Program, Stmt, UnOp};
+use crate::ast::{
+    BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, Param, Program, Stmt, TypeSyntax, UnOp,
+};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::token::{Token, TokenKind};
@@ -49,9 +51,12 @@ impl Parser {
         if !self.check(&TokenKind::RParen) {
             loop {
                 let (param_name, span) = self.identifier("a parameter name")?;
+                self.expect(&TokenKind::Colon, "`:` and the parameter's type")?;
+                let annotation = Some(self.type_syntax()?);
                 params.push(Param {
                     name: param_name,
                     span,
+                    annotation,
                 });
                 if self.eat(&TokenKind::Comma).is_none() {
                     break;
@@ -59,11 +64,17 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RParen, "`)` to close the parameter list")?;
+        let return_type = if self.eat(&TokenKind::Arrow).is_some() {
+            Some(self.type_syntax()?)
+        } else {
+            None
+        };
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
             name,
             name_span,
             params,
+            return_type,
             body,
             span: keyword.span.merge(body_span),
         })
@@ -95,6 +106,11 @@ impl Parser {
             BindKind::Const => "const",
         };
         let (name, name_span) = self.identifier(&format!("a variable name after `{word}`"))?;
+        let annotation = if self.eat(&TokenKind::Colon).is_some() {
+            Some(self.type_syntax()?)
+        } else {
+            None
+        };
         self.expect(
             &TokenKind::Assign,
             "`=` and a value after the variable name",
@@ -108,6 +124,7 @@ impl Parser {
             kind,
             name,
             name_span,
+            annotation,
             value,
             span: keyword.span.merge(end.span),
         })
@@ -221,7 +238,24 @@ impl Parser {
     // ----------------------------------------------------------- expressions
 
     fn expression(&mut self) -> Result<Expr, Diagnostic> {
-        self.or_expr()
+        self.fallback_expr()
+    }
+
+    /// `a ?? b`, which is looser than `||`: the fallback takes a whole condition
+    /// on either side.
+    fn fallback_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let mut lhs = self.or_expr()?;
+        while self.check(&TokenKind::QuestionQuestion) {
+            self.advance();
+            let rhs = self.or_expr()?;
+            let span = lhs.span().merge(rhs.span());
+            lhs = Expr::Fallback {
+                value: Box::new(lhs),
+                fallback: Box::new(rhs),
+                span,
+            };
+        }
+        Ok(lhs)
     }
 
     fn or_expr(&mut self) -> Result<Expr, Diagnostic> {
@@ -288,8 +322,71 @@ impl Parser {
         }
     }
 
+    /// `value as Type` and `value as? Type`, which bind tighter than `*` and
+    /// looser than a prefix operator.
+    fn cast_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let mut expr = self.unary_expr()?;
+        loop {
+            let fallible = match self.peek().kind {
+                TokenKind::As => false,
+                TokenKind::AsQuestion => true,
+                _ => return Ok(expr),
+            };
+            self.advance();
+            let target = self.type_syntax()?;
+            let span = expr.span().merge(target.span);
+            expr = Expr::Cast {
+                value: Box::new(expr),
+                fallible,
+                target,
+                span,
+            };
+        }
+    }
+
+    /// A type as it is written: a name, an optional `?` in front of it, and the
+    /// arguments between `<` and `>`.
+    fn type_syntax(&mut self) -> Result<TypeSyntax, Diagnostic> {
+        let start = self.peek().span;
+        let optional = self.eat(&TokenKind::Question).is_some();
+        let token = self.peek().clone();
+        let (name, name_span) = match token.kind {
+            TokenKind::Ident(ref name) => {
+                self.advance();
+                (name.clone(), token.span)
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2007",
+                    format!("expected a type name, found {}", token.kind.describe()),
+                    token.span,
+                ));
+            }
+        };
+        let mut args = Vec::new();
+        let mut span = start.merge(name_span);
+        if self.eat(&TokenKind::Lt).is_some() {
+            loop {
+                args.push(self.type_syntax()?);
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+            let close = self.expect(&TokenKind::Gt, "`>` to close the type's arguments")?;
+            span = span.merge(close.span);
+        }
+        Ok(TypeSyntax {
+            name,
+            name_span,
+            args,
+            optional,
+            span,
+        })
+    }
+
     fn multiplicative_expr(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.unary_expr()?;
+        let mut lhs = self.cast_expr()?;
         loop {
             let op = match self.peek().kind {
                 TokenKind::Star => BinOp::Mul,
@@ -298,7 +395,7 @@ impl Parser {
                 _ => return Ok(lhs),
             };
             self.advance();
-            let rhs = self.unary_expr()?;
+            let rhs = self.cast_expr()?;
             lhs = binary(op, lhs, rhs);
         }
     }
@@ -374,6 +471,7 @@ impl Parser {
             TokenKind::Str(ref value) => Expr::Str(value.clone(), token.span),
             TokenKind::True => Expr::Bool(true, token.span),
             TokenKind::False => Expr::Bool(false, token.span),
+            TokenKind::None => Expr::None(token.span),
             TokenKind::Ident(ref name) => Expr::Var {
                 name: name.clone(),
                 span: token.span,
@@ -586,7 +684,7 @@ mod tests {
 
     #[test]
     fn parses_a_function_declaration() {
-        let program = parse_text("fn add(a, b) { return a + b; }");
+        let program = parse_text("fn add(a: Int64, b: Int64) -> Int64 { return a + b; }");
         let function = program.functions().next().expect("one function");
         assert_eq!(function.name, "add");
         assert_eq!(function.params.len(), 2);
@@ -628,7 +726,7 @@ mod tests {
 
     #[test]
     fn parses_a_while_loop_and_a_bare_return() {
-        let program = parse_text("fn f(n) { while (n > 0) { n = n - 1; } return; }");
+        let program = parse_text("fn f(n: Int64) { while (n > 0) { n = n - 1; } return; }");
         let function = program.functions().next().expect("one function");
         assert!(matches!(function.body[0], Stmt::While { .. }));
         match &function.body[1] {

@@ -19,6 +19,7 @@
 //! ```
 
 pub mod ast;
+pub mod checker;
 pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
@@ -27,6 +28,7 @@ pub mod resolver;
 pub mod source;
 pub mod span;
 pub mod token;
+pub mod types;
 pub mod value;
 
 use std::io::Write;
@@ -60,6 +62,7 @@ pub fn compile(source: &Source) -> Result<ast::Program, Diagnostic> {
     let tokens = lexer::tokenize(source)?;
     let program = parser::parse(tokens)?;
     resolver::resolve(&program)?;
+    checker::check(&program)?;
     Ok(program)
 }
 
@@ -80,12 +83,15 @@ pub fn run<W>(source: &Source, out: &mut W) -> Result<(), Diagnostic>
 where
     W: Write + Send,
 {
-    let program = compile(source)?;
+    let tokens = lexer::tokenize(source)?;
+    let program = parser::parse(tokens)?;
+    resolver::resolve(&program)?;
+    let checked = checker::check(&program)?;
     std::thread::scope(|scope| {
         let handle = std::thread::Builder::new()
             .name("yev-interpreter".to_string())
             .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || interp::run(&program, out))
+            .spawn_scoped(scope, || interp::run(&program, &checked, out))
             .expect("the interpreter thread starts");
         match handle.join() {
             Ok(result) => result,

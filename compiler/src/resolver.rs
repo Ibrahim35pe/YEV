@@ -18,16 +18,10 @@ use crate::ast::{BindKind, ElseBranch, Expr, Program, Stmt, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 
-/// The only builtin in Phase 0. It takes any number of arguments and prints
-/// them separated by a space, followed by a newline.
-pub const PRINT: &str = "print";
-
-/// The arity of a builtin: `None` means "any number of arguments".
+/// The arity of a builtin: `None` means "any number of arguments". The builtins
+/// are declared in one place, the checker, and the resolver asks it what they take.
 fn builtin_arity(name: &str) -> Option<Option<usize>> {
-    match name {
-        PRINT => Some(None),
-        _ => None,
-    }
+    crate::checker::builtin_arity(name)
 }
 
 /// Check a parsed program.
@@ -253,27 +247,25 @@ impl Resolver {
 
     fn check_expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         match expr {
-            Expr::Int(value, span) => {
-                if *value > i64::MAX as i128 {
-                    return Err(outside_the_64_bit_range(*value, *span));
-                }
-            }
+            Expr::Int(_, _) => {}
             Expr::IntTyped {
                 value,
                 type_name,
                 span,
-            } => {
-                if *value > i64::MAX as i128 {
-                    return Err(outside_the_64_bit_range(*value, *span));
-                }
-                check_integer_type(*value, type_name, false, *span)?;
-            }
+            } => check_integer_type(*value, type_name, false, *span)?,
             Expr::FloatTyped {
                 value,
                 type_name,
                 span,
             } => check_float_type(*value, type_name, *span)?,
-            Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) => {}
+            Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) | Expr::None(_) => {}
+            Expr::Cast { value, .. } => self.check_expr(value)?,
+            Expr::Fallback {
+                value, fallback, ..
+            } => {
+                self.check_expr(value)?;
+                self.check_expr(fallback)?;
+            }
             Expr::Var { name, span } => {
                 if !self.is_defined(name) {
                     return Err(Diagnostic::new(
@@ -288,11 +280,7 @@ impl Resolver {
                 // A minus in front of a literal is part of the value: `-128#Int8` is
                 // the lowest `Int8` and has to fit, while `128#Int8` does not.
                 match (op, &**operand) {
-                    (UnOp::Neg, Expr::Int(value, span)) => {
-                        if *value > i64::MAX as i128 + 1 {
-                            return Err(outside_the_64_bit_range(*value, *span));
-                        }
-                    }
+                    (UnOp::Neg, Expr::Int(_, _)) => {}
                     (
                         UnOp::Neg,
                         Expr::FloatTyped {
@@ -308,12 +296,7 @@ impl Resolver {
                             type_name,
                             span,
                         },
-                    ) => {
-                        if *value > i64::MAX as i128 + 1 {
-                            return Err(outside_the_64_bit_range(*value, *span));
-                        }
-                        check_integer_type(*value, type_name, true, *span)?;
-                    }
+                    ) => check_integer_type(*value, type_name, true, *span)?,
                     _ => self.check_expr(operand)?,
                 }
             }
@@ -434,18 +417,6 @@ fn is_literal(expr: &Expr) -> bool {
     )
 }
 
-/// The diagnostic for a literal outside the range this compiler's integers hold.
-fn outside_the_64_bit_range(value: i128, span: Span) -> Diagnostic {
-    Diagnostic::new(
-        Phase::Resolve,
-        "YEV3014",
-        format!(
-            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
-        ),
-        span,
-    )
-}
-
 /// Check that a whole number fits the type its suffix names.
 ///
 /// The lexer cannot do this: the sign is a separate token, so only the checker
@@ -523,17 +494,19 @@ mod tests {
 
     #[test]
     fn accepts_a_well_formed_program() {
-        check("fn add(a, b) { return a + b; } print(add(1, 2));").expect("should pass");
+        check("fn add(a: Int64, b: Int64) -> Int64 { return a + b; } print(add(1, 2));")
+            .expect("should pass");
     }
 
     #[test]
     fn functions_may_be_called_before_they_are_declared() {
-        check("print(double(2)); fn double(n) { return n * 2; }").expect("should pass");
+        check("print(double(2)); fn double(n: Int64) -> Int64 { return n * 2; }")
+            .expect("should pass");
     }
 
     #[test]
     fn functions_may_read_globals_declared_after_them() {
-        check("fn total() { return base + 1; } let base = 1; print(total());")
+        check("fn total() -> Int64 { return base + 1; } let base = 1; print(total());")
             .expect("should pass");
     }
 
@@ -569,7 +542,7 @@ mod tests {
 
     #[test]
     fn reports_too_many_arguments() {
-        let diagnostic = check_error("fn f(a) { return a; } print(f(1, 2));");
+        let diagnostic = check_error("fn f(a: Int64) -> Int64 { return a; } print(f(1, 2));");
         assert!(
             diagnostic
                 .message
@@ -581,7 +554,8 @@ mod tests {
 
     #[test]
     fn reports_too_few_arguments() {
-        let diagnostic = check_error("fn f(a, b) { return a; } print(f(1));");
+        let diagnostic =
+            check_error("fn f(a: Int64, b: Int64) -> Int64 { return a; } print(f(1));");
         assert!(
             diagnostic
                 .message
@@ -593,13 +567,13 @@ mod tests {
 
     #[test]
     fn reports_a_duplicate_function() {
-        let diagnostic = check_error("fn f() { return 1; } fn f() { return 2; }");
+        let diagnostic = check_error("fn f() -> Int64 { return 1; } fn f() -> Int64 { return 2; }");
         assert!(diagnostic.message.contains("declared more than once"));
     }
 
     #[test]
     fn reports_a_duplicate_parameter() {
-        let diagnostic = check_error("fn f(a, a) { return a; }");
+        let diagnostic = check_error("fn f(a: Int64, a: Int64) -> Int64 { return a; }");
         assert!(diagnostic.message.contains("parameter `a` appears twice"));
     }
 

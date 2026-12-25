@@ -307,6 +307,12 @@ impl<'a> Lexer<'a> {
         }
         let text = &self.source.text[start..self.pos];
         if let Some(keyword) = TokenKind::keyword(text) {
+            // `as?` is the fallible conversion, and it is one token: `as` followed
+            // by `?` with nothing between them.
+            if keyword == TokenKind::As && self.peek() == Some('?') {
+                self.advance();
+                return Ok(TokenKind::AsQuestion);
+            }
             return Ok(keyword);
         }
         if is_reserved_for_later(text) {
@@ -480,6 +486,10 @@ impl<'a> Lexer<'a> {
             ('>', Some('=')) => Some((TokenKind::GtEq, 2)),
             ('&', Some('&')) => Some((TokenKind::AndAnd, 2)),
             ('|', Some('|')) => Some((TokenKind::OrOr, 2)),
+            ('?', Some('?')) => Some((TokenKind::QuestionQuestion, 2)),
+            ('-', Some('>')) => Some((TokenKind::Arrow, 2)),
+            ('?', _) => Some((TokenKind::Question, 1)),
+            (':', _) => Some((TokenKind::Colon, 1)),
             ('=', _) => Some((TokenKind::Assign, 1)),
             ('+', _) => Some((TokenKind::Plus, 1)),
             ('-', _) => Some((TokenKind::Minus, 1)),
@@ -692,7 +702,7 @@ fn unterminated_multiline(start: usize, end: usize) -> Diagnostic {
 /// compiling one day.
 pub fn reserved_words() -> Vec<&'static str> {
     let mut words: Vec<&'static str> = vec![
-        "let", "var", "const", "fn", "return", "if", "else", "while", "true", "false",
+        "let", "var", "const", "fn", "return", "if", "else", "while", "true", "false", "as", "none",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();
@@ -715,7 +725,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "internal",
     "protected",
     "private",
-    "as",
     "from",
     "type",
     "struct",
