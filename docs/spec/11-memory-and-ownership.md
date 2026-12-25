@@ -116,6 +116,33 @@ Both say one thing, that a resource stays where it was opened, and the move rule
 replaces them with the rule that says where it may go. Nothing else about the resource
 changes when that happens, which is why the increment is worth landing on its own.
 
+### The move rule over a resource
+
+A handle is owned, so it can be moved, and a move is the first thing a program does
+with one: `let g = h;` gives `g` the handle and leaves `h` with nothing. The two names
+are not two handles and not two owners: nothing is copied, the handle is released once,
+and it is released by the scope that owns it after the move, which is the scope the move
+happened in. A move into a scope that is ending sooner hands the handle to that scope,
+so a handle moved into an inner block is released when that block ends, not when the
+block that opened it does.
+
+**After a move, the old name is dead** (YEV-MEM-02). Using it is refused where it is
+used, naming the line the move happened on (`YEV3099`), because the fix is to move it
+back or to read the name that has it now, and neither is guessable from "this value was
+moved". A name that was moved can be bound again, `h = create(path)`, and then it is a
+name with a handle like any other.
+
+**What a move does not reach yet.** A handle still does not travel into a parameter, a
+return type, a field, a container, a tuple or a closure's capture: a parameter would
+have to own what it is given and give it back, a container would have to own what it
+holds and release it with its own last owner, and a capture is a copy. Those are the
+places `YEV3095` and `YEV3096` keep refusing, and the phase that builds borrows and the
+collections that own their elements is where they open.
+
+**The interpreter moves with the rule.** The scope that owns a handle is the scope the
+runtime releases it in, so a move transfers the handle between the runtime's per-scope
+lists: a checked program's release happens once, in the scope that ended up owning it.
+
 **What the tests prove.** A conformance case writes text inside a scope and reads the
 file after that scope has ended, so the text is there only if the release flushed it. A
 second case opens handles in a function that leaves through `return` and through a
