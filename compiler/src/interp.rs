@@ -263,6 +263,17 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             }
                         }
                     }
+                    // A map is walked over its keys, in the order they were written
+                    // (part 10 §10.3).
+                    Value::Map(map) => {
+                        for (key, _) in map.entries().to_vec() {
+                            match self.walk_once(body, item, key)? {
+                                Flow::Break => break,
+                                Flow::Continue | Flow::Normal => {}
+                                Flow::Return(value) => return Ok(Flow::Return(value)),
+                            }
+                        }
+                    }
                     Value::Array(items) | Value::List(items) => {
                         for value in items {
                             match self.walk_once(body, item, value)? {
@@ -277,7 +288,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             Phase::Runtime,
                             "YEV4022",
                             format!(
-                                "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range`",
+                                "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range`",
                                 other.type_name()
                             ),
                             iterable.span(),

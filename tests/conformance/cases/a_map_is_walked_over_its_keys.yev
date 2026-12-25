@@ -1,0 +1,5 @@
+// A map is walked over its keys, in the order they were written (part 10 §10.3).
+let counts: Map<String, Int64> = ["a": 1, "b": 2];
+for (key in counts) {
+    print(key);
+}

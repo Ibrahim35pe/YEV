@@ -141,7 +141,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3032` | field `<name>` appears twice in `<type>` | One field list names a field twice: in a struct, in a record, or in an enum case. |
 | `YEV3033` | `break` and `continue` leave a loop, and this is not inside one | Part 10 §10.3. The interpreter refuses it as well (`YEV4019`). |
 | `YEV3034` | `<name>` is bound twice in one pattern | `when Both(value, value)` would bind one name to two fields. |
-| `YEV3035` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range` | Part 10 §10.3. |
+| `YEV3035` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | Part 10 §10.3: a map is walked over its keys. |
 | `YEV3036` | this arm can never run: an earlier arm already matches every value it could | Part 10 YEV-FLOW-03: an arm after a wildcard, or a case an unguarded arm has already matched. |
 | `YEV3037` | `<name>` is not a case of `<type>` | The pattern names a case the matched enum does not declare. |
 | `YEV3038` | case `<name>` carries `<n>` fields, and this pattern names `<m>` | A pattern names one binding per field the case carries. |
@@ -216,7 +216,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4019` | `break` and `continue` leave a loop, and this is not inside one | The checker refuses it (`YEV3033`); the interpreter refuses it as well rather than trusting that the checker ran. |
 | `YEV4020` | `<type>` has no field `<name>` | The checker refuses it (`YEV3046`); the interpreter refuses it as well. |
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
-| `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
+| `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
 | `YEV4023` | `len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |

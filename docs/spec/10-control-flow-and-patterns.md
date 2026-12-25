@@ -68,9 +68,10 @@ carries iteration until then.
 The bootstrap compiler implements `if`, `else if` and `else`, `while`, `loop`,
 `break`, `continue`, blocks, `return`, and the `match` of §10.2 with guards,
 destructuring, exhaustiveness checking, unreachable-arm rejection and the duplicate
-pattern warning. `for (item in iterable)` walks a `List<T>` and a `Range`; a range is
-walked one number at a time and is never built into a list, which is the part of
-YEV-FLOW-05 that exists.
+pattern warning. `for (item in iterable)` walks a `List<T>` and its second spelling
+`Vector<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` over its keys, and a `Range`;
+a range is walked one number at a time and is never built into a list, which is the part
+of YEV-FLOW-05 that exists.
 
 A `loop` cannot fall through. Its only ways out are `return`, which leaves the
 function, and `break`, which leaves the loop, so a function whose body ends in a `loop`

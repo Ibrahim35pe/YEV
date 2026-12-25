@@ -712,12 +712,13 @@ impl Checker {
                     Type::List(element) => (**element).clone(),
                     Type::Array(element, _) => (**element).clone(),
                     Type::Set(item) => (**item).clone(),
+                    Type::Map(key, _) => (**key).clone(),
                     Type::Range => Type::Int(crate::types::Width::W64),
                     other => {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3035",
-                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range`"),
+                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range`"),
                             iterable.span(),
                         ));
                     }
