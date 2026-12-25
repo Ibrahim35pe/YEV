@@ -112,23 +112,21 @@ None of this is built yet: `<` after a function's name is a syntax error, and `w
 is a reserved word refused with `YEV1010`. The rules are written first so that the
 build has one answer per question, and each states the case it decides.
 
-**YEV-TYPE-16 (what a type parameter ranges over).** A type parameter stands for one
-type at a time: every type the language has, with no kind system and no subtyping, so a
+**YEV-TYPE-16.** A type parameter stands for one type at a time: every type the language has, with no kind system and no subtyping, so a
 `T` may be a number, a `Bool`, a `String`, a tuple, a struct, an enum, a list, a map, a
 function type or an optional. A parameter is introduced in the declaration's own list,
 `fn name<T, U>(...)`, and one call binds each of them to one type. The case this
 decides: `fn identity<T>(value: T) -> T` accepts an `Int64` at one call and a `String`
 at the next, and the two calls share no type.
 
-**YEV-TYPE-17 (a call infers its type arguments).** A call does not write its type
-arguments; it infers them from the types of its arguments, and a parameter that appears
+**YEV-TYPE-17.** A call does not write its type arguments; it infers them from the types of its arguments, and a parameter that appears
 only in the result has nothing to infer it from. That case is refused where the
 declaration is written, with the parameter named: a generic function whose `T` appears
 in no parameter cannot be called, so the declaration is the defect. Inference that finds
 two different types for one parameter is refused at the call, naming the parameter and
 the two arguments that disagreed (`YEV3073`), rather than picking one.
 
-**YEV-TYPE-18 (what `where` constrains).** In the bootstrap a `where` clause constrains
+**YEV-TYPE-18.** In the bootstrap a `where` clause constrains
 a type parameter to a trait, `where T: Show`, and grants exactly that trait's methods on
 a value of type `T` inside the body. It does not relate two parameters to each other, and
 it does not name an associated type; both are stated here as arriving with the rest of
@@ -136,26 +134,25 @@ the type engine (§7.7). The case this decides: inside `fn render<T>(value: T) -
 where T: Show`, `value.show()` is allowed and `value + 1` is not, because the clause
 grants `Show`'s methods and nothing else.
 
-**YEV-TYPE-19 (a generic body is checked once, against the parameter).** A generic body
-is checked against the type parameter as a rigid type: only what the `where` clause
+**YEV-TYPE-19.** A generic body is checked against the type parameter as a rigid type: only what the `where` clause
 grants may be done with it, and what the body does must hold for every type the call
 may bind. The body is not re-checked per call, so a call cannot make a body legal that
 was written illegal, and a body cannot depend on which type a call happened to pass.
 
-**YEV-TYPE-20 (recursion without a bound).** A generic function may call itself with
+**YEV-TYPE-20.** A generic function may call itself with
 the same type arguments, with no bound and no termination proof: the language does not
 prove termination for any function, generic or not, and a recursion that never ends is
 stopped at run time by the call-depth limit (`YEV4005`). The case this decides: a
 `fn walk<T>(items: List<T>) -> Int64` that recurses on `subsequence(items, 1, len(items))`
 is accepted, and the language makes no claim that it terminates.
 
-**YEV-TYPE-21 (the interpreter needs no type at run time).** A value carries no type tag,
+**YEV-TYPE-21.** A value carries no type tag,
 so a call to a generic function is an ordinary call: the checker settles every type
 before the program runs, and the interpreter runs the one body it was given. A generic
 function therefore costs nothing at run time and cannot behave differently for two
 instantiations.
 
-**YEV-TYPE-22 (how a diagnostic names a type parameter).** A diagnostic names the
+**YEV-TYPE-22.** A diagnostic names the
 parameter as it was written in the declaration, `T`, and names the function it belongs
 to, because a parameter's name is only meaningful beside its declaration; a message never
 names a parameter as a bare letter with no function beside it. The case this decides:

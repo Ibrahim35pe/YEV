@@ -104,6 +104,13 @@ holds itself to.
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
+| YEV-TYPE-16 | A type parameter stands for one type at a time | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-17 | A call infers its type arguments | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-18 | `where` constrains a parameter to a trait | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-19 | A generic body is checked once, against the parameter | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-20 | Recursion with no bound is allowed and stopped at run time | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-21 | The interpreter needs no type at run time | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-22 | A diagnostic names a type parameter beside its function | Part 07 §7.4; the build follows the text |
 
 ## The rules of part 10 that no program can yet exercise
 
