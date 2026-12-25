@@ -360,6 +360,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         };
         let mut result = Ok(());
         let mut answer = None;
+        let mut stopped = false;
         loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
@@ -379,6 +380,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     self.tasks.push_back(task);
                     return Ok(());
                 }
+            }
+            // A task asked to stop stops here, between two of its statements: a statement
+            // is the checkpoint cancellation reaches (part 13 §13.4.5).
+            if self.cancelled.contains(&task.id) {
+                stopped = true;
+                break;
             }
             if task.next >= statements.len() {
                 break;
@@ -454,8 +461,30 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         self.task_scope_base = None;
         self.task_statement = outer_statement;
         self.frames = outer_frames;
-        result?;
-        self.results.insert(task.id, answer.unwrap_or(Value::Unit));
+        if let Err(error) = result {
+            // The task that failed is the one that names itself first: an error that already
+            // carries a task is the inner task's, and the outer ones add nothing.
+            if error.message.contains(" (in task ") {
+                return Err(error);
+            }
+            // A failure inside a task names the task and the task that spawned it, which is
+            // the task tree a diagnostic reports (part 13 §13.4.6, YEV-CONC-05).
+            let parent = match task.parent {
+                Some(parent) => format!("spawned by task {}", parent + 1),
+                None => "spawned by the program".to_string(),
+            };
+            return Err(Diagnostic {
+                phase: error.phase,
+                code: error.code,
+                message: format!("{} (in task {}, {parent})", error.message, task.id + 1),
+                span: error.span,
+            });
+        }
+        // A stopped task produced no value, so `join` refuses it rather than answering one
+        // (part 13 §13.4.5).
+        if !stopped {
+            self.results.insert(task.id, answer.unwrap_or(Value::Unit));
+        }
         self.finished.push(task.id);
         Ok(())
     }

@@ -1,0 +1,12 @@
+// A failure inside a task names the task and the task that spawned it (part 13 §13.4.6).
+fn bad() -> Unit {
+    panic("boom");
+}
+
+fn middle() -> Unit {
+    let inner = spawn(bad);
+    join(inner);
+}
+
+let top = spawn(middle);
+join(top);

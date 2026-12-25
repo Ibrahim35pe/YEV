@@ -1,0 +1,22 @@
+// A task asked to stop stops at its next statement, which is the checkpoint cancellation
+// reaches (part 13 §13.4.5).
+fn other() -> Unit {
+    print("other");
+}
+
+fn victim() -> Unit {
+    print("victim start");
+    await(other_handle);
+    print("victim end");
+}
+
+fn killer() -> Unit {
+    print("kill");
+    cancel(victim_handle);
+}
+
+let victim_handle = spawn(victim);
+let other_handle = spawn(other);
+let killer_handle = spawn(killer);
+join(killer_handle);
+print("done");

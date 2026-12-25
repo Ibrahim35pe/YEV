@@ -1,0 +1,4 @@
+code: YEV4043
+line: 3
+column: 5
+message: panic: boom (in task 2, spawned by task 1)

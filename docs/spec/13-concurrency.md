@@ -170,6 +170,26 @@ and releases it there, which is the ordinary rule and not an exception.
 Everything else crosses: numbers, `Bool`, `String`, `Unit`, and the composite types built from
 them, because a value of those is copied and the copy belongs to whoever holds it.
 
+### 13.4.5 Cancellation stops a running task
+
+A task asked to stop stops between two of its statements. `cancel(task)` is asked once, and the
+task it names is not interrupted where it stands: the queue reaches it again, and before it
+runs its next statement it sees that it was asked to stop, runs the blocks its scope deferred,
+and ends. That is why a statement is the checkpoint YEV-CONC-03 asks for, and why a task that
+never returns to the queue - one long loop, one long call - cannot be stopped: it holds the
+thread until it finishes, and nothing in this build takes the thread away from it.
+
+A stopped task produced no value, so `join` on it is refused (`YEV4064`), the same as a task
+cancelled before it started.
+
+### 13.4.6 A failure names the task tree
+
+YEV-CONC-05 asks that a diagnostic show the task tree and the parent relationships. Any
+diagnostic raised inside a task carries the task that raised it and the task that spawned that one, as the end of
+its message: `panic: boom (in task 2, spawned by task 1)`. The inner task names itself, and the
+tasks the error passes through on its way out add nothing to it, so the message names the task
+that failed rather than the chain of tasks that waited for it.
+
 The check is written against `File` because `File` is the only resource this build has. When a
 second one arrives - a `Channel`, a socket - the rule is about resources, not about `File`, and
 the three refusals generalize with it rather than gaining a case of their own. That is the
@@ -184,11 +204,9 @@ keeps grows to hold the loop's position, so a long loop in a task runs to its en
 honest boundary of this subset, and it is why a task that must yield writes its `await`
 between statements rather than inside a loop.
 
-`cancel(task)` is the first piece of the cancellation rule: a task that has not started is
-skipped when the queue reaches it, and the program carries on. A task that is already running
-cannot be stopped yet, because `cancel` is asked once, when the queue reaches a task, and
-nothing asks again between two of its statements; the checkpoint a running task stops at is
-what the increment after this one adds.
+`cancel(task)` is the cancellation rule: a task that has not started is skipped when the queue
+reaches it, and a task that is running stops at its next statement, which is the checkpoint
+cancellation reaches (§13.4.5). The program carries on either way.
 
 What remains unbuilt in this part: `async` and `actor` are still reserved words with no
 meaning (`YEV1010`), `task` is still reserved, `TaskGroup`, `Channel` and `Stream` do not

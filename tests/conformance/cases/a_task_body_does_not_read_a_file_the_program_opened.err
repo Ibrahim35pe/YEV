@@ -1,4 +1,4 @@
 code: YEV4066
 line: 8
 column: 21
-message: a task body reads `handle`, which is a `File` the program opened, and a handle does not cross into a task: it stays in the scope that opened it
+message: a task body reads `handle`, which is a `File` the program opened, and a handle does not cross into a task: it stays in the scope that opened it (in task 1, spawned by the program)

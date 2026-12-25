@@ -21,7 +21,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
-| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation, statement-level `await`, `Task<T>` with its result and the boundary rule for a `File` are built, and part 13 §13.4 states the subset and what it refuses; `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
+| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and the task tree in a failure are built, and part 13 §13.4 states the subset and what it refuses; `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
@@ -517,12 +517,13 @@ concurrency suite reports nothing.
 which skips a task that has not started, and `YEV4064` when a cancelled task is joined;
 statement-level `await`, which suspends a task body and lets the queue carry on, with its
 refusals for a bigger statement (`YEV4061`), a called function (`YEV4062`), a `defer` block
-(`YEV4063`) and the program's own statements (`YEV4058`); the diagnostic for a queue whose
-tasks wait for one another (`YEV4060`); and the boundary rule, which keeps a `File` from
-crossing into or out of a task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
+(`YEV4063`) and the program's own statements (`YEV4058`); a cancel checkpoint, so a running
+task stops between its statements and a stopped task answers nothing (`YEV4064`); the diagnostic
+for a queue whose tasks wait for one another (`YEV4060`); a failure inside a task naming that
+task and its parent; and the boundary rule, which keeps a `File` from crossing into or out of a
+task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
 `actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `TaskGroup`,
-`Channel`, `Stream`, the task tree a diagnostic prints, and a checkpoint a running task stops
-at.
+`Channel`, `Stream`, `TaskGroup` and the dependencies YEV-CONC-05 also asks for.
 
 **Depends on.** Phase 8.
 
