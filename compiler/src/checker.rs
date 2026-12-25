@@ -1794,7 +1794,7 @@ impl Checker {
                     Diagnostic::new(
                         Phase::Resolve,
                         "YEV3037",
-                        format!("`{name}` is not a case of `{wanted}`"),
+                        format!("`{name}` is not a case of `{}`", Type::Enum(wanted.clone())),
                         span,
                     )
                 })?,
