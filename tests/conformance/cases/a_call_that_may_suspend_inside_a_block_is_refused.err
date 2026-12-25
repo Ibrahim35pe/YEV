@@ -1,0 +1,4 @@
+code: YEV4069
+line: 15
+column: 9
+message: `helper` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression (in task 2, spawned by the program)

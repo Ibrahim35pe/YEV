@@ -1,2 +1,4 @@
-// `async` names nothing yet, so it is kept for the phase that gives it a meaning (part 13).
-let async = 1;
+// `actor` names nothing yet, so it is kept for the phase that gives it a meaning (part 13).
+// `async` used to be the word here; it is a keyword now, so the case names one that is still
+// reserved.
+let actor = 1;

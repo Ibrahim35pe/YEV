@@ -1,0 +1,22 @@
+// A call that may suspend is a statement of the frame it is written in, so a call inside a
+// block is refused at the call rather than at the `await` it would reach (part 13 §13.5.2).
+fn other() -> Unit {
+    print("other");
+}
+
+fn helper() -> Unit {
+    print("helper");
+    await(h);
+    print("helper end");
+}
+
+fn worker() -> Unit {
+    if (true) {
+        helper();
+        print("in if");
+    }
+}
+
+let h = spawn(other);
+let t = spawn(worker);
+join(t);

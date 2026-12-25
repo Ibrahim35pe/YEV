@@ -1,0 +1,9 @@
+// The program's own statements cannot suspend, so the program cannot call an `async` function:
+// a call to one pushes a frame, and only a task body or a function that may suspend keeps one
+// (part 13 §13.5). A function that calls one becomes a function that may suspend itself.
+async fn load() -> Int64 {
+    return 7;
+}
+
+let n = load();
+print(n);

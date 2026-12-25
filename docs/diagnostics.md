@@ -150,6 +150,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3138` | `<callee>` takes a `TaskGroup`, and `<type>` is not one | Part 13 §13.4.7: `spawn_in`, `join_group`, `cancel_group` and `group_live` take the value `group` answered. |
 | `YEV3139` | `spawn_in` takes a function that takes nothing, and `<type>` is not one | Part 13 §13.4.7: a member is a call with no arguments, exactly as a task is (`YEV3131`). |
 | `YEV3140` | `<callee>` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression | Part 13 §13.5.2: a call to a function that may suspend pushes a frame, and the frame below resumes at the statement after the call. |
+| `YEV3141` | `<callee>` is `async`, and `<caller>` cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one | Part 13 §13.5: the program's own statements are not a task, so the program cannot call an `async` function. |
 | `YEV3132` | `join` waits for a `Task`, and `<type>` is not one | Part 13 §13.4: `join` takes the value `spawn` answered. |
 | `YEV3127` | `<name>` says `pub` and its signature names `<type>`, which does not say `pub`: what a module exports is what says `pub`, and a public signature is part of what it exports | Part 05 §5.6 YEV-FILE-08: a public signature names only reachable types, refused where it is written. |
 | `YEV3128` | `text_length` counts the bytes of a `String`, and `<type>` is not one | Part 09 §9.4: `text_length` counts the bytes of a text, so the checker refuses any other value before the program runs. |
@@ -313,6 +314,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4066` | a task body reads `<name>`, which is a `File` the program opened, and a handle does not cross into a task: it stays in the scope that opened it | Part 13 §13.4.4: a resource belongs to the scope that opened it, and a task's scope ends with the task. |
 | `YEV4067` | `<callee>` takes a `TaskGroup`, and `<type>` is not one | Part 13 §13.4.7: the checker refuses it (`YEV3138`); the interpreter refuses it as well. |
 | `YEV4068` | a task body reads `<name>`, which is a `TaskGroup` the program made, and a group does not cross into a task: it stays in the scope that owns it | Part 13 §13.4.7: a task that held the program's group could cancel the members another scope owns. |
+| `YEV4069` | `<callee>` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression | Part 13 §13.5.2: the checker refuses a call written inside a bigger expression (`YEV3140`); the interpreter refuses a call it reaches inside a block or a `defer` of a function, which no frame holds. |
 | `YEV4064` | `join` waits for a task that was cancelled, and a task that did not run to its end answers nothing | Part 13 §13.4.3 and §13.4.5: a task cancelled before it ran, and a running task stopped at its next statement, produced no value, so `join` refuses rather than answering one. |
 | `YEV4063` | `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers | Part 13 §13.4: a task's deferred blocks run when its body ends, and the queue holds a task's remaining statements rather than what it deferred. |
 | `YEV4049` | a clause needs a `Bool`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
@@ -353,6 +355,7 @@ messages, and no message may carry a set of codes that is not exactly one row he
 | a field that the value does not have | `YEV3046`, `YEV4020` | The checker refuses it; the interpreter refuses it too. |
 | a value that cannot be read by position | `YEV3053`, `YEV4027` | The checker refuses it; the interpreter refuses it too. |
 | a container builtin given the wrong container | `YEV3055`, `YEV4028` | The checker refuses it; the interpreter refuses it too. |
+| a call that may suspend, written where it cannot be | `YEV3140`, `YEV4069` | The checker refuses a call written inside a bigger expression; the interpreter refuses one it reaches inside a block or a `defer` of a function, which no frame holds. |
 
 Two codes are two spellings of one condition without sharing a message, so they are
 not rows above: `YEV3006` (a call to a known function with the wrong number of

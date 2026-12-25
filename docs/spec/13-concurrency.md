@@ -227,7 +227,10 @@ YEV-CONC-05 asks that a diagnostic show the task tree and the parent relationshi
 diagnostic raised inside a task carries the task that raised it and the task that spawned that one, as the end of
 its message: `panic: boom (in task 2, spawned by task 1)`. The inner task names itself, and the
 tasks the error passes through on its way out add nothing to it, so the message names the task
-that failed rather than the chain of tasks that waited for it.
+that failed rather than the chain of tasks that waited for it. The calls inside the task are
+named the way a panic names a call stack, one `(at `name`, line N)` for each frame the failure
+passed through (§13.5.1), so a failure inside a function a task body called names the function
+and the task.
 
 ### 13.4.7 A group of tasks
 
@@ -386,8 +389,11 @@ Phase 9B replaces it with a frame stack the interpreter owns. A task's state bec
 - the call site in the frame below that pushed each frame, which is where that frame resumes.
 
 A call to a function that may suspend pushes a frame rather than recursing. A function may
-suspend when its body contains a wait or calls a function that does; the checker works that out
-once, transitively, so it is a property of the declaration and not a guess at the call site.
+suspend when its body contains a wait, when it calls a function that does, or when it is
+declared `async`; the checker works that out once, transitively, so it is a property of the
+declaration and not a guess at the call site. A call to an `async` function is refused where the
+caller cannot suspend, which is the program's own statements: a function that calls one becomes
+a function that may suspend itself, so the refusal is the program's and not a function's.
 
 ### 13.5.2 Where a wait may be written
 

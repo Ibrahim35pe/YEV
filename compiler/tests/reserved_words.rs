@@ -93,5 +93,15 @@ fn a_reserved_word_cannot_be_a_name() {
         );
         checked += 1;
     }
-    assert!(checked >= 50, "only {checked} reserved words were checked");
+    // The count comes from the specification rather than from a number written here: every
+    // word part 06 §6.2 lists that is not an implemented keyword has to be refused as a name,
+    // so a word that stops being checked fails this test instead of sitting under a floor.
+    let expected = words_in_part_06()
+        .into_iter()
+        .filter(|word| TokenKind::keyword(word).is_none())
+        .count();
+    assert_eq!(
+        checked, expected,
+        "{checked} reserved words were checked and part 06 §6.2 lists {expected} that are not keywords"
+    );
 }

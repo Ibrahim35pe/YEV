@@ -241,6 +241,10 @@ pub struct FnDecl {
     /// Whether the declaration says `pub`, which is what another module may reach
     /// (part 05 §5.6).
     pub public: bool,
+    /// Whether the declaration says `async`: the function may suspend, so a call to it
+    /// pushes a frame and only a function that may suspend itself may call it
+    /// (part 13 §13.5).
+    pub asynchronous: bool,
     /// The function's name.
     pub name: String,
     /// Where the name appears, for duplicate-name diagnostics.

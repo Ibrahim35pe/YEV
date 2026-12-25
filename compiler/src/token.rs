@@ -53,6 +53,8 @@ pub enum TokenKind {
     Pub,
     /// `sealed`
     Sealed,
+    /// `async`: a function that may suspend (part 13 §13.5).
+    Async,
     /// `as`
     As,
     /// `as?`
@@ -171,6 +173,7 @@ impl TokenKind {
             "import" => TokenKind::Import,
             "pub" => TokenKind::Pub,
             "sealed" => TokenKind::Sealed,
+            "async" => TokenKind::Async,
             "as" => TokenKind::As,
             "none" => TokenKind::None,
             "enum" => TokenKind::Enum,
@@ -224,6 +227,7 @@ impl TokenKind {
             TokenKind::Import => "import",
             TokenKind::Pub => "pub",
             TokenKind::Sealed => "sealed",
+            TokenKind::Async => "async",
             TokenKind::As => "as",
             TokenKind::AsQuestion => "as?",
             TokenKind::None => "none",

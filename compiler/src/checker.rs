@@ -367,6 +367,9 @@ struct Checker {
     matches_that_leave: HashMap<usize, bool>,
     /// The functions whose body may suspend (part 13 §13.5.1).
     may_suspend: std::collections::HashSet<String>,
+    /// The functions declared `async`, which may be called only from a function that may
+    /// suspend itself (part 13 §13.5).
+    asynchronous: std::collections::HashSet<String>,
     /// Where the call that is a whole statement starts, while that statement is checked: a
     /// call to a function that may suspend is allowed there and nowhere else.
     statement_call: Option<usize>,
@@ -411,6 +414,7 @@ impl Checker {
             arithmetic: HashMap::new(),
             matches_that_leave: HashMap::new(),
             may_suspend: std::collections::HashSet::new(),
+            asynchronous: std::collections::HashSet::new(),
             statement_call: None,
         }
     }
@@ -421,7 +425,9 @@ impl Checker {
         // Which functions may suspend is worked out before any body is checked, because a
         // call to one of them pushes a frame and the interpreter needs the whole answer
         // rather than what has been checked so far (part 13 §13.5.1).
-        self.may_suspend = may_suspend_set(program);
+        let (suspends, asynchronous) = may_suspend_set(program);
+        self.may_suspend = suspends;
+        self.asynchronous = asynchronous;
         // Every type is registered by name first, so a field can name a type the
         // file declares after it.
         for declaration in program.enums() {
@@ -1645,6 +1651,28 @@ impl Checker {
                         ),
                         *span,
                     ));
+                }
+                // An `async` function may be called only from a function that may suspend
+                // itself: the caller has to be able to keep a frame (part 13 §13.5).
+                if self.asynchronous.contains(callee.as_str()) {
+                    let caller = self.function.clone();
+                    let caller_suspends = caller
+                        .as_ref()
+                        .is_some_and(|name| self.may_suspend.contains(name));
+                    if !caller_suspends {
+                        let written = match &caller {
+                            Some(name) => format!("`{name}`"),
+                            None => "the program itself".to_string(),
+                        };
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3141",
+                            format!(
+                                "`{callee}` is `async`, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one"
+                            ),
+                            *span,
+                        ));
+                    }
                 }
                 // An exclusive borrow promises that nothing else is reading, so it is
                 // not taken beside another borrow of the same handle; two shared borrows
@@ -3884,10 +3912,23 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
 /// call graph so the answer belongs to the declaration and not to a call site
 /// (part 13 §13.5.1). A wait written anywhere but as a whole statement is refused where it
 /// is written, so only a whole statement can make a body suspend.
-fn may_suspend_set(program: &Program) -> std::collections::HashSet<String> {
+fn may_suspend_set(
+    program: &Program,
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
     let mut calls: Vec<(String, Vec<String>)> = Vec::new();
     let mut suspends: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut asynchronous: std::collections::HashSet<String> = std::collections::HashSet::new();
     for declaration in program.functions() {
+        // A declaration that says `async` may suspend, whether or not a wait is written in
+        // it: the keyword is a promise about the function, not a description of its body
+        // (part 13 §13.5).
+        if declaration.asynchronous {
+            asynchronous.insert(declaration.name.clone());
+            suspends.insert(declaration.name.clone());
+        }
         let mut callees: Vec<String> = Vec::new();
         for statement in &declaration.body {
             let called = match statement {
@@ -3919,7 +3960,7 @@ fn may_suspend_set(program: &Program) -> std::collections::HashSet<String> {
             }
         }
         if suspends.len() == before {
-            return suspends;
+            return (suspends, asynchronous);
         }
     }
 }

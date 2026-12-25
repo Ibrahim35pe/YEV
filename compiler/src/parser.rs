@@ -121,9 +121,11 @@ impl Parser {
                     ));
                 }
             }
+            let asynchronous = self.eat(&TokenKind::Async);
             let declaration = if self.check(&TokenKind::Fn) {
                 let mut declaration = self.fn_decl()?;
                 declaration.hints = hints;
+                declaration.asynchronous = asynchronous.is_some();
                 Item::Fn(declaration)
             } else if self.check(&TokenKind::Enum) {
                 Item::Enum(self.enum_decl()?)
@@ -310,6 +312,7 @@ impl Parser {
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
             public: false,
+            asynchronous: false,
             name,
             name_span,
             type_params,

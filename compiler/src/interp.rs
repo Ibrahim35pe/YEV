@@ -2227,6 +2227,25 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 };
+                // A wait written in a function whose call is not a statement of its own: the
+                // call is the thing that cannot wait where it is, and naming the `await`
+                // would point at a line that is a statement of its own frame
+                // (part 13 §13.5.2).
+                let called = self.frames.last().cloned();
+                if self.task_statement != Some(span) {
+                    if let Some((called, call_span)) = called.clone() {
+                        if self.checked.may_suspend.contains(&called) {
+                            return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4069",
+                            format!(
+                                "`{called}` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression"
+                            ),
+                            call_span,
+                        ));
+                        }
+                    }
+                }
                 if self.current_task.is_some() && self.in_deferred_block {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
