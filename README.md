@@ -27,6 +27,8 @@ implements and the state it is in, and its table is the one place that says wher
 the build actually is. What the compiler does today, exactly, is stated in
 [SPEC.md](SPEC.md).
 
+This project is MIT licensed: see [LICENSE](LICENSE).
+
 ## Quick start
 
 Requirements: a Rust toolchain (`rustup` installs one from <https://rustup.rs>).
