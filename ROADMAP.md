@@ -516,8 +516,8 @@ detect, so the last item means what it can mean here: every case program that ru
 prints the same output on a second run, which is a property of the queue and not of a
 detector (part 13 §13.4.9).
 
-**State.** Delivered, awaiting the reviewer's verdict. Part 13 §13.4 states the subset, and what
-it builds is: the queue,
+**State.** Accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`. Part 13 §13.4 states the
+subset, and what it builds is: the queue,
 `spawn<T>(f: () -> T) -> Task<T>` with `join` answering the value the body returned; `cancel`,
 which skips a task that has not started, and `YEV4064` when a cancelled task is joined;
 statement-level `await`, which suspends a task body and lets the queue carry on, with its
@@ -534,10 +534,11 @@ task's scope is the interval from its `spawn` to its children's end and there ar
 (part 13 §13.4.8). Not built: `async` and `actor`, which are still reserved words with no meaning
 (`YEV1010`), `task`, `Channel` and `Stream`, which phase 9B owns: they wait for a task state
 that holds a call's frames and a loop's position, so a task can suspend inside a call and inside
-an iteration (part 13 §13.4.9). The fourth acceptance item is met by the sweep that runs every
-case program that prints twice and compares the two outputs. Of the four acceptance items the
-first is met by the
-parent rule: every task is spawned by a task or by the program, and the spawning task's scope does
+an iteration (part 13 §13.4.9). Of the four acceptance items the second is met as a rule over two
+types rather than as a trait: a `File` and a `TaskGroup` are the two things that do not cross, and
+part 13 §13.4.4 says why the rule is written as what cannot cross. The fourth is met by the sweep
+that runs every case program that prints twice and compares the two outputs. The first is met by
+the parent rule: every task is spawned by a task or by the program, and the spawning task's scope does
 not end before the child's (part 13 §13.4.8). The third is about a group's direct members,
 because cancelling a group is not transitive.
 

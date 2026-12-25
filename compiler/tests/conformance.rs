@@ -288,6 +288,14 @@ fn every_program_that_runs_produces_the_same_output_twice() {
         .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
         .collect();
     cases.sort();
+    // The sweep has to compare every program that has an expectation, not most of them: the
+    // count is taken from the directory, so a case that stops being compared fails the sweep
+    // rather than sitting under a floor.
+    let expected: usize = fs::read_dir(&dir)
+        .expect("the cases directory is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "out"))
+        .count();
     let mut failures: Vec<String> = Vec::new();
     let mut compared = 0usize;
     for path in &cases {
@@ -316,8 +324,8 @@ fn every_program_that_runs_produces_the_same_output_twice() {
         "these programs printed different output on a second run: {}",
         failures.join("; ")
     );
-    assert!(
-        compared > 100,
-        "the sweep compared {compared} programs, which is too few to prove anything"
+    assert_eq!(
+        compared, expected,
+        "the sweep compared {compared} programs and {expected} have an expectation"
     );
 }

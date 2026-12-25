@@ -1,6 +1,8 @@
 # Phase 9: concurrency — delivered
 
-Head `87a7302`, tree `e1aaa13f`, with the determinism sweep and this record on top of it.
+Accepted head `9aa2fdd`, tree `11ba37b7`. The phase closed with `0c0b48b` (tree `4c4e7dbd`), the
+determinism sweep and this record, and the evidence file was regenerated on top of it in
+`9aa2fdd`.
 
 The record of what the phase delivers is the evidence file
 [`phase-9-evidence.md`](phase-9-evidence.md), one row per requirement with the command that

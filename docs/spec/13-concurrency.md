@@ -99,8 +99,11 @@ queue holds between suspensions, not a quantum the queue takes back: a task that
 is not interrupted, and the order two tasks print in is the order they were spawned.
 
 A task body is a function value: a function declared with `fn`, or a closure, whose captured
-names become the task's own scope. A function value that takes a parameter is refused
-(`YEV3131`), because a task body is called with nothing.
+names become the task's own scope. The closure form is open only where the names in scope hold
+neither a `File` nor a `TaskGroup`, because a closure copies every name it can see and both of
+those are refused as a capture (`YEV3096`, `YEV3137`); a member of a group is therefore always a
+named `fn`. A function value that takes a parameter is refused (`YEV3131`), because a task body
+is called with nothing.
 
 ### 13.4.2 Suspension
 
@@ -258,8 +261,9 @@ member that has finished is untouched; those are the two states a member is in w
 cancelled. A member in flight - one that started and suspended - is not one of them, and the
 reason is the queue: a member is reached after every task it can name. A task body reads the
 program's names and every task the program spawns is on the queue before a member that a task
-spawns, and a closure member is written after the task it captures, so the task a member awaits
-has always finished by the time the member runs. The checkpoint and the group therefore never
+spawns, and a member is a named `fn` rather than a closure, because a closure written in a scope
+that holds the group is refused as a capture (`YEV3137`), so the task a member awaits has always
+finished by the time the member runs. The checkpoint and the group therefore never
 meet: cancellation reaches a running task through `cancel(task)` from another task (§13.4.5), and
 a group stops the members that have not started. The count `group_live` answers is still
 meaningful after `join_group`: a member asked to stop is counted until the queue reaches it,
