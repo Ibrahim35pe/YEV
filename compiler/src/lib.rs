@@ -62,6 +62,9 @@ pub const CHANNEL: &str = "nightly";
 pub struct Compiled {
     program: ast::Program,
     checked: checker::Checked,
+    /// The source the program came from: a panic reports the line each call in its
+    /// stack is written on, and that needs the text (part 12 §12.8).
+    source: Source,
 }
 
 impl Compiled {
@@ -83,7 +86,11 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     let program = parser::parse(tokens)?;
     resolver::resolve(&program)?;
     let checked = checker::check(&program)?;
-    Ok(Compiled { program, checked })
+    Ok(Compiled {
+        program,
+        checked,
+        source: source.clone(),
+    })
 }
 
 /// The stack the interpreter runs on.
@@ -121,7 +128,7 @@ where
             .name("yev-interpreter".to_string())
             .stack_size(INTERPRETER_STACK_BYTES)
             .spawn_scoped(scope, || {
-                interp::run_counting_handles(program, checked, out)
+                interp::run_counting_handles(program, checked, &compiled.source, out)
             })
             .expect("the interpreter thread starts");
         match handle.join() {
@@ -143,7 +150,9 @@ where
         let handle = std::thread::Builder::new()
             .name("yev-interpreter".to_string())
             .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || interp::run(program, checked, out))
+            .spawn_scoped(scope, || {
+                interp::run(program, checked, &compiled.source, out)
+            })
             .expect("the interpreter thread starts");
         match handle.join() {
             Ok(result) => result,

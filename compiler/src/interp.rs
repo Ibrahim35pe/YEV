@@ -9,10 +9,11 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, CREATE, ERR, GET, HAS, KEYS, LEN, OK, OPEN, PRINT, PUSH, RANGE, READ_TEXT, SOME,
-    SUBSEQUENCE, VALUES, WRITE_TEXT,
+    Checked, ASSERT, CREATE, ERR, GET, HAS, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
+    READ_TEXT, SOME, SUBSEQUENCE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::source::Source;
 use crate::span::Span;
 use crate::types::Type;
 use crate::value::Value;
@@ -43,8 +44,13 @@ pub const MAX_STEPS: u64 = 20_000_000;
 pub const MAX_CALL_DEPTH: usize = 200;
 
 /// Run a checked program, writing everything `print` produces to `out`.
-pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<(), Diagnostic> {
-    let mut interpreter = Interpreter::new(program, checked, out);
+pub fn run(
+    program: &Program,
+    checked: &Checked,
+    source: &Source,
+    out: &mut dyn Write,
+) -> Result<(), Diagnostic> {
+    let mut interpreter = Interpreter::new(program, checked, source, out);
     interpreter.run_program(program)
 }
 
@@ -55,9 +61,10 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
 pub fn run_counting_handles(
     program: &Program,
     checked: &Checked,
+    source: &Source,
     out: &mut dyn Write,
 ) -> Result<usize, Diagnostic> {
-    let mut interpreter = Interpreter::new(program, checked, out);
+    let mut interpreter = Interpreter::new(program, checked, source, out);
     interpreter.run_program(program)?;
     Ok(interpreter
         .files
@@ -66,8 +73,13 @@ pub fn run_counting_handles(
         .count())
 }
 
-impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
-    fn new(program: &'p Program, checked: &'c Checked, out: &'o mut dyn Write) -> Self {
+impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
+    fn new(
+        program: &'p Program,
+        checked: &'c Checked,
+        source: &'s Source,
+        out: &'o mut dyn Write,
+    ) -> Self {
         Interpreter {
             functions: program.functions().fold(
                 HashMap::new(),
@@ -102,6 +114,8 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             owned: vec![Vec::new()],
             release_error: None,
             steps: 0,
+            source,
+            frames: Vec::new(),
             out,
             depth: 0,
             structs: program
@@ -151,7 +165,7 @@ enum Flow {
     Continue,
 }
 
-struct Interpreter<'p, 'o, 'c> {
+struct Interpreter<'p, 'o, 'c, 's> {
     /// The functions the program declares, by name: an overload set has more than one,
     /// told apart by how many arguments it takes (part 08 §8.4).
     functions: HashMap<&'p str, Vec<&'p FnDecl>>,
@@ -171,6 +185,12 @@ struct Interpreter<'p, 'o, 'c> {
     /// How many statements and loop turns have run, so a loop that never ends is
     /// stopped rather than left to run (part 17).
     steps: u64,
+    /// The source, so a panic can name the line each call in its stack is written on
+    /// (part 12 §12.8).
+    source: &'s Source,
+    /// The calls in progress, innermost last: the function's name and where its call is
+    /// written.
+    frames: Vec<(String, Span)>,
     out: &'o mut dyn Write,
     depth: usize,
     /// The structs and enum cases the program declares, so a construction can build
@@ -189,7 +209,7 @@ struct Interpreter<'p, 'o, 'c> {
     dicts: Vec<HashMap<String, String>>,
 }
 
-impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
+impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     fn run_program(&mut self, program: &'p Program) -> Result<(), Diagnostic> {
         for statement in program.statements() {
             match self.exec_stmt(statement)? {
@@ -283,6 +303,25 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
             }
         }
+    }
+
+    /// The report a panic leaves: what stopped the run, where it stopped, and the calls
+    /// that led there, innermost first (part 12 §12.8).
+    fn panic_report(
+        &self,
+        code: &'static str,
+        what: &str,
+        message: &str,
+        span: Span,
+    ) -> Diagnostic {
+        let mut text = format!("{what}: {message}");
+        // One line, because a diagnostic's message is one line everywhere else and the
+        // stack is a fact about the same report (part 12 §12.8).
+        for (name, call_span) in self.frames.iter().rev() {
+            let (line, _) = self.source.line_col(call_span.start);
+            text.push_str(&format!(" (at `{name}`, line {line})"));
+        }
+        Diagnostic::new(Phase::Runtime, code, text, span)
     }
 
     /// Move a handle to the scope that is running: the scope that owns a handle is the
@@ -998,7 +1037,10 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 span,
             ));
         }
+        self.frames
+            .push(("an anonymous function".to_string(), span));
         let outcome = self.exec_block(&body.body);
+        self.frames.pop();
         self.depth -= 1;
         self.leave_scope();
         match outcome? {
@@ -1215,6 +1257,34 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
                 return Ok(Value::List(items[from as usize..to as usize].to_vec()));
             }
+            PANIC => {
+                let message = expect_text(args.into_iter().next().expect("one argument"), span)?;
+                return Err(self.panic_report("YEV4043", "panic", &message, span));
+            }
+            ASSERT => {
+                let mut values = args.into_iter();
+                let condition = values.next().expect("two arguments");
+                let message = expect_text(values.next().expect("two arguments"), span)?;
+                match condition {
+                    Value::Bool(true) => return Ok(Value::Unit),
+                    Value::Bool(false) => {
+                        return Err(self.panic_report(
+                            "YEV4044",
+                            "an assertion failed",
+                            &message,
+                            span,
+                        ))
+                    }
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4045",
+                            format!("an assertion needs a `Bool`, found {}", other.type_name()),
+                            span,
+                        ))
+                    }
+                }
+            }
             OPEN => {
                 let path = expect_text(args.into_iter().next().expect("one argument"), span)?;
                 let file = std::fs::File::open(&path).map_err(|error| {
@@ -1430,7 +1500,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 .zip(args)
                 .collect(),
         );
+        self.frames.push((name.to_string(), span));
         let result = self.exec_scoped(&declaration.body);
+        self.frames.pop();
         self.leave_scope();
         self.depth -= 1;
         match result? {

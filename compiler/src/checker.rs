@@ -49,6 +49,12 @@ pub const VALUES: &str = "values";
 /// The builtin that copies a range of a sequence: part 07 §7.2.
 pub const SUBSEQUENCE: &str = "subsequence";
 
+/// `panic(message)`: stop the run with a report (part 12 §12.8).
+pub const PANIC: &str = "panic";
+
+/// `assert(condition, message)`: stop the run when the condition does not hold.
+pub const ASSERT: &str = "assert";
+
 /// `open(path)`: a handle on a file, opened for reading (part 11 §11.5).
 pub const OPEN: &str = "open";
 
@@ -76,7 +82,8 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT => Some(Some(1)),
+        OPEN | CREATE | READ_TEXT | PANIC => Some(Some(1)),
+        ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
         _ => None,
     }
@@ -2449,6 +2456,15 @@ impl Checker {
                 self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.require(Type::Range, expected, span)
+            }
+            PANIC => {
+                self.check_expr(&args[0].value, Some(&Type::String))?;
+                self.require(Type::Unit, expected, span)
+            }
+            ASSERT => {
+                self.check_expr(&args[0].value, Some(&Type::Bool))?;
+                self.check_expr(&args[1].value, Some(&Type::String))?;
+                self.require(Type::Unit, expected, span)
             }
             OPEN | CREATE => {
                 self.check_expr(&args[0].value, Some(&Type::String))?;

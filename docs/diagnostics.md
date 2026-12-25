@@ -246,6 +246,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. |
 | `YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. |
 | `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
+| `YEV4045` | an assertion needs a `Bool`, found `<type>` | Part 12 §12.8: `assert` takes a condition and a message, and the checker refuses anything else; this is the interpreter refusing an unchecked program. |
+| `YEV4043` | panic: `<message>`, then `(at \`<function>\`, line \`<n>\`)` for each call in progress, innermost first | Part 12 §12.8: a panic is the last path for a programming defect, and its report says what stopped the run and the calls that led there. |
+| `YEV4044` | an assertion failed: `<message>` with the same calls named | Part 12 §12.8: `assert` is a panic with a condition in front of it. |
 | `YEV4042` | this program ran `<n>` statements, the most this interpreter runs: a program that needs more is one this bootstrap cannot run yet | Part 17 §17.4: the bootstrap's ceiling on a run, so a run that does not end is reported instead of hanging. |
 | `YEV4023` | `len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |

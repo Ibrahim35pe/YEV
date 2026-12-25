@@ -1,0 +1,12 @@
+// A panic ends the run with the message, the position, and the calls that led there
+// (part 12 §12.8).
+fn inner(n: Int64) -> Int64 {
+    if (n > 2) {
+        panic("the count is too large");
+    }
+    return n;
+}
+fn outer(n: Int64) -> Int64 {
+    return inner(n);
+}
+print(outer(5));
