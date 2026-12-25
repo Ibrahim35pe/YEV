@@ -79,6 +79,15 @@ pattern warning. `for (item in iterable)` walks a `List<T>` and its second spell
 a range is walked one number at a time and is never built into a list, which is the part
 of YEV-FLOW-05 that exists.
 
+A pattern reads a `struct`, a `record`, an `enum` case and a tuple, and it does not read the
+two containers the language builds in: `?T` and `Result<T, E>` have no case a `match` can
+write, so `when some(value)`, `when none`, `when ok(value)` and `when Ok(value)` are each
+refused (`YEV3037`), and `when ?` is not a pattern at all (`YEV2008`). That is the remainder
+of YEV-FLOW-01, and it waits for the phase that builds patterns rather than being claimed
+here. What a program uses today: `?? <default>` to read a `?T`, `?` to pass a `Result`'s
+error along, `==` to branch on either, since equality holds for both containers (part 07
+§7.9), and `when _` for the arm that takes what is left.
+
 A `loop` cannot fall through. Its only ways out are `return`, which leaves the
 function, and `break`, which leaves the loop, so a function whose body ends in a `loop`
 that contains no `break` returns, and the return analysis treats it that way
