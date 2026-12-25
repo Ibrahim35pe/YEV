@@ -1,0 +1,4 @@
+// The fallback gives a value when the optional is absent.
+let present: ?Int64 = some(3);
+let absent: ?Int64 = none;
+print(present ?? 0, absent ?? 0);

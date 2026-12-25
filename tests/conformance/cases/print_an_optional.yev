@@ -1,0 +1,3 @@
+// An optional is not text: a program unwraps it before printing it.
+let x: ?Int64 = some(1);
+print(x);

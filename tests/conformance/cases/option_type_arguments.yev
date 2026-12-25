@@ -1,0 +1,2 @@
+// Option takes one type argument.
+let x: Option<Int32, Int32> = none;

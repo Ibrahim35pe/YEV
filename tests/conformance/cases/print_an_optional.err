@@ -1,0 +1,4 @@
+code: YEV3023
+line: 3
+column: 7
+message: `print` cannot write a value of type `?Int64`: a program prints a number, a `Bool` or a `String`

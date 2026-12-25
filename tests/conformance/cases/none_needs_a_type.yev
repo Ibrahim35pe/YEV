@@ -1,0 +1,2 @@
+// `none` takes its type from the context, and here there is none.
+let x = none;

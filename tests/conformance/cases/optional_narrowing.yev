@@ -1,0 +1,5 @@
+// `x != none` proves `x` is present in the branch it guards.
+let maybe: ?Int64 = some(4);
+if (maybe != none) {
+    print(maybe + 1);
+}

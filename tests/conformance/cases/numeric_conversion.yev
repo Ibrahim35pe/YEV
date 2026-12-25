@@ -1,0 +1,2 @@
+// A conversion between numbers is written out, and the fallible form gives an optional.
+print(300 as UInt8, (200 as? UInt8) ?? 0);
