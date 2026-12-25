@@ -630,6 +630,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 fields: args,
             });
         }
+        // Every arm below is a constant from `crate::checker`, and the import at the
+        // top of this file must name each one: an arm whose constant is not imported
+        // becomes a binding that matches every name and swallows the arms after it.
         match name {
             RANGE => {
                 let mut values = args.into_iter();
