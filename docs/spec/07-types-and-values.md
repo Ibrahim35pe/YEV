@@ -108,9 +108,12 @@ interface Comparable<T> {
 
 ### Generic functions and types: the rules the build follows
 
-None of this is built yet: `<` after a function's name is a syntax error, and `where`
-is a reserved word refused with `YEV1010`. The rules are written first so that the
-build has one answer per question, and each states the case it decides.
+YEV-TYPE-16, YEV-TYPE-17 and YEV-TYPE-19 are built: `fn name<T>(...)` declares type
+parameters, a call infers them from its arguments, and a body is checked with the
+parameter standing for any type, so `value + 1` on a `T` is refused. YEV-TYPE-18,
+YEV-TYPE-20, YEV-TYPE-21 and YEV-TYPE-22 are stated and not built: `where` is still a
+reserved word refused with `YEV1010`, and recursion, the run-time cost and the
+diagnostic's shape follow it.
 
 **YEV-TYPE-16.** A type parameter stands for one type at a time: every type the language has, with no kind system and no subtyping, so a
 `T` may be a number, a `Bool`, a `String`, a tuple, a struct, an enum, a list, a map, a

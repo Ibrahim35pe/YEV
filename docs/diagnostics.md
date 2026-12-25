@@ -178,6 +178,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3070` | `<name>` is not a trait the file declares, and `extension <type>: <name>` implements one | YEV-OBJ-10: an implementation names a trait that exists. |
 | `YEV3071` | trait `<name>` is declared more than once | YEV-OBJ-09: a trait is declared once, so an implementation names one set of methods. |
 | `YEV3072` | `<name>` copies a range of a `List`, a `Vector` or an `Array`, and `<type>` is not one | Part 07 §7.2: `subsequence` is the copy of a range, and only a sequence has a range to copy. |
+| `YEV3073` | `<name>` appears in no parameter of `<function>`, so a call has nothing to infer it from | Part 07 §7.4 YEV-TYPE-17: a call infers its type arguments from its arguments, so a parameter that appears in no argument type makes every call impossible, and the declaration is the defect. |
+| `YEV3075` | `<name>` in `<function>` is settled by no argument, so the call cannot name the type it wants | YEV-TYPE-17: the guard behind `YEV3073`, for a call that reaches the checker with a parameter no argument settled. |
+| `YEV3074` | `<name>` in `<function>` is `<type>` in one argument and `<type>` in another | YEV-TYPE-17 and YEV-TYPE-22: two arguments that settle one parameter on two types is refused rather than settled by argument order, and the message names the parameter beside the function it belongs to. |
 
 ## Runtime (YEV4xxx)
 

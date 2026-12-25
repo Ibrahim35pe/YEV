@@ -63,6 +63,10 @@ pub enum Type {
     List(Box<Type>),
     /// `Range`: the numbers between two bounds, produced one at a time.
     Range,
+    /// A type parameter of a generic function, by the name the declaration gives it
+    /// (part 07 §7.4 YEV-TYPE-16). A body is checked with this standing for any type
+    /// at all, so nothing may be done with it that does not hold for every type.
+    Param(String),
     /// `(A, B)`: a fixed number of values of fixed types (part 07 §7.2).
     Tuple(Vec<Type>),
     /// `Array<T, N>`: `N` values of one type, fixed when the program is compiled.
@@ -269,6 +273,7 @@ impl fmt::Display for Type {
                 write!(f, "({}) -> {output}", rendered.join(", "))
             }
             Type::Range => f.write_str("Range"),
+            Type::Param(name) => f.write_str(name),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();
                 write!(f, "({})", rendered.join(", "))

@@ -1,0 +1,5 @@
+// A generic body may do only what holds for every type the parameter may stand for.
+fn broken<T>(value: T) -> T {
+    return value + 1;
+}
+print(broken(1));

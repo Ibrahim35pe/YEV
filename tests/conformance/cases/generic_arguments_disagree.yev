@@ -1,0 +1,5 @@
+// Two arguments that settle one type parameter on two types are refused.
+fn same<T>(a: T, b: T) -> T {
+    return a;
+}
+print(same(1, "x"));

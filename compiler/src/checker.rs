@@ -132,6 +132,8 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
 struct Signature {
     params: Vec<Type>,
     result: Type,
+    /// The type parameters the declaration introduces, by name (part 07 §7.4).
+    type_params: Vec<String>,
 }
 
 /// What a declared enum looks like to the checker.
@@ -170,6 +172,9 @@ struct Checker {
     /// Each scope maps a name to its type. Narrowed bindings live in their own
     /// scope, so leaving the branch restores the optional type.
     scopes: Vec<HashMap<String, Type>>,
+    /// The type parameters in scope while a generic declaration is resolved
+    /// (part 07 §7.4 YEV-TYPE-16).
+    type_params: Vec<String>,
     /// The type the function being checked returns, and `None` at the top level.
     returns: Option<Type>,
     /// The function being checked, for the diagnostic that names it.
@@ -191,6 +196,7 @@ impl Checker {
             case_patterns: HashMap::new(),
             literal_kinds: HashMap::new(),
             methods: HashMap::new(),
+            type_params: Vec::new(),
             trait_methods: HashMap::new(),
             method_calls: HashMap::new(),
             scopes: vec![HashMap::new()],
@@ -237,6 +243,11 @@ impl Checker {
         }
 
         for function in program.functions() {
+            self.type_params = function
+                .type_params
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
             let mut params = Vec::new();
             for param in &function.params {
                 let syntax = param
@@ -249,8 +260,31 @@ impl Checker {
                 Some(syntax) => self.resolve_type(syntax)?,
                 None => Type::Unit,
             };
-            self.functions
-                .insert(function.name.clone(), Signature { params, result });
+            // A type parameter that appears in no parameter's type has nothing to
+            // infer it from, so the declaration is the defect (YEV-TYPE-17).
+            for (name, span) in &function.type_params {
+                let mentioned = params.iter().any(|param| mentions(param, name));
+                if !mentioned {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3073",
+                        format!(
+                            "`{name}` appears in no parameter of `{}`, so a call has nothing to infer it from",
+                            function.name
+                        ),
+                        *span,
+                    ));
+                }
+            }
+            self.functions.insert(
+                function.name.clone(),
+                Signature {
+                    params,
+                    result,
+                    type_params: self.type_params.clone(),
+                },
+            );
+            self.type_params.clear();
         }
 
         for (type_name, declaration, method) in program.methods() {
@@ -283,13 +317,27 @@ impl Checker {
                         .or_default()
                         .entry(method.name.clone())
                         .or_default()
-                        .push((trait_name.clone(), Signature { params, result }));
+                        .push((
+                            trait_name.clone(),
+                            Signature {
+                                params,
+                                result,
+                                type_params: Vec::new(),
+                            },
+                        ));
                 }
                 None => {
                     self.methods
                         .entry(extended.to_string())
                         .or_default()
-                        .insert(method.name.clone(), Signature { params, result });
+                        .insert(
+                            method.name.clone(),
+                            Signature {
+                                params,
+                                result,
+                                type_params: Vec::new(),
+                            },
+                        );
                 }
             }
         }
@@ -1127,9 +1175,11 @@ impl Checker {
                     .all(|case| case.fields.iter().all(|(_, field)| self.key_allowed(field)))
             }),
             // A float's equality does not hold for `NaN`, a collection's value
-            // changes, and a function has no equality at all, so none is a key.
+            // changes, and a function has no equality at all, so none is a key. A type
+            // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
             Type::Function(_, _) => false,
+            Type::Param(_) => false,
         }
     }
 
@@ -1200,6 +1250,9 @@ impl Checker {
             | Type::String
             | Type::Unit
             | Type::Range => true,
+            // A parameter is compared only when every type it may stand for is, and
+            // that is what a `where` clause states; without one, no comparison.
+            Type::Param(_) => false,
         }
     }
 
@@ -1754,10 +1807,53 @@ impl Checker {
                         span,
                     ));
                 };
-                for (argument, param) in args.iter().zip(signature.params.iter()) {
-                    self.check_expr(&argument.value, Some(param))?;
+                if signature.type_params.is_empty() {
+                    for (argument, param) in args.iter().zip(signature.params.iter()) {
+                        self.check_expr(&argument.value, Some(param))?;
+                    }
+                    return self.require(signature.result, expected, span);
                 }
-                self.require(signature.result, expected, span)
+                // A generic call infers its type arguments from its arguments
+                // (YEV-TYPE-17), and a parameter that two arguments disagree about is
+                // refused rather than settled by order.
+                let mut bindings: HashMap<String, Type> = HashMap::new();
+                for (argument, param) in args.iter().zip(signature.params.iter()) {
+                    let found = self.check_expr(&argument.value, None)?;
+                    if !unify(param, &found, &mut bindings) {
+                        // A parameter two arguments disagree about is named, with the
+                        // function it belongs to (YEV-TYPE-22).
+                        if let Type::Param(name) = param {
+                            if let Some(bound) = bindings.get(name) {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3074",
+                                    format!(
+                                        "`{name}` in `{callee}` is `{bound}` in one argument and `{found}` in another"
+                                    ),
+                                    argument.value.span(),
+                                ));
+                            }
+                        }
+                        return Err(mismatch(
+                            &substitute(param, &bindings),
+                            &found,
+                            argument.value.span(),
+                        ));
+                    }
+                }
+                for name in &signature.type_params {
+                    if !bindings.contains_key(name) {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3075",
+                            format!(
+                                "`{name}` in `{callee}` is settled by no argument, so the call cannot name the type it wants"
+                            ),
+                            span,
+                        ));
+                    }
+                }
+                self.require(substitute(&signature.result, &bindings), expected, span)
             }
         }
     }
@@ -1942,7 +2038,9 @@ impl Checker {
             other => match crate::types::numeric_from_name(other) {
                 Some(found) => found,
                 None => {
-                    if let Some(declaration) = self.enums.get(other) {
+                    if self.type_params.iter().any(|name| name == other) {
+                        Type::Param(other.to_string())
+                    } else if let Some(declaration) = self.enums.get(other) {
                         let _ = declaration;
                         Type::Enum(other.to_string())
                     } else if self.structs.contains_key(other) {
@@ -2072,6 +2170,89 @@ fn float_literal_value(expr: &Expr) -> Option<f64> {
 }
 
 /// Whether `print` can write a value of this type.
+/// Whether a type mentions a type parameter by name, at any depth.
+fn mentions(found: &Type, name: &str) -> bool {
+    match found {
+        Type::Param(parameter) => parameter == name,
+        Type::Option(inner) | Type::List(inner) | Type::Set(inner) => mentions(inner, name),
+        Type::Array(element, _) => mentions(element, name),
+        Type::Result(ok, error) | Type::Map(ok, error) => {
+            mentions(ok, name) || mentions(error, name)
+        }
+        Type::Tuple(elements) => elements.iter().any(|element| mentions(element, name)),
+        Type::Function(inputs, output) => {
+            inputs.iter().any(|input| mentions(input, name)) || mentions(output, name)
+        }
+        _ => false,
+    }
+}
+
+/// Match a declared parameter type against the type an argument has, binding each type
+/// parameter to the type it stands for. Answers whether they agree: a parameter is
+/// bound by its first sighting and has to agree with every later one.
+fn unify(pattern: &Type, found: &Type, bindings: &mut HashMap<String, Type>) -> bool {
+    match (pattern, found) {
+        (Type::Param(name), found) => match bindings.get(name) {
+            Some(bound) => bound == found,
+            None => {
+                bindings.insert(name.clone(), found.clone());
+                true
+            }
+        },
+        (Type::Option(a), Type::Option(b))
+        | (Type::List(a), Type::List(b))
+        | (Type::Set(a), Type::Set(b)) => unify(a, b, bindings),
+        (Type::Array(a, n), Type::Array(b, m)) => n == m && unify(a, b, bindings),
+        (Type::Result(a, b), Type::Result(c, d)) | (Type::Map(a, b), Type::Map(c, d)) => {
+            unify(a, c, bindings) && unify(b, d, bindings)
+        }
+        (Type::Tuple(a), Type::Tuple(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| unify(a, b, bindings))
+        }
+        (Type::Function(a, a_out), Type::Function(b, b_out)) => {
+            a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|(a, b)| unify(a, b, bindings))
+                && unify(a_out, b_out, bindings)
+        }
+        (pattern, found) => pattern == found,
+    }
+}
+
+/// The same type with every bound type parameter replaced by the type it stands for.
+fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
+    match found {
+        Type::Param(name) => bindings.get(name).cloned().unwrap_or_else(|| found.clone()),
+        Type::Option(inner) => Type::Option(Box::new(substitute(inner, bindings))),
+        Type::List(inner) => Type::List(Box::new(substitute(inner, bindings))),
+        Type::Set(inner) => Type::Set(Box::new(substitute(inner, bindings))),
+        Type::Array(element, length) => {
+            Type::Array(Box::new(substitute(element, bindings)), *length)
+        }
+        Type::Result(ok, error) => Type::Result(
+            Box::new(substitute(ok, bindings)),
+            Box::new(substitute(error, bindings)),
+        ),
+        Type::Map(key, value) => Type::Map(
+            Box::new(substitute(key, bindings)),
+            Box::new(substitute(value, bindings)),
+        ),
+        Type::Tuple(elements) => Type::Tuple(
+            elements
+                .iter()
+                .map(|element| substitute(element, bindings))
+                .collect(),
+        ),
+        Type::Function(inputs, output) => Type::Function(
+            inputs
+                .iter()
+                .map(|input| substitute(input, bindings))
+                .collect(),
+            Box::new(substitute(output, bindings)),
+        ),
+        other => other.clone(),
+    }
+}
+
 fn printable(found: &Type) -> bool {
     matches!(
         found,

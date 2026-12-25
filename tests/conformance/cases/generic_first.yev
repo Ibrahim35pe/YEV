@@ -1,0 +1,8 @@
+// A type parameter inside a list is inferred from the list a call passes.
+fn first<T>(items: List<T>) -> ?T {
+    if (len(items) == 0) {
+        return none;
+    }
+    return some(items[0]);
+}
+print(first([7, 8]) ?? 0);

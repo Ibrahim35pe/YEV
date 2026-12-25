@@ -1,0 +1,6 @@
+// A generic function stands for one type at a time, and a call infers which.
+fn identity<T>(value: T) -> T {
+    return value;
+}
+print(identity(5));
+print(identity("a"));

@@ -56,6 +56,18 @@ impl Parser {
     fn fn_decl(&mut self) -> Result<FnDecl, Diagnostic> {
         let keyword = self.expect(&TokenKind::Fn, "`fn`")?;
         let (name, name_span) = self.identifier("a name after `fn`")?;
+        let mut type_params = Vec::new();
+        if self.check(&TokenKind::Lt) {
+            self.advance();
+            loop {
+                let (parameter, span) = self.identifier("a type parameter name")?;
+                type_params.push((parameter, span));
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::Gt, "`>` to close the type parameters")?;
+        }
         self.expect(&TokenKind::LParen, "`(` after the function name")?;
         let mut params = Vec::new();
         if !self.check(&TokenKind::RParen) {
@@ -83,6 +95,7 @@ impl Parser {
         Ok(FnDecl {
             name,
             name_span,
+            type_params,
             params,
             return_type,
             body,

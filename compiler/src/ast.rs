@@ -196,6 +196,9 @@ pub struct FnDecl {
     pub name: String,
     /// Where the name appears, for duplicate-name diagnostics.
     pub name_span: Span,
+    /// The type parameters it declares, `<T, U>`, with where each name appears
+    /// (part 07 §7.4 YEV-TYPE-16).
+    pub type_params: Vec<(String, Span)>,
     /// The declared parameters, in order.
     pub params: Vec<Param>,
     /// The type the function returns, or `Unit` when the declaration states none.

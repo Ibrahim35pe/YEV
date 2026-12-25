@@ -1,0 +1,5 @@
+// A type parameter a call has nothing to infer from is refused where it is declared.
+fn nowhere<T>() -> Int64 {
+    return 1;
+}
+print(nowhere());

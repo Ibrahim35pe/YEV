@@ -86,6 +86,9 @@ holds itself to.
 | YEV-TYPE-13 | Equality is structural, same-type, and total except for a float's `NaN` | case: structural_equality | case: equality_across_types |
 | YEV-TYPE-14 | Ordering is defined for two numbers of one type and nowhere else yet | case: number_ordering | case: string_ordering |
 | YEV-TYPE-15 | A container key is a type whose equality is reflexive and whose value cannot change | case: map_key_types | case: float_cannot_be_a_key, case: list_cannot_be_a_key, case: set_of_floats |
+| YEV-TYPE-16 | A type parameter stands for one type at a time | case: generic_identity, case: generic_first | case: generic_parameter_in_no_parameter |
+| YEV-TYPE-17 | A call infers its type arguments | case: generic_identity, case: generic_first | case: generic_arguments_disagree, case: generic_parameter_in_no_parameter |
+| YEV-TYPE-19 | A generic body is checked once, against the parameter | case: generic_identity | case: generic_body_is_rigid |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
 
 ## The rules of part 10, and their checks
@@ -104,10 +107,7 @@ holds itself to.
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
-| YEV-TYPE-16 | A type parameter stands for one type at a time | Part 07 §7.4; the build follows the text |
-| YEV-TYPE-17 | A call infers its type arguments | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-18 | `where` constrains a parameter to a trait | Part 07 §7.4; the build follows the text |
-| YEV-TYPE-19 | A generic body is checked once, against the parameter | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-20 | Recursion with no bound is allowed and stopped at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-21 | The interpreter needs no type at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-22 | A diagnostic names a type parameter beside its function | Part 07 §7.4; the build follows the text |
