@@ -56,6 +56,14 @@ recorded here and pinned by conformance cases:
   a literal beyond 128 bits is refused as well (`YEV1021`). Both limits are the
   compiler's, not the language's, and both say so.
 
+  One bound is therefore not writable yet: a literal's digits are held in a *signed*
+  128-bit integer, so the magnitude of `Int128`'s lowest value,
+  170141183460469231731687303715884105728, is one more than that integer holds, and
+  `-170141183460469231731687303715884105728#Int128` is refused with `YEV1021`. Every
+  other bound of every implemented type is writable, `Int128` itself arrives with the
+  type system, and the conformance case `int128_minimum` pins the refusal so that it
+  is a recorded limit rather than a surprise.
+
 ## 6.2 The reserved words
 
 The list below is the reserved vocabulary the specification proposes. It is
@@ -108,10 +116,12 @@ says so rather than quietly treating the initializer as run-time work.
 **YEV-LEX-11.** `let` declares a value that cannot be reassigned. `var` declares a
 value that can be changed.
 
-Note the difference from the bootstrap compiler, which lets a `let` binding be
-reassigned. The specification's meaning of `let` and `var` governs; the compiler
-gap is recorded in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md), Q-01, and closed by a
-phase in [../ROADMAP.md](../../ROADMAP.md).
+The bootstrap compiler enforces this: assigning to a name declared with `let` is
+refused with `YEV3010`, assigning to a `var` is allowed, and a parameter, which is
+bound once by the call, is refused with `YEV3011`. Q-01 in
+[OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) is closed, and the conformance cases
+`let_reassignment`, `var_reassignment` and `parameter_is_bound_once` pin the three
+behaviours.
 
 ## 6.4 The implemented subset, and the distance to this part
 

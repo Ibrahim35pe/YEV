@@ -55,6 +55,9 @@ what it blocks.
 Beyond the six decisions above, merging the two documents exposed questions that
 neither document answers. They are listed in
 [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md), and each one names what it blocks. The most
-important are the meaning of `let` against the bootstrap compiler (Q-01), the
+important are the Unicode normalization and confusable policy (Q-05), the
 relationship between Mobile IR and YIR (Q-07), and the naming collision between the
 platform and mobile milestone ladders (Q-09).
+
+Q-01, the meaning of `let` against the bootstrap compiler, is closed: the
+specification's reading won, and the compiler enforces it (`YEV3010`, `YEV3011`).

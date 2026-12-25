@@ -23,10 +23,12 @@ answered «لا امشي بنفس الوثيقتين اللغة انجليزي»
 are, and the language is English. The documents say `let` cannot be reassigned and
 `var` can, so that is the rule.
 
-**State of the work.** Decided; not yet implemented. The change needs the `var`
-keyword, so it lands with the lexical freeze (Phase 1), and its enforcement with
-the type system (Phase 2). Until then the compiler still lets a `let` be
-reassigned, which is a known, recorded gap rather than an open question.
+**State of the work.** Decided and implemented. The `var` keyword and the
+enforcement both landed with the lexical freeze (Phase 1, commit `4c098ff`):
+assigning to a `let` is `YEV3010`, assigning to a `var` is allowed, and a parameter
+is bound once (`YEV3011`). The examples were migrated to `var` where they reassign,
+and the conformance suite keeps `let_reassignment`, `var_reassignment` and
+`parameter_is_bound_once` so the rule stays pinned.
 
 **The original question, kept for the record.**
 

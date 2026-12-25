@@ -158,8 +158,9 @@ the six examples to the specified `let`/`var` rules.
 **Acceptance.** Every example is type-checked before it runs. A program with a type
 error is rejected with a diagnostic that names the expected type and the type found,
 and the conformance suite holds a negative case for each diagnostic. No implicit
-text-to-number conversion exists, and a test proves it. The decisions Q-01 and Q-03
-are closed and recorded.
+text-to-number conversion exists, and a test proves it. Q-01 is closed and its rule
+is already enforced (`YEV3010`, `YEV3011`); Q-03, the meaning of `null`, is settled by
+this phase's type system and recorded in part 07 §7.8 and part 12 §12.7.
 
 **Depends on.** Phase 1.
 

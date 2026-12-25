@@ -33,10 +33,10 @@ error[YEV2005]: expected `;` at the end of the `let` statement, found identifier
    conformance suite found the lexer reporting an unterminated string under two
    different codes, and the fix was to merge them.
 
-   A code's first digit is its phase, so a condition that both the checker and the
-   interpreter can see keeps one code in each phase. Those pairs are the only
-   exception, they are listed below, and a test fails if a new pair appears without
-   being listed. A condition that only one phase can see never gets a second code.
+   Two codes stay apart only when they differ in something the message cannot carry:
+   the position a failure points at, or what the message can name. Every such pair is
+   listed in the table below, and a test fails if a new one appears without being
+   listed there.
 4. **The message is part of the contract.** The conformance suite asserts the
    message as well as the code, so changing a message means changing the cases
    that pin it, deliberately.
@@ -136,18 +136,23 @@ Retired codes, none of which is reused:
 
 ## The code pairs
 
-One condition, one code, with these pairs as the stated exceptions. The test in
-`compiler/tests/diagnostics_doc.rs` reads this table and fails if two codes report
-one message without being listed here.
+One condition, one code, with the pairs below as the stated exceptions. A row lists
+every code that reports one message, because the test in
+`compiler/tests/diagnostics_doc.rs` reads this table both ways: no code may carry two
+messages, and no message may carry a set of codes that is not exactly one row here.
 
-| Condition | First code | Second code | Why both exist |
-| --- | --- | --- | --- |
-| `undefined variable <name>` | `YEV3005` | `YEV4006` | The checker rejects it before the program runs; the interpreter reports it too, because it must not depend on the checker having run. |
-| assignment to a name that was never declared | `YEV3003` | `YEV4007` | The same: the checker names the assignment, the interpreter refuses it if it ever gets there. |
-| the program's output could not be written | `YEV4002` | `YEV4003` | One code, two positions: `YEV4002` has no source position because the failure happens after the last statement, and `YEV4003` points at the `print` that failed. Two spans cannot share one row in the table of one code, so they are two codes. |
-| a call with the wrong number of arguments | `YEV3006` | `YEV3007` | `YEV3006` is the call to a known function, `YEV3007` the same condition when the callee is not a known function. Both are check-time; they are two spellings of one condition and are kept apart because the second cannot name the function's arity. |
-| a token where the grammar expected something else | `YEV2005` | `YEV2006` | `YEV2005` carries what was expected, `YEV2006` is used where the expectation has no better description than the token itself. The message shape is the same; the distinction is in the span and the hint, and merging them would lose the expectation. |
-| a call to a function that does not exist | `YEV3009` | `YEV4004` | The checker refuses the call; the interpreter refuses it as well rather than trusting that the checker ran. |
+| Condition | Codes | Why more than one |
+| --- | --- | --- |
+| `undefined variable <name>` | `YEV3005`, `YEV4006`, `YEV4007` | `YEV3005` is the checker refusing a read before the program runs. The interpreter refuses it too, because it must not depend on the checker having run: `YEV4006` for a read and `YEV4007` for an assignment to a name that was never declared. The two run-time codes carry one message because from the program's point of view it is one condition, and stay apart because they point at different things. |
+| the program's output could not be written | `YEV4002`, `YEV4003` | One code cannot carry two positions: `YEV4002` has no source position, because the failure happens when the output is flushed after the last statement, and `YEV4003` points at the `print` that failed. |
+| a token where the grammar expected something else | `YEV2005`, `YEV2006` | `YEV2005` names what was expected; `YEV2006` is used where the expectation has no better description than the token itself. The message shape is the same, the span and the hint are not. |
+| a call to a function that does not exist | `YEV3009`, `YEV4004` | The checker refuses the call; the interpreter refuses it as well rather than trusting that the checker ran. |
+
+Two codes are two spellings of one condition without sharing a message, so they are
+not rows above: `YEV3006` (a call to a known function with the wrong number of
+arguments) and `YEV3007` (the same condition when the callee is not a known function,
+which cannot name the function's arity). They are kept apart because the second has
+nothing to say about the arity it expected.
 
 ## Adding a diagnostic
 

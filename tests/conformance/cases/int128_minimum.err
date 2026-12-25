@@ -1,0 +1,4 @@
+code: YEV1021
+line: 3
+column: 8
+message: the value `170141183460469231731687303715884105728` is larger than this compiler can hold: integer literals go up to 128 bits

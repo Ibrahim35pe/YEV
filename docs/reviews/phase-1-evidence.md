@@ -1,24 +1,25 @@
 # Phase 1 evidence: the specification baseline and the conformance harness
 
-This is the second resubmission of Phase 1. The first review
+This is the third resubmission of Phase 1. The first review
 ([`phase-1.md`](phase-1.md)) failed commit `02f9515` with ten defects; the second
-([`phase-1-round2.md`](phase-1-round2.md)) failed commit `70d879c` with seven more.
-Both review files are committed unchanged. Everything below describes the commit that
+([`phase-1-round2.md`](phase-1-round2.md)) failed `70d879c` with seven more; the third
+([`phase-1-round3.md`](phase-1-round3.md)) failed `0ed9f57` with six. All three review
+files are committed unchanged. Everything below describes the commit that
 adds this file, and every command in it was run on that commit before it was pushed.
 
 ## The requirements, and the command that proves each
 
 | Requirement | Command | What it shows |
 | --- | --- | --- |
-| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 58 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
+| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 59 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
 | Every rule in part 06 §6.1–§6.3 has a positive and a negative check, and a test fails if a rule has none. | `cargo test --test conformance_map` | 3 tests over [`docs/spec/conformance/README.md`](../spec/conformance/README.md): every rule has a row and no row names a rule part 06 does not state; every named case exists and sits on the side its own expectation belongs to; every named test exists. No row uses a "none" escape. |
 | The reserved-word list is enforced, and it is the specification's list. | `cargo test --test reserved_words` | 2 tests: the compiler's reserved words equal the §6.2 table read from part 06 itself, both directions; every reserved-for-later word is rejected as a name with `YEV1010`. |
 | `yev --version` reports the language version, the compiler version, the edition and the channel, and a test pins the exact output. | `cargo test --test cli version_and_help_are_available` | The test compares the whole of stdout with `language 0.1`, `compiler <crate version>`, `edition 2026`, `channel nightly`, character for character. [`docs/VERSION.md`](../VERSION.md) says what each identity and each channel promises. |
 | Continuous integration runs the conformance suite as its own step. | `.github/workflows/ci.yml:38`, `Run the conformance suite` | A red suite is a red step, not a generic test failure. |
-| Diagnostics are data: every code documented, none stale, one code per condition, and every stated exception listed. | `cargo test --test diagnostics_doc` | 6 tests: every code the compiler raises is documented; no documented code is stale (retired codes are marked as retired); every code keeps its phase's prefix; one code never carries two messages, read occurrence by occurrence; one message never carries two codes unless the pair is in the document's table of pairs; and a test of the detector itself, so the check cannot stop noticing. |
-| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 58 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
+| Diagnostics are data: every code documented, none stale, one code per condition, and every stated exception listed. | `cargo test --test diagnostics_doc` | 6 tests: every code the compiler raises is documented; no documented code is stale (retired codes are marked as retired); every code keeps its phase's prefix; one code never carries two messages, read occurrence by occurrence; one message never carries a set of codes other than exactly one group in the document's table of code pairs, read from the table's Codes column; and a test of the detector itself, so the check cannot stop noticing. |
+| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 59 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
 | `let` immutable, `var` mutable, a parameter bound once, `const` bound to a literal. | `cargo test --test conformance` | `let_reassignment` → `YEV3010`; `var_reassignment` runs; `parameter_is_bound_once` → `YEV3011`; `const_binding` runs; `const_reassignment` → `YEV3012`; `const_not_a_literal` → `YEV3013`. |
-| The 64-bit integer range is exact, including its lowest value. | `cargo test --test conformance` | `integer_bounds` prints `9223372036854775807` and `-9223372036854775808`; `int64_minimum` prints the lowest value with a suffix and without one; `integer_too_large` is rejected with `YEV3014`. |
+| The 64-bit integer range is exact, including its lowest value. | `cargo test --test conformance` | `integer_bounds` prints `9223372036854775807` and `-9223372036854775808`; `int64_minimum` prints the lowest value with a suffix and without one; `integer_too_large` is rejected with `YEV3014`; `int128_minimum` records the one bound that is not writable yet. |
 | The decisions that block the lexical freeze are answered and written into part 06. | part 06 §6.1–§6.3, [`OPEN-QUESTIONS.md`](../spec/OPEN-QUESTIONS.md) | Q-12 closed (English keywords, names in any language); Q-05 open, with the conservative reading written into §6.1 and pinned by `arabic_identifiers` and `emoji_is_not_a_letter`. |
 | Formatting and linting are clean. | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` | Both exit zero. |
 
@@ -38,13 +39,24 @@ $ cargo test
 | 4 | The range message printed a base-prefixed literal's raw digits. | The message prints the literal as written: `0x100#UInt8` reports "the value `0x100` does not fit in `UInt8`…". Case: `based_literal_suffix_does_not_fit`. |
 | 5 | Part 06 §6.4's keyword row omitted `const`. | The row lists `let`, `var`, `const`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`. |
 | 6 | The CLI test never asserted a version value, though three documents said it pinned the exact output. | The test now compares the whole of stdout with the four exact lines, including the crate version. A change to any identity fails it. |
-| 7 | `docs/diagnostics.md` rule 3 was contradicted by three code pairs the test could not see. | Rule 3 is restated as "one condition, one code, with these pairs as the stated exceptions", and the document now has a table of the four pairs (`YEV3005`/`YEV4006`, `YEV3003`/`YEV4007`, `YEV4002`/`YEV4003`, `YEV3006`/`YEV3007`, `YEV2005`/`YEV2006`, `YEV3009`/`YEV4004`) with why each exists. A new test reads that table and fails if two codes report one message without being listed. Writing it found two pairs the review had not named, and both are now listed. |
+| 7 | `docs/diagnostics.md` rule 3 was contradicted by three code pairs the test could not see. | Rule 3 was restated and the document gained a table of code pairs with why each exists; the round-three review then found that table incomplete, which is defect 1 above. |
 
 The earlier ten defects stay fixed; this commit does not reopen any of them. Two codes
 were retired in the process: `YEV1004` (the 64-bit literal limit, now `YEV3014` where
 the sign is known) and `YEV1020` (a value that fits its type but not the compiler,
 which is the same condition as `YEV3014`). Both are marked retired in the document,
 and the document test refuses a retired code that is not marked.
+
+## The six defects round three found, and what changed
+
+| # | Defect | Fix |
+| --- | --- | --- |
+| 1 | The table of code pairs omitted `YEV4006`/`YEV4007`, and the test could not see it: one branch compared sets with `all` and could never hold, and the fallback accepted any code mentioned anywhere in the table. | The table now lists every code of each message as one group, and it has a row for the group `YEV3005`, `YEV4006`, `YEV4007`. The test reads only the Codes column, requires that each listed group reports exactly one message, and requires that every message with more than one code is exactly one listed group. Verified by deleting `YEV4007` from the row: the test fails. Rule 3 no longer claims that a condition only one phase can see never gets a second code, because two run-time codes share one message. |
+| 2 | Part 06 §6.3 said the bootstrap compiler still lets a `let` be reassigned. | The paragraph now states what the compiler does: `YEV3010` for a `let`, `YEV3011` for a parameter, and the three conformance cases that pin it. |
+| 3 | `OPEN-QUESTIONS.md` Q-01 said "decided; not yet implemented", with the same false statement. | Q-01's state of the work now says decided and implemented, names the commit and the codes, and lists the cases that keep it pinned. |
+| 4 | Part 28 listed the closed Q-01 among the questions the specification has not settled. | Q-01 is removed from that list and recorded as closed; the list now names Q-05, Q-07 and Q-09. |
+| 5 | This file said "a table of the four pairs" and listed six. | The sentence is gone: the document's table is described by what it does, and the count is not restated. |
+| 6 | `Int128`'s lowest value was unwritable, against the magnitude rule in §6.1. | The limit is stated instead of implied: §6.1 now says that a literal's digits are held in a *signed* 128-bit integer, so the magnitude of `Int128`'s lowest value is one more than that holds, and the case `int128_minimum` pins the refusal with `YEV1021`. Every other bound of every implemented type is writable, which `integer_bounds` and `int64_minimum` prove. |
 
 ## What this phase deliberately does not build
 
@@ -66,7 +78,7 @@ cargo test                       # 127 tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 cargo run -- --version           # four identities
-ls tests/conformance/cases | wc -l   # 116 files: 58 programs and 58 expectations
+ls tests/conformance/cases | wc -l   # 118 files: 59 programs and 59 expectations
 bash tools/run-examples.sh       # 6 examples
 ```
 

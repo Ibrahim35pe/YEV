@@ -224,8 +224,9 @@ fn every_code_carries_its_phase_prefix() {
     }
 }
 
-/// The code pairs `docs/diagnostics.md` lists under its cross-phase section.
-fn listed_pairs() -> Vec<(String, String)> {
+/// The code groups `docs/diagnostics.md` lists under its section on the code pairs:
+/// every code that reports one message, as one set.
+fn listed_groups() -> Vec<BTreeSet<String>> {
     let section = DOC
         .split("## The code pairs")
         .nth(1)
@@ -233,30 +234,36 @@ fn listed_pairs() -> Vec<(String, String)> {
         .split("\n## ")
         .next()
         .expect("the section ends");
-    let mut pairs = Vec::new();
+    let mut groups = Vec::new();
     for line in section.lines() {
         let line = line.trim();
         if !line.starts_with('|') {
             continue;
         }
-        let codes: Vec<String> = codes_in(line);
+        // Only the Codes column: the explanation beside it names the codes too, and
+        // reading the whole row would let a row pass while its column is incomplete.
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        if cells.len() < 4 {
+            continue;
+        }
+        let codes: BTreeSet<String> = codes_in(cells[2]).into_iter().collect();
         if codes.len() >= 2 {
-            pairs.push((codes[0].clone(), codes[1].clone()));
+            groups.push(codes);
         }
     }
-    pairs
+    groups
 }
 
 #[test]
-fn the_cross_phase_table_lists_the_pairs_the_compiler_has() {
-    let pairs = listed_pairs();
+fn one_message_gets_one_code_except_the_listed_groups() {
+    let groups = listed_groups();
     assert!(
-        pairs.len() >= 4,
-        "the cross-phase table lists {} pairs; parsing it has probably broken",
-        pairs.len()
+        groups.len() >= 4,
+        "the table of code pairs lists {} groups; reading it has probably broken",
+        groups.len()
     );
 
-    // One message, one code: collect every code that reports each message.
+    // Every code that reports each message, from every source file.
     let mut codes_by_message: std::collections::BTreeMap<String, BTreeSet<String>> =
         std::collections::BTreeMap::new();
     for (_, source) in SOURCES {
@@ -270,26 +277,31 @@ fn the_cross_phase_table_lists_the_pairs_the_compiler_has() {
         }
     }
 
-    let mut unlisted = Vec::new();
-    for (message, codes) in codes_by_message {
-        if codes.len() < 2 {
-            continue;
-        }
-        let covered = pairs
+    // The table may not list a group the compiler does not have...
+    for group in &groups {
+        let matching: Vec<&String> = codes_by_message
             .iter()
-            .all(|(first, second)| codes.contains(first) && codes.contains(second))
-            || codes.iter().all(|code| {
-                pairs
-                    .iter()
-                    .any(|(first, second)| code == first || code == second)
-            });
-        if !covered {
+            .filter(|(_, codes)| *codes == group)
+            .map(|(message, _)| message)
+            .collect();
+        assert!(
+            !matching.is_empty(),
+            "the table lists the codes {group:?}, which do not report one message"
+        );
+    }
+
+    // ...and every message with more than one code has to be one listed group,
+    // exactly. A subset is not enough: the last review found a group of three whose
+    // table row named two.
+    let mut unlisted = Vec::new();
+    for (message, codes) in &codes_by_message {
+        if codes.len() > 1 && !groups.iter().any(|group| group == codes) {
             unlisted.push(format!("{message:?} is reported by {codes:?}"));
         }
     }
     assert!(
         unlisted.is_empty(),
-        "one condition, one code, except the pairs the document lists; these are unlisted:\n{}",
+        "these messages carry a set of codes the table does not list:\n{}",
         unlisted.join("\n")
     );
 }
