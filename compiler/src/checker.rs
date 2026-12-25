@@ -191,7 +191,9 @@ struct CaseInfo {
 }
 
 struct Checker {
-    functions: HashMap<String, Signature>,
+    /// The functions the program declares, by name: an overload set has more than one,
+    /// told apart by how many arguments it takes (part 08 §8.4).
+    functions: HashMap<String, Vec<Signature>>,
     /// The enums the program declares, by name.
     enums: HashMap<String, EnumInfo>,
     /// The structs and records the program declares, by name.
@@ -507,15 +509,15 @@ impl Checker {
                     arguments,
                 ));
             }
-            self.functions.insert(
-                function.name.clone(),
-                Signature {
+            self.functions
+                .entry(function.name.clone())
+                .or_default()
+                .push(Signature {
                     params,
                     result,
                     type_params: self.type_params.clone(),
                     where_clauses: clauses,
-                },
-            );
+                });
             self.type_params.clear();
         }
 
@@ -596,9 +598,15 @@ impl Checker {
         }
 
         for function in program.functions() {
+            // The declaration's own signature, chosen from its overload set by the
+            // number of parameters it declares (part 08 §8.4).
             let signature = self
                 .functions
                 .get(&function.name)
+                .and_then(|set| {
+                    set.iter()
+                        .find(|signature| signature.params.len() == function.params.len())
+                })
                 .expect("every function has a signature")
                 .clone();
             let scope: HashMap<String, Type> = function
@@ -1733,7 +1741,23 @@ impl Checker {
                 None => match self.bare_case(name, *span, expected)? {
                     Some(found) => Ok(found),
                     // A function named by the program is a value of a function type.
-                    None => match self.functions.get(name) {
+                    // An overloaded name is not a value: a value has one type, and the
+                    // name alone does not say which declaration (part 08 §8.4).
+                    None if self
+                        .functions
+                        .get(name)
+                        .is_some_and(|set| set.len() > 1) =>
+                    {
+                        Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3091",
+                            format!(
+                                "`{name}` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration"
+                            ),
+                            *span,
+                        ))
+                    }
+                    None => match self.functions.get(name).and_then(|set| set.first()) {
                         // A generic function is not a value: a value has one type, and
                         // a generic function has as many as its calls give it, so the
                         // name alone says nothing a value could hold.
@@ -2262,15 +2286,58 @@ impl Checker {
                     // one type and holds another.
                     return self.require(found, expected, span);
                 }
-                let Some(signature) = self.functions.get(callee).cloned() else {
-                    // The resolver reports an unknown function; a program that
-                    // reaches here has one.
-                    return Err(Diagnostic::new(
-                        Phase::Resolve,
-                        "YEV3009",
-                        format!("unknown function `{callee}`"),
-                        span,
-                    ));
+                // An overload set is chosen by how many arguments the call passes, and
+                // a set the call cannot choose one from is ambiguous (part 08 §8.4).
+                let candidates: Vec<Signature> = self
+                    .functions
+                    .get(callee)
+                    .map(|set| {
+                        set.iter()
+                            .filter(|signature| signature.params.len() == args.len())
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let signature = match candidates.len() {
+                    1 => candidates.into_iter().next().expect("one candidate"),
+                    0 => {
+                        let Some(set) = self.functions.get(callee) else {
+                            // The resolver reports an unknown function; a program that
+                            // reaches here has one.
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3009",
+                                format!("unknown function `{callee}`"),
+                                span,
+                            ));
+                        };
+                        let wanted = set
+                            .first()
+                            .map(|signature| signature.params.len())
+                            .unwrap_or_default();
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3059",
+                            format!(
+                                "this call takes {wanted} but {} {} given",
+                                args.len(),
+                                if args.len() == 1 { "was" } else { "were" }
+                            ),
+                            span,
+                        ));
+                    }
+                    _ => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3090",
+                            format!(
+                                "`{callee}` is declared more than once taking {} argument{}, and the set has no one answer",
+                                args.len(),
+                                if args.len() == 1 { "" } else { "s" }
+                            ),
+                            span,
+                        ));
+                    }
                 };
                 if signature.type_params.is_empty() {
                     for (argument, param) in args.iter().zip(signature.params.iter()) {

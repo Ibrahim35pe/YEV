@@ -113,7 +113,9 @@ fn same_written(
 }
 
 struct Resolver {
-    functions: HashMap<String, usize>,
+    /// The arities each function name is declared with: one name may hold an overload
+    /// set, told apart by how many arguments it takes (part 08 §8.4).
+    functions: HashMap<String, Vec<usize>>,
     /// The type names the program declares.
     types: HashSet<String>,
     /// The struct names and enum case names, which a program builds rather than calls.
@@ -179,18 +181,25 @@ impl Resolver {
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
         for function in program.functions() {
             self.reject_builtin(&function.name, function.name_span)?;
-            if self
-                .functions
-                .insert(function.name.clone(), function.params.len())
-                .is_some()
-            {
+            // A name may hold more than one declaration when they take different numbers
+            // of arguments; two that take the same number cannot be told apart, so the
+            // set is ambiguous and the second is refused where it is written
+            // (part 08 §8.4).
+            let arities = self.functions.entry(function.name.clone()).or_default();
+            if arities.contains(&function.params.len()) {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
-                    "YEV3001",
-                    format!("function `{}` is declared more than once", function.name),
+                    "YEV3090",
+                    format!(
+                        "`{}` is declared more than once taking {} argument{}, and the set has no one answer",
+                        function.name,
+                        function.params.len(),
+                        if function.params.len() == 1 { "" } else { "s" }
+                    ),
                     function.name_span,
                 ));
             }
+            arities.push(function.params.len());
             let mut seen = HashSet::new();
             for param in &function.params {
                 if !seen.insert(param.name.as_str()) {
@@ -548,11 +557,8 @@ impl Resolver {
                             }
                             None => format!("{}.{}", declaration.type_name, method.name),
                         };
-                        if self
-                            .functions
-                            .insert(mangled, method.params.len())
-                            .is_some()
-                        {
+                        let arities = self.functions.entry(mangled).or_default();
+                        if arities.contains(&method.params.len()) {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
                                 "YEV3063",
@@ -563,6 +569,7 @@ impl Resolver {
                                 method.name_span,
                             ));
                         }
+                        arities.push(method.params.len());
                     }
                 }
                 _ => {}
@@ -979,14 +986,16 @@ impl Resolver {
         if self.is_a_constructor(callee) {
             return Ok(());
         }
-        if let Some(expected) = self.functions.get(callee) {
-            if *expected != argc {
+        if let Some(arities) = self.functions.get(callee) {
+            // Any arity the set declares is a call the name can answer; the checker
+            // then chooses among the declarations of that arity (part 08 §8.4).
+            if !arities.contains(&argc) {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
                     "YEV3006",
                     format!(
                         "function `{callee}` takes {} but {argc} {} given",
-                        arguments(*expected),
+                        arguments(arities[0]),
                         were(argc)
                     ),
                     span,

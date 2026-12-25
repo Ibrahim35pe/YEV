@@ -112,7 +112,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 
 | Code | Message | Notes |
 | --- | --- | --- |
-| `YEV3001` | function `<name>` is declared more than once | |
 | `YEV3002` | parameter `<name>` appears twice in `<function>` | |
 | `YEV3003` | cannot assign to `<name>`: no variable with that name is declared | |
 | `YEV3004` | `return` can only be used inside a function | |
@@ -195,6 +194,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3087` | `<name>` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it | Part 10 §10.3: a `for` over a type parameter walks it through the protocol, and the clause is what grants it. |
 | `YEV3088` | `<name>` adds an item to a `List`, and `<type>` is not one | Part 07 §7.2: `push` answers a new list, so it takes one and a value of its element type. |
 | `YEV3089` | `<name>` is declared twice as a parameter of one function | Part 08 §8.5: an anonymous function's parameters are its own, and one name binds one value. |
+| `YEV3090` | `<name>` is declared more than once taking `<n>` argument`<s>`, and the set has no one answer | Part 08 §8.4: a name may hold more than one declaration when they take different numbers of arguments, and two that take the same number cannot be told apart. |
+| `YEV3091` | `<name>` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration | Part 08 §8.4: a name is a value only when it holds one function. |
 
 ## Runtime (YEV4xxx)
 

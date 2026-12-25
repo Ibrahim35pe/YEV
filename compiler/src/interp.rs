@@ -23,10 +23,15 @@ pub const MAX_CALL_DEPTH: usize = 200;
 /// Run a checked program, writing everything `print` produces to `out`.
 pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<(), Diagnostic> {
     let mut interpreter = Interpreter {
-        functions: program
-            .functions()
-            .map(|function| (function.name.as_str(), function))
-            .collect(),
+        functions: program.functions().fold(
+            HashMap::new(),
+            |mut sets: HashMap<&str, Vec<&FnDecl>>, function| {
+                sets.entry(function.name.as_str())
+                    .or_default()
+                    .push(function);
+                sets
+            },
+        ),
         mangled: program
             .methods()
             .map(|(type_name, declaration, method)| {
@@ -94,7 +99,9 @@ enum Flow {
 }
 
 struct Interpreter<'p, 'o, 'c> {
-    functions: HashMap<&'p str, &'p FnDecl>,
+    /// The functions the program declares, by name: an overload set has more than one,
+    /// told apart by how many arguments it takes (part 08 §8.4).
+    functions: HashMap<&'p str, Vec<&'p FnDecl>>,
     /// The methods each type declares, under the name the parser gives them,
     /// `<Type>.<method>`, which no program can write.
     mangled: HashMap<String, &'p FnDecl>,
@@ -775,6 +782,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     }
 
     fn call_with(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
+        let arity = args.len();
         // A call through a variable is a call through the function the variable
         // holds, which the checker has already proved is a function.
         let through = self
@@ -1025,18 +1033,27 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             })?;
             return Ok(Value::Unit);
         }
-        let declaration: &'p FnDecl =
-            match self.functions.get(name).or_else(|| self.mangled.get(name)) {
-                Some(declaration) => declaration,
-                None => {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4004",
-                        format!("unknown function `{name}`"),
-                        span,
-                    ));
-                }
-            };
+        // An overload set is chosen by how many arguments the call passes, which is
+        // what tells the declarations apart (part 08 §8.4).
+        let chosen = self
+            .functions
+            .get(name)
+            .and_then(|set| {
+                set.iter()
+                    .find(|declaration| declaration.params.len() == arity)
+            })
+            .copied();
+        let declaration: &'p FnDecl = match chosen.or_else(|| self.mangled.get(name).copied()) {
+            Some(declaration) => declaration,
+            None => {
+                return Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4004",
+                    format!("unknown function `{name}`"),
+                    span,
+                ));
+            }
+        };
         if self.depth >= MAX_CALL_DEPTH {
             return Err(Diagnostic::new(Phase::Runtime, "YEV4005",
                 format!(

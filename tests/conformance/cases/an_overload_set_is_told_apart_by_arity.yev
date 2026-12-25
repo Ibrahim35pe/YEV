@@ -1,0 +1,6 @@
+// A name may hold more than one declaration when they take different numbers of
+// arguments, and the call chooses by how many it passes (part 08 §8.4).
+fn area(width: Int64) -> Int64 { return width * width; }
+fn area(width: Int64, height: Int64) -> Int64 { return width * height; }
+print(area(3));
+print(area(3, 4));

@@ -1,0 +1,4 @@
+// Two declarations with one name and the same number of arguments cannot be told apart
+// (part 08 §8.4).
+fn twice(value: Int64) -> Int64 { return value * 2; }
+fn twice(value: String) -> String { return value; }
