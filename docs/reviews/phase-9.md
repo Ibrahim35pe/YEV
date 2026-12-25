@@ -59,5 +59,5 @@ states the reason and what has to exist first.
 ## The numbers
 
 Reported at the head named above: 238 tests across 17 targets, 390 conformance case programs,
-and the evidence file at 52 rows. The reviewer re-runs the full suite at the head it is given
+and the evidence file at 53 rows. The reviewer re-runs the full suite at the head it is given
 before giving a verdict, and the acceptance rests on that run rather than on this file.
