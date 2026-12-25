@@ -101,10 +101,29 @@ keys and refuses every other key rather than accepting a file it only half under
 this compiler does not use is a promise nobody keeps, so an unknown key is a diagnostic
 and not a warning.
 
+The manifest's format is one `key = "value"` per line. A comment is a line of its own,
+starting with `#`; a `#` after a closing quote is not stripped from the value, and a value
+that is not quoted text is refused (YEV2019). A key written twice is refused rather than
+the later line winning (YEV2022), for the same reason a name bound twice in a program is
+refused: a file that says two things about one key has not said which one it means. `name`
+is checked as a package name, a letter followed by letters, digits, `-` and `_` (YEV2023),
+and `entry` is checked before anything is built from it: it is a path relative to
+`yev.toml`, it stays inside the project, it is under `src/`, it names a `.yev` file that
+exists, and that file's name is a module name (YEV2024, YEV2027, YEV2030). An entry that
+would leave the project is refused for the same reason an unknown key is: this reader
+does not accept a promise it cannot keep.
+
 **A module is one file.** Its name is its path under `src/`, with the separators
 written as dots: `src/domain/User.yev` is the module `domain.User`. That is the mapping
 YEV-FILE-06 needs in a compiler that compiles one module at a time, and it is the whole
 of it: there is no second way to name a module, so a name always resolves to one file.
+
+The mapping is one-to-one by construction rather than by a check. A module name is a chain
+of plain identifiers (YEV2030), so the only file that answers to `a.b.c` is `a/b/c.yev`,
+and a file whose own name holds a dot, such as `a/b.c.yev`, is not a module at all
+(YEV2028): the dots in a name are directories, and a file name is one identifier. A rule
+refusing two files that share a name would therefore be a rule nothing could reach, and
+what is written here is the shape of the mapping that makes it so.
 
 **What a module exports is what says `pub`.** `pub fn`, `pub struct`, `pub enum`,
 `pub trait` and `pub extension` are reachable from another module; everything else is

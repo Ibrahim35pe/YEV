@@ -112,6 +112,16 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2019` | `<key>` takes a value in double quotes, as in `<key> = "..."` | Part 05 §5.6: a value is quoted text, and an unquoted one is not a value this reader understands. |
 | `YEV2018` | `yev.toml` declares no `name` | Part 05 §5.6: a project has a name, and it has no default. |
 | `YEV2020` | `yev.toml` declares no `entry`, so the build does not know where to start | Part 05 §5.6: a project says where it starts, and it has no default. |
+| `YEV2022` | `yev.toml` declares `<key>` twice, and a key written twice is refused rather than the later line winning | Part 05 §5.6: the manifest is read once, and a repeated key is not a value chosen by position. |
+| `YEV2023` | `<name>` is not a package name: a name starts with a letter and holds letters, digits, `-` and `_` | Part 05 §5.6: a package name is checked before anything is built from it, so `""` and `9 bad!` are refused rather than carried into a build. |
+| `YEV2021` | `pub` is written before a declaration, and this is not one | Part 05 §5.6: `pub` is what another module may reach, so it is written before a `fn`, `struct`, `enum`, `trait` or `extension` and before nothing else. |
+| `YEV2024` | `entry` is `<path>`, which is not a path inside the project: it is written relative to `yev.toml` and does not climb out of the project | Part 05 §5.6: the entry is relative to the manifest, and an absolute path or a `..` is refused before anything is built from it. |
+| `YEV2031` | `entry` is `<path>`, and the build starts from a module under `src/` | Part 05 §5.6: a module is a file under the source root, so an entry outside `src/` names no module. |
+| `YEV2032` | `entry` is `<path>`, and a module is a `.yev` file under `src/` | Part 05 §5.6: only a `.yev` file is a module. |
+| `YEV2027` | `entry` names `<path>`, and there is no such file in the project | Part 05 §5.6: an entry that names no file is a build that cannot start, and it is reported where the manifest is read. |
+| `YEV2028` | `<file>` is not a module: a module's file name is a plain identifier, so `b.c.yev` is not the module `a.b.c` | Part 05 §5.6: the dots in a module name are directories, so a dot in a file name would give one name two files. |
+| `YEV2029` | cannot read the directory `<path>`: `<reason>` | Part 05 §5.6: the source tree is read to find the modules, and a directory that cannot be read is a build that cannot start. |
+| `YEV2030` | `<name>` is not a module name: a module name is a chain of plain identifiers, as in `domain.User` | Part 05 §5.6: a name is a chain of identifiers, so an empty part, a separator or a `..` never becomes a path. |
 | `YEV2014` | a hint such as `inline` is written before a `fn` declaration | Part 08 §8.4: the hints are written before a `fn`, and one written before anything else names nothing. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 

@@ -8,8 +8,8 @@ use std::mem::discriminant;
 
 use crate::ast::{
     Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
-    Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl, TraitDecl,
-    TypeSyntax, UnOp, WhereClause,
+    ImportDecl, Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl,
+    TraitDecl, TypeSyntax, UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -21,6 +21,41 @@ use crate::token::{Token, TokenKind};
 /// guarantees.
 pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
     Parser { tokens, pos: 0 }.program()
+}
+
+/// Mark a declaration `pub`, which is what another module may reach (part 05 §5.6).
+fn mark_public(item: Item, span: Option<Span>) -> Result<Item, Diagnostic> {
+    let Some(span) = span else { return Ok(item) };
+    Ok(match item {
+        Item::Fn(mut declaration) => {
+            declaration.public = true;
+            Item::Fn(declaration)
+        }
+        Item::Enum(mut declaration) => {
+            declaration.public = true;
+            Item::Enum(declaration)
+        }
+        Item::Struct(mut declaration) => {
+            declaration.public = true;
+            Item::Struct(declaration)
+        }
+        Item::Extension(mut declaration) => {
+            declaration.public = true;
+            Item::Extension(declaration)
+        }
+        Item::Trait(mut declaration) => {
+            declaration.public = true;
+            Item::Trait(declaration)
+        }
+        _other => {
+            return Err(Diagnostic::new(
+                Phase::Parse,
+                "YEV2021",
+                "`pub` is written before a declaration, and this is not one".to_string(),
+                span,
+            ))
+        }
+    })
 }
 
 struct Parser {
@@ -60,28 +95,91 @@ impl Parser {
                     ));
                 }
             }
-            if self.check(&TokenKind::Fn) {
+            // `import`: what this module takes from another (part 05 §5.6).
+            if self.check(&TokenKind::Import) {
+                items.push(Item::Import(self.import_decl()?));
+                continue;
+            }
+            // `pub` before a declaration: the one thing another module may reach.
+            let mut public_span = None;
+            if self.check(&TokenKind::Pub) {
+                public_span = Some(self.peek().span);
+                self.advance();
+            }
+            let declaration = if self.check(&TokenKind::Fn) {
                 let mut declaration = self.fn_decl()?;
                 declaration.hints = hints;
-                items.push(Item::Fn(declaration));
+                Item::Fn(declaration)
             } else if self.check(&TokenKind::Enum) {
-                items.push(Item::Enum(self.enum_decl()?));
+                Item::Enum(self.enum_decl()?)
             } else if self.check(&TokenKind::Struct) || self.check(&TokenKind::Record) {
-                items.push(Item::Struct(self.struct_decl()?));
+                Item::Struct(self.struct_decl()?)
             } else if self.check(&TokenKind::Extension) {
-                items.push(Item::Extension(self.extension_decl()?));
+                Item::Extension(self.extension_decl()?)
             } else if self.check(&TokenKind::Trait) {
-                items.push(Item::Trait(self.trait_decl()?));
+                Item::Trait(self.trait_decl()?)
+            } else if public_span.is_some() {
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2021",
+                    "`pub` is written before a declaration, and this is not one".to_string(),
+                    public_span.expect("checked above"),
+                ));
             } else if self.eat(&TokenKind::Semi).is_some() {
                 // A stray `;` at the top level is harmless.
+                continue;
             } else {
-                items.push(Item::Stmt(self.statement()?));
-            }
+                Item::Stmt(self.statement()?)
+            };
+            items.push(mark_public(declaration, public_span)?);
         }
         Ok(Program { items })
     }
 
     // ----------------------------------------------------------------- items
+
+    /// `import a.b;`, `import a.b.{X, Y};` or `import a.b as C;` (part 05 §5.6).
+    fn import_decl(&mut self) -> Result<ImportDecl, Diagnostic> {
+        let keyword = self.advance();
+        let (first, _) = self.identifier("a module name after `import`")?;
+        let mut module = first;
+        let mut names = Vec::new();
+        let mut alias = None;
+        loop {
+            if self.check(&TokenKind::Dot) {
+                self.advance();
+                if self.check(&TokenKind::LBrace) {
+                    self.advance();
+                    while !self.check(&TokenKind::RBrace) {
+                        let (name, _) = self.identifier("a name to import")?;
+                        names.push(name);
+                        if self.eat(&TokenKind::Comma).is_none() {
+                            break;
+                        }
+                    }
+                    self.expect(&TokenKind::RBrace, "`}` to close the names")?;
+                    break;
+                }
+                let (part, _) = self.identifier("a module name")?;
+                module.push('.');
+                module.push_str(&part);
+                continue;
+            }
+            if self.check(&TokenKind::As) {
+                self.advance();
+                let (known, _) = self.identifier("the name the module is known by")?;
+                alias = Some(known);
+            }
+            break;
+        }
+        let semi = self.expect(&TokenKind::Semi, "`;` after the import")?;
+        Ok(ImportDecl {
+            module,
+            names,
+            alias,
+            span: keyword.span.merge(semi.span),
+        })
+    }
 
     /// `<A, B>`, the type arguments a trait is written with, or none.
     fn type_arguments(&mut self) -> Result<Vec<TypeSyntax>, Diagnostic> {
@@ -186,6 +284,7 @@ impl Parser {
         }
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
+            public: false,
             name,
             name_span,
             type_params,
@@ -235,6 +334,7 @@ impl Parser {
         }
         let close = self.expect(&TokenKind::RBrace, "`}` to close the enum")?;
         Ok(EnumDecl {
+            public: false,
             name,
             name_span,
             cases,
@@ -256,6 +356,7 @@ impl Parser {
         }
         let close = self.expect(&TokenKind::RBrace, "`}` to close the declaration")?;
         Ok(StructDecl {
+            public: false,
             name,
             name_span,
             fields,
@@ -322,6 +423,7 @@ impl Parser {
         }
         let close = self.expect(&TokenKind::RBrace, "`}` to close the trait")?;
         Ok(TraitDecl {
+            public: false,
             name,
             name_span,
             type_params,
@@ -391,6 +493,7 @@ impl Parser {
         }
         let close = self.expect(&TokenKind::RBrace, "`}` to close the extension")?;
         Ok(ExtensionDecl {
+            public: false,
             type_name,
             type_span,
             trait_name,

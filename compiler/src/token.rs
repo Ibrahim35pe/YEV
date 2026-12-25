@@ -47,6 +47,10 @@ pub enum TokenKind {
     True,
     /// `false`
     False,
+    /// `import`
+    Import,
+    /// `pub`
+    Pub,
     /// `as`
     As,
     /// `as?`
@@ -162,6 +166,8 @@ impl TokenKind {
             "while" => TokenKind::While,
             "true" => TokenKind::True,
             "false" => TokenKind::False,
+            "import" => TokenKind::Import,
+            "pub" => TokenKind::Pub,
             "as" => TokenKind::As,
             "none" => TokenKind::None,
             "enum" => TokenKind::Enum,
@@ -212,6 +218,8 @@ impl TokenKind {
             TokenKind::True => "true",
             TokenKind::False => "false",
             TokenKind::Amp => "&",
+            TokenKind::Import => "import",
+            TokenKind::Pub => "pub",
             TokenKind::As => "as",
             TokenKind::AsQuestion => "as?",
             TokenKind::None => "none",

@@ -744,6 +744,8 @@ pub fn reserved_words() -> Vec<&'static str> {
         "true",
         "false",
         "as",
+        "import",
+        "pub",
         "none",
         "enum",
         "struct",
@@ -776,9 +778,7 @@ pub fn reserved_words() -> Vec<&'static str> {
 const RESERVED_FOR_LATER: &[&str] = &[
     "module",
     "package",
-    "import",
     "export",
-    "pub",
     "internal",
     "protected",
     "private",
@@ -837,11 +837,11 @@ fn is_reserved_for_later(word: &str) -> bool {
     RESERVED_FOR_LATER.contains(&word)
 }
 
-fn is_ident_start(ch: char) -> bool {
+pub(crate) fn is_ident_start(ch: char) -> bool {
     ch == '_' || ch.is_alphabetic()
 }
 
-fn is_ident_continue(ch: char) -> bool {
+pub(crate) fn is_ident_continue(ch: char) -> bool {
     ch == '_' || ch.is_alphanumeric()
 }
 

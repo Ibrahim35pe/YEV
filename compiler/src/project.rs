@@ -4,12 +4,21 @@
 //! keys and refuses every other one, because a key this compiler does not use is a
 //! promise nobody keeps. A module is one file, named by its path under the source root
 //! with the separators written as dots.
+//!
+//! The mapping between a name and a file runs both ways, and §5.6 says it is a
+//! function: one name, one file. So a name that is not a chain of plain identifiers is
+//! refused before any path is built from it, and two files that would answer to one
+//! name are refused rather than one of them silently winning.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::lexer::{is_ident_continue, is_ident_start};
 use crate::source::Source;
 use crate::span::Span;
+
+/// The directory a project's modules live in, under the project directory.
+pub const SOURCE_ROOT: &str = "src";
 
 /// What a `yev.toml` says, as far as this compiler reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +29,45 @@ pub struct Manifest {
     pub entry: String,
 }
 
-/// Read the manifest in a directory.
+/// A module of a project: the name it answers to, and the file it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    /// The name, with dots between its parts.
+    pub name: String,
+    /// The file.
+    pub path: PathBuf,
+}
+
+/// Whether `text` is a plain identifier, by the rule part 06 gives one.
+pub fn is_identifier(text: &str) -> bool {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) if is_ident_start(first) => chars.all(is_ident_continue),
+        _ => false,
+    }
+}
+
+/// Whether `text` is a module name: a chain of plain identifiers with dots between.
+///
+/// An empty name, an empty part, a separator or a `..` is not a module name, so a name
+/// that would climb out of the source root never becomes a path at all.
+pub fn is_module_name(text: &str) -> bool {
+    !text.is_empty() && text.split('.').all(is_identifier)
+}
+
+/// Whether `text` is a package name: it starts with a letter, and holds letters, digits,
+/// `-` and `_`.
+pub fn is_package_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) if first.is_alphabetic() => {
+            chars.all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')
+        }
+        _ => false,
+    }
+}
+
+/// Read the manifest in a directory, and the entry it names.
 pub fn read_manifest(directory: &Path) -> Result<Manifest, Diagnostic> {
     let path = directory.join("yev.toml");
     let text = std::fs::read_to_string(&path).map_err(|error| {
@@ -35,10 +82,26 @@ pub fn read_manifest(directory: &Path) -> Result<Manifest, Diagnostic> {
         )
     })?;
     let source = Source::new(path.display().to_string(), text);
-    parse_manifest(&source)
+    let manifest = parse_manifest(&source)?;
+    let entry = directory.join(&manifest.entry);
+    if !entry.is_file() {
+        return Err(Diagnostic::new(
+            Phase::Parse,
+            "YEV2027",
+            format!(
+                "`entry` names `{}`, and there is no such file in the project",
+                manifest.entry
+            ),
+            Span::new(0, 0),
+        ));
+    }
+    Ok(manifest)
 }
 
 /// Read a manifest's text.
+///
+/// The format is one `key = "value"` per line, comments from `#` on a line of their own,
+/// and nothing else: no sections, no nesting, and no comment after a value.
 pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
     let mut name: Option<(String, Span)> = None;
     let mut entry: Option<(String, Span)> = None;
@@ -50,12 +113,13 @@ pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        let span = Span::new(start, start + line.trim_end().len());
         let Some((key, value)) = trimmed.split_once('=') else {
             return Err(Diagnostic::new(
                 Phase::Parse,
                 "YEV2017",
                 "a line of `yev.toml` is `key = \"value\"`".to_string(),
-                Span::new(start, start + line.trim_end().len()),
+                span,
             ));
         };
         let key = key.trim();
@@ -66,14 +130,16 @@ pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
                 Phase::Parse,
                 "YEV2019",
                 format!("`{key}` takes a value in double quotes, as in `{key} = \"...\"`"),
-                Span::new(start, start + line.trim_end().len()),
+                span,
             ));
         }
         let value = value[1..value.len() - 1].to_string();
-        let span = Span::new(start, start + line.trim_end().len());
-        match key {
-            "name" => name = Some((value, span)),
-            "entry" => entry = Some((value, span)),
+        // A key written twice is refused rather than the later line quietly winning: the
+        // rest of this compiler refuses a name bound twice, and a manifest is no place to
+        // start picking.
+        let slot = match key {
+            "name" => &mut name,
+            "entry" => &mut entry,
             other => {
                 return Err(Diagnostic::new(
                     Phase::Parse,
@@ -84,7 +150,16 @@ pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
                     span,
                 ))
             }
+        };
+        if slot.is_some() {
+            return Err(Diagnostic::new(
+                Phase::Parse,
+                "YEV2022",
+                format!("`yev.toml` declares `{key}` twice, and a key written twice is refused rather than the later line winning"),
+                span,
+            ));
         }
+        *slot = Some((value, span));
     }
     let Some((name, name_span)) = name else {
         return Err(Diagnostic::new(
@@ -94,7 +169,17 @@ pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
             Span::new(0, 0),
         ));
     };
-    let Some((entry, _)) = entry else {
+    if !is_package_name(&name) {
+        return Err(Diagnostic::new(
+            Phase::Parse,
+            "YEV2023",
+            format!(
+                "`{name}` is not a package name: a name starts with a letter and holds letters, digits, `-` and `_`"
+            ),
+            name_span,
+        ));
+    }
+    let Some((entry, entry_span)) = entry else {
         return Err(Diagnostic::new(
             Phase::Parse,
             "YEV2020",
@@ -102,29 +187,162 @@ pub fn parse_manifest(source: &Source) -> Result<Manifest, Diagnostic> {
             name_span,
         ));
     };
+    check_entry(&entry, entry_span)?;
     Ok(Manifest { name, entry })
+}
+
+/// An entry is a path inside the project, under the source root, and it names a module.
+fn check_entry(entry: &str, span: Span) -> Result<(), Diagnostic> {
+    let path = Path::new(entry);
+    let inside = !path.is_absolute()
+        && path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+    if !inside {
+        return Err(Diagnostic::new(
+            Phase::Parse,
+            "YEV2024",
+            format!(
+                "`entry` is `{entry}`, which is not a path inside the project: it is written relative to `yev.toml` and does not climb out of the project"
+            ),
+            span,
+        ));
+    }
+    let relative = path.strip_prefix(SOURCE_ROOT).map_err(|_| {
+        Diagnostic::new(
+            Phase::Parse,
+            "YEV2031",
+            format!(
+                "`entry` is `{entry}`, and the build starts from a module under `{SOURCE_ROOT}/`"
+            ),
+            span,
+        )
+    })?;
+    if relative.extension().and_then(|text| text.to_str()) != Some("yev") {
+        return Err(Diagnostic::new(
+            Phase::Parse,
+            "YEV2032",
+            format!("`entry` is `{entry}`, and a module is a `.yev` file under `{SOURCE_ROOT}/`"),
+            span,
+        ));
+    }
+    // The entry is a module like any other, so it answers to a module name: its parts are
+    // plain identifiers. `src/a.b.yev` is not the module `a.b`, because a dot in a name
+    // separates directories.
+    if module_name(Path::new(SOURCE_ROOT), path).is_none() {
+        return Err(Diagnostic::new(
+            Phase::Parse,
+            "YEV2030",
+            format!(
+                "`entry` is `{entry}`, and a module name is a chain of plain identifiers, as in `domain.User`"
+            ),
+            span,
+        ));
+    }
+    Ok(())
 }
 
 /// The name a module answers to: its path under the source root, with dots between the
 /// directories and the extension dropped.
+///
+/// `None` when the file is not a module: outside the root, not a `.yev` file, or named by
+/// something that is not a plain identifier. A file called `b.c.yev` is not the module
+/// `a.b.c`, because the dots in a name are directories.
 pub fn module_name(root: &Path, file: &Path) -> Option<String> {
     let relative = file.strip_prefix(root).ok()?;
     let mut parts = Vec::new();
     for part in relative.components() {
-        parts.push(part.as_os_str().to_string_lossy().to_string());
+        match part {
+            Component::Normal(text) => parts.push(text.to_str()?.to_string()),
+            _ => return None,
+        }
     }
     let last = parts.pop()?;
     let last = last.strip_suffix(".yev")?;
+    if !is_identifier(last) || !parts.iter().all(|part| is_identifier(part)) {
+        return None;
+    }
     parts.push(last.to_string());
     Some(parts.join("."))
 }
 
 /// The file a module name answers to.
-pub fn module_path(root: &Path, name: &str) -> PathBuf {
+///
+/// `None` when the name is not a module name, so a name that is empty, holds an empty
+/// part, or would climb out of the root never becomes a path.
+pub fn module_path(root: &Path, name: &str) -> Option<PathBuf> {
+    if !is_module_name(name) {
+        return None;
+    }
     let mut path = root.to_path_buf();
     for part in name.split('.') {
         path.push(part);
     }
     path.set_extension("yev");
-    path
+    Some(path)
+}
+
+/// Every module of a project, by name, in name order.
+///
+/// The mapping is one-to-one by construction rather than by a check: a name's parts are
+/// plain identifiers, so the only file that answers to `a.b.c` is `a/b/c.yev`, and a file
+/// whose name holds a dot (`a/b.c.yev`) is not a module at all. A check for two files
+/// sharing a name would be a rule nothing could reach.
+pub fn modules(root: &Path) -> Result<Vec<Module>, Diagnostic> {
+    let mut found: Vec<Module> = Vec::new();
+    walk(root, root, &mut found)?;
+    found.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(found)
+}
+
+fn walk(root: &Path, directory: &Path, found: &mut Vec<Module>) -> Result<(), Diagnostic> {
+    let entries = std::fs::read_dir(directory).map_err(|error| {
+        Diagnostic::new(
+            Phase::Parse,
+            "YEV2029",
+            format!(
+                "cannot read the directory `{}`: {error}",
+                directory.display()
+            ),
+            Span::new(0, 0),
+        )
+    })?;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            Diagnostic::new(
+                Phase::Parse,
+                "YEV2029",
+                format!(
+                    "cannot read the directory `{}`: {error}",
+                    directory.display()
+                ),
+                Span::new(0, 0),
+            )
+        })?;
+        paths.push(entry.path());
+    }
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            walk(root, &path, found)?;
+            continue;
+        }
+        if path.extension().and_then(|text| text.to_str()) != Some("yev") {
+            continue;
+        }
+        let Some(name) = module_name(root, &path) else {
+            return Err(Diagnostic::new(
+                Phase::Parse,
+                "YEV2028",
+                format!(
+                    "`{}` is not a module: a module's file name is a plain identifier, so `b.c.yev` is not the module `a.b.c`",
+                    path.display()
+                ),
+                Span::new(0, 0),
+            ));
+        };
+        found.push(Module { name, path });
+    }
+    Ok(())
 }

@@ -6,11 +6,17 @@
 
 use std::path::Path;
 
-use yev::project::{module_name, module_path, parse_manifest, Manifest};
+use yev::project::{
+    is_module_name, module_name, module_path, modules, parse_manifest, read_manifest, Manifest,
+};
 use yev::Source;
 
 fn manifest(text: &str) -> Result<Manifest, yev::Diagnostic> {
     parse_manifest(&Source::new("yev.toml", text))
+}
+
+fn code(text: &str) -> &'static str {
+    manifest(text).expect_err("a refusal").code
 }
 
 #[test]
@@ -27,38 +33,123 @@ fn a_manifest_declares_a_name_and_an_entry() {
 
 #[test]
 fn a_manifest_ignores_comments_and_blank_lines() {
-    let read = manifest("# a comment\n\nname = \"x\"\nentry = \"main.yev\"\n").expect("a manifest");
+    let read = manifest("# a comment\n\nname = \"x\"\nentry = \"main.yev\"\n");
+    // `main.yev` is not under `src/`, so the entry rule refuses it: the comment and the
+    // blank line are skipped, and the next thing the reader sees is the entry.
+    assert_eq!(read.expect_err("a refusal").code, "YEV2031");
+    let read =
+        manifest("# a comment\n\nname = \"x\"\nentry = \"src/main.yev\"\n").expect("a manifest");
     assert_eq!(read.name, "x");
 }
 
 #[test]
 fn a_key_this_compiler_does_not_read_is_refused() {
-    let diagnostic =
-        manifest("name = \"x\"\nentry = \"m.yev\"\nversion = \"0.1.0\"\n").expect_err("a refusal");
+    let diagnostic = manifest("name = \"x\"\nentry = \"src/m.yev\"\nversion = \"0.1.0\"\n")
+        .expect_err("a refusal");
     assert_eq!(diagnostic.code, "YEV2015");
     assert!(diagnostic.message.contains("`version`"));
 }
 
 #[test]
-fn a_missing_name_or_entry_is_refused() {
+fn a_key_written_twice_is_refused() {
+    let diagnostic =
+        manifest("name = \"x\"\nname = \"y\"\nentry = \"src/m.yev\"\n").expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2022");
+    assert!(diagnostic.message.contains("`name`"));
     assert_eq!(
-        manifest("entry = \"m.yev\"\n").expect_err("a refusal").code,
-        "YEV2018"
-    );
-    assert_eq!(
-        manifest("name = \"x\"\n").expect_err("a refusal").code,
-        "YEV2020"
+        manifest("name = \"x\"\nentry = \"src/m.yev\"\nentry = \"src/n.yev\"\n")
+            .expect_err("a refusal")
+            .code,
+        "YEV2022"
     );
 }
 
 #[test]
+fn a_missing_name_or_entry_is_refused() {
+    assert_eq!(code("entry = \"src/m.yev\"\n"), "YEV2018");
+    assert_eq!(code("name = \"x\"\n"), "YEV2020");
+}
+
+#[test]
 fn a_value_that_is_not_quoted_is_refused() {
+    assert_eq!(code("name = x\nentry = \"src/m.yev\"\n"), "YEV2019");
+}
+
+#[test]
+fn a_comment_after_a_value_is_not_part_of_the_value() {
+    // The format is one `key = "value"` per line: a comment is a line of its own, so a
+    // `#` after the closing quote makes the value unquoted, and that is refused.
     assert_eq!(
-        manifest("name = x\nentry = \"m.yev\"\n")
-            .expect_err("a refusal")
-            .code,
+        code("name = \"x\" # the name\nentry = \"src/m.yev\"\n"),
         "YEV2019"
     );
+}
+
+#[test]
+fn a_name_that_is_not_a_package_name_is_refused() {
+    for name in ["", "9 bad!", "a b", "-lead", "has.dot"] {
+        assert_eq!(
+            code(&format!("name = \"{name}\"\nentry = \"src/m.yev\"\n")),
+            "YEV2023",
+            "name {name:?}"
+        );
+    }
+    assert!(manifest("name = \"my-app_2\"\nentry = \"src/m.yev\"\n").is_ok());
+}
+
+#[test]
+fn an_entry_that_leaves_the_project_is_refused() {
+    for entry in [
+        "../../etc/passwd",
+        "/etc/passwd",
+        "src/../../x.yev",
+        "src/../m.yev",
+    ] {
+        assert_eq!(
+            code(&format!("name = \"x\"\nentry = \"{entry}\"\n")),
+            "YEV2024",
+            "entry {entry:?}"
+        );
+    }
+}
+
+#[test]
+fn an_entry_is_a_module_under_the_source_root() {
+    for entry in ["m.yev", "lib/m.yev"] {
+        assert_eq!(
+            code(&format!("name = \"x\"\nentry = \"{entry}\"\n")),
+            "YEV2031",
+            "entry {entry:?}"
+        );
+    }
+    for entry in ["src/m.txt", "src"] {
+        assert_eq!(
+            code(&format!("name = \"x\"\nentry = \"{entry}\"\n")),
+            "YEV2032",
+            "entry {entry:?}"
+        );
+    }
+    // A dot in the entry's file name is not a directory separator, so this is not the
+    // module `a.b` that `src/a/b.yev` answers to.
+    assert_eq!(code("name = \"x\"\nentry = \"src/a.b.yev\"\n"), "YEV2030");
+    // `./` names the same file, so it is inside the project and accepted.
+    assert!(manifest("name = \"x\"\nentry = \"src/./m.yev\"\n").is_ok());
+    assert!(manifest("name = \"x\"\nentry = \"src/domain/app.yev\"\n").is_ok());
+}
+
+#[test]
+fn a_manifest_whose_entry_is_not_a_file_is_refused() {
+    let directory = std::env::temp_dir().join("yev-project-no-entry");
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"x\"\nentry = \"src/missing.yev\"\n",
+    )
+    .expect("a manifest");
+    let diagnostic = read_manifest(&directory).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2027");
+    assert!(diagnostic.message.contains("src/missing.yev"));
+    std::fs::remove_dir_all(&directory).expect("cleanup");
 }
 
 #[test]
@@ -73,8 +164,55 @@ fn a_module_is_named_by_its_path() {
         Some("main".to_string())
     );
     assert_eq!(module_name(root, Path::new("/p/other/User.yev")), None);
+    // A dot in the file name is not a directory separator, so this file is not a module
+    // at all rather than the module `a.b.c` a directory would give.
+    assert_eq!(module_name(root, Path::new("/p/src/a/b.c.yev")), None);
+    assert_eq!(
+        module_name(root, Path::new("/p/src/a/b/c.yev")),
+        Some("a.b.c".to_string())
+    );
+    assert_eq!(module_name(root, Path::new("/p/src/a/b.txt")), None);
     assert_eq!(
         module_path(root, "domain.User"),
-        Path::new("/p/src/domain/User.yev").to_path_buf()
+        Some(Path::new("/p/src/domain/User.yev").to_path_buf())
     );
+}
+
+#[test]
+fn a_name_that_is_not_a_module_name_is_refused() {
+    let root = Path::new("/p/src");
+    for name in ["", ".", "..", "../evil", "/etc/passwd", "a..b", "a/b", "a."] {
+        assert!(!is_module_name(name), "{name:?}");
+        assert_eq!(module_path(root, name), None, "{name:?}");
+    }
+    assert!(is_module_name("domain.User"));
+    assert!(is_module_name("main"));
+}
+
+#[test]
+fn a_project_lists_its_modules_and_refuses_two_files_with_one_name() {
+    let directory = std::env::temp_dir().join("yev-project-modules");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
+    std::fs::write(directory.join("src/main.yev"), "print(1);\n").expect("a file");
+    std::fs::write(directory.join("src/domain/User.yev"), "pub fn f() {}\n").expect("a file");
+    let found = modules(&directory.join("src")).expect("the modules");
+    assert_eq!(
+        found
+            .iter()
+            .map(|module| module.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["domain.User", "main"]
+    );
+
+    // `src/a/b.c.yev` is not a module, so it is refused rather than answering to
+    // `a.b.c` beside `src/a/b/c.yev`.
+    std::fs::create_dir_all(directory.join("src/a/b")).expect("a directory");
+    std::fs::write(directory.join("src/a/b/c.yev"), "pub fn f() {}\n").expect("a file");
+    std::fs::write(directory.join("src/a/b.c.yev"), "pub fn g() {}\n").expect("a file");
+    let diagnostic = modules(&directory.join("src")).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2028");
+    assert!(diagnostic.message.contains("b.c.yev"));
+    std::fs::remove_file(directory.join("src/a/b.c.yev")).expect("cleanup");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
 }

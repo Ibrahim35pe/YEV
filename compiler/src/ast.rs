@@ -13,6 +13,14 @@ pub struct Program {
 }
 
 impl Program {
+    /// Every module the file imports, in source order (part 05 §5.6).
+    pub fn imports(&self) -> impl Iterator<Item = &ImportDecl> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Import(decl) => Some(decl),
+            _ => None,
+        })
+    }
+
     /// Every function declared at the top level, in source order.
     pub fn functions(&self) -> impl Iterator<Item = &FnDecl> {
         self.items.iter().filter_map(|item| match item {
@@ -73,6 +81,8 @@ impl Program {
 /// A top-level item.
 #[derive(Clone, Debug)]
 pub enum Item {
+    /// An `import`: what this module takes from another (part 05 §5.6).
+    Import(ImportDecl),
     /// A function declaration.
     Fn(FnDecl),
     /// An `enum` declaration.
@@ -87,10 +97,26 @@ pub enum Item {
     Stmt(Stmt),
 }
 
+/// `import a.b;`, `import a.b.{X, Y};` or `import a.b as C;` (part 05 §5.6).
+#[derive(Clone, Debug)]
+pub struct ImportDecl {
+    /// The module's name, with dots between its parts.
+    pub module: String,
+    /// The names it brings in, when it writes `.{X, Y}`.
+    pub names: Vec<String>,
+    /// The name the module itself is known by, when it writes `as C`.
+    pub alias: Option<String>,
+    /// The whole declaration.
+    pub span: Span,
+}
+
 /// `trait Name { fn method(receiver: Self, ...) -> T; }`: the methods a type may
 /// implement (part 09 §9.1 YEV-OBJ-09).
 #[derive(Clone, Debug)]
 pub struct TraitDecl {
+    /// Whether the declaration says `pub`, which is what another module may reach
+    /// (part 05 §5.6).
+    pub public: bool,
     /// The trait's name.
     pub name: String,
     /// Where the name appears.
@@ -128,6 +154,9 @@ pub struct MethodSig {
 /// the call site needs to know that a dot on a value can reach one.
 #[derive(Clone, Debug)]
 pub struct ExtensionDecl {
+    /// Whether the declaration says `pub`, which is what another module may reach
+    /// (part 05 §5.6).
+    pub public: bool,
     /// The type the extension adds to, as written.
     pub type_name: String,
     /// Where the type name appears.
@@ -146,6 +175,9 @@ pub struct ExtensionDecl {
 /// (part 09 §9.1, part 07 §7.5).
 #[derive(Clone, Debug)]
 pub struct EnumDecl {
+    /// Whether the declaration says `pub`, which is what another module may reach
+    /// (part 05 §5.6).
+    pub public: bool,
     /// The enum's name.
     pub name: String,
     /// Where the name appears.
@@ -173,6 +205,9 @@ pub struct CaseDecl {
 /// fields (part 09 §9.1).
 #[derive(Clone, Debug)]
 pub struct StructDecl {
+    /// Whether the declaration says `pub`, which is what another module may reach
+    /// (part 05 §5.6).
+    pub public: bool,
     /// The type's name.
     pub name: String,
     /// Where the name appears.
@@ -197,6 +232,9 @@ pub struct FieldDecl {
 /// `fn name(params) { body }`
 #[derive(Clone, Debug)]
 pub struct FnDecl {
+    /// Whether the declaration says `pub`, which is what another module may reach
+    /// (part 05 §5.6).
+    pub public: bool,
     /// The function's name.
     pub name: String,
     /// Where the name appears, for duplicate-name diagnostics.
