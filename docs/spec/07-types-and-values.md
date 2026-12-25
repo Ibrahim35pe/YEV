@@ -45,9 +45,9 @@ success or failure.
 fallback value.
 
 ```yev
-type UserName = String?
+type UserName = ?String
 fn findUser(id: UserId) -> Result<User, UserError>
-fn preferredName(user: User) -> String?
+fn preferredName(user: User) -> ?String
 ```
 
 ## 7.4 Generic types and constraints
@@ -88,8 +88,11 @@ requires:
   not fit the target, because a wrapped fraction is a value nobody asked for. A
   conversion to a float type rounds to the nearest value the type holds, and is
   refused with `YEV4017` when the value is outside the type's range.
-- `value as? T` gives `?T`: `some(value)` where `as` gives a value, `none` where `as`
-  refuses.
+- `value as? T` gives `?T`, and it asks a stricter question than `as` answers: it gives
+  `some(value)` only when the value fits the target's range exactly, and `none` when it
+  does not, including where `as` would wrap. `300 as? UInt8` is `none` and
+  `300 as UInt8` is `44`; both are defined, and the case
+  `convert_a_whole_number_fallible` pins the pair.
 
 No conversion is implicit. `1 + 1.0` is refused, and a program that means it writes
 `1 as Float64 + 1.0`.
@@ -128,7 +131,7 @@ and a program that mixes types is refused with a diagnostic that names the expec
 type and the type found (`YEV3016`).
 
 What exists: `Bool`, `String`, `Unit`; the ten integer types of §7.1 with their fixed
-widths; `Float16`, `Float32` and `Float64`; `?T`, written `Option<T>` in a type, and
+widths; `Float16`, `Float32` and `Float64`; `?T`, which `Option<T>` also spells, and
 `Result<T, E>`; a type annotation on a declaration, on a parameter and on a function's
 result; inference from the initializer and from the context, with `Int64` the type of
 a whole number the context does not type and `Float64` the type of a number with a

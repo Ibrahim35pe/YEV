@@ -58,9 +58,10 @@ beside. Saying so is part of keeping it honest:
   a `const` binds a literal, cannot be assigned to, and rejects anything else
   (`YEV3013`). The constant-expression evaluator arrives with the type system.
 
-A case may also exist for behaviour outside part 06, such as arithmetic or
-recursion. Those cases are not listed here: they answer to other parts of the
-specification, and this table is only the part-06 contract.
+A case may also exist for behaviour outside parts 06 and 07, such as recursion. Those
+cases answer to other parts of the specification and are not listed in either table
+here: the part-06 table above and the part-07 table below are the contract this page
+holds itself to.
 
 ## The rules of part 07, and their checks
 
@@ -70,7 +71,7 @@ specification, and this table is only the part-06 contract.
 | YEV-TYPE-03 | `null` is the default value of no type | case: optional_type_syntax | case: none_needs_a_type |
 | YEV-TYPE-04 | `?T` and `Option<T>` say a value may be absent; `Result<T, E>` says a value or a failure | case: result_construction | case: print_an_optional |
 | YEV-TYPE-05 | A `?T` is not used as a `T` without a check or a fallback | case: optional_narrowing | case: print_an_optional |
-| YEV-TYPE-08 | A conversion that can lose data is explicit, and a fallible one exists | case: convert_a_whole_number | case: convert_a_fraction_out_of_range |
+| YEV-TYPE-08 | A conversion that can lose data is explicit, and a fallible one exists | case: convert_a_whole_number, case: convert_a_whole_number_fallible | case: convert_a_fraction_out_of_range |
 | YEV-TYPE-09 | A type may be inferred from the initializer, and never across an interface | case: typed_declarations | case: type_mismatch |
 | YEV-TYPE-10 | Equality between incompatible types is not allowed without a comparison protocol | case: null_and_equality | case: equality_across_types |
 

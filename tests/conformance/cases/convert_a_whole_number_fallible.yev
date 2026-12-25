@@ -1,0 +1,4 @@
+// The fallible conversion gives none for a value the target cannot hold, even where
+// `as` would wrap it.
+print((300 as? UInt8) ?? 9);
+print(300 as UInt8);

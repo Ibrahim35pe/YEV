@@ -30,6 +30,7 @@
 | A number with a fractional part converted to a whole type is refused when it does not fit. | `cargo run -- run tests/conformance/cases/convert_a_fraction_out_of_range.yev` | `error[YEV4017]: the value `1000000000000000000000000000000` is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807` at 2:7. |
 | A whole number converted to a float type that cannot hold it. | `cargo run -- run tests/conformance/cases/convert_to_a_float_out_of_range.yev` | `error[YEV4017]: the value `100000` is outside the range of `Float16`, which holds -6.5504e4 to 6.5504e4` at 2:7. |
 | The fallible conversion gives `none` instead of refusing. | `cargo run -- run tests/conformance/cases/convert_a_fraction_fallible.yev` | prints `0`, then `0`. |
+| The fallible conversion asks a stricter question than `as`. | `cargo run -- run tests/conformance/cases/convert_a_whole_number_fallible.yev` | prints `9`, then `44`. |
 | A float width is range-checked only. | `cargo run -- run tests/conformance/cases/float32_precision.yev` | prints `16777217`. |
 | `?T` and `Option<T>` are both written in source. | `cargo run -- run tests/conformance/cases/optional_type_syntax.yev` | prints `3`. |
 | A literal takes the type of the number beside it, on either side. | `cargo run -- run tests/conformance/cases/literal_either_side.yev` | prints `6 6`, then `4`. |
