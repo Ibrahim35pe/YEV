@@ -288,7 +288,15 @@ value)` walking any type that implements it. `Iterator<T>`, and with it the gene
 chains of YEV-FLOW-05, are Phase 5's: a cursor has to advance a receiver a method can
 change, which is a borrow, and a chain that answers a collection needs either that cursor
 or a collection that grows, and no builtin appends to a list (part 10 §10.4 states it).
-Then the rest of the function surface. `Slice<T>` and `Span<T>` are
+Also built: generic functions with `where` clauses discharged at the call site through a
+dictionary (part 07 §7.4 YEV-TYPE-18), generic traits and the `Iterable<T>` protocol with
+`for (item in value)` walking any type that implements it, `push` with an eager `map` a
+program writes for itself (part 07 §7.2, part 10 §10.4), anonymous functions that capture
+a copy (part 08 §8.5), overloading told apart by how many arguments a call passes
+(`YEV3090`, `YEV3091`), `guard` and `defer` (part 10 §10.1), and the optimisation hints,
+accepted and held to their promise by a test that the output does not change (part 08
+§8.4). What remains of the function surface is the rest of the type engine's §7.7 and the
+standard library of part 20, both of which belong to later phases. `Slice<T>` and `Span<T>` are
 Phase 5's: they are views with lifetimes, and a type whose meaning changes when borrow
 checking arrives must not be built first. `sealed` (YEV-OBJ-14) has moved out of this
 phase to the one that brings modules: a single-file compiler has no case that tells a
