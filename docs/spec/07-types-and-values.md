@@ -95,6 +95,13 @@ interface Comparable<T> {
 }
 ```
 
+The traits those constraints name are methods a type declares it implements, and
+part [09](09-object-model.md) §9.1 states the rules: what a trait declares, that
+satisfaction is explicit rather than inferred from a method's name, what an
+`extension` adds, and what a call resolves to when a type's own method and a trait's
+method share a name. Generic constraints themselves are Phase 4 work that the trait
+increment does not build.
+
 ## 7.5 Sum types and matching
 
 **YEV-TYPE-06.** The language MUST support an `enum` whose cases carry data,

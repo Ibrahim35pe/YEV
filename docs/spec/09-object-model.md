@@ -44,6 +44,56 @@ reading silently would type the program one way and run it another:
 The collision is refused where the declaration is read, which removes the whole class
 rather than settling one order of preference.
 
+### Methods, traits and extensions: the rules the build follows
+
+None of this is built yet: `trait` is a reserved word and is refused (`YEV1010`), and
+`extension` is not a keyword, so a program that writes one is a syntax error. The
+rules below are normative for the increment that builds them, written first so that
+the code has one answer per question instead of one per file.
+
+**YEV-OBJ-09 (what a trait declares).** A `trait` declares a set of methods, each a
+name, a receiver and a signature, and no storage. The bootstrap's traits carry no
+bodies; a default implementation is a later rule and is not claimed here. `Self` in a
+signature is the type that implements the trait, so a trait's method can take and
+return the implementing type without a type parameter.
+
+**YEV-OBJ-10 (satisfaction is explicit).** A type satisfies a trait only through a
+declared implementation, `extension Type: Trait { ... }`, which gives every method the
+trait declares, with the signature the trait declares. Satisfaction is never inferred
+from methods that happen to share a name: a call's meaning must not depend on which
+methods a type happens to have. The case this decides: a type with a function called
+`show` and no `extension Type: Show` does not satisfy `Show`, and a call that needs
+`Show` is refused.
+
+**YEV-OBJ-11 (inherent methods).** `extension Type { ... }`, with no trait named,
+adds methods to the type itself. A method is called on a value of the type,
+`value.name(arguments)`, and its receiver is the value on the left of the `.`. The case
+this decides: `extension Int64 { fn doubled(value: Int64) -> Int64 }` makes
+`5.doubled()` an `Int64` of `10`.
+
+**YEV-OBJ-12 (what a call resolves to).** A method call resolves against the type of
+the value it is written on, in this order: a method that type declares itself, then a
+method of a trait the type implements. A method the type declares itself wins over a
+trait's method of the same name, because the type's own declaration is the narrower
+promise; the case this decides is a type with an inherent `show` and an `extension
+Type: Show` beside it, where `value.show()` is the inherent one. Two traits that both
+declare the method and are both implemented by the type, with no inherent method
+between them, is ambiguous and refused rather than settled by declaration order. A
+method the type has no candidate for is refused before the program runs, naming the
+type and the method.
+
+**YEV-OBJ-13 (an implementation is checked where it is written).** An implementation
+that leaves a method out, gives one the wrong signature, or implements a trait the
+type already implements, is refused where the `extension` is written, not at a call
+site. Two inherent methods with one name are refused the same way.
+
+**YEV-OBJ-14 (`sealed`).** A `sealed` trait may be implemented only in the unit that
+declares it. The bootstrap compiles one file, and one file is one unit, so a sealed
+trait and an unsealed one have no case that tells them apart yet: the compiler refuses
+`sealed` with a diagnostic that says it needs the module system, rather than accept a
+keyword that changes nothing. This rule is stated here so that the phase that brings
+modules has the rule and not a decision.
+
 ## 9.2 Inheritance and composition
 
 **YEV-OBJ-02.** Class inheritance MUST be single, to reduce the complexity of the
