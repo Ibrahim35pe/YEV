@@ -485,6 +485,16 @@ pub enum Expr {
         /// The whole call.
         span: Span,
     },
+    /// A call through an expression that is not a name: a field that holds a
+    /// function, a position that holds one, or a parenthesised expression.
+    CallValue {
+        /// The expression whose value is called.
+        callee: Box<Expr>,
+        /// The arguments, in order.
+        args: Vec<Arg>,
+        /// The whole call.
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -505,6 +515,7 @@ impl Expr {
             Expr::Unary { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Call { span, .. }
+            | Expr::CallValue { span, .. }
             | Expr::Cast { span, .. }
             | Expr::Fallback { span, .. }
             | Expr::Field { span, .. }

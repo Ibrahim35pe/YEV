@@ -1,0 +1,5 @@
+// A function type has no parameter names, so its arguments are positional.
+fn double(value: Int64) -> Int64 { return value * 2; }
+struct Holder { f: (Int64) -> Int64 }
+let h = Holder(f: double);
+print(h.f(value: 1));

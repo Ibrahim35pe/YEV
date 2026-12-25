@@ -1,0 +1,5 @@
+// A function held in a struct's field is called through the field.
+fn double(value: Int64) -> Int64 { return value * 2; }
+struct Holder { f: (Int64) -> Int64 }
+let h = Holder(f: double);
+print(h.f(3));

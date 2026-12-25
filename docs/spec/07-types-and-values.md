@@ -57,8 +57,13 @@ interfaces.
 - Function types: a function type includes its inputs, its output and its effects,
   such as `async` and `throws`. This compiler writes `(A, B) -> R` and `() -> R`. A
   function named by the program is a value of that type: it can be stored in a
-  variable, passed, returned, and called through the variable that holds it. The
-  effects are not written yet, because `async` and `throws` do not exist.
+  variable, passed, returned, and called through the value that holds it, wherever
+  that value is: a variable, a field of a struct, a position in a list or an array, or
+  a parenthesised expression. The call checks its arity and its argument types against
+  the function type, wherever the value is held. A function type names its parameters'
+  types and not their names, so a call through a value takes positional arguments
+  (`YEV2009`). The effects are not written yet, because `async` and `throws` do not
+  exist.
 
 ## 7.3 Optional types and results
 

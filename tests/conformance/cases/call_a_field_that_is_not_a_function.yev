@@ -1,0 +1,4 @@
+// Only a function can be called, and a field that holds a number is not one.
+struct Holder { n: Int64 }
+let h = Holder(n: 3);
+print(h.n(1));

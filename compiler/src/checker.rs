@@ -738,6 +738,9 @@ impl Checker {
             } => {
                 return self.check_call(callee, args, *span, expected);
             }
+            Expr::CallValue { callee, args, span } => {
+                return self.check_value_call(callee, args, *span, expected);
+            }
             Expr::Cast {
                 value,
                 fallible,
@@ -1334,6 +1337,43 @@ impl Checker {
         }
         self.check_expr(literal, Some(&found))?;
         Ok(Some(found))
+    }
+
+    /// The type of a call through an expression that is not a name: a field that
+    /// holds a function, a position that holds one, or a parenthesised expression.
+    fn check_value_call(
+        &mut self,
+        callee: &Expr,
+        args: &[crate::ast::Arg],
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<Type, Diagnostic> {
+        let found = self.check_expr(callee, None)?;
+        let Type::Function(inputs, output) = found else {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3058",
+                format!("this call is on `{found}`, and only a function can be called"),
+                span,
+            ));
+        };
+        if inputs.len() != args.len() {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3059",
+                format!(
+                    "this call takes {} but {} {} given",
+                    inputs.len(),
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ),
+                span,
+            ));
+        }
+        for (argument, input) in args.iter().zip(inputs.iter()) {
+            self.check_expr(&argument.value, Some(input))?;
+        }
+        self.require((*output).clone(), expected, span)
     }
 
     fn check_call(

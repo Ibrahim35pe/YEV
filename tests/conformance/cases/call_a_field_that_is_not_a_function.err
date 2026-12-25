@@ -1,0 +1,4 @@
+code: YEV3058
+line: 4
+column: 7
+message: this call is on `Int64`, and only a function can be called

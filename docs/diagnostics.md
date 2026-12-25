@@ -84,6 +84,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
   code, so `YEV3014` reported both.
+- `YEV2003` is retired: it refused a call whose callee was not a name, because the language had no function values. Phase 4 gives a function a value and a type, so a field, a position or a parenthesised expression is called the same way a variable is, and the type of the callee decides whether it can be called (`YEV3058`).
 - `YEV3008` is retired: it refused a call through a variable, because the language had no function values. Phase 4 gives a function a value and a type, so a call through a variable is checked by its type (`YEV3056`) and the resolver no longer decides it.
 - `YEV3014` is retired: it refused a literal outside the 64-bit range this compiler
   used to hold. Phase 2 widened the compiler's integers to 128 bits, so that condition
@@ -96,12 +97,12 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | --- | --- | --- |
 | `YEV2001` | only a variable can be assigned to; this expression is not a variable | The left side of `=` must be a name. |
 | `YEV2002` | this block is never closed: `{` has no matching `}` | The span points at the opening brace. |
-| `YEV2003` | only a function name can be called; this expression is followed by `(` | Phase 0 has no function values. |
 | `YEV2004` | expected an expression, found `<token>` | |
 | `YEV2005` | expected `<what>`, found `<token>` | The general expectation error: a statement's `;`, a declaration's name, a closing bracket. |
 | `YEV2006` | expected `<what>`, found `<token>` | Used where the expectation has no better description than the token itself. |
 | `YEV2007` | expected a type name, found `<token>` | Part 07: a declaration, a parameter, a result or a conversion names a type, and a type begins with a name. |
 | `YEV2008` | expected a pattern, found `<token>` | A `when` takes a pattern: a case with its bindings, a name, or `_`. |
+| `YEV2009` | a call through a value takes its arguments in order: a function type has no parameter names to fill | A call whose callee is a field, a position or a parenthesised expression is a call through a function value, and a function type names its parameters' types, not their names. |
 
 ## Static checks (YEV3xxx)
 
@@ -158,6 +159,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3055` | `<name>` needs `<wanted>`, and `<type>` is not one | `get`, `has`, `keys` and `values` each take the container they can read. |
 | `YEV3056` | `<name>` is `<type>`, and only a function can be called | A call through a variable is a call through a function value; the variable's type says whether it is one. |
 | `YEV3057` | `<type>` cannot be compared: a value that holds a function has no equality | Part 07 §7.9: a function has no equality, so `==` and `!=` are refused instead of answering `false`. A struct, an enum, a tuple, a list or an optional that holds a function is refused the same way, because comparing it compares its parts. |
+| `YEV3058` | this call is on `<type>`, and only a function can be called | A call whose callee is a field, a position or a parenthesised expression: the expression's type says whether it is a function. |
+| `YEV3059` | this call takes `<n>` but `<m>` were given | The same check as `YEV3007`, for a call whose callee is not a name, which cannot name the function's arity. |
 
 ## Runtime (YEV4xxx)
 
@@ -189,6 +192,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |
 | `YEV4028` | `<name>` needs `<wanted>`, and `<type>` is not one | The checker refuses the same call (`YEV3055`); the interpreter refuses it as well. |
 | `YEV4029` | `<name>` is `<type>`, and only a function can be called | The checker refuses the same call (`YEV3056`); the interpreter refuses it as well. |
+| `YEV4030` | this call is on `<type>`, and only a function can be called | The checker refuses the same call (`YEV3058`); the interpreter refuses it as well. |
 | `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because

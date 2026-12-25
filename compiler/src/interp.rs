@@ -542,6 +542,25 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
                 self.call(callee, values, *span)
             }
+            Expr::CallValue { callee, args, span } => {
+                let target = self.eval(callee)?;
+                let Value::Function(name) = target else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4030",
+                        format!(
+                            "this call is on {}, and only a function can be called",
+                            target.type_name()
+                        ),
+                        *span,
+                    ));
+                };
+                let mut values = Vec::with_capacity(args.len());
+                for arg in args {
+                    values.push(self.eval(&arg.value)?);
+                }
+                self.call(&name, values, *span)
+            }
         }
     }
 

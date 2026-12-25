@@ -511,6 +511,12 @@ impl Resolver {
                 }
                 self.check_call(callee, *callee_span, args.len())?;
             }
+            Expr::CallValue { callee, args, .. } => {
+                self.check_expr(callee)?;
+                for arg in args {
+                    self.check_expr(&arg.value)?;
+                }
+            }
         }
         Ok(())
     }

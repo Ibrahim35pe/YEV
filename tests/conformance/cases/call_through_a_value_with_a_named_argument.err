@@ -1,0 +1,4 @@
+code: YEV2009
+line: 5
+column: 11
+message: a call through a value takes its arguments in order: a function type has no parameter names to fill

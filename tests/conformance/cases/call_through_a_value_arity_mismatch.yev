@@ -1,0 +1,5 @@
+// A call through a value checks how many arguments it takes.
+fn double(value: Int64) -> Int64 { return value * 2; }
+struct Holder { f: (Int64) -> Int64 }
+let h = Holder(f: double);
+print(h.f(1, 2));

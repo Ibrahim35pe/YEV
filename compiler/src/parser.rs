@@ -817,24 +817,36 @@ impl Parser {
             }
             let close = self.expect(&TokenKind::RParen, "`)` to close the call")?;
             let span = expr.span().merge(close.span);
-            expr =
-                match expr {
-                    Expr::Var {
-                        name,
-                        span: callee_span,
-                    } => Expr::Call {
-                        callee: name,
-                        callee_span,
+            expr = match expr {
+                Expr::Var {
+                    name,
+                    span: callee_span,
+                } => Expr::Call {
+                    callee: name,
+                    callee_span,
+                    args,
+                    span,
+                },
+                other => {
+                    // A call through anything but a name is a call through the
+                    // value the expression holds: a field, a position, or a
+                    // parenthesised expression. A function type has no
+                    // parameter names, so its arguments are positional.
+                    if let Some(named) = args.iter().find(|arg| arg.name.is_some()) {
+                        return Err(Diagnostic::new(
+                                Phase::Parse,
+                                "YEV2009",
+                                "a call through a value takes its arguments in order: a function type has no parameter names to fill",
+                                named.name_span.unwrap_or(open.span),
+                            ));
+                    }
+                    Expr::CallValue {
+                        callee: Box::new(other),
                         args,
                         span,
-                    },
-                    _ => {
-                        return Err(Diagnostic::new(Phase::Parse, "YEV2003",
-                        "only a function name can be called; this expression is followed by `(`",
-                        open.span,
-                    ));
                     }
-                };
+                }
+            };
         }
     }
 
@@ -1194,11 +1206,11 @@ mod tests {
     }
 
     #[test]
-    fn reports_calling_something_that_is_not_a_name() {
-        let diagnostic = parse_error("(1 + 2)(3);");
+    fn a_call_through_a_value_takes_its_arguments_in_order() {
+        let diagnostic = parse_error("steps[0](x: 3);");
         assert!(diagnostic
             .message
-            .contains("only a function name can be called"));
+            .contains("a call through a value takes its arguments in order"));
     }
 
     #[test]

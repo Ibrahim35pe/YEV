@@ -156,7 +156,9 @@ map-literal       = "[" expression ":" expression
 Two rules are enforced by the parser rather than by the grammar:
 
 - the target of an `assignment` must be a name, so `1 + 2 = 3;` is rejected;
-- the callee of a `call` must be a name, so `(f)(1)` is rejected.
+- the callee of a `call` is a name, a field, a position or a parenthesised
+  expression, so `(f)(1)` and `h.f(1)` are calls through a value; a call through a
+  value takes positional arguments only, so `h.f(x: 1)` is rejected (`YEV2009`).
 
 A pattern's bare name is read by the checker: when it is a case of the enum the
 `match` is matched against, the pattern is that case; any other name binds the value

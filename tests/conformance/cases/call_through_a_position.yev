@@ -1,0 +1,6 @@
+// A function held at a position in a list is called through the position.
+fn double(value: Int64) -> Int64 { return value * 2; }
+fn triple(value: Int64) -> Int64 { return value * 3; }
+let steps: List<(Int64) -> Int64> = [double, triple];
+print(steps[0](5));
+print(steps[1](5));
