@@ -1,0 +1,5 @@
+// A handle is not stored in a container, and an `Option` is one: `some(handle)` would be a
+// `?File`, a value a task could be handed (part 11 §11.5).
+let handle = open("Cargo.toml");
+let held = some(handle);
+print("ok");

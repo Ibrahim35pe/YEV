@@ -2614,6 +2614,7 @@ impl Checker {
                 // reaches the argument, as it does for `ok` and `err`.
                 let wanted = expected.and_then(|found| found.inner().cloned());
                 let inner = self.check_expr(&args[0].value, wanted.as_ref())?;
+                self.refuse_handle(&inner, args[0].value.span())?;
                 self.refuse_group(&inner, args[0].value.span())?;
                 self.require(Type::Option(Box::new(inner)), expected, span)
             }
@@ -2629,6 +2630,7 @@ impl Checker {
                 };
                 let wanted_half = if callee == OK { ok } else { error };
                 let found_half = self.check_expr(&args[0].value, Some(&wanted_half))?;
+                self.refuse_handle(&found_half, args[0].value.span())?;
                 self.refuse_group(&found_half, args[0].value.span())?;
                 Ok(wanted)
             }
@@ -3252,6 +3254,21 @@ impl Checker {
     /// Record what an arithmetic expression's type is, for the interpreter.
     fn record(&mut self, span: Span, found: Type) {
         self.arithmetic.insert((span.start, span.end), found);
+    }
+
+    /// Refuse a `File` stored as the payload of an `Option` or a `Result`: a handle is not
+    /// stored in a container, and an `Option` is one (part 11 §11.5). Without this, a
+    /// `?File` is a value a task could be handed.
+    fn refuse_handle(&self, found: &Type, span: Span) -> Result<(), Diagnostic> {
+        if *found == Type::File {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3096",
+                "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                span,
+            ));
+        }
+        Ok(())
     }
 
     /// Refuse a `TaskGroup` where it would be stored: a group is a handle to a set of
