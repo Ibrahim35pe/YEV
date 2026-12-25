@@ -256,8 +256,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. |
 | `YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. |
 | `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
-| `YEV4047` | a precondition did not hold: `<what the clause says>` | Part 12 §12.8: a `requires` clause was false when the function was called. |
-| `YEV4048` | a postcondition did not hold: `<what the clause says>` | Part 12 §12.8: an `ensures` clause was false when the function returned. |
+| `YEV4047` | a precondition did not hold: the condition this function declares was not met | Part 12 §12.8: a `requires` clause was false when the function was called. |
+| `YEV4048` | a postcondition did not hold: the condition this function declares was not met | Part 12 §12.8: an `ensures` clause was false when the function returned. |
 | `YEV4049` | a clause needs a `Bool`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4046` | `?` needs a `Result`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4045` | an assertion needs a `Bool`, found `<type>` | Part 12 §12.8: `assert` takes a condition and a message, and the checker refuses anything else; this is the interpreter refusing an unchecked program. |

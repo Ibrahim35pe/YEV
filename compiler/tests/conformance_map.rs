@@ -76,6 +76,11 @@ fn rules_in_part_09() -> BTreeSet<String> {
     rules_in("docs/spec/09-object-model.md", "YEV-OBJ-")
 }
 
+/// The rules part 12 states, in the order it states them.
+fn rules_in_part_12() -> BTreeSet<String> {
+    rules_in("docs/spec/12-errors-and-contracts.md", "YEV-ERR-")
+}
+
 /// The rules part 10 states, in the order it states them.
 fn rules_in_part_10() -> BTreeSet<String> {
     rules_in("docs/spec/10-control-flow-and-patterns.md", "YEV-FLOW-")
@@ -136,6 +141,14 @@ fn rules_without_cases_in_part_09() -> BTreeSet<String> {
     )
 }
 
+/// The rules of part 12 the map puts in its table of rules no program can yet exercise.
+fn rules_without_cases_in_part_12() -> BTreeSet<String> {
+    rules_without_cases(
+        "## The rules of part 12 that no program can yet exercise",
+        "YEV-ERR-",
+    )
+}
+
 /// The checks a cell names, as `case: <name>` or `test: <name>` entries.
 fn checks_in(rule: &str, side: &str, cell: &str) -> Vec<Check> {
     let mut checks = Vec::new();
@@ -184,7 +197,8 @@ fn rows() -> Vec<Row> {
             || line.starts_with("| YEV-TYPE-")
             || line.starts_with("| YEV-FLOW-")
             || line.starts_with("| YEV-FN-")
-            || line.starts_with("| YEV-OBJ-"))
+            || line.starts_with("| YEV-OBJ-")
+            || line.starts_with("| YEV-ERR-"))
         {
             continue;
         }
@@ -389,6 +403,16 @@ fn the_map_names_every_rule_of_part_09() {
         "YEV-OBJ-",
         rules_in_part_09(),
         rules_without_cases_in_part_09(),
+    );
+}
+
+#[test]
+fn the_map_names_every_rule_of_part_12() {
+    the_map_covers(
+        "part 12",
+        "YEV-ERR-",
+        rules_in_part_12(),
+        rules_without_cases_in_part_12(),
     );
 }
 

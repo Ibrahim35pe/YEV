@@ -127,6 +127,12 @@ unproven property as verified, so nothing here is called a proof: the phase that
 verifier adds the report of what it could not prove. An invariant waits for a type with a
 lifetime, which this phase does not have.
 
+**A contract is written on a function, not on a trait's method.** `requires` and
+`ensures` follow the signature of a `fn` declaration; a clause inside a `trait`'s method
+list is a parse error, because a trait declares what a method takes and returns and the
+implementation is where a contract has a body to check against. The phase that gives a
+trait method a body is where a trait-level contract would mean something.
+
 **A loop whose condition is constant is not analysed.** `loop { ... }` is the form for a
 loop that cannot fall through, and the return analysis counts it as leaving; a `while`
 is counted as leaving only when nothing it can do leaves, which a constant condition

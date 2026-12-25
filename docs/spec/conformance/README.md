@@ -113,6 +113,13 @@ contract this page holds itself to.
 | YEV-OBJ-12 | A call resolves to the type's own method, then a trait's, and two traits with one name is refused | case: inherent_method_wins_over_a_trait_method, case: an_implementation_written_after_the_call_site_counts | case: two_traits_with_one_method_name, case: method_on_a_value_that_has_no_method |
 | YEV-OBJ-13 | An implementation is checked where it is written | case: an_implementation_written_after_the_call_site_counts | case: trait_method_missing, case: trait_method_wrong_signature, case: duplicate_trait_implementation, case: duplicate_method |
 
+## The rules of part 12, and their checks
+
+| Rule | Requirement | Positive check | Negative check |
+| --- | --- | --- | --- |
+| YEV-ERR-05 | An assertion is a check for a programming defect: it stops the run when it does not hold, and it is not how input is validated | case: an_assertion_that_holds_does_nothing | case: an_assertion_stops_the_run |
+| YEV-ERR-06 | A property is never presented as verified: a contract is checked when the function runs | case: a_contract_that_holds_lets_the_call_run | case: a_precondition_is_checked_when_the_function_is_called, case: a_postcondition_is_checked_when_it_returns |
+
 ## The rules of part 10, and their checks
 
 | Rule | Requirement | Positive checks | Negative checks |
@@ -153,6 +160,15 @@ contract this page holds itself to.
 | YEV-OBJ-07 | Annotations and attributes describe declarations | Part 09 §9.4; `ROADMAP.md` defers it by name |
 | YEV-OBJ-08 | A type that validates its data is not constructible in an invalid state | Part 09 §9.4; validation needs an initialiser, which YEV-OBJ-06 brings |
 | YEV-OBJ-14 | A `sealed` trait is implemented only in the unit that declares it | Part 09 §9.1; `sealed` is refused with `YEV1025` (case: sealed_needs_the_module_system), because one file is one unit and no case could tell sealed from unsealed |
+
+## The rules of part 12 that no program can yet exercise
+
+| Rule | Requirement | Where the gap is recorded |
+| --- | --- | --- |
+| YEV-ERR-01 | Four kinds of failure are distinguished: a recoverable error, an absence, a programming defect, a fatal operational failure | Part 12 §12.8: `Result`, `Option` and `panic` carry the first three, and the fourth needs a runtime with operational failures to report, which this bootstrap does not have |
+| YEV-ERR-02 | A failure is not turned into a general exception or a `null` | Part 12 §12.7: there is no exception and no `null` to turn anything into, so a program cannot exercise the rule; the types say so instead |
+| YEV-ERR-03 | Interfaces use `Result` for an expected error, `Option` for absence, and `throws` where the flow suits it | Part 12 §12.8: `Result` and `Option` exist, `throws` waits for Q-02, and an interface waits for the module system Phase 7 builds |
+| YEV-ERR-04 | A function declares that it throws | Part 12 §12.8: nothing throws yet, so there is nothing to declare |
 
 ## The rules of part 10 that no program can yet exercise
 

@@ -18,7 +18,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 | 2 | done |
 | 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | complete; the review round that closed it is in `docs/reviews/`; `Iterator<T>` and the lazy chains moved to Phase 5, `sealed` to the module phase |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | complete; the record is part 11 §11.5 and `docs/reviews/phase-5-complete-evidence.md`; borrows carry one lifetime, so a reference with a named lifetime, an owning container and an owning parameter moved to later phases |
-| 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
+| 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | |
@@ -358,8 +358,9 @@ compiler's own checks, not a static analysis pass.
 
 **Goal.** Failure is part of the type system, and contracts are checked.
 
-**Specification implemented.** Part [12](docs/spec/12-errors-and-contracts.md) in
-full, after Q-02 is closed.
+**Specification implemented.** Part [12](docs/spec/12-errors-and-contracts.md) §12.8,
+which is the honest record: `throws` waits for Q-02, so the part cannot be implemented in
+full by a phase that runs before that question is answered.
 
 **Work.** `Result` and `Option` ergonomics (the operators that propagate and unwrap
 safely); `throws` with declared effects and `try`/`catch`; preconditions,
@@ -367,10 +368,28 @@ postconditions and invariants; `assert` and `check` with their restriction on
 untrusted input; `panic` with a diagnostic report; the limited verification engine
 with its honest report of what it could not prove (YEV-ERR-06).
 
-**Acceptance.** A function that throws without declaring it is rejected. A `?T` used
-as a `T` without a check is rejected. An `assert` on a value that came from a file or
-a network read is rejected by the linter rule that implements YEV-ERR-05. A contract
-that a test violates fails at the documented point, with the documented message.
+**Acceptance.** A `?T` used as a `T` without a check is rejected. A contract that a test
+violates fails at the documented point, with the documented message. A panic reports
+where the run stopped and the calls that led there. An error a `?` finds is returned from
+the function, and a function that does not return a `Result` cannot use one.
+
+What the phase does not claim: there is no linter rule for YEV-ERR-05, because no
+compiler can see where a value came from, and part 12 §12.8 says so; a function that
+throws without declaring it cannot be rejected while nothing throws.
+
+**State.** Complete for the subset part 12 §12.8 records. Landed: `panic` and `assert`
+with a report naming the position and every call in progress, and both counted as leaving
+a function by the return analysis; `?` on a `Result`, which returns the error at once
+(`YEV3105`, `YEV3106`, `YEV3107`); `requires` and `ensures`, checked when the function is
+called and when it returns, reported as a panic naming the clause (`YEV4047`, `YEV4048`),
+with `result` standing for the returned value (`YEV3108`); and the statement that a
+`while` whose condition is constant is not analysed, so `loop` is the form for a loop that
+cannot fall through.
+
+What moved, and why: `throws`, `try` and `catch` wait for Q-02, which the source
+documents both decide and leave open; invariants wait for a type with a lifetime;
+`check`, the verification engine's static proofs and its report of what it could not
+prove wait for the type engine's later phases. Part 12 §12.8 names each.
 
 **Depends on.** Phase 5.
 
