@@ -106,6 +106,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2009` | a call through a value takes its arguments in order: a function type has no parameter names to fill | A call whose callee is a field, a position or a parenthesised expression is a call through a function value, and a function type names its parameters' types, not their names. |
 | `YEV2010` | an `extension` names the type it adds methods to, such as `extension Int64` | Part 09 §9.1 YEV-OBJ-11: the type comes before the block, and it is a name. |
 | `YEV2013` | an `extension Type: Trait` names the trait it implements | Part 09 §9.1 YEV-OBJ-10: the trait comes after the colon, and it is a name. |
+| `YEV2014` | a hint such as `inline` is written before a `fn` declaration | Part 08 §8.4: the hints are written before a `fn`, and one written before anything else names nothing. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 
 ## Static checks (YEV3xxx)

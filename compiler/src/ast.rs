@@ -204,6 +204,10 @@ pub struct FnDecl {
     /// The type parameters it declares, `<T, U>`, with where each name appears
     /// (part 07 §7.4 YEV-TYPE-16).
     pub type_params: Vec<(String, Span)>,
+    /// The optimisation hints written before it, `inline`, `noinline` or `tailrec`: the
+    /// compiler accepts them and the program means the same with them and without them
+    /// (part 08 §8.4).
+    pub hints: Vec<String>,
     /// The `where` clauses that constrain them (part 07 §7.4 YEV-TYPE-18).
     pub where_clauses: Vec<WhereClause>,
     /// The declared parameters, in order.

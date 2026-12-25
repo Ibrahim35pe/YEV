@@ -32,8 +32,36 @@ impl Parser {
     fn program(mut self) -> Result<Program, Diagnostic> {
         let mut items = Vec::new();
         while !self.check(&TokenKind::Eof) {
+            // `inline`, `noinline` and `tailrec` are optimisation hints written before a
+            // `fn`: the compiler accepts them and the program's meaning is the same
+            // with them and without them (part 08 §8.4).
+            let mut hints = Vec::new();
+            while let TokenKind::Ident(name) = &self.peek().kind {
+                if !matches!(name.as_str(), "inline" | "noinline" | "tailrec")
+                    || !matches!(
+                        self.tokens.get(self.pos + 1).map(|token| &token.kind),
+                        Some(TokenKind::Fn) | Some(TokenKind::Ident(_))
+                    )
+                {
+                    break;
+                }
+                let hint = name.clone();
+                self.advance();
+                hints.push(hint);
+            }
+            if !hints.is_empty() && !self.check(&TokenKind::Fn) {
+                let token = self.peek().clone();
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2014",
+                    "a hint such as `inline` is written before a `fn` declaration".to_string(),
+                    token.span,
+                ));
+            }
             if self.check(&TokenKind::Fn) {
-                items.push(Item::Fn(self.fn_decl()?));
+                let mut declaration = self.fn_decl()?;
+                declaration.hints = hints;
+                items.push(Item::Fn(declaration));
             } else if self.check(&TokenKind::Enum) {
                 items.push(Item::Enum(self.enum_decl()?));
             } else if self.check(&TokenKind::Struct) || self.check(&TokenKind::Record) {
@@ -143,6 +171,7 @@ impl Parser {
             name,
             name_span,
             type_params,
+            hints: Vec::new(),
             where_clauses,
             params,
             return_type,

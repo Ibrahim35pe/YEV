@@ -1,0 +1,11 @@
+// `inline` and `tailrec` are hints: the program means the same with them and without
+// them (part 08 §8.4).
+inline fn double(value: Int64) -> Int64 { return value * 2; }
+tailrec fn count(value: Int64, left: Int64) -> Int64 {
+    guard left > 0 else {
+        return value;
+    }
+    return count(value + 1, left - 1);
+}
+print(double(4));
+print(count(0, 3));

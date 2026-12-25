@@ -95,5 +95,12 @@ point does not change what the anonymous function sees, and a captured name cann
 assigned to inside the body, because it is a copy and the assignment would be lost. A
 function value is still not comparable and not printable (`YEV3057`).
 
+`inline`, `noinline` and `tailrec` are written before a `fn` and are hints about cost:
+the compiler accepts them, records them, and the program means the same with them and
+without them. `compiler/tests/hints.rs` is what holds that: it runs one program with each
+hint and once without, and fails if the output differs. A hint that cannot be honoured
+costs nothing to accept, which is why accepting it is honest; a hint that changed what the
+program did would not be a hint.
+
 The distance to this part is closed by Phases 2 and 4 in
 [../ROADMAP.md](../../ROADMAP.md).
