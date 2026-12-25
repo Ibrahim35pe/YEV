@@ -21,7 +21,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
-| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation, statement-level `await` and `Task<T>` with its result are built, and part 13 §13.4 states the subset and what it refuses; `Sendable`, `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
+| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation, statement-level `await`, `Task<T>` with its result and the boundary rule for a `File` are built, and part 13 §13.4 states the subset and what it refuses; `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
@@ -31,6 +31,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | not started |
 | 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | not started |
 | 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | not started |
+| 19 | The bootstrap: YEV compiling YEV | [01](docs/spec/01-vision-and-scope.md) §1.1–§1.2, [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 13 | not started; the plan is the phase's own text, and nothing is built |
 
 The phases are ordered by dependency, not by ambition. Each one produces something
 that runs and is tested; none of them is a rewrite of the previous one.
@@ -741,6 +742,34 @@ require. An engine whose name appears in this repository without those is a defe
 and a documentation test checks that every named engine has a status.
 
 **Depends on.** Phase 17.
+
+---
+
+## Phase 19 — The bootstrap: YEV compiling YEV
+
+**Goal.** The compiler written in YEV, building YEV.
+
+**Specification implemented.** Part [01](docs/spec/01-vision-and-scope.md) §1.1 and
+§1.2, and part [31](docs/spec/31-independence-and-native-toolchain.md) §31.8.
+
+**Work.** YEV is a language of its own, not a facade over another language: its
+grammar, compiler, core, type system, libraries, application engines, package manager
+and development tools are all its own, and the aim includes a back end of its own that
+produces machine code. A developer never writes another language inside a YEV project.
+The first compiler may be written in an existing language while the project is being
+founded, and then a YEV compiler is built with YEV itself. That is a bootstrap, and it
+does not mean the language depends on the host language. This phase writes that
+compiler, in YEV, and uses it to build YEV.
+
+**Acceptance.** The YEV-written compiler compiles the conformance suite and produces the
+same results the bootstrap compiler does; the build of YEV itself runs through the
+YEV-written compiler; the host language is used for nothing a YEV project needs; and the
+repository states which compiler built the artifact it ships.
+
+**Depends on.** Phase 13, and on the language being complete enough to write a compiler
+in, which is what the phases before it establish.
+
+**State.** Not started.
 
 ---
 

@@ -1,0 +1,15 @@
+// A task may open a file of its own: the handle belongs to the task's scope, and the task
+// reads it there (part 11 §11.5, part 13 §13.4.4).
+fn write_it() -> Unit {
+    let own = create("/tmp/yev-conformance-task-own.txt");
+    write_text(own, "hello");
+}
+
+fn work() -> Unit {
+    write_it();
+    let back = open("/tmp/yev-conformance-task-own.txt");
+    print(read_text(back));
+}
+
+let queued = spawn(work);
+join(queued);

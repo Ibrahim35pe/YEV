@@ -1,0 +1,7 @@
+// `Task<File>` is refused where it is written, because the scope that opened the handle
+// ends before the program reads the result (part 11 §11.5, part 13 §13.4.4).
+fn work() -> Unit {
+    print("work");
+}
+
+let queued: Task<File> = spawn(work);

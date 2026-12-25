@@ -3358,7 +3358,12 @@ impl Checker {
                 if syntax.args.len() != 1 {
                     return Err(type_arguments("Task", 1, syntax));
                 }
-                Type::Task(Box::new(self.resolve_type(&syntax.args[0])?))
+                // A task's result crosses out of the task, and a `File` cannot: the scope
+                // that opened it ends before the program reads the result (part 11 §11.5,
+                // part 13 §13.4.4).
+                Type::Task(Box::new(
+                    self.resolve_type_with(&syntax.args[0], Place::Elsewhere)?,
+                ))
             }
             "File" => {
                 // A resource stays in the scope that opened it, so its type is written

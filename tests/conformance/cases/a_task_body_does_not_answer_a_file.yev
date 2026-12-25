@@ -1,0 +1,7 @@
+// A task's result crosses out of the task, and a `File` cannot (part 13 §13.4.4).
+fn work() -> File {
+    let own = open("files/notes.txt");
+    return own;
+}
+
+let queued = spawn(work);

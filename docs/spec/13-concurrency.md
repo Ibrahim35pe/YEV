@@ -151,6 +151,29 @@ stops at a checkpoint, is what comes next.
 A `Task<T>` is still a handle with no equality and no place as a `Map` key: two tasks are the
 same only when they are the same value, and the queue a handle names changes under it.
 
+### 13.4.4 What crosses a task boundary
+
+YEV-CONC-01 asks that a value crossing a task boundary be `Sendable` or transfer its
+ownership. This build has one type that cannot cross, and it is the resource: a `File` belongs
+to the scope that opened it and is released when that scope ends, so it stays where it was
+opened. The rule is enforced in the three places a value can cross:
+
+| The crossing | Where it is refused |
+| --- | --- |
+| a closure capturing a handle, handed to `spawn` | `YEV3096`, when the closure is checked: a resource is not captured by an anonymous function |
+| a task body reading a `File` the program opened | `YEV4066`, when the task runs and the name is read |
+| a task's result being a `File` | `YEV3095`, where the type is written or where the body's return type is read: a resource is not a return type or an element of another type |
+
+A task may open a file of its own: the handle is bound in the task's scope, and the task reads
+and releases it there, which is the ordinary rule and not an exception.
+
+Everything else crosses: numbers, `Bool`, `String`, `Unit`, and the composite types built from
+them, because a value of those is copied and the copy belongs to whoever holds it. That is the
+whole of `Sendable` this subset needs, and it is why the rule is written as what cannot cross
+rather than as a trait a type must implement: there is no way in this build to declare a type
+that holds a handle indirectly, because a `File` cannot be a field, an element or a type
+argument either.
+
 YEV-CONC-03 asks for checkpoints in long operations. A task body's own `await` is a checkpoint,
 and a task body that loops has none: a loop cannot contain an `await` until the state a task
 keeps grows to hold the loop's position, so a long loop in a task runs to its end. That is the

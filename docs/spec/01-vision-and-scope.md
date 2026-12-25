@@ -21,6 +21,13 @@ data, the interfaces and the project's own build description are YEV. A develope
 MUST NOT be required to write another programming language to build an ordinary
 YEV application.
 
+The first compiler is written in an existing language while the project is being
+founded, and then a YEV compiler is built with YEV itself. That is a bootstrap, and it
+does not mean the language depends on the host language: the host builds the first
+compiler, the first compiler builds the second, and the second is written in YEV and
+builds YEV. A reader who finds Rust in this repository has found the tool that built
+the first compiler, not a language YEV projects are written in.
+
 **YEV-SCOPE-02.** Host-language code MAY exist inside the compiler, the bootstrap
 chain, the platform adapters and the runtime. It MUST NOT appear in a user's
 project, and it MUST NOT grant YEV programs types, syntax or runtime capabilities

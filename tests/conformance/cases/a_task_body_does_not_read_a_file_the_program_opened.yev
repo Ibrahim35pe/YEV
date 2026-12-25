@@ -1,0 +1,12 @@
+// A `File` stays in the scope that opened it, so a task body cannot read one the program
+// opened (part 11 §11.5, part 13 §13.4.4).
+let written = create("/tmp/yev-conformance-task-read.txt");
+write_text(written, "hello");
+let handle = open("/tmp/yev-conformance-task-read.txt");
+
+fn work() -> Unit {
+    print(read_text(handle));
+}
+
+let queued = spawn(work);
+join(queued);

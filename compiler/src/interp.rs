@@ -162,6 +162,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             awaiting: None,
             task_statement: None,
             in_deferred_block: false,
+            task_scope_base: None,
             deferred: vec![Vec::new()],
         }
     }
@@ -281,6 +282,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// Whether the running statements are one of the task's deferred blocks, which run
     /// after the body's statements, so `await` can name the block it was written in.
     in_deferred_block: bool,
+    /// Where the running task's own scopes begin, so a name a task reads from below them
+    /// can be told from one it bound itself (part 13 §13.4.4).
+    task_scope_base: Option<usize>,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -342,6 +346,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         // not calls the task made (part 13 §13.4).
         let outer_frames = std::mem::take(&mut self.frames);
         self.current_task = Some(task.id);
+        self.task_scope_base = Some(self.scopes.len());
         self.scopes.push(task.scope);
         self.deferred.push(task.deferred);
         let owned_body = match &task.body {
@@ -368,6 +373,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     task.scope = self.scopes.pop().expect("the task's scope");
                     task.deferred = self.deferred.pop().unwrap_or_default();
                     self.current_task = outer;
+                    self.task_scope_base = None;
                     self.task_statement = outer_statement;
                     self.frames = outer_frames;
                     self.tasks.push_back(task);
@@ -420,6 +426,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     task.scope = self.scopes.pop().expect("the task's scope");
                     task.deferred = self.deferred.pop().unwrap_or_default();
                     self.current_task = outer;
+                    self.task_scope_base = None;
                     self.task_statement = outer_statement;
                     self.frames = outer_frames;
                     self.tasks.push_back(task);
@@ -444,6 +451,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
         }
         self.current_task = outer;
+        self.task_scope_base = None;
         self.task_statement = outer_statement;
         self.frames = outer_frames;
         result?;
@@ -2156,8 +2164,26 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     }
 
     fn lookup(&self, name: &str, span: Span) -> Result<Value, Diagnostic> {
-        for scope in self.scopes.iter().rev() {
+        for (index, scope) in self.scopes.iter().enumerate().rev() {
             if let Some(value) = scope.get(name) {
+                // A `File` the program opened belongs to the scope that opened it, and a
+                // task's scope ends with the task: a handle does not cross into one
+                // (part 11 §11.5, part 13 §13.4.4).
+                if matches!(value, Value::File(_)) {
+                    if let Some(base) = self.task_scope_base {
+                        if index < base {
+                            return Err(Diagnostic::new(
+                                Phase::Runtime,
+                                "YEV4066",
+                                format!(
+                                    "a task body reads `{}`, which is a `File` the program opened, and a handle does not cross into a task: it stays in the scope that opened it",
+                                    crate::link::written_name(name)
+                                ),
+                                span,
+                            ));
+                        }
+                    }
+                }
                 return Ok(value.clone());
             }
         }
