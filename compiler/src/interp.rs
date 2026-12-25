@@ -329,6 +329,17 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                         });
                     }
                 }
+                // A function named by the program is a value of a function type,
+                // unless a variable of that name is in scope.
+                if self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .all(|scope| !scope.contains_key(name))
+                    && self.functions.contains_key(name.as_str())
+                {
+                    return Ok(Value::Function(name.clone()));
+                }
                 self.lookup(name, *span)
             }
             Expr::Unary { op, operand, span } => {
@@ -535,6 +546,28 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     }
 
     fn call(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
+        // A call through a variable is a call through the function the variable
+        // holds, which the checker has already proved is a function.
+        let through = self
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .cloned();
+        if let Some(Value::Function(target)) = through {
+            return self.call(&target, args, span);
+        }
+        if let Some(other) = through {
+            return Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4029",
+                format!(
+                    "`{name}` is {}, and only a function can be called",
+                    other.type_name()
+                ),
+                span,
+            ));
+        }
         if let Some(fields) = self.structs.get(name).cloned() {
             let mut built = Vec::with_capacity(fields.len());
             for (field, value) in fields.iter().zip(args) {

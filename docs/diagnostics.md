@@ -84,6 +84,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
   code, so `YEV3014` reported both.
+- `YEV3008` is retired: it refused a call through a variable, because the language had no function values. Phase 4 gives a function a value and a type, so a call through a variable is checked by its type (`YEV3056`) and the resolver no longer decides it.
 - `YEV3014` is retired: it refused a literal outside the 64-bit range this compiler
   used to hold. Phase 2 widened the compiler's integers to 128 bits, so that condition
   is gone; a literal that does not fit the type it takes is `YEV3015`, and a magnitude
@@ -113,7 +114,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3005` | undefined variable `<name>` | |
 | `YEV3006` | function `<callee>` takes `<n>` but `<m>` were given | |
 | `YEV3007` | `<callee>` takes `<n>` but `<m>` were given | The same check for a call whose callee is not a known function. |
-| `YEV3008` | `<callee>` is a variable, not a function; YEV has no function values yet | |
 | `YEV3009` | unknown function `<callee>` | |
 | `YEV3010` | cannot assign to `<name>`: it was declared with `let`, which binds a name once; declare it with `var` to let it change | Part 06 YEV-LEX-11, Q-01. The message names the fix. |
 | `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
@@ -156,6 +156,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3053` | `<type>` cannot be read by position | Only a `List<T>`, a `Vector<T>` or an `Array<T, N>` is indexed. |
 | `YEV3054` | `<type>` cannot be a key: a key's equality has to hold for the value itself, and its value cannot change | Part 07 YEV-TYPE-15 and §7.9: a float is not a key because `NaN` is not equal to itself, and a collection is not a key because its value changes. |
 | `YEV3055` | `<name>` needs `<wanted>`, and `<type>` is not one | `get`, `has`, `keys` and `values` each take the container they can read. |
+| `YEV3056` | `<name>` is `<type>`, and only a function can be called | A call through a variable is a call through a function value; the variable's type says whether it is one. |
+| `YEV3057` | `<type>` cannot be compared: a value that holds a function has no equality | Part 07 §7.9: a function has no equality, so `==` and `!=` are refused instead of answering `false`. A struct, an enum, a tuple, a list or an optional that holds a function is refused the same way, because comparing it compares its parts. |
 
 ## Runtime (YEV4xxx)
 
@@ -186,6 +188,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |
 | `YEV4028` | `<name>` needs `<wanted>`, and `<type>` is not one | The checker refuses the same call (`YEV3055`); the interpreter refuses it as well. |
+| `YEV4029` | `<name>` is `<type>`, and only a function can be called | The checker refuses the same call (`YEV3056`); the interpreter refuses it as well. |
 | `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because

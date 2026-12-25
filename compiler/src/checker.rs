@@ -1015,9 +1015,80 @@ impl Checker {
                     .iter()
                     .all(|case| case.fields.iter().all(|(_, field)| self.key_allowed(field)))
             }),
-            // A float's equality does not hold for `NaN`, and a collection's value
-            // changes, so neither can be a key.
+            // A float's equality does not hold for `NaN`, a collection's value
+            // changes, and a function has no equality at all, so none is a key.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
+            Type::Function(_, _) => false,
+        }
+    }
+
+    /// Refuse a comparison of a value that holds a function: part 07 §7.9 gives a
+    /// function no equality, so `==` and `!=` are refused rather than answering.
+    fn require_equality(&self, found: &Type, span: Span) -> Result<(), Diagnostic> {
+        if self.equality_allowed(found, &mut Vec::new()) {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            Phase::Resolve,
+            "YEV3057",
+            format!("`{found}` cannot be compared: a value that holds a function has no equality"),
+            span,
+        ))
+    }
+
+    /// Whether `==` and `!=` are defined for a type: for every type but a function,
+    /// and for a composite only when every part it compares has equality.
+    fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
+        match found {
+            Type::Function(_, _) => false,
+            Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
+                self.equality_allowed(inner, seen)
+            }
+            Type::Array(element, _) => self.equality_allowed(element, seen),
+            Type::Result(ok, error) => {
+                self.equality_allowed(ok, seen) && self.equality_allowed(error, seen)
+            }
+            Type::Map(key, value) => {
+                self.equality_allowed(key, seen) && self.equality_allowed(value, seen)
+            }
+            Type::Tuple(elements) => elements
+                .iter()
+                .all(|element| self.equality_allowed(element, seen)),
+            Type::Struct(name) => {
+                if seen.iter().any(|visited| visited == name) {
+                    return true;
+                }
+                seen.push(name.clone());
+                let allowed = self.structs.get(name).is_some_and(|fields| {
+                    fields
+                        .iter()
+                        .all(|(_, field)| self.equality_allowed(field, seen))
+                });
+                seen.pop();
+                allowed
+            }
+            Type::Enum(name) => {
+                if seen.iter().any(|visited| visited == name) {
+                    return true;
+                }
+                seen.push(name.clone());
+                let allowed = self.enums.get(name).is_some_and(|info| {
+                    info.cases.iter().all(|case| {
+                        case.fields
+                            .iter()
+                            .all(|(_, field)| self.equality_allowed(field, seen))
+                    })
+                });
+                seen.pop();
+                allowed
+            }
+            Type::Bool
+            | Type::Int(_)
+            | Type::UInt(_)
+            | Type::Float(_)
+            | Type::String
+            | Type::Unit
+            | Type::Range => true,
         }
     }
 
@@ -1128,12 +1199,19 @@ impl Checker {
                 // A case that carries no fields is written without parentheses.
                 None => match self.bare_case(name, *span, expected)? {
                     Some(found) => Ok(found),
-                    None => Err(Diagnostic::new(
-                        Phase::Resolve,
-                        "YEV3005",
-                        format!("undefined variable `{name}`"),
-                        *span,
-                    )),
+                    // A function named by the program is a value of a function type.
+                    None => match self.functions.get(name) {
+                        Some(signature) => Ok(Type::Function(
+                            signature.params.clone(),
+                            Box::new(signature.result.clone()),
+                        )),
+                        None => Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3005",
+                            format!("undefined variable `{name}`"),
+                            *span,
+                        )),
+                    },
                 },
             },
             Expr::Field {
@@ -1196,6 +1274,7 @@ impl Checker {
             }
             BinOp::Eq | BinOp::NotEq => {
                 let left = self.check_expr(lhs, None)?;
+                self.require_equality(&left, span)?;
                 self.check_expr(rhs, Some(&left))?;
                 Ok(Type::Bool)
             }
@@ -1374,6 +1453,35 @@ impl Checker {
                 self.require(Type::Int(crate::types::Width::W64), expected, span)
             }
             _ => {
+                // A call through a variable is a call through a function value, and
+                // the variable's type says what it takes and returns.
+                if let Some(found) = self.lookup(callee).cloned() {
+                    let Type::Function(inputs, output) = found else {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3056",
+                            format!("`{callee}` is `{found}`, and only a function can be called"),
+                            span,
+                        ));
+                    };
+                    if inputs.len() != args.len() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3007",
+                            format!(
+                                "`{callee}` takes {} but {} {} given",
+                                inputs.len(),
+                                args.len(),
+                                if args.len() == 1 { "was" } else { "were" }
+                            ),
+                            span,
+                        ));
+                    }
+                    for (argument, input) in args.iter().zip(inputs.iter()) {
+                        self.check_expr(&argument.value, Some(input))?;
+                    }
+                    return self.require((*output).clone(), expected, span);
+                }
                 if let Some(found) = self.construct(callee, args, span, expected)? {
                     // A construction is a value like any other: the place it is
                     // written has to want its type. Without this the program states
@@ -1481,6 +1589,21 @@ impl Checker {
 
     /// Turn a written type into the type it names.
     fn resolve_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
+        // A function type has no name of its own: `(A, B) -> R` is written with its
+        // inputs on the left and its output after the arrow.
+        if let Some(output) = &syntax.output {
+            let mut inputs = Vec::with_capacity(syntax.args.len());
+            for argument in &syntax.args {
+                inputs.push(self.resolve_type(argument)?);
+            }
+            let result = self.resolve_type(output)?;
+            let function = Type::Function(inputs, Box::new(result));
+            return Ok(if syntax.optional {
+                Type::Option(Box::new(function))
+            } else {
+                function
+            });
+        }
         if let Some(elements) = &syntax.tuple {
             let mut resolved = Vec::with_capacity(elements.len());
             for element in elements {

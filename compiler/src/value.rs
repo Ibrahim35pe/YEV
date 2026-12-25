@@ -56,6 +56,8 @@ pub enum Value {
     Map(MapValue),
     /// A `Set<T>`: the distinct values of one type.
     Set(SetValue),
+    /// A function named by the program, used as a value of a function type.
+    Function(String),
     /// The numbers from `from` up to `to`, produced one at a time.
     Range {
         /// The first number.
@@ -83,6 +85,7 @@ impl Value {
             Value::Array(_) => "an array",
             Value::Map(_) => "a map",
             Value::Set(_) => "a set",
+            Value::Function(_) => "a function",
             Value::Range { .. } => "a Range",
         }
     }
@@ -142,6 +145,7 @@ impl Value {
                     .collect();
                 format!("[{}]", rendered.join(", "))
             }
+            Value::Function(name) => name.clone(),
             Value::Set(set) => {
                 let rendered: Vec<String> =
                     set.entries().iter().map(Value::to_display_string).collect();
@@ -355,6 +359,8 @@ pub fn hash_value(value: &Value) -> u64 {
             mix(&mut hash, &from.to_le_bytes());
             mix(&mut hash, &to.to_le_bytes());
         }
+        // A function has no equality, and is not a key (part 07 §7.9).
+        Value::Function(name) => mix(&mut hash, name.as_bytes()),
         // Neither is a key, for the same reason a float is not.
         Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
     }

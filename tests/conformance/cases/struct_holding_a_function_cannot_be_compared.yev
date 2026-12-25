@@ -1,0 +1,12 @@
+// A value that holds a function has no equality either: its parts are compared.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+struct Holder {
+    f: (Int64) -> Int64
+}
+
+let a = Holder(f: double);
+let b = Holder(f: double);
+print(a == b);

@@ -1,0 +1,27 @@
+// A function named by the program is a value of a function type: it is stored,
+// passed, returned, and called through the variable that holds it.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+fn add(a: Int64, b: Int64) -> Int64 {
+    return a + b;
+}
+
+let twice: (Int64) -> Int64 = double;
+print(twice(5));
+
+let both: (Int64, Int64) -> Int64 = add;
+print(both(2, 3));
+
+fn apply(f: (Int64) -> Int64, value: Int64) -> Int64 {
+    return f(value);
+}
+print(apply(double, 7));
+print(apply(twice, 8));
+
+fn chooser() -> (Int64, Int64) -> Int64 {
+    return add;
+}
+let chosen = chooser();
+print(chosen(20, 22));

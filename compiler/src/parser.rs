@@ -576,23 +576,41 @@ impl Parser {
     fn type_syntax(&mut self) -> Result<TypeSyntax, Diagnostic> {
         let start = self.peek().span;
         let optional = self.eat(&TokenKind::Question).is_some();
-        // `(A, B)`: a tuple type, which has no name of its own.
+        // `(A, B)`: a tuple type, which has no name of its own; `(A, B) -> R`: a
+        // function type, which has no name either.
         if self.check(&TokenKind::LParen) {
             self.advance();
             let mut elements = Vec::new();
-            loop {
-                elements.push(self.type_syntax()?);
-                if self.eat(&TokenKind::Comma).is_none() {
-                    break;
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    elements.push(self.type_syntax()?);
+                    if self.eat(&TokenKind::Comma).is_none() {
+                        break;
+                    }
                 }
             }
-            let close = self.expect(&TokenKind::RParen, "`)` to close the tuple type")?;
+            let close = self.expect(&TokenKind::RParen, "`)` to close the type's inputs")?;
+            if self.eat(&TokenKind::Arrow).is_some() {
+                let output = self.type_syntax()?;
+                let span = start.merge(output.span);
+                return Ok(TypeSyntax {
+                    name: String::new(),
+                    name_span: span,
+                    args: elements,
+                    tuple: None,
+                    length: None,
+                    output: Some(Box::new(output)),
+                    optional,
+                    span,
+                });
+            }
             return Ok(TypeSyntax {
                 name: String::new(),
                 name_span: start.merge(close.span),
                 args: Vec::new(),
                 tuple: Some(elements),
                 length: None,
+                output: None,
                 optional,
                 span: start.merge(close.span),
             });
@@ -671,6 +689,7 @@ impl Parser {
             args,
             tuple: None,
             length,
+            output: None,
             optional,
             span,
         })

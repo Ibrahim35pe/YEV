@@ -274,9 +274,12 @@ is compiled (`YEV3049`); `Vector<T>` as the second spelling of `List<T>`; `value
 an array, with a computed position checked when the program runs (`YEV4026`); and
 `Map<K, V>` and `Set<T>`, built on a hash that agrees with equality, with `get`,
 `has`, `keys`, `values`, `len`, a `for` loop over a set, and the key rule of
-YEV-TYPE-15 enforced before the program runs (`YEV3054`). Still to come: `Slice`,
-`Span`, function types, the `Iterable`/`Iterator` protocols and generator chains, then
-the function surface.
+YEV-TYPE-15 enforced before the program runs (`YEV3054`); and function types,
+`(A, B) -> R`, with a function named by the program as their value, so a function is
+stored, passed, returned and called through the variable that holds it. Still to come:
+`sealed`, the `Iterable`/`Iterator` protocols and generator chains, then the function
+surface. `Slice<T>` and `Span<T>` are Phase 5's: they are views with lifetimes, and a
+type whose meaning changes when borrow checking arrives must not be built first.
 
 **Depends on.** Phase 3.
 

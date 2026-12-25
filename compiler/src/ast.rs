@@ -157,6 +157,8 @@ pub struct TypeSyntax {
     pub tuple: Option<Vec<TypeSyntax>>,
     /// The length of an `Array<T, N>`, which is a number rather than a type.
     pub length: Option<usize>,
+    /// The output of a function type, `(A, B) -> R`, which `args` gives the inputs of.
+    pub output: Option<Box<TypeSyntax>>,
     /// Whether the type was written with `?` in front of it.
     pub optional: bool,
     /// The whole type.

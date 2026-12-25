@@ -87,6 +87,7 @@ field            = identifier ":" type ;
 type        = type-name [ "<" type { "," type } ">" ]
             | "Array" "<" type "," int-literal ">"
             | "(" type { "," type } ")"
+            | "(" [ type { "," type } ] ")" "->" type
             | "?" type ;
 
 block       = "{" { statement } "}" ;

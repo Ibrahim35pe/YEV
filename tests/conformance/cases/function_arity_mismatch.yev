@@ -1,0 +1,7 @@
+// A call through a value checks how many arguments it takes.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let twice: (Int64) -> Int64 = double;
+print(twice(1, 2));

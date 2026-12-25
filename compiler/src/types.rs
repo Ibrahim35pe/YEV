@@ -71,6 +71,8 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     /// `Set<T>`: the distinct values of one type.
     Set(Box<Type>),
+    /// `(A, B) -> R`: a function from its inputs to its output (part 07 §7.2).
+    Function(Vec<Type>, Box<Type>),
 }
 
 /// The range an integer type holds.
@@ -262,6 +264,10 @@ impl fmt::Display for Type {
             Type::Array(item, length) => write!(f, "Array<{item}, {length}>"),
             Type::Map(key, value) => write!(f, "Map<{key}, {value}>"),
             Type::Set(item) => write!(f, "Set<{item}>"),
+            Type::Function(inputs, output) => {
+                let rendered: Vec<String> = inputs.iter().map(Type::to_string).collect();
+                write!(f, "({}) -> {output}", rendered.join(", "))
+            }
             Type::Range => f.write_str("Range"),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();

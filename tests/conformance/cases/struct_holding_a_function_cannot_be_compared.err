@@ -1,0 +1,4 @@
+code: YEV3057
+line: 12
+column: 7
+message: `Holder` cannot be compared: a value that holds a function has no equality

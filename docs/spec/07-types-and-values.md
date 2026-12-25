@@ -55,7 +55,10 @@ interfaces.
   against an array's length; a position computed while the program runs is checked
   then (`YEV4026`).
 - Function types: a function type includes its inputs, its output and its effects,
-  such as `async` and `throws`.
+  such as `async` and `throws`. This compiler writes `(A, B) -> R` and `() -> R`. A
+  function named by the program is a value of that type: it can be stored in a
+  variable, passed, returned, and called through the variable that holds it. The
+  effects are not written yet, because `async` and `throws` do not exist.
 
 ## 7.3 Optional types and results
 
@@ -160,10 +163,11 @@ a whole number the context does not type and `Float64` the type of a number with
 fractional part; `some`, `none`, `ok` and `err`; the fallback `??`; the narrowing that
 `if (x != none)` performs in the branch it guards; the two conversions of §7.6, `as`
 and `as?`; and, from §7.2, `List<T>` and `Range`, which Phase 3 built, and `Tuple`,
-`Array<T, N>`, the `Vector<T>` spelling of `List<T>`, and `Map<K, V>` and `Set<T>`
-with `get`, `has`, `keys` and `values`, which Phase 4 built, with the position read
-`value[i]`, together with the `struct`, `record` and `enum` of part
-[09](09-object-model.md) §9.1 and the `match` of §7.5.
+`Array<T, N>`, the `Vector<T>` spelling of `List<T>`, `Map<K, V>` and `Set<T>`
+with `get`, `has`, `keys` and `values`, and function types with a function named by
+the program as their value, which Phase 4 built, with the position read `value[i]`,
+together with the `struct`, `record` and `enum` of part [09](09-object-model.md) §9.1
+and the `match` of §7.5.
 
 An enum case's fields are named, as a struct's are: `Circle(radius: Int64)`, built as
 `Circle(radius: 2)` or `Circle(2)`. A pattern binds them in order, so
@@ -173,8 +177,8 @@ the declaration, not of the construction.
 What does not exist, and is not claimed here: `Decimal`, which is refused as a type
 with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
 `Bytes` and `Buffer`; the composite types of §7.2 that neither phase built, which
-are `Slice<T>`, `Span<T>` and function types; the operations that change a collection
-in place, which part 20 §20.3 owns; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
+are `Slice<T>` and `Span<T>`, which are views with lifetimes and arrive with Phase 5;
+the operations that change a collection in place, which part 20 §20.3 owns; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
 names beside `enum`; dimension, currency and identifier types (YEV-TYPE-11); and the
 advanced type engine of §7.7. The collection types are Phase 4's, because a map and a
 set are built on equality and hashing and the protocols that state it; `sealed` is
@@ -200,11 +204,15 @@ state before it can offer the container. This section states them, and it is
 normative from Phase 4.
 
 **YEV-TYPE-13.** Equality is structural, and it is defined for every type the
-language has. Two values are equal when they are of the same type and every part of
-one equals the matching part of the other. A value is equal to itself, with one
-exception: a float follows IEEE 754, so `NaN` is equal to nothing, including itself,
-and `-0.0` equals `0.0`. Equality across two different types is refused
-(`YEV3016`), never answered with `false`.
+language has except a function. Two values are equal when they are of the same type
+and every part of one equals the matching part of the other. A value is equal to
+itself, with one exception: a float follows IEEE 754, so `NaN` is equal to nothing,
+including itself, and `-0.0` equals `0.0`. Equality across two different types is
+refused (`YEV3016`), never answered with `false`. A function has no equality: two
+functions are not compared, because there is nothing in a function for equality to
+read, and a compiler that answered would be answering a question the language did
+not ask. A function type, and a type whose parts include one, is therefore refused
+as an operand of `==` and `!=` (`YEV3057`), and refused as a key (`YEV3054`).
 
 **YEV-TYPE-14.** Ordering (`<`, `<=`, `>`, `>=`) is defined for two numbers of one
 type, and for no other type until that type states an ordering. Integers are ordered
@@ -229,12 +237,16 @@ equally.
 | `?T`, `Result<T, E>` | by the part that is present | no | when `T` and `E` are keys |
 | `enum`, `struct`, `record` | case and fields, field and field | no | when every field is a key |
 | `Tuple` | position by position | no | when every element is a key |
+| `(A, B) -> R` | no | no | no |
 | `List<T>`, `Vector<T>` | element by element | no | no |
 | `Range` | by both bounds | no | no |
 | `Map`, `Set` | by their contents, order-free | no | no |
 | `Slice<T>`, `Span<T>` | element by element over the view | no | no |
 
-The bootstrap implements equality for every type in that table, ordering for numbers,
-and the key column: `Map` and `Set` refuse a key type that the column marks "no",
-before the program runs (`YEV3054`), and the hash a container uses agrees with
-equality, so two equal keys always reach the same entry.
+The bootstrap implements equality for every type in that table that it has, ordering
+for numbers, and the key column: `Map` and `Set` refuse a key type that the column
+marks "no", before the program runs (`YEV3054`), and the hash a container uses agrees
+with equality, so two equal keys always reach the same entry. The equality column is
+enforced the same way: `==` and `!=` on a value that holds a function are refused
+before the program runs (`YEV3057`). The `Slice<T>` and `Span<T>` rows state the rule
+that Phase 5 has to keep; neither type exists yet.

@@ -1,0 +1,4 @@
+code: YEV3057
+line: 8
+column: 7
+message: `(Int64) -> Int64` cannot be compared: a value that holds a function has no equality

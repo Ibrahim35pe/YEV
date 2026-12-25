@@ -1,0 +1,7 @@
+// A call through a value checks its argument types.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let twice: (Int64) -> Int64 = double;
+print(twice("a"));

@@ -1,0 +1,8 @@
+// A function has no equality, so `==` and `!=` are refused rather than answered.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let a: (Int64) -> Int64 = double;
+let b: (Int64) -> Int64 = double;
+print(a == b);

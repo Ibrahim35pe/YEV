@@ -1,0 +1,7 @@
+// A function value has the function type its signature gives it.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let wrong: (String) -> Int64 = double;
+print(wrong("a"));

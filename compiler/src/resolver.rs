@@ -460,7 +460,10 @@ impl Resolver {
                 self.check_expr(fallback)?;
             }
             Expr::Var { name, span } => {
-                if !self.is_defined(name) && !self.bare_cases.contains(name) {
+                if !self.is_defined(name)
+                    && !self.bare_cases.contains(name)
+                    && !self.functions.contains_key(name)
+                {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3005",
@@ -549,13 +552,10 @@ impl Resolver {
             )),
             Some(_) => Ok(()),
             None => {
+                // A call through a variable is a call through a function value; the
+                // checker knows the variable's type and refuses it when it is not one.
                 if self.is_defined(callee) {
-                    Err(Diagnostic::new(Phase::Resolve, "YEV3008",
-                        format!(
-                            "`{callee}` is a variable, not a function; YEV has no function values yet"
-                        ),
-                        span,
-                    ))
+                    Ok(())
                 } else {
                     Err(Diagnostic::new(
                         Phase::Resolve,
@@ -796,9 +796,10 @@ mod tests {
     }
 
     #[test]
-    fn reports_calling_a_variable() {
-        let diagnostic = check_error("let f = 1; print(f());");
-        assert!(diagnostic.message.contains("is a variable, not a function"));
+    fn a_call_through_a_variable_is_left_to_the_checker() {
+        // The resolver knows names, not types: a variable may hold a function, so the
+        // call is checked where the variable's type is known.
+        check("let f = 1; print(f());").expect("the checker refuses this, not the resolver");
     }
 
     #[test]

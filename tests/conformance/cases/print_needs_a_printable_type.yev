@@ -1,0 +1,6 @@
+// A function has no text form, so `print` refuses it.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+print(double);

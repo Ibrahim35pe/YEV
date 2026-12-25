@@ -1,0 +1,7 @@
+// A key's equality has to hold for the value, and a function has no equality.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let m: Map<(Int64) -> Int64, String> = [double: "twice"];
+print(len(m));
