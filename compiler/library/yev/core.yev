@@ -49,3 +49,25 @@ pub extension Bool: Eq {
         return value == other;
     }
 }
+
+/// Ordering, as a trait a generic function can ask a type for: `where T: Ord`.
+///
+/// Ordering is narrower than equality: two numbers of one type are ordered (part 07 §7.9,
+/// YEV-TYPE-14), and text is not, so `yev.core` answers this trait for `Int64` and
+/// `Float64` and for nothing else. A type that is ordered is asked with `less`, and a
+/// function that sorts asks it once per pair it looks at.
+pub trait Ord {
+    fn less(value: Self, other: Self) -> Bool;
+}
+
+pub extension Int64: Ord {
+    fn less(value: Int64, other: Int64) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Float64: Ord {
+    fn less(value: Float64, other: Float64) -> Bool {
+        return value < other;
+    }
+}

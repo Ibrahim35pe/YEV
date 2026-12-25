@@ -476,17 +476,17 @@ private helpers for text and collections, and a test asserts the dependency. TLS
 by default and a test proves certificate verification cannot be disabled in a
 production profile.
 
-**State.** In progress. Landed: `yev.core` (`identity`, and the trait `Eq` with an
-extension for `Int64`, `Float64`, `String` and `Bool`), `yev.collections` (`count`,
-`contains`, `first`, `last`, `appended`, `sum`, `distinct`, and the generic `map`, `filter`,
-`any`, `all`, `fold`, which take a function value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
+**State.** In progress. Landed: `yev.core` (`identity`, and the traits `Eq` and `Ord` with
+an extension for each type the language already compares or orders), `yev.collections`
+(`count`, `contains`, `first`, `last`, `appended`, `sum`, `distinct`, `sorted`, and the
+generic `map`, `filter`, `any`, `all`, `fold`, which take a function value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
 `signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`), each
 written in YEV on what the language already has, with a project test per module; and the
 three text builtins those functions are written on, `text_length`, `text_slice` and
 `text_byte`, with their refusals. Not built: the rest of part 20 §20.1–§20.11, which the
-acceptance above still asks for; and `sorted`, `binarySearch` and `groupBy`, which need a
-trait that orders two values or a key type a `Map` accepts, and `flatMap`, `zip`, `chunked`
-and `reduce`, which need a type the language cannot yet name.
+acceptance above still asks for; and `binarySearch` and `groupBy`, which need a list whose
+order the type records or a key type a `Map` accepts, and `flatMap`, `zip`, `chunked` and
+`reduce`, which need a type the language cannot yet name.
 
 **Depends on.** Phase 7.
 

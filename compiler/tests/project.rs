@@ -1085,9 +1085,10 @@ fn a_projects_module_answers_for_a_library_modules_import() {
 
 #[test]
 fn a_projects_core_module_answers_for_the_collections_import() {
-    // `yev.collections` imports `yev.core` for `Eq`, so a project that holds `yev.core`
-    // replaces it for the library too: the library is written against what the project
-    // declares, and `contains` here compares through the project's own trait.
+    // `yev.collections` imports `yev.core` for `Eq` and `Ord`, so a project that holds
+    // `yev.core` replaces it for the library too: the library is written against what the
+    // project declares, and `contains` here compares through the project's own trait. A
+    // project's core that left `Ord` out would be refused where the library asks for it.
     let directory = project_directory(
         "yev-project-library-core-shadowed",
         &[
@@ -1097,7 +1098,7 @@ fn a_projects_core_module_answers_for_the_collections_import() {
             ),
             (
                 "yev/core.yev",
-                "pub fn identity<T>(value: T) -> T {\n    return value;\n}\n\npub trait Eq {\n    fn eq(value: Self, other: Self) -> Bool;\n}\n\npub extension Int64: Eq {\n    fn eq(value: Int64, other: Int64) -> Bool {\n        return value == other;\n    }\n}\n",
+                "pub fn identity<T>(value: T) -> T {\n    return value;\n}\n\npub trait Eq {\n    fn eq(value: Self, other: Self) -> Bool;\n}\n\npub trait Ord {\n    fn less(value: Self, other: Self) -> Bool;\n}\n\npub extension Int64: Eq {\n    fn eq(value: Int64, other: Int64) -> Bool {\n        return value == other;\n    }\n}\n\npub extension Int64: Ord {\n    fn less(value: Int64, other: Int64) -> Bool {\n        return value < other;\n    }\n}\n",
             ),
         ],
     );
@@ -1106,6 +1107,30 @@ fn a_projects_core_module_answers_for_the_collections_import() {
     let mut output = Vec::new();
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(String::from_utf8(output).unwrap(), "5\ntrue\nfalse\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_list_of_text_is_not_sorted() {
+    // Text has equality and no ordering (part 07 §7.9), so `sorted` asks for `Ord` and text
+    // does not answer. The refusal names what the reader wrote, never a module's own name.
+    let directory = project_directory(
+        "yev-project-library-sorted-text",
+        &[(
+            "main.yev",
+            "import yev.collections.{sorted};\nlet words: List<String> = [\"b\", \"a\"];\nprint(sorted(words)[0]);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = yev::compile_project(&project).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV3080");
+    assert!(
+        diagnostic
+            .message
+            .contains("`String` does not satisfy `Ord`, and `sorted` needs it for `T`"),
+        "message: {}",
+        diagnostic.message
+    );
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
 
@@ -1137,7 +1162,7 @@ fn a_project_reads_the_collection_functions() {
         "yev-project-library-collections",
         &[(
             "main.yev",
-            "import yev.collections.{map, filter, any, all, fold, contains, distinct};\nfn twice(value: Int64) -> Int64 {\n    return value * 2;\n}\nfn isEven(value: Int64) -> Bool {\n    return value % 2 == 0;\n}\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nfn shout(text: String) -> String {\n    return text + \"!\";\n}\nlet numbers: List<Int64> = [1, 2, 3, 4];\nlet doubled = map(numbers, twice);\nprint(doubled[0]);\nprint(doubled[3]);\nprint(len(doubled));\nlet evens = filter(numbers, isEven);\nprint(len(evens));\nprint(evens[1]);\nprint(any(numbers, isEven));\nprint(all(numbers, isEven));\nprint(fold(numbers, 0, add));\nlet words: List<String> = [\"yev\", \"lang\"];\nlet shouted = map(words, shout);\nprint(shouted[1]);\nprint(len(map(words, shout)));\nprint(contains(words, \"lang\"));\nprint(contains(words, \"z\"));\nlet repeated: List<Int64> = [1, 2, 1, 3, 2];\nlet unique = distinct(repeated);\nprint(len(unique));\nprint(unique[2]);\n",
+            "import yev.collections.{map, filter, any, all, fold, contains, distinct, sorted};\nfn twice(value: Int64) -> Int64 {\n    return value * 2;\n}\nfn isEven(value: Int64) -> Bool {\n    return value % 2 == 0;\n}\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nfn shout(text: String) -> String {\n    return text + \"!\";\n}\nlet numbers: List<Int64> = [1, 2, 3, 4];\nlet doubled = map(numbers, twice);\nprint(doubled[0]);\nprint(doubled[3]);\nprint(len(doubled));\nlet evens = filter(numbers, isEven);\nprint(len(evens));\nprint(evens[1]);\nprint(any(numbers, isEven));\nprint(all(numbers, isEven));\nprint(fold(numbers, 0, add));\nlet words: List<String> = [\"yev\", \"lang\"];\nlet shouted = map(words, shout);\nprint(shouted[1]);\nprint(len(map(words, shout)));\nprint(contains(words, \"lang\"));\nprint(contains(words, \"z\"));\nlet repeated: List<Int64> = [1, 2, 1, 3, 2];\nlet unique = distinct(repeated);\nprint(len(unique));\nprint(unique[2]);\nlet ordered = sorted(repeated);\nprint(ordered[0]);\nprint(ordered[1]);\nprint(ordered[4]);\n",
         )],
     );
     let project = read_project(&directory).expect("a project");
@@ -1146,7 +1171,7 @@ fn a_project_reads_the_collection_functions() {
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(
         String::from_utf8(output).unwrap(),
-        "2\n8\n4\n2\n4\ntrue\nfalse\n10\nlang!\n2\ntrue\nfalse\n3\n3\n"
+        "2\n8\n4\n2\n4\ntrue\nfalse\n10\nlang!\n2\ntrue\nfalse\n3\n3\n1\n1\n3\n"
     );
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }

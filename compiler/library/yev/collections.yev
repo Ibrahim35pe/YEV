@@ -1,4 +1,4 @@
-import yev.core.{Eq};
+import yev.core.{Eq, Ord};
 
 // `yev.collections`: the operations every program needs on a list (part 20 §20.3).
 //
@@ -123,4 +123,38 @@ pub fn fold<T, A>(items: List<T>, initial: A, step: (A, T) -> A) -> A {
         total = step(total, item);
     }
     return total;
+}
+
+/// `items` in order, smallest first, keeping the order of two values that are neither less
+/// than the other. Cost: a comparison for each pair of values it looks at, so a list of `n`
+/// values costs up to `n` times `n` comparisons, and a new list.
+///
+/// It is written for any type the build orders: `where T: Ord` asks the type, and `yev.core`
+/// answers for the two numeric types whose ordering `==`'s section gives them. Text has
+/// equality and no ordering (part 07 §7.9, YEV-TYPE-14), so a list of text is refused here
+/// rather than ordered by a rule the language has not stated.
+pub fn sorted<T>(items: List<T>) -> List<T> where T: Ord {
+    var ordered: List<T> = [];
+    var taken: List<Int64> = [];
+    while (len(taken) < len(items)) {
+        var best = -1;
+        var at = 0;
+        while (at < len(items)) {
+            if (!contains(taken, at)) {
+                let candidate = items[at];
+                if (best < 0) {
+                    best = at;
+                } else {
+                    let champion = items[best];
+                    if (candidate.less(champion)) {
+                        best = at;
+                    }
+                }
+            }
+            at = at + 1;
+        }
+        ordered = push(ordered, items[best]);
+        taken = push(taken, best);
+    }
+    return ordered;
 }

@@ -2523,6 +2523,9 @@ impl Checker {
         span: Span,
         expected: Option<&Type>,
     ) -> Result<Type, Diagnostic> {
+        // A declaration of another module carries its module in front of its name, and no
+        // program writes that: every message here says what the reader wrote (part 05 §5.6).
+        let written = crate::link::written_name(callee);
         match callee {
             PRINT => {
                 for argument in args {
@@ -2551,7 +2554,7 @@ impl Checker {
                 let wanted = match expected {
                     Some(found @ Type::Result(_, _)) => found.clone(),
                     _ => {
-                        return Err(cannot_infer(&format!("`{callee}(...)`"), span));
+                        return Err(cannot_infer(&format!("`{written}(...)`"), span));
                     }
                 };
                 let Type::Result(ok, error) = wanted.clone() else {
@@ -2567,7 +2570,10 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3055",
-                        format!("`{callee}` needs {}, and `{container}` is not one", "a map"),
+                        format!(
+                            "`{written}` needs {}, and `{container}` is not one",
+                            "a map"
+                        ),
                         span,
                     ));
                 };
@@ -2588,7 +2594,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3055",
                             format!(
-                                "`{callee}` needs {}, and `{other}` is not one",
+                                "`{written}` needs {}, and `{other}` is not one",
                                 "a map or a set"
                             ),
                             span,
@@ -2603,7 +2609,10 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3055",
-                        format!("`{callee}` needs {}, and `{container}` is not one", "a map"),
+                        format!(
+                            "`{written}` needs {}, and `{container}` is not one",
+                            "a map"
+                        ),
                         span,
                     ));
                 };
@@ -2694,7 +2703,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3088",
                             format!(
-                                "`{callee}` adds an item to a `List`, and `{other}` is not one"
+                                "`{written}` adds an item to a `List`, and `{other}` is not one"
                             ),
                             span,
                         ));
@@ -2715,7 +2724,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3072",
                             format!(
-                                "`{callee}` copies a range of a `List`, a `Vector` or an `Array`, and `{other}` is not one"
+                                "`{written}` copies a range of a `List`, a `Vector` or an `Array`, and `{other}` is not one"
                             ),
                             span,
                         ));
@@ -2751,7 +2760,7 @@ impl Checker {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3056",
-                            format!("`{callee}` is `{found}`, and only a function can be called"),
+                            format!("`{written}` is `{found}`, and only a function can be called"),
                             span,
                         ));
                     };
@@ -2760,7 +2769,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3007",
                             format!(
-                                "`{callee}` takes {} but {} {} given",
+                                "`{written}` takes {} but {} {} given",
                                 inputs.len(),
                                 args.len(),
                                 if args.len() == 1 { "was" } else { "were" }
@@ -2800,7 +2809,7 @@ impl Checker {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
                                 "YEV3009",
-                                format!("unknown function `{callee}`"),
+                                format!("unknown function `{written}`"),
                                 span,
                             ));
                         };
@@ -2854,7 +2863,7 @@ impl Checker {
                                     Phase::Resolve,
                                     "YEV3074",
                                     format!(
-                                        "`{name}` in `{callee}` is `{bound}` in one argument and `{found}` in another"
+                                        "`{name}` in `{written}` is `{bound}` in one argument and `{found}` in another"
                                     ),
                                     argument.value.span(),
                                 ));
@@ -2873,7 +2882,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3075",
                             format!(
-                                "`{name}` in `{callee}` is settled by no argument, so the call cannot name the type it wants"
+                                "`{name}` in `{written}` is settled by no argument, so the call cannot name the type it wants"
                             ),
                             span,
                         ));
@@ -2895,10 +2904,11 @@ impl Checker {
                     // The trait is named with its arguments, because `Iterable<Int64>`
                     // and `Iterable<String>` are two requirements (part 10 §10.3).
                     let named = if wanted.is_empty() {
-                        trait_name.clone()
+                        crate::link::written_name(trait_name).to_string()
                     } else {
                         format!(
-                            "{trait_name}<{}>",
+                            "{}<{}>",
+                            crate::link::written_name(trait_name),
                             wanted
                                 .iter()
                                 .map(|argument| argument.to_string())
@@ -2931,7 +2941,7 @@ impl Checker {
                                         Phase::Resolve,
                                         "YEV3080",
                                         format!(
-                                            "`{inner}` does not satisfy `{named}`, and `{callee}` needs it for `{parameter}`"
+                                            "`{inner}` does not satisfy `{named}`, and `{written}` needs it for `{parameter}`"
                                         ),
                                         span,
                                     ));
@@ -2956,7 +2966,7 @@ impl Checker {
                                     Phase::Resolve,
                                     "YEV3080",
                                     format!(
-                                        "`{found}` does not satisfy `{named}`, and `{callee}` needs it for `{parameter}`"
+                                        "`{found}` does not satisfy `{named}`, and `{written}` needs it for `{parameter}`"
                                     ),
                                     span,
                                 ));

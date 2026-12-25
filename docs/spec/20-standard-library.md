@@ -196,8 +196,8 @@ What the build carries today:
 
 | Module | Functions | What they are written on |
 | --- | --- | --- |
-| `yev.core` | `identity`, and the trait `Eq` with an extension for `Int64`, `Float64`, `String` and `Bool` | `where`, traits and `==`, which the language has |
-| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct` | `len`, `push`, indexing, function values and `yev.core`'s `Eq`, which the language has |
+| `yev.core` | `identity`, and the traits `Eq` (with an extension for `Int64`, `Float64`, `String` and `Bool`) and `Ord` (for `Int64` and `Float64`) | `where`, traits, `==` and `<`, which the language has |
+| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct`, `sorted` | `len`, `push`, indexing, function values and `yev.core`'s `Eq` and `Ord`, which the language has |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
 | `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
 
@@ -241,21 +241,28 @@ its own (part 07 §7.4). That is what makes `contains` and `distinct` generic: t
 a function asks it for equality, which is the honest outcome: a program states which types
 it can compare, and `yev.math` keeps one function per numeric type for the same reason.
 
-Ordering and hashing are what remains out of reach, and each is named with the reason it is
-not built. `sorted` and `binarySearch` need a trait that orders two values, and text has
-equality and no ordering (part 07 §7.9, YEV-TYPE-14), so such a trait would cover the
-numbers and nothing else; `groupBy` needs a key type a `Map` accepts (YEV-TYPE-15), which is
-a rule about the key and not about the collection. `flatMap` needs a type parameter to stand
-for a list of `T` and to be flattened, `zip` needs a pair type in the result, `chunked`
-needs a length in the type, and `reduce` is `fold` whose answer is `?A`, which a program
-writes as `fold` and a check.
+`yev.core` carries ordering too: `Ord { fn less(value: Self, other: Self) -> Bool; }`,
+answered for `Int64` and `Float64` and for nothing else, because text has equality and no
+ordering (part 07 §7.9, YEV-TYPE-14) and a trait that covered text would state a rule the
+language has not. `sorted<T>(items: List<T>) -> List<T> where T: Ord` is written on it, keeps
+the order of two values that are neither less than the other, and refuses a list of text at
+the call site (`YEV3080`) rather than ordering it by a rule nobody wrote. It is a selection
+sort: `n` values cost up to `n` times `n` comparisons and a new list, which is what its cost
+note says.
+
+What remains out of reach is named with the reason it is not built. `binarySearch` needs a
+list whose order the type records, and the build has no such type. `groupBy` needs a key type
+a `Map` accepts (YEV-TYPE-15), which is a rule about the key and not about the collection.
+`flatMap` needs a type parameter to stand for a list of `T` and to be flattened, `zip` needs
+a pair type in the result, `chunked` needs a length in the type, and `reduce` is `fold` whose
+answer is `?A`, which a program writes as `fold` and a check.
 
 The other limit is that a function that returns a value the caller may not have (`first`,
 `last`) returns `?T`, which `print` does not write, so a program writes `?? 0` or checks it
 first.
 
 Everything else in this part is not built: the rest of `yev.collections` (`flatMap`,
-`reduce`, `groupBy`, `sorted`, `zip`, `chunked`, `binarySearch`), the rest of `yev.core`
+`reduce`, `groupBy`, `zip`, `chunked`, `binarySearch`), the rest of `yev.core`
 (`typeOf`, `clone`, `drop`, `swap`, `default`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
 `pow`, the trigonometric functions, `random` and the rest), the rest of `yev.text`, and
 `yev.core`, `yev.time`, `yev.io` beyond the file handles of part 11, `yev.net`, `yev.json`,
