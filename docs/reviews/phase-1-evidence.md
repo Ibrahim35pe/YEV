@@ -1,9 +1,10 @@
 # Phase 1 evidence: the specification baseline and the conformance harness
 
-This is the third resubmission of Phase 1. The first review
+This is the fourth resubmission of Phase 1. The first review
 ([`phase-1.md`](phase-1.md)) failed commit `02f9515` with ten defects; the second
-([`phase-1-round2.md`](phase-1-round2.md)) failed `70d879c` with seven more; the third
-([`phase-1-round3.md`](phase-1-round3.md)) failed `0ed9f57` with six. All three review
+([`phase-1-round2.md`](phase-1-round2.md)) failed `70d879c` with seven; the third
+([`phase-1-round3.md`](phase-1-round3.md)) failed `0ed9f57` with six; the fourth
+([`phase-1-round4.md`](phase-1-round4.md)) failed `fd6cb85` with one. All four review
 files are committed unchanged. Everything below describes the commit that
 adds this file, and every command in it was run on that commit before it was pushed.
 
@@ -11,13 +12,13 @@ adds this file, and every command in it was run on that commit before it was pus
 
 | Requirement | Command | What it shows |
 | --- | --- | --- |
-| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 59 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
+| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 61 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
 | Every rule in part 06 §6.1–§6.3 has a positive and a negative check, and a test fails if a rule has none. | `cargo test --test conformance_map` | 3 tests over [`docs/spec/conformance/README.md`](../spec/conformance/README.md): every rule has a row and no row names a rule part 06 does not state; every named case exists and sits on the side its own expectation belongs to; every named test exists. No row uses a "none" escape. |
 | The reserved-word list is enforced, and it is the specification's list. | `cargo test --test reserved_words` | 2 tests: the compiler's reserved words equal the §6.2 table read from part 06 itself, both directions; every reserved-for-later word is rejected as a name with `YEV1010`. |
 | `yev --version` reports the language version, the compiler version, the edition and the channel, and a test pins the exact output. | `cargo test --test cli version_and_help_are_available` | The test compares the whole of stdout with `language 0.1`, `compiler <crate version>`, `edition 2026`, `channel nightly`, character for character. [`docs/VERSION.md`](../VERSION.md) says what each identity and each channel promises. |
 | Continuous integration runs the conformance suite as its own step. | `.github/workflows/ci.yml:38`, `Run the conformance suite` | A red suite is a red step, not a generic test failure. |
 | Diagnostics are data: every code documented, none stale, one code per condition, and every stated exception listed. | `cargo test --test diagnostics_doc` | 6 tests: every code the compiler raises is documented; no documented code is stale (retired codes are marked as retired); every code keeps its phase's prefix; one code never carries two messages, read occurrence by occurrence; one message never carries a set of codes other than exactly one group in the document's table of code pairs, read from the table's Codes column; and a test of the detector itself, so the check cannot stop noticing. |
-| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 59 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
+| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 61 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
 | `let` immutable, `var` mutable, a parameter bound once, `const` bound to a literal. | `cargo test --test conformance` | `let_reassignment` → `YEV3010`; `var_reassignment` runs; `parameter_is_bound_once` → `YEV3011`; `const_binding` runs; `const_reassignment` → `YEV3012`; `const_not_a_literal` → `YEV3013`. |
 | The 64-bit integer range is exact, including its lowest value. | `cargo test --test conformance` | `integer_bounds` prints `9223372036854775807` and `-9223372036854775808`; `int64_minimum` prints the lowest value with a suffix and without one; `integer_too_large` is rejected with `YEV3014`; `int128_minimum` records the one bound that is not writable yet. |
 | The decisions that block the lexical freeze are answered and written into part 06. | part 06 §6.1–§6.3, [`OPEN-QUESTIONS.md`](../spec/OPEN-QUESTIONS.md) | Q-12 closed (English keywords, names in any language); Q-05 open, with the conservative reading written into §6.1 and pinned by `arabic_identifiers` and `emoji_is_not_a_letter`. |
@@ -56,7 +57,13 @@ and the document test refuses a retired code that is not marked.
 | 3 | `OPEN-QUESTIONS.md` Q-01 said "decided; not yet implemented", with the same false statement. | Q-01's state of the work now says decided and implemented, names the commit and the codes, and lists the cases that keep it pinned. |
 | 4 | Part 28 listed the closed Q-01 among the questions the specification has not settled. | Q-01 is removed from that list and recorded as closed; the list now names Q-05, Q-07 and Q-09. |
 | 5 | This file said "a table of the four pairs" and listed six. | The sentence is gone: the document's table is described by what it does, and the count is not restated. |
-| 6 | `Int128`'s lowest value was unwritable, against the magnitude rule in §6.1. | The limit is stated instead of implied: §6.1 now says that a literal's digits are held in a *signed* 128-bit integer, so the magnitude of `Int128`'s lowest value is one more than that holds, and the case `int128_minimum` pins the refusal with `YEV1021`. Every other bound of every implemented type is writable, which `integer_bounds` and `int64_minimum` prove. |
+| 6 | `Int128`'s lowest value was unwritable, against the magnitude rule in §6.1. | The limit is stated instead of implied, and defect 1 of round four showed that first statement was still too narrow. §6.1 now states both limits completely: a value a program can hold is a 64-bit signed integer, so a literal outside that range is refused (`YEV3014`) even when its suffix type would hold it, and a magnitude beyond a signed 128-bit integer is refused by the lexer (`YEV1021`). The cases `integer_too_large`, `wide_integer_suffix`, `int128_below_int64`, `int128_minimum` and `uint128_maximum` pin every bound the paragraph names. |
+
+## The one defect round four found, and what changed
+
+| # | Defect | Fix |
+| --- | --- | --- |
+| 1 | §6.1 said only `Int128`'s lowest value was unwritable and that "every other bound of every implemented type is writable". False: `18446744073709551615#UInt64` is `YEV3014` and `UInt128`'s maximum is `YEV1021`. | The two limits are now stated completely and separately in §6.1: a value a program can hold is a 64-bit signed integer, so anything outside −9223372036854775808 to 9223372036854775807 is refused with `YEV3014` even when the suffix type would hold it; and a magnitude beyond a signed 128-bit integer is refused with `YEV1021`. Every bound the paragraph names has a case: `integer_too_large`, `wide_integer_suffix`, `int128_below_int64`, `int128_minimum`, `uint128_maximum`. `YEV3014`'s message was rewritten so it is true for a negative literal too, which the old "write it with a minus sign" was not. |
 
 ## What this phase deliberately does not build
 
@@ -66,7 +73,7 @@ and the document test refuses a retired code that is not marked.
 | Unicode normalization and the confusable warning (YEV-LEX-03) | Q-05 is the author's decision and is still open. The compiler normalizes nothing and reports nothing, and §6.1 says so. |
 | A `const` whose value is computed | A `const` must be initialized with a literal (`YEV3013`); the constant-expression evaluator arrives with the type system. |
 | A runtime meaning for `#Type` suffixes | The suffix is lexed, its name checked, and the value checked against the type's range. Selecting a run-time type is Phase 2. |
-| Integer values wider than 64 bits | A literal may hold 128 bits, but a value a program can compute with is 64 bits: a literal above the 64-bit range without a minus sign is `YEV3014`, and beyond 128 bits is `YEV1021`. 128-bit types are Phase 2. |
+| Integer values outside the 64-bit range | A literal may hold 128 bits, but a value a program can compute with is a 64-bit signed integer: a literal outside −9223372036854775808 to 9223372036854775807 is `YEV3014`, even when its suffix type would hold it, which makes `UInt64`'s highest value and the outer bounds of `Int128` and `UInt128` unwritable today; a magnitude beyond a signed 128-bit integer is `YEV1021`. 128-bit types are Phase 2, and part 06 §6.1 names every refused bound. |
 | The Stable, Beta and Preview channels as a release process | The compiler declares itself `nightly` (part 26 §26.2). Running four channels is release management, Phase 13. |
 | A second implementation checked against the suite | The suite is written to be that contract; no second implementation exists yet. |
 
@@ -78,7 +85,7 @@ cargo test                       # 127 tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 cargo run -- --version           # four identities
-ls tests/conformance/cases | wc -l   # 118 files: 59 programs and 59 expectations
+ls tests/conformance/cases | wc -l   # 122 files: 61 programs and 61 expectations
 bash tools/run-examples.sh       # 6 examples
 ```
 

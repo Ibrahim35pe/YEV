@@ -111,7 +111,7 @@ Retired codes, none of which is reused:
 | `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
 | `YEV3012` | cannot assign to `<name>`: it was declared with `const`, which binds a name to one value | Part 06 YEV-LEX-10. |
 | `YEV3013` | `<name>` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system | The constant-expression evaluator is part of Phase 2. |
-| `YEV3014` | the literal `<value>` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type | Part 06 §6.1. The literal is held in 128 bits so that `-9223372036854775808` can be written; a value above 9223372036854775807 is refused here. |
+| `YEV3014` | the literal `<value>` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system | Part 06 §6.1. The literal is held in 128 bits so that `-9223372036854775808` can be written; a value outside the 64-bit range is refused here, even when the type its suffix names would hold it. |
 
 ## Runtime (YEV4xxx)
 

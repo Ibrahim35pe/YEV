@@ -1,0 +1,2 @@
+// UInt128's highest value does not fit a signed 128-bit literal: refused, not wrapped.
+print(340282366920938463463374607431768211455#UInt128);

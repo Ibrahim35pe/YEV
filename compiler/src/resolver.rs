@@ -259,7 +259,7 @@ impl Resolver {
                         Phase::Resolve,
                         "YEV3014",
                         format!(
-                            "the literal `{value}` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type"
+                            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
                         ),
                         *span,
                     ));
@@ -284,7 +284,7 @@ impl Resolver {
                             Phase::Resolve,
                             "YEV3014",
                             format!(
-                                "the literal `{value}` does not fit in a 64-bit integer: write it with a minus sign, or use a wider type"
+                            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
                             ),
                             *span,
                         ));

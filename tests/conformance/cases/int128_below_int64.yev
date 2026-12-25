@@ -1,0 +1,2 @@
+// A value below the 64-bit range is refused even when the type it names holds it.
+print(-170141183460469231731687303715884105727#Int128);
