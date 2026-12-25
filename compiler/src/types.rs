@@ -80,6 +80,9 @@ pub enum Type {
     /// `File`: a handle the program opened, which the scope that opened it releases
     /// (part 11 §11.5). The first type that is not `Copyable`.
     File,
+    /// `&File` or `&mut File`: a handle lent for one call, with the `bool` saying
+    /// whether the borrow is exclusive (part 11 §11.5).
+    Ref(Box<Type>, bool),
 }
 
 /// The range an integer type holds.
@@ -277,6 +280,9 @@ impl fmt::Display for Type {
             }
             Type::Range => f.write_str("Range"),
             Type::File => f.write_str("File"),
+            Type::Ref(inner, mutable) => {
+                write!(f, "&{}{inner}", if *mutable { "mut " } else { "" })
+            }
             Type::Param(name) => f.write_str(name),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();

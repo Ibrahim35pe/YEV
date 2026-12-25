@@ -821,6 +821,19 @@ impl Parser {
     /// arguments between `<` and `>`.
     fn type_syntax(&mut self) -> Result<TypeSyntax, Diagnostic> {
         let start = self.peek().span;
+        // `&T` and `&mut T`: a borrow, which a parameter may take and nothing else may
+        // hold (part 11 §11.5).
+        let mut borrow = None;
+        if self.eat(&TokenKind::Amp).is_some() {
+            let mutable = match &self.peek().kind {
+                TokenKind::Ident(name) if name == "mut" => {
+                    self.advance();
+                    true
+                }
+                _ => false,
+            };
+            borrow = Some(mutable);
+        }
         let optional = self.eat(&TokenKind::Question).is_some();
         // `(A, B)`: a tuple type, which has no name of its own; `(A, B) -> R`: a
         // function type, which has no name either.
@@ -840,6 +853,7 @@ impl Parser {
                 let output = self.type_syntax()?;
                 let span = start.merge(output.span);
                 return Ok(TypeSyntax {
+                    borrow,
                     name: String::new(),
                     name_span: span,
                     args: elements,
@@ -851,6 +865,7 @@ impl Parser {
                 });
             }
             return Ok(TypeSyntax {
+                borrow,
                 name: String::new(),
                 name_span: start.merge(close.span),
                 args: Vec::new(),
@@ -930,6 +945,7 @@ impl Parser {
             span = span.merge(close.span);
         }
         Ok(TypeSyntax {
+            borrow,
             name,
             name_span,
             args,
@@ -957,6 +973,22 @@ impl Parser {
     }
 
     fn unary_expr(&mut self) -> Result<Expr, Diagnostic> {
+        if let Some(amp) = self.eat(&TokenKind::Amp) {
+            let mutable = match &self.peek().kind {
+                TokenKind::Ident(name) if name == "mut" => {
+                    self.advance();
+                    true
+                }
+                _ => false,
+            };
+            let value = self.unary_expr()?;
+            let span = amp.span.merge(value.span());
+            return Ok(Expr::Borrow {
+                mutable,
+                value: Box::new(value),
+                span,
+            });
+        }
         let op = match self.peek().kind {
             TokenKind::Minus => UnOp::Neg,
             TokenKind::Bang => UnOp::Not,

@@ -1,0 +1,12 @@
+// A borrow lends the handle for the call and the caller still owns it afterwards
+// (part 11 §11.5).
+fn read_through(file: &File) -> String {
+    return read_text(file);
+}
+{
+    let out = create("/tmp/yev-conformance-borrow.txt");
+    write_text(out, "read through a borrow");
+}
+let input = open("/tmp/yev-conformance-borrow.txt");
+print(read_through(&input));
+print(read_text(input));

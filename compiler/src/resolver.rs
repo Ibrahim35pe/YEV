@@ -398,6 +398,7 @@ impl Resolver {
                             crate::ast::TypeSyntax,
                         > = std::collections::HashMap::new();
                         let self_syntax = crate::ast::TypeSyntax {
+                            borrow: None,
                             name: declaration.type_name.clone(),
                             name_span: declaration.type_span,
                             args: Vec::new(),
@@ -952,6 +953,7 @@ impl Resolver {
                 self.captured_from.pop();
                 self.scopes.pop();
             }
+            Expr::Borrow { value, .. } => self.check_expr(value)?,
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
             Expr::Index { value, index, .. } => {
                 self.check_expr(value)?;

@@ -1,0 +1,4 @@
+code: YEV3101
+line: 2
+column: 13
+message: `Int64` is not something a borrow lends: every other value is a copy, and borrowing a copy changes nothing, so `&` is written before a resource

@@ -1,0 +1,4 @@
+// One exclusive borrow, or several shared ones, but not both at once (part 11 §11.5).
+fn both(first: &mut File, second: &File) -> Unit { return; }
+let handle = create("/tmp/yev-conformance-borrow-two.txt");
+both(&mut handle, &handle);

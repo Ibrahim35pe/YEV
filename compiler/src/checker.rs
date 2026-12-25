@@ -157,6 +157,17 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
     })
 }
 
+/// Where a type is written, which decides what may be written there (part 11 §11.5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A field, a return type, an element type: a resource type is not written here.
+    Elsewhere,
+    /// A `let` or a `var`: a resource type is written here.
+    Binding,
+    /// A parameter: a borrow of a resource is written here.
+    Parameter,
+}
+
 /// What a binding that holds a handle knows about it (part 11 §11.5).
 #[derive(Clone, Debug)]
 struct FileState {
@@ -362,7 +373,7 @@ impl Checker {
                         .annotation
                         .as_ref()
                         .expect("the parser asks for a type");
-                    params.push(self.resolve_type(syntax)?);
+                    params.push(self.resolve_parameter_type(syntax)?);
                 }
                 let result = match &method.return_type {
                     Some(syntax) => self.resolve_type(syntax)?,
@@ -444,7 +455,7 @@ impl Checker {
                     .annotation
                     .as_ref()
                     .expect("the parser asks for a type");
-                params.push(self.resolve_type(syntax)?);
+                params.push(self.resolve_parameter_type(syntax)?);
             }
             let result = match &function.return_type {
                 Some(syntax) => self.resolve_type(syntax)?,
@@ -556,6 +567,7 @@ impl Checker {
 
         for (type_name, declaration, method) in program.methods() {
             let extended = self.resolve_type(&crate::ast::TypeSyntax {
+                borrow: None,
                 name: type_name.to_string(),
                 name_span: declaration.type_span,
                 args: Vec::new(),
@@ -574,7 +586,7 @@ impl Checker {
                     .annotation
                     .as_ref()
                     .expect("the parser asks for a type");
-                params.push(self.resolve_type(syntax)?);
+                params.push(self.resolve_parameter_type(syntax)?);
             }
             let result = match &method.return_type {
                 Some(syntax) => self.resolve_type(syntax)?,
@@ -758,6 +770,14 @@ impl Checker {
                     None => None,
                 };
                 let found = self.check_expr(value, expected.as_ref())?;
+                if let Type::Ref(_, _) = found {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3102",
+                        "a borrow lives for the call it is passed to, so `&File` is written on a parameter and nowhere else: not on a binding, a return type, a field or an element of another type".to_string(),
+                        value.span(),
+                    ));
+                }
                 if found == Type::File {
                     let here = self.scopes.len().saturating_sub(1);
                     self.file_state.insert(
@@ -1299,12 +1319,11 @@ impl Checker {
             Expr::Lambda(lambda) => {
                 // An anonymous function copies every name it can see (part 08 §8.5), so
                 // a resource in scope would be copied out of the scope that owns it.
-                if self
-                    .scopes
-                    .iter()
-                    .rev()
-                    .any(|scope| scope.values().any(|found| *found == Type::File))
-                {
+                if self.scopes.iter().rev().any(|scope| {
+                    scope
+                        .values()
+                        .any(|found| matches!(found, Type::File | Type::Ref(_, _)))
+                }) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
@@ -1319,7 +1338,7 @@ impl Checker {
                         .annotation
                         .as_ref()
                         .expect("the parser asks for a type");
-                    let found = self.resolve_type(syntax)?;
+                    let found = self.resolve_parameter_type(syntax)?;
                     scope.insert(param.name.clone(), found.clone());
                     inputs.push(found);
                 }
@@ -1386,9 +1405,63 @@ impl Checker {
                 self.record(*span, found.clone());
                 return self.require(found, expected, *span);
             }
+            Expr::Borrow {
+                mutable,
+                value,
+                span,
+            } => {
+                // A borrow lends a handle: it does not move it, and it does not copy it
+                // (part 11 §11.5).
+                let lent = self.check_expr(value, Some(&Type::File))?;
+                let _ = span;
+                return Ok(Type::Ref(Box::new(lent), *mutable));
+            }
             Expr::Call {
                 callee, args, span, ..
             } => {
+                // An exclusive borrow promises that nothing else is reading, so it is
+                // not taken beside another borrow of the same handle; two shared borrows
+                // promise nothing and are allowed (part 11 §11.5).
+                let mut exclusive: Option<&str> = None;
+                let mut shared = 0usize;
+                for argument in args {
+                    if let Expr::Borrow {
+                        mutable,
+                        value: lent,
+                        ..
+                    } = &argument.value
+                    {
+                        if let Expr::Var { name, .. } = &**lent {
+                            if *mutable {
+                                exclusive = Some(name.as_str());
+                            } else {
+                                shared += 1;
+                            }
+                        }
+                    }
+                }
+                if let Some(name) = exclusive {
+                    let times = args
+                        .iter()
+                        .filter(|argument| {
+                            matches!(
+                                &argument.value,
+                                Expr::Borrow { value: lent, .. }
+                                    if matches!(&**lent, Expr::Var { name: other, .. } if other == name)
+                            )
+                        })
+                        .count();
+                    if times > 1 || shared > 0 {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3103",
+                            format!(
+                                "`{name}` is borrowed exclusively in this call, and an exclusive borrow promises that nothing else is reading it: take one `&mut` and no other borrow of it, or take shared borrows"
+                            ),
+                            *span,
+                        ));
+                    }
+                }
                 return self.check_call(callee, args, *span, expected);
             }
             Expr::CallValue { callee, args, span } => {
@@ -1484,7 +1557,7 @@ impl Checker {
                         return Err(cannot_infer("an empty list", *span));
                     }
                 };
-                if element == Type::File {
+                if matches!(element, Type::File | Type::Ref(_, _)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
@@ -1683,7 +1756,7 @@ impl Checker {
             // changes, and a function has no equality at all, so none is a key. A type
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
-            Type::Function(_, _) | Type::File => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) => false,
             Type::Param(_) => false,
         }
     }
@@ -1727,7 +1800,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
-            Type::Function(_, _) | Type::File => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -1820,7 +1893,10 @@ impl Checker {
                         None => found.push(self.check_expr(item, None)?),
                     }
                 }
-                if found.contains(&Type::File) {
+                if found
+                    .iter()
+                    .any(|element| matches!(element, Type::File | Type::Ref(_, _)))
+                {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
@@ -2379,11 +2455,11 @@ impl Checker {
                 self.require(Type::File, expected, span)
             }
             READ_TEXT => {
-                self.check_expr(&args[0].value, Some(&Type::File))?;
+                self.handle_argument(&args[0].value)?;
                 self.require(Type::String, expected, span)
             }
             WRITE_TEXT => {
-                self.check_expr(&args[0].value, Some(&Type::File))?;
+                self.handle_argument(&args[0].value)?;
                 self.check_expr(&args[1].value, Some(&Type::String))?;
                 self.require(Type::Unit, expected, span)
             }
@@ -2756,6 +2832,21 @@ impl Checker {
         }
     }
 
+    /// The first argument of `read_text` and `write_text`: a handle, or a borrow of one,
+    /// because neither of them takes the ownership (part 11 §11.5).
+    fn handle_argument(&mut self, argument: &Expr) -> Result<(), Diagnostic> {
+        let found = self.check_expr(argument, None)?;
+        match found {
+            Type::File | Type::Ref(_, _) => Ok(()),
+            other => Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3104",
+                format!("expected a `File`, found `{other}`"),
+                argument.span(),
+            )),
+        }
+    }
+
     fn lookup(&self, name: &str) -> Option<&Type> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
@@ -2817,14 +2908,49 @@ impl Checker {
     /// Resolve a type written on a `let` or a `var`: the one place a resource type may
     /// be written (part 11 §11.5).
     fn resolve_binding_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
-        self.resolve_type_with(syntax, true)
+        self.resolve_type_with(syntax, Place::Binding)
+    }
+
+    /// Resolve the type of a parameter: the one place a borrow of a resource is written.
+    fn resolve_parameter_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
+        self.resolve_type_with(syntax, Place::Parameter)
     }
 
     fn resolve_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
-        self.resolve_type_with(syntax, false)
+        self.resolve_type_with(syntax, Place::Elsewhere)
     }
 
-    fn resolve_type_with(&self, syntax: &TypeSyntax, allow_file: bool) -> Result<Type, Diagnostic> {
+    fn resolve_type_with(&self, syntax: &TypeSyntax, place: Place) -> Result<Type, Diagnostic> {
+        // `&T` and `&mut T`: a borrow lives for the call it is passed to, so it is
+        // written on a parameter and nowhere else (part 11 §11.5).
+        if let Some(mutable) = syntax.borrow {
+            if place != Place::Parameter {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3102",
+                    "a borrow lives for the call it is passed to, so `&File` is written on a parameter and nowhere else: not on a binding, a return type, a field or an element of another type".to_string(),
+                    syntax.name_span,
+                ));
+            }
+            let lent = self.resolve_type_with(
+                &TypeSyntax {
+                    borrow: None,
+                    ..syntax.clone()
+                },
+                Place::Binding,
+            )?;
+            if lent != Type::File {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3101",
+                    format!(
+                        "`{lent}` is not something a borrow lends: every other value is a copy, and borrowing a copy changes nothing, so `&` is written before a resource"
+                    ),
+                    syntax.name_span,
+                ));
+            }
+            return Ok(Type::Ref(Box::new(Type::File), mutable));
+        }
         // A function type has no name of its own: `(A, B) -> R` is written with its
         // inputs on the left and its output after the arrow.
         if let Some(output) = &syntax.output {
@@ -2915,7 +3041,7 @@ impl Checker {
                 // A resource stays in the scope that opened it, so its type is written
                 // on a binding and nowhere else: not on a parameter, a return type, a
                 // field, an element type or a type argument (part 11 §11.5).
-                if !allow_file {
+                if place != Place::Binding {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3095",

@@ -312,7 +312,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
 
     /// The file a value names, when it names one that is still open.
     fn open_handle(&self, value: &Value, span: Span) -> Result<(u64, &OpenFile), Diagnostic> {
-        let Value::File(handle) = value else {
+        // A handle or a borrow of one: the builtins read and write through both, and
+        // neither takes the ownership (part 11 §11.5).
+        let (Value::File(handle) | Value::Ref(handle)) = value else {
             return Err(Diagnostic::new(
                 Phase::Runtime,
                 "YEV4041",
@@ -733,6 +735,19 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 let right = self.eval(rhs)?;
                 let value = apply_binary(*op, left, right, *span)?;
                 self.enforce_width(*span, value)
+            }
+            Expr::Borrow { value, span, .. } => {
+                // A borrow lends the handle: the value is the same file, and the scope
+                // that owns it still owns it (part 11 §11.5).
+                match self.eval(value)? {
+                    Value::File(handle) => Ok(Value::Ref(handle)),
+                    other => Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4041",
+                        format!("expected a `File`, found {}", other.type_name()),
+                        *span,
+                    )),
+                }
             }
             Expr::Cast {
                 value,

@@ -175,7 +175,7 @@ borrow is passed to.
 **What that refuses, and why it is not a gap.** A borrow cannot be bound to a name, put
 in a container, returned, stored in a field, or captured by an anonymous function: each
 of those would need a lifetime longer than the call, and there is no second lifetime to
-give it. Those are refusals (`YEV3100`), not a missing feature: a borrow that outlived
+give it. Those are refusals (`YEV3102`), not a missing feature: a borrow that outlived
 its call would be a reference to a handle whose owner has released it, which is the use
 after release this phase exists to make impossible. The phase that adds a reference with
 a named lifetime is the phase that adds the second lifetime; until then the compiler

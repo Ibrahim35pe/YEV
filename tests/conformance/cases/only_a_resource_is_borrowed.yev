@@ -1,0 +1,3 @@
+// Every other value is a copy, and borrowing a copy changes nothing.
+fn lend(n: &Int64) -> Int64 { return n; }
+print(lend(&1));

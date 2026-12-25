@@ -270,6 +270,9 @@ pub struct Param {
 /// does not know against the span kept here.
 #[derive(Clone, Debug)]
 pub struct TypeSyntax {
+    /// `Some(mutable)` when the type is written `&T` or `&mut T`: a borrow, which lives
+    /// for the call it is passed to (part 11 §11.5).
+    pub borrow: Option<bool>,
     /// The type's name, such as `Int32` or `Option`.
     pub name: String,
     /// Where the name appears.
@@ -597,6 +600,16 @@ pub enum Expr {
         /// Where it appears.
         span: Span,
     },
+    /// `&value` or `&mut value`: a borrow, which lives for the call it is passed to
+    /// (part 11 §11.5).
+    Borrow {
+        /// Whether it is written `&mut`.
+        mutable: bool,
+        /// The handle being lent.
+        value: Box<Expr>,
+        /// Where it is written.
+        span: Span,
+    },
     /// A prefix operator applied to one operand.
     Unary {
         /// The operator.
@@ -660,7 +673,8 @@ impl Expr {
             | Expr::Tuple(_, span) => *span,
             Expr::Lambda(lambda) => lambda.span,
             Expr::Var { span, .. } => *span,
-            Expr::Unary { span, .. }
+            Expr::Borrow { span, .. }
+            | Expr::Unary { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Call { span, .. }
             | Expr::CallValue { span, .. }

@@ -1,0 +1,11 @@
+// An exclusive borrow is one call's promise that it is the only one using the handle,
+// and the caller still owns it afterwards (part 11 §11.5).
+fn write_through(file: &mut File) -> Unit {
+    write_text(file, "written through an exclusive borrow");
+}
+{
+    let out = create("/tmp/yev-conformance-borrow-exclusive.txt");
+    write_through(&mut out);
+}
+let handle = open("/tmp/yev-conformance-borrow-exclusive.txt");
+print(read_text(handle));

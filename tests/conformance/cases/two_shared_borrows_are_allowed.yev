@@ -1,0 +1,11 @@
+// Two shared borrows of one handle in one call are allowed: neither promises that
+// nothing else is reading (part 11 §11.5).
+fn twice(first: &File, second: &File) -> String {
+    return read_text(first) + read_text(second);
+}
+{
+    let out = create("/tmp/yev-conformance-borrow-shared.txt");
+    write_text(out, "shared");
+}
+let handle = open("/tmp/yev-conformance-borrow-shared.txt");
+print(twice(&handle, &handle));

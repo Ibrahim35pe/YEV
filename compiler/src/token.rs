@@ -23,6 +23,8 @@ pub enum TokenKind {
     Str(String),
     /// A name: a variable, function or parameter.
     Ident(String),
+    /// `&`: a borrow, written before the name it lends (part 11 §11.5).
+    Amp,
 
     // Keywords.
     /// `let`
@@ -209,6 +211,7 @@ impl TokenKind {
             TokenKind::While => "while",
             TokenKind::True => "true",
             TokenKind::False => "false",
+            TokenKind::Amp => "&",
             TokenKind::As => "as",
             TokenKind::AsQuestion => "as?",
             TokenKind::None => "none",

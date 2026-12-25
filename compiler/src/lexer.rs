@@ -512,6 +512,7 @@ impl<'a> Lexer<'a> {
             ('<', Some('=')) => Some((TokenKind::LtEq, 2)),
             ('>', Some('=')) => Some((TokenKind::GtEq, 2)),
             ('&', Some('&')) => Some((TokenKind::AndAnd, 2)),
+            ('&', _) => Some((TokenKind::Amp, 1)),
             ('|', Some('|')) => Some((TokenKind::OrOr, 2)),
             ('?', Some('?')) => Some((TokenKind::QuestionQuestion, 2)),
             ('-', Some('>')) => Some((TokenKind::Arrow, 2)),
@@ -974,9 +975,26 @@ mod tests {
     }
 
     #[test]
-    fn reports_a_lone_ampersand_with_a_hint() {
-        let diagnostic = error("a & b");
-        assert!(diagnostic.message.contains("write `&&`"));
+    fn a_lone_ampersand_is_a_borrow_and_two_are_a_logical_and() {
+        // `&` is a borrow (part 11 §11.5) and `&&` is still the logical operator, so
+        // the two-character form is read first.
+        assert_eq!(
+            kinds("&handle"),
+            vec![
+                TokenKind::Amp,
+                TokenKind::Ident("handle".to_string()),
+                TokenKind::Eof
+            ]
+        );
+        assert_eq!(
+            kinds("a && b"),
+            vec![
+                TokenKind::Ident("a".to_string()),
+                TokenKind::AndAnd,
+                TokenKind::Ident("b".to_string()),
+                TokenKind::Eof
+            ]
+        );
     }
 
     #[test]

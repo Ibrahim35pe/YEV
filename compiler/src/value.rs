@@ -68,6 +68,9 @@ pub enum Value {
         /// The values it captured, by name.
         captured: HashMap<String, Value>,
     },
+    /// A handle borrowed for a call: the same file as the `File` it came from, without
+    /// the ownership (part 11 §11.5).
+    Ref(u64),
     /// A handle the program opened, by the runtime's own number for it (part 11
     /// §11.5). The value holds the number and nothing else: the file itself is the
     /// runtime's, and the scope that opened it releases it.
@@ -102,6 +105,7 @@ impl Value {
             Value::Function(_) | Value::Closure { .. } => "a function",
             Value::Range { .. } => "a Range",
             Value::File(_) => "File",
+            Value::Ref(_) => "a borrowed `File`",
         }
     }
 
@@ -173,6 +177,7 @@ impl Value {
             // A resource is not printable (part 11 §11.5), so this shape is written
             // only when the interpreter is asked for one directly.
             Value::File(handle) => format!("File({handle})"),
+            Value::Ref(handle) => format!("&File({handle})"),
         }
     }
 
@@ -389,6 +394,7 @@ pub fn hash_value(value: &Value) -> u64 {
         Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
         // A resource has no equality (part 11 §11.5), so it is not a key either.
         Value::File(handle) => mix(&mut hash, &handle.to_le_bytes()),
+        Value::Ref(handle) => mix(&mut hash, &handle.to_le_bytes()),
     }
     hash
 }
@@ -399,6 +405,7 @@ pub fn values_equal(lhs: &Value, rhs: &Value) -> bool {
         // A resource has no equality (part 11 §11.5): the checker refuses the
         // comparison, so this arm answers only when it is asked directly.
         (Value::File(left), Value::File(right)) => left == right,
+        (Value::Ref(left), Value::Ref(right)) => left == right,
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),

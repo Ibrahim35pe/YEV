@@ -1,0 +1,4 @@
+code: YEV3102
+line: 3
+column: 12
+message: a borrow lives for the call it is passed to, so `&File` is written on a parameter and nowhere else: not on a binding, a return type, a field or an element of another type

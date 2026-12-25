@@ -1,0 +1,4 @@
+code: YEV3103
+line: 4
+column: 1
+message: `handle` is borrowed exclusively in this call, and an exclusive borrow promises that nothing else is reading it: take one `&mut` and no other borrow of it, or take shared borrows
