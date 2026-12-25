@@ -5,8 +5,12 @@
 
 /// `value`, unchanged. Cost: nothing.
 ///
-/// It exists so that a program can pass a value where a function is wanted, and so that a
-/// function written for any type has one thing to be tested with.
+/// It is a call that changes nothing: what a program uses where a value has to pass through
+/// a function and come out the same, and what a test uses to show that a generic function
+/// answers the type it was given. It is not itself a value. A function with a type
+/// parameter has no type until a call settles one, so `map(numbers, identity)` is refused
+/// (`YEV3079`) and a program that wants a function value writes
+/// `fn (value: Int64) -> Int64 { return value; }`.
 pub fn identity<T>(value: T) -> T {
     return value;
 }
@@ -14,20 +18,79 @@ pub fn identity<T>(value: T) -> T {
 /// Equality, as a trait a generic function can ask a type for: `where T: Eq`.
 ///
 /// It is what `==` already means for a type (part 07 §7.9, YEV-TYPE-13), written once so
-/// that a function over any type can compare two of its values. The language does not
-/// decide equality for a type parameter on its own: a function asks for this trait, and a
-/// type answers with an extension. `yev.core` carries one for each type whose equality
-/// `==` has, so a program that compares integers, floats, text or booleans needs nothing
-/// of its own.
+/// that a function over any type can compare two of its values. The language does not decide
+/// equality for a type parameter on its own: a function asks for this trait, and a type
+/// answers with an extension.
 ///
-/// A type the build does not answer for is refused where a function asks it for equality,
-/// which is the point: a program says which types it can compare.
+/// This module writes the extension for every type the language gives a width or a value to:
+/// the ten integer types, `Float64`, `String` and `Bool`. `==` holds for more types than
+/// that, because equality is structural (YEV-TYPE-13), and none of the rest satisfies `Eq`
+/// yet: an extension names one type and no type arguments, so `extension List<Int64>: Eq` is
+/// refused when it is read (`YEV2005`), which leaves a list, an option and a result without
+/// one. A program's own `struct` or `enum` can answer it by writing the extension itself, and
+/// the library cannot write that one for it. A type that has not answered is refused where a
+/// function asks it for equality (`YEV3080`), which is the honest outcome: the type does not
+/// say it can be compared.
 pub trait Eq {
     fn eq(value: Self, other: Self) -> Bool;
 }
 
+pub extension Int8: Eq {
+    fn eq(value: Int8, other: Int8) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Int16: Eq {
+    fn eq(value: Int16, other: Int16) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Int32: Eq {
+    fn eq(value: Int32, other: Int32) -> Bool {
+        return value == other;
+    }
+}
+
 pub extension Int64: Eq {
     fn eq(value: Int64, other: Int64) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Int128: Eq {
+    fn eq(value: Int128, other: Int128) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension UInt8: Eq {
+    fn eq(value: UInt8, other: UInt8) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension UInt16: Eq {
+    fn eq(value: UInt16, other: UInt16) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension UInt32: Eq {
+    fn eq(value: UInt32, other: UInt32) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension UInt64: Eq {
+    fn eq(value: UInt64, other: UInt64) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension UInt128: Eq {
+    fn eq(value: UInt128, other: UInt128) -> Bool {
         return value == other;
     }
 }
@@ -53,15 +116,69 @@ pub extension Bool: Eq {
 /// Ordering, as a trait a generic function can ask a type for: `where T: Ord`.
 ///
 /// Ordering is narrower than equality: two numbers of one type are ordered (part 07 §7.9,
-/// YEV-TYPE-14), and text is not, so `yev.core` answers this trait for `Int64` and
+/// YEV-TYPE-14), and text is not, so this module answers it for the ten integer types and
 /// `Float64` and for nothing else. A type that is ordered is asked with `less`, and a
 /// function that sorts asks it once per pair it looks at.
 pub trait Ord {
     fn less(value: Self, other: Self) -> Bool;
 }
 
+pub extension Int8: Ord {
+    fn less(value: Int8, other: Int8) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Int16: Ord {
+    fn less(value: Int16, other: Int16) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Int32: Ord {
+    fn less(value: Int32, other: Int32) -> Bool {
+        return value < other;
+    }
+}
+
 pub extension Int64: Ord {
     fn less(value: Int64, other: Int64) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Int128: Ord {
+    fn less(value: Int128, other: Int128) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension UInt8: Ord {
+    fn less(value: UInt8, other: UInt8) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension UInt16: Ord {
+    fn less(value: UInt16, other: UInt16) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension UInt32: Ord {
+    fn less(value: UInt32, other: UInt32) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension UInt64: Ord {
+    fn less(value: UInt64, other: UInt64) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension UInt128: Ord {
+    fn less(value: UInt128, other: UInt128) -> Bool {
         return value < other;
     }
 }

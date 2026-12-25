@@ -158,3 +158,53 @@ pub fn sorted<T>(items: List<T>) -> List<T> where T: Ord {
     }
     return ordered;
 }
+
+/// `items` with `f` applied to each value and the lists it answers joined in order. Cost: one
+/// walk of `items`, one call of `f` per value, and a copy of every value `f` answers.
+///
+/// An empty list, or a value whose `f` answers nothing, adds nothing.
+pub fn flatMap<T, U>(items: List<T>, f: (T) -> List<U>) -> List<U> {
+    var flat: List<U> = [];
+    for (item in items) {
+        for (inner in f(item)) {
+            flat = push(flat, inner);
+        }
+    }
+    return flat;
+}
+
+/// The two lists value by value as pairs, and it stops at the shorter one. Cost: one read of
+/// each list per pair, and a new list as long as the shorter one.
+pub fn zip<A, B>(left: List<A>, right: List<B>) -> List<(A, B)> {
+    var pairs: List<(A, B)> = [];
+    var at = 0;
+    while (at < len(left) && at < len(right)) {
+        pairs = push(pairs, (left[at], right[at]));
+        at = at + 1;
+    }
+    return pairs;
+}
+
+/// `items` in groups of `size` values, the last group holding what is left. Cost: one walk,
+/// and a new list of new lists.
+///
+/// A `size` below one groups nothing, because there is no group of no values to make: the
+/// answer is an empty list rather than a group that would never end.
+pub fn chunked<T>(items: List<T>, size: Int64) -> List<List<T>> {
+    var groups: List<List<T>> = [];
+    if (size < 1) {
+        return groups;
+    }
+    var at = 0;
+    while (at < len(items)) {
+        var group: List<T> = [];
+        var count = 0;
+        while (count < size && at < len(items)) {
+            group = push(group, items[at]);
+            at = at + 1;
+            count = count + 1;
+        }
+        groups = push(groups, group);
+    }
+    return groups;
+}

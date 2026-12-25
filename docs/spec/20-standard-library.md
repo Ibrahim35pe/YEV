@@ -196,8 +196,8 @@ What the build carries today:
 
 | Module | Functions | What they are written on |
 | --- | --- | --- |
-| `yev.core` | `identity`, and the traits `Eq` (with an extension for `Int64`, `Float64`, `String` and `Bool`) and `Ord` (for `Int64` and `Float64`) | `where`, traits, `==` and `<`, which the language has |
-| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct`, `sorted` | `len`, `push`, indexing, function values and `yev.core`'s `Eq` and `Ord`, which the language has |
+| `yev.core` | `identity`, and the traits `Eq` and `Ord`, each with an extension for every integer type the language has, `Eq` for `Float64`, `String` and `Bool` too, and `Ord` for `Float64` | `where`, traits, `==` and `<`, which the language has |
+| `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum`, `map`, `filter`, `any`, `all`, `fold`, `distinct`, `sorted`, `flatMap`, `zip`, `chunked` | `len`, `push`, indexing, function values and `yev.core`'s `Eq` and `Ord`, which the language has |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
 | `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim`, `split`, `join` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
 
@@ -235,39 +235,47 @@ type, because none of them needs to compare two values: a function value carries
 it takes and answers (part 07 §7.2), so `map<T, U>(items: List<T>, f: (T) -> U) -> List<U>`
 is one function for every pair of types.
 
-`yev.core` carries equality as a trait, `Eq`, with an extension for each type whose
-equality `==` already has (`Int64`, `Float64`, `String`, `Bool`), because a generic function
-may ask a type for a comparison but the language does not decide one for a type parameter on
-its own (part 07 §7.4). That is what makes `contains` and `distinct` generic: they ask
-`where T: Eq` and the type answers. A type the library does not answer for is refused where
-a function asks it for equality, which is the honest outcome: a program states which types
-it can compare, and `yev.math` keeps one function per numeric type for the same reason.
+`yev.core` carries equality as a trait, `Eq`, because a generic function may ask a type for
+a comparison but the language does not decide one for a type parameter on its own (part 07
+§7.4). That is what makes `contains` and `distinct` generic: they ask `where T: Eq` and the
+type answers. An extension has to be written for one type at a time, and this module writes
+it for every type the language gives a width or a value to: the ten integer types, `Float64`,
+`String` and `Bool`.
+
+`==` holds for more types than that, because equality is structural (YEV-TYPE-13), and those
+types do not satisfy `Eq` yet. An extension names one type and no type arguments, so
+`extension List<Int64>: Eq` is refused where it is read (`YEV2005`), which leaves a list, an
+option and a result without one; and a program's own `struct` or `enum` can answer it by
+writing the extension itself, which the library cannot do for a type it has not seen. A type
+that has not answered is refused where a function asks it for equality (`YEV3080`), which is
+the honest outcome: the type does not say it can be compared. `yev.math` keeps one function
+per numeric type for the same reason.
 
 `yev.core` carries ordering too: `Ord { fn less(value: Self, other: Self) -> Bool; }`,
-answered for `Int64` and `Float64` and for nothing else, because text has equality and no
-ordering (part 07 §7.9, YEV-TYPE-14) and a trait that covered text would state a rule the
-language has not. `sorted<T>(items: List<T>) -> List<T> where T: Ord` is written on it, keeps
+answered for the ten integer types and `Float64` and for nothing else, because text has
+equality and no ordering (part 07 §7.9, YEV-TYPE-14) and a trait that covered text would
+state a rule the language has not. `sorted<T>(items: List<T>) -> List<T> where T: Ord` is written on it, keeps
 the order of two values that are neither less than the other, and refuses a list of text at
 the call site (`YEV3080`) rather than ordering it by a rule nobody wrote. It is a selection
 sort: `n` values cost up to `n` times `n` comparisons and a new list, which is what its cost
 note says.
 
-What remains out of reach is named with the reason it is not built. `binarySearch` needs a
-list whose order the type records, and the build has no such type. `groupBy` needs a key type
-a `Map` accepts (YEV-TYPE-15), which is a rule about the key and not about the collection.
-`flatMap` needs a type parameter to stand for a list of `T` and to be flattened, `zip` needs
-a pair type in the result, `chunked` needs a length in the type, and `reduce` is `fold` whose
-answer is `?A`, which a program writes as `fold` and a check.
+Three functions of §20.3 are not built, and the reason each is not is the language's.
+`binarySearch` needs a list whose order the type records, and the build has no such type: a
+`List<T>` does not carry the fact that it is sorted, so a search over one would be a promise
+the type does not keep. `groupBy` needs a `Map` whose key type is a type parameter, and a key
+must obey YEV-TYPE-15 (no float, no collection), which is a rule about the key rather than
+about the collection, so a generic `groupBy` cannot state it. `reduce` is `fold` whose answer
+is `?A`, and a program that wants that writes `fold` and checks the answer.
 
 The other limit is that a function that returns a value the caller may not have (`first`,
 `last`) returns `?T`, which `print` does not write, so a program writes `?? 0` or checks it
 first.
 
-Everything else in this part is not built: the rest of `yev.collections` (`flatMap`,
-`reduce`, `groupBy`, `zip`, `chunked`, `binarySearch`), the rest of `yev.core`
-(`typeOf`, `clone`, `drop`, `swap`, `default`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
-`pow`, the trigonometric functions, `random` and the rest), the rest of `yev.text`, and
-`yev.core`, `yev.time`, `yev.io` beyond the file handles of part 11, `yev.net`, `yev.json`,
-`yev.data`, `yev.crypto`, `yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the
-rest. Each is a promise a command in this repository would have to prove, and none of them
-has one yet.
+Everything else in this part is not built: the rest of `yev.collections` (`reduce`,
+`groupBy`, `binarySearch`), the rest of `yev.core` (`typeOf`, `clone`, `drop`, `swap`,
+`default`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`, `pow`, the trigonometric
+functions, `random` and the rest), the rest of `yev.text`, and `yev.time`, `yev.io` beyond the
+file handles of part 11, `yev.net`, `yev.json`, `yev.data`, `yev.crypto`, `yev.security`,
+`yev.concurrent`, `yev.storage`, `yev.db` and the rest. Each is a promise a command in this
+repository would have to prove, and none of them has one yet.
