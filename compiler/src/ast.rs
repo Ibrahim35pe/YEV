@@ -21,6 +21,14 @@ impl Program {
         })
     }
 
+    /// Every trait the file declares, in source order.
+    pub fn traits(&self) -> impl Iterator<Item = &TraitDecl> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Trait(decl) => Some(decl),
+            _ => None,
+        })
+    }
+
     /// Every method the file declares, with the type it adds to and where the
     /// method's name appears.
     pub fn methods(&self) -> impl Iterator<Item = (&str, &ExtensionDecl, &FnDecl)> {
@@ -73,8 +81,40 @@ pub enum Item {
     Struct(StructDecl),
     /// An `extension` declaration: methods on a type, from part 09 §9.1.
     Extension(ExtensionDecl),
+    /// A `trait` declaration: a set of method signatures a type may implement.
+    Trait(TraitDecl),
     /// A statement that runs when the program starts.
     Stmt(Stmt),
+}
+
+/// `trait Name { fn method(receiver: Self, ...) -> T; }`: the methods a type may
+/// implement (part 09 §9.1 YEV-OBJ-09).
+#[derive(Clone, Debug)]
+pub struct TraitDecl {
+    /// The trait's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// The methods it declares, in order.
+    pub methods: Vec<MethodSig>,
+    /// The whole declaration.
+    pub span: Span,
+}
+
+/// One method a trait declares: a name, a receiver and a signature. A trait's method
+/// has no body in the bootstrap (YEV-OBJ-09).
+#[derive(Clone, Debug)]
+pub struct MethodSig {
+    /// The method's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// The parameters, the receiver first.
+    pub params: Vec<Param>,
+    /// The type it returns, or `Unit` when the signature states none.
+    pub return_type: Option<TypeSyntax>,
+    /// The whole signature.
+    pub span: Span,
 }
 
 /// `extension Type { fn name(receiver: Type, ...) -> T { ... } }`: methods a type
@@ -89,6 +129,8 @@ pub struct ExtensionDecl {
     pub type_name: String,
     /// Where the type name appears.
     pub type_span: Span,
+    /// The trait it implements, when it implements one (YEV-OBJ-10).
+    pub trait_name: Option<(String, Span)>,
     /// The methods it declares, lowered to functions.
     pub methods: Vec<FnDecl>,
     /// The whole declaration.

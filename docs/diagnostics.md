@@ -84,6 +84,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
   code, so `YEV3014` reported both.
+- `YEV2011` is retired: it refused the trait form of `extension` while `trait` was not built. Phase 4 builds `trait`, so `extension Type: Trait` is an implementation now, and a missing trait name is `YEV2013`.
 - `YEV2003` is retired: it refused a call whose callee was not a name, because the language had no function values. Phase 4 gives a function a value and a type, so a field, a position or a parenthesised expression is called the same way a variable is, and the type of the callee decides whether it can be called (`YEV3058`).
 - `YEV3008` is retired: it refused a call through a variable, because the language had no function values. Phase 4 gives a function a value and a type, so a call through a variable is checked by its type (`YEV3056`) and the resolver no longer decides it.
 - `YEV3014` is retired: it refused a literal outside the 64-bit range this compiler
@@ -104,7 +105,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2008` | expected a pattern, found `<token>` | A `when` takes a pattern: a case with its bindings, a name, or `_`. |
 | `YEV2009` | a call through a value takes its arguments in order: a function type has no parameter names to fill | A call whose callee is a field, a position or a parenthesised expression is a call through a function value, and a function type names its parameters' types, not their names. |
 | `YEV2010` | an `extension` names the type it adds methods to, such as `extension Int64` | Part 09 §9.1 YEV-OBJ-11: the type comes before the block, and it is a name. |
-| `YEV2011` | a trait implementation is not built yet: an `extension` today adds methods to a type, and the trait form arrives with `trait` | Part 09 §9.1 YEV-OBJ-10 is stated and not built: `extension Type: Trait` is refused until `trait` exists, rather than accepted as a no-op. |
+| `YEV2013` | an `extension Type: Trait` names the trait it implements | Part 09 §9.1 YEV-OBJ-10: the trait comes after the colon, and it is a name. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 
 ## Static checks (YEV3xxx)
@@ -169,6 +170,13 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3062` | the first parameter of `<method>` on `<type>` is the value the method is called on, so it is `<type>`, and this one is `<other>` | YEV-OBJ-11: a method of `Int64` takes an `Int64` first, so the dot has a value of the type it extends. |
 | `YEV3063` | method `<method>` on `<type>` is declared more than once | YEV-OBJ-13: one type declares one method of a name, so a call has one answer. |
 | `YEV3064` | `<type>` has no method `<name>` | YEV-OBJ-12: a method call resolves against the type of the value it is written on, and a type with no candidate is refused before the program runs. |
+| `YEV3065` | `<trait>` declares `<method>`, and `<type>` does not implement it | Part 09 §9.1 YEV-OBJ-10: an implementation gives every method the trait declares, checked where the implementation is written. |
+| `YEV3066` | `<trait>` declares `<method>` with one signature, and this implementation writes another | YEV-OBJ-10: the signature is the trait's, with `Self` standing for the implementing type. |
+| `YEV3067` | `<type>` already implements `<trait>`, and one type implements a trait once | YEV-OBJ-13: a second implementation would leave two answers for one call. |
+| `YEV3068` | `<trait>` does not declare `<method>`, so `<type>` cannot implement it | YEV-OBJ-10: an implementation gives the trait's methods and nothing else; a method the type wants for itself is an inherent `extension`. |
+| `YEV3069` | two traits give `<type>` a method called `<method>`, and `<type>` declares none of its own: the call would have no one answer | YEV-OBJ-12: an ambiguity is refused rather than settled by declaration order. An inherent method of that name settles it, and then it is the one called. |
+| `YEV3070` | `<name>` is not a trait the file declares, and `extension <type>: <name>` implements one | YEV-OBJ-10: an implementation names a trait that exists. |
+| `YEV3071` | trait `<name>` is declared more than once | YEV-OBJ-09: a trait is declared once, so an implementation names one set of methods. |
 
 ## Runtime (YEV4xxx)
 

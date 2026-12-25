@@ -1,0 +1,21 @@
+// Two traits that give a type one method name, with none of the type's own, is
+// refused: the call would have no one answer.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+trait Describe {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Show {
+    fn show(value: P) -> String { return "p"; }
+}
+
+extension P: Describe {
+    fn show(value: P) -> String { return "p"; }
+}
+
+print(1);

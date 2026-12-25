@@ -20,14 +20,17 @@
 usable in ordinary application code without them.
 
 **The implemented subset.** Phase 3 implements `struct`, `record` and `enum` of the
-table above. Phase 4 adds `extension` with inherent methods (YEV-OBJ-11): an
+table above. Phase 4 adds `extension` with inherent methods (YEV-OBJ-11) and `trait`
+with explicit implementations (YEV-OBJ-09, YEV-OBJ-10): an
 `extension Type { fn name(receiver: Type, ...) }` declares a method, `value.name(args)`
 calls it with the value on the left of the dot as the first parameter, a field the
 struct has is read before a method of the same name, and `YEV3060` to `YEV3064` refuse
 an extension of a type that does not exist, a method with no receiver, a receiver of
 the wrong type, a duplicate method, and a call on a type that has no such method.
-`trait` is still refused as a reserved word (`YEV1010`), and `extension Type: Trait`
-is refused by the parser (`YEV2011`) rather than accepted and ignored. A `struct` and a `record` are the same thing to
+`trait Show { fn show(value: Self) -> String; }` declares the methods a type may
+implement, `extension Point: Show { ... }` implements them, and a call on a value whose
+type implements the trait reaches its method. A trait method has no body yet, and a
+trait is not yet a type a value can be held as: both arrive with the function surface. A `struct` and a `record` are the same thing to
 this compiler: a value with named fields of declared types, built by field name or in
 order, read with `.`, and checked for a field that does not exist (`YEV3046`) or one
 that a construction leaves unfilled (`YEV3042`). An `enum` is a closed set of cases,
@@ -53,11 +56,13 @@ rather than settling one order of preference.
 
 ### Methods, traits and extensions: the rules the build follows
 
-YEV-OBJ-09 and YEV-OBJ-10 are stated and not built: `trait` is a reserved word and is
-refused (`YEV1010`), and the trait form of `extension` is refused by the parser
-(`YEV2011`). YEV-OBJ-11, YEV-OBJ-12 and YEV-OBJ-13 are built for inherent methods. The
-rules are written here in full so that the code has one answer per question instead of
-one per file, and each rule says whether it is built.
+YEV-OBJ-09 to YEV-OBJ-13 are built: a `trait` declares method signatures with `Self`,
+`extension Type: Trait` implements them, a call resolves to the type's own method first
+and a trait's second, and the refusals are `YEV3065` to `YEV3071`. What is not built is
+a trait method with a body (a default implementation), a trait as a type a value can be
+held as, and a generic function whose `where` clause asks for a trait; each is stated
+here as arriving with the function surface. The rules are written in full so that the
+code has one answer per question instead of one per file.
 
 **YEV-OBJ-09 (what a trait declares).** A `trait` declares a set of methods, each a
 name, a receiver and a signature, and no storage. The bootstrap's traits carry no

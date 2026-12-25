@@ -8,7 +8,8 @@ use std::mem::discriminant;
 
 use crate::ast::{
     Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
-    Item, MatchArm, Param, Pattern, Program, Stmt, StructDecl, TypeSyntax, UnOp,
+    Item, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax,
+    UnOp,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -39,6 +40,8 @@ impl Parser {
                 items.push(Item::Struct(self.struct_decl()?));
             } else if self.check(&TokenKind::Extension) {
                 items.push(Item::Extension(self.extension_decl()?));
+            } else if self.check(&TokenKind::Trait) {
+                items.push(Item::Trait(self.trait_decl()?));
             } else if self.eat(&TokenKind::Semi).is_some() {
                 // A stray `;` at the top level is harmless.
             } else {
@@ -164,6 +167,57 @@ impl Parser {
 
     // ------------------------------------------------------------ statements
 
+    /// `trait Name { fn method(receiver: Self, ...) -> T; }`: the methods a type may
+    /// implement (part 09 §9.1, YEV-OBJ-09).
+    fn trait_decl(&mut self) -> Result<TraitDecl, Diagnostic> {
+        let keyword = self.expect(&TokenKind::Trait, "`trait`")?;
+        let (name, name_span) = self.identifier("a name after `trait`")?;
+        self.expect(&TokenKind::LBrace, "`{` to open the trait")?;
+        let mut methods = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let method_keyword = self.expect(&TokenKind::Fn, "`fn` in the trait")?;
+            let (method_name, method_span) = self.identifier("a method name")?;
+            self.expect(&TokenKind::LParen, "`(` after the method name")?;
+            let mut params = Vec::new();
+            if !self.check(&TokenKind::RParen) {
+                loop {
+                    let (param_name, span) = self.identifier("a parameter name")?;
+                    self.expect(&TokenKind::Colon, "`:` and the parameter's type")?;
+                    let annotation = Some(self.type_syntax()?);
+                    params.push(Param {
+                        name: param_name,
+                        span,
+                        annotation,
+                    });
+                    if self.eat(&TokenKind::Comma).is_none() {
+                        break;
+                    }
+                }
+            }
+            self.expect(&TokenKind::RParen, "`)` to close the parameter list")?;
+            let return_type = if self.eat(&TokenKind::Arrow).is_some() {
+                Some(self.type_syntax()?)
+            } else {
+                None
+            };
+            let semi = self.expect(&TokenKind::Semi, "`;` after a method signature")?;
+            methods.push(MethodSig {
+                name: method_name,
+                name_span: method_span,
+                params,
+                return_type,
+                span: method_keyword.span.merge(semi.span),
+            });
+        }
+        let close = self.expect(&TokenKind::RBrace, "`}` to close the trait")?;
+        Ok(TraitDecl {
+            name,
+            name_span,
+            methods,
+            span: keyword.span.merge(close.span),
+        })
+    }
+
     /// `extension Type { fn name(receiver: Type, ...) -> T { ... } }`: methods on a
     /// type (part 09 §9.1, YEV-OBJ-11).
     fn extension_decl(&mut self) -> Result<ExtensionDecl, Diagnostic> {
@@ -184,15 +238,25 @@ impl Parser {
                 ));
             }
         };
-        if self.check(&TokenKind::Colon) {
-            return Err(Diagnostic::new(
-                Phase::Parse,
-                "YEV2011",
-                "a trait implementation is not built yet: an `extension` today adds methods to a type, and the trait form arrives with `trait`"
-                    .to_string(),
-                self.peek().span,
-            ));
-        }
+        let trait_name = if self.eat(&TokenKind::Colon).is_some() {
+            let token = self.peek().clone();
+            match token.kind {
+                TokenKind::Ident(name) => {
+                    self.advance();
+                    Some((name, token.span))
+                }
+                _ => {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2013",
+                        "an `extension Type: Trait` names the trait it implements".to_string(),
+                        token.span,
+                    ));
+                }
+            }
+        } else {
+            None
+        };
         self.expect(&TokenKind::LBrace, "`{` to open the extension")?;
         let mut methods = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -212,6 +276,7 @@ impl Parser {
         Ok(ExtensionDecl {
             type_name,
             type_span,
+            trait_name,
             methods,
             span: keyword.span.merge(close.span),
         })

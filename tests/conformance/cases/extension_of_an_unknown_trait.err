@@ -1,0 +1,4 @@
+code: YEV3070
+line: 8
+column: 14
+message: `Nope` is not a trait the file declares, and `extension P: Nope` implements one

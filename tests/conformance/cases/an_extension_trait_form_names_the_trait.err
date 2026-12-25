@@ -1,0 +1,4 @@
+code: YEV2013
+line: 4
+column: 14
+message: an `extension Type: Trait` names the trait it implements

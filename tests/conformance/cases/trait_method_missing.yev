@@ -1,0 +1,13 @@
+// An implementation gives every method the trait declares.
+trait Show {
+    fn show(value: Self) -> String;
+    fn label(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Show {
+    fn show(value: P) -> String { return "p"; }
+}
+
+print(1);

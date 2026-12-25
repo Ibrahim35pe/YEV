@@ -1,0 +1,23 @@
+// A type implements a trait's methods, and a call reaches them through the value.
+trait Show {
+    fn show(value: Self) -> String;
+    fn label(value: Self, prefix: String) -> String;
+}
+
+struct Point {
+    x: Int64,
+    y: Int64
+}
+
+extension Point: Show {
+    fn show(value: Point) -> String {
+        return "point";
+    }
+    fn label(value: Point, prefix: String) -> String {
+        return prefix + " point";
+    }
+}
+
+let p = Point(x: 1, y: 2);
+print(p.show());
+print(p.label("a"));

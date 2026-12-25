@@ -158,6 +158,10 @@ struct Checker {
     literal_kinds: HashMap<usize, Literal>,
     /// The methods each type declares, by the type's name as it is written.
     methods: HashMap<String, HashMap<String, Signature>>,
+    /// The trait methods each type implements, by type, then by method: the trait that
+    /// declares it and its signature. More than one entry is the ambiguity the
+    /// resolver refuses at the implementation and the checker refuses at the call.
+    trait_methods: HashMap<String, HashMap<String, Vec<(String, Signature)>>>,
     /// The method each method call reaches, keyed by where the call starts.
     method_calls: HashMap<usize, String>,
     /// Each scope maps a name to its type. Narrowed bindings live in their own
@@ -184,6 +188,7 @@ impl Checker {
             case_patterns: HashMap::new(),
             literal_kinds: HashMap::new(),
             methods: HashMap::new(),
+            trait_methods: HashMap::new(),
             method_calls: HashMap::new(),
             scopes: vec![HashMap::new()],
             returns: None,
@@ -268,10 +273,22 @@ impl Checker {
                 Some(syntax) => self.resolve_type(syntax)?,
                 None => Type::Unit,
             };
-            self.methods
-                .entry(extended.to_string())
-                .or_default()
-                .insert(method.name.clone(), Signature { params, result });
+            match &declaration.trait_name {
+                Some((trait_name, _)) => {
+                    self.trait_methods
+                        .entry(extended.to_string())
+                        .or_default()
+                        .entry(method.name.clone())
+                        .or_default()
+                        .push((trait_name.clone(), Signature { params, result }));
+                }
+                None => {
+                    self.methods
+                        .entry(extended.to_string())
+                        .or_default()
+                        .insert(method.name.clone(), Signature { params, result });
+                }
+            }
         }
 
         for statement in program.statements() {
@@ -314,13 +331,24 @@ impl Checker {
             self.scopes.pop();
         }
 
-        for (type_name, _, method) in program.methods() {
-            let signature = self
-                .methods
-                .get(type_name)
-                .and_then(|methods| methods.get(&method.name))
-                .expect("every method has a signature")
-                .clone();
+        for (type_name, declaration, method) in program.methods() {
+            let signature = match &declaration.trait_name {
+                Some((trait_name, _)) => self
+                    .trait_methods
+                    .get(type_name)
+                    .and_then(|methods| methods.get(&method.name))
+                    .and_then(|list| {
+                        list.iter()
+                            .find(|(declared_by, _)| declared_by == trait_name)
+                            .map(|(_, signature)| signature.clone())
+                    }),
+                None => self
+                    .methods
+                    .get(type_name)
+                    .and_then(|methods| methods.get(&method.name))
+                    .cloned(),
+            }
+            .expect("every method has a signature");
             let scope: HashMap<String, Type> = method
                 .params
                 .iter()
@@ -1443,12 +1471,39 @@ impl Checker {
                 _ => false,
             };
             if !has_field {
-                let method = self
+                let inherent = self
                     .methods
                     .get(&base_type.to_string())
                     .and_then(|methods| methods.get(name))
                     .cloned();
-                let Some(signature) = method else {
+                let from_trait = self
+                    .trait_methods
+                    .get(&base_type.to_string())
+                    .and_then(|methods| methods.get(name))
+                    .cloned();
+                let resolved = match (inherent, from_trait) {
+                    (Some(signature), _) => Some((None, signature)),
+                    (None, Some(list)) if list.len() == 1 => {
+                        let (trait_name, signature) = list.into_iter().next().expect("one entry");
+                        Some((Some(trait_name), signature))
+                    }
+                    (None, Some(list)) => {
+                        let mut traits: Vec<String> =
+                            list.into_iter().map(|(trait_name, _)| trait_name).collect();
+                        traits.sort();
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3069",
+                            format!(
+                                "`{name}` on `{base_type}` comes from {}, and the call has no one answer",
+                                traits.join(" and ")
+                            ),
+                            span,
+                        ));
+                    }
+                    (None, None) => None,
+                };
+                let Some((trait_name, signature)) = resolved else {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3064",
@@ -1473,8 +1528,13 @@ impl Checker {
                 for (argument, wanted) in args.iter().zip(rest.iter()) {
                     self.check_expr(&argument.value, Some(wanted))?;
                 }
-                self.method_calls
-                    .insert(span.start, format!("{base_type}.{name}"));
+                self.method_calls.insert(
+                    span.start,
+                    match trait_name {
+                        Some(trait_name) => format!("{base_type}.{trait_name}.{name}"),
+                        None => format!("{base_type}.{name}"),
+                    },
+                );
                 return self.require(signature.result.clone(), expected, span);
             }
         }

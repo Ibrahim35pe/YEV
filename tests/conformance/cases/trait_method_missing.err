@@ -1,0 +1,4 @@
+code: YEV3065
+line: 9
+column: 14
+message: `Show` declares `label`, and `P` does not implement it

@@ -1,0 +1,10 @@
+// A trait is declared once.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+print(1);

@@ -1,0 +1,4 @@
+code: YEV3066
+line: 9
+column: 8
+message: `Show` declares `show` with one signature, and this implementation writes another

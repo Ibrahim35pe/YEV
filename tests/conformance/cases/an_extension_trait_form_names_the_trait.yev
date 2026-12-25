@@ -1,0 +1,8 @@
+// `extension Type: Trait` names the trait it implements.
+struct P { x: Int64 }
+
+extension P: {
+    fn show(value: P) -> String { return "p"; }
+}
+
+print(1);

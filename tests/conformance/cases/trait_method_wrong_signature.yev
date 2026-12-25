@@ -1,0 +1,12 @@
+// An implementation writes the signature the trait declares, with `Self` for the type.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Show {
+    fn show(value: P) -> Int64 { return 1; }
+}
+
+print(1);

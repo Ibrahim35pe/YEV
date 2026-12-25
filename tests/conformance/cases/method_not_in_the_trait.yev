@@ -1,0 +1,13 @@
+// An implementation adds nothing the trait does not declare.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Show {
+    fn show(value: P) -> String { return "p"; }
+    fn extra(value: P) -> Int64 { return 1; }
+}
+
+print(1);

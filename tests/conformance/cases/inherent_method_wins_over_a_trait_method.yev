@@ -1,0 +1,17 @@
+// A method the type declares itself wins over a trait's method of the same name.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P {
+    fn show(value: P) -> String { return "own"; }
+}
+
+extension P: Show {
+    fn show(value: P) -> String { return "trait"; }
+}
+
+let p = P(x: 1);
+print(p.show());

@@ -1,0 +1,12 @@
+// An `extension Type: Trait` implements a trait the file declares.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Nope {
+    fn show(value: P) -> String { return "p"; }
+}
+
+print(1);

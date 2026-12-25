@@ -1,0 +1,16 @@
+// One type implements a trait once.
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P: Show {
+    fn show(value: P) -> String { return "p"; }
+}
+
+extension P: Show {
+    fn show(value: P) -> String { return "p"; }
+}
+
+print(1);

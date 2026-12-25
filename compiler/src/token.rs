@@ -59,6 +59,8 @@ pub enum TokenKind {
     Record,
     /// `extension`
     Extension,
+    /// `trait`
+    Trait,
     /// `match`
     Match,
     /// `when`
@@ -158,6 +160,7 @@ impl TokenKind {
             "struct" => TokenKind::Struct,
             "record" => TokenKind::Record,
             "extension" => TokenKind::Extension,
+            "trait" => TokenKind::Trait,
             "match" => TokenKind::Match,
             "when" => TokenKind::When,
             "for" => TokenKind::For,
@@ -208,6 +211,7 @@ impl TokenKind {
             TokenKind::Struct => "struct",
             TokenKind::Record => "record",
             TokenKind::Extension => "extension",
+            TokenKind::Trait => "trait",
             TokenKind::Match => "match",
             TokenKind::When => "when",
             TokenKind::For => "for",

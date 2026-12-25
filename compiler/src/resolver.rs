@@ -42,12 +42,111 @@ enum Binding {
     Const,
 }
 
+/// One method a trait declares, as the resolver compares it: the name, the parameter
+/// types as they are written with `Self` still in them, and the result.
+#[derive(Clone)]
+struct TraitMethod {
+    name: String,
+    params: Vec<String>,
+    result: String,
+}
+
+/// A type as it is written, with `Self` replaced by the type that implements the
+/// trait, so two signatures compare equal when they mean the same thing.
+fn written_type(syntax: &crate::ast::TypeSyntax, self_name: &str) -> String {
+    let base = if let Some(output) = &syntax.output {
+        let inputs: Vec<String> = syntax
+            .args
+            .iter()
+            .map(|argument| written_type(argument, self_name))
+            .collect();
+        format!(
+            "({}) -> {}",
+            inputs.join(", "),
+            written_type(output, self_name)
+        )
+    } else if let Some(elements) = &syntax.tuple {
+        let parts: Vec<String> = elements
+            .iter()
+            .map(|element| written_type(element, self_name))
+            .collect();
+        format!("({})", parts.join(", "))
+    } else {
+        let name = if syntax.name == "Self" {
+            self_name.to_string()
+        } else {
+            syntax.name.clone()
+        };
+        if let Some(length) = syntax.length {
+            format!(
+                "{name}<{}, {length}>",
+                written_type(&syntax.args[0], self_name)
+            )
+        } else if syntax.args.is_empty() {
+            name
+        } else {
+            let parts: Vec<String> = syntax
+                .args
+                .iter()
+                .map(|argument| written_type(argument, self_name))
+                .collect();
+            format!("{name}<{}>", parts.join(", "))
+        }
+    };
+    if syntax.optional {
+        format!("?{base}")
+    } else {
+        base
+    }
+}
+
+/// The same written type with the implementing type's name standing for `Self`, so an
+/// implementation's signature compares equal to the trait's. Whole words only: a type
+/// named `Int` must not rewrite the `Int` inside `Int64`.
+fn as_self(text: &str, type_name: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(offset) = rest.find(type_name) {
+        let before_ok = match rest[..offset].chars().next_back() {
+            Some(character) => !(character.is_alphanumeric() || character == '_'),
+            None => true,
+        };
+        let after = &rest[offset + type_name.len()..];
+        let after_ok = match after.chars().next() {
+            Some(character) => !(character.is_alphanumeric() || character == '_'),
+            None => true,
+        };
+        out.push_str(&rest[..offset]);
+        if before_ok && after_ok {
+            out.push_str("Self");
+        } else {
+            out.push_str(type_name);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 struct Resolver {
     functions: HashMap<String, usize>,
     /// The type names the program declares.
     types: HashSet<String>,
     /// The struct names and enum case names, which a program builds rather than calls.
     constructors: HashSet<String>,
+    /// The traits the file declares, with the methods each one states.
+    traits: HashMap<String, Vec<TraitMethod>>,
+    /// The methods each type declares itself, by type name.
+    inherent: HashMap<String, HashSet<String>>,
+    /// The traits each type implements, by type name.
+    implemented: HashMap<String, HashSet<String>>,
+    /// The trait methods each type answers to, by type name: the method and the trait
+    /// that declares it.
+    trait_methods: HashMap<String, Vec<(String, String)>>,
+    /// Every trait method an implementation gives a type, with where the
+    /// implementation names its trait: the ambiguity rule is checked once the whole
+    /// file is read, so a method the type declares later still settles it.
+    trait_method_spans: Vec<(String, String, Span)>,
     /// The cases that carry no fields, which a program writes without parentheses.
     bare_cases: HashSet<String>,
     /// How deeply nested in loops the checker is, so `break` outside one is refused.
@@ -64,6 +163,11 @@ impl Resolver {
             functions: HashMap::new(),
             types: HashSet::new(),
             constructors: HashSet::new(),
+            traits: HashMap::new(),
+            inherent: HashMap::new(),
+            implemented: HashMap::new(),
+            trait_methods: HashMap::new(),
+            trait_method_spans: Vec::new(),
             bare_cases: HashSet::new(),
             loops: 0,
             scopes: vec![HashMap::new()],
@@ -119,8 +223,45 @@ impl Resolver {
             }
         }
 
+        for declaration in program.traits() {
+            self.reject_builtin(&declaration.name, declaration.name_span)?;
+            let mut methods = Vec::new();
+            for method in &declaration.methods {
+                let params = method
+                    .params
+                    .iter()
+                    .map(|param| match &param.annotation {
+                        Some(syntax) => written_type(syntax, "Self"),
+                        None => "a composite type".to_string(),
+                    })
+                    .collect();
+                let result = match &method.return_type {
+                    Some(syntax) => written_type(syntax, "Self"),
+                    None => "Unit".to_string(),
+                };
+                methods.push(TraitMethod {
+                    name: method.name.clone(),
+                    params,
+                    result,
+                });
+            }
+            if self
+                .traits
+                .insert(declaration.name.clone(), methods)
+                .is_some()
+            {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3071",
+                    format!("trait `{}` is declared more than once", declaration.name),
+                    declaration.name_span,
+                ));
+            }
+        }
+
         for item in &program.items {
             match item {
+                Item::Trait(_) => {}
                 Item::Enum(declaration) => {
                     self.reject_builtin(&declaration.name, declaration.name_span)?;
                     if !self.types.insert(declaration.name.clone()) {
@@ -206,6 +347,102 @@ impl Resolver {
                             declaration.type_span,
                         ));
                     }
+                    if let Some((trait_name, trait_span)) = &declaration.trait_name {
+                        let Some(declared) = self.traits.get(trait_name).cloned() else {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3070",
+                                format!(
+                                    "`{}` is not a trait the file declares, and `extension {}: {}` implements one",
+                                    trait_name, declaration.type_name, trait_name
+                                ),
+                                *trait_span,
+                            ));
+                        };
+                        if !self
+                            .implemented
+                            .entry(declaration.type_name.clone())
+                            .or_default()
+                            .insert(trait_name.clone())
+                        {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3067",
+                                format!(
+                                    "`{}` already implements `{trait_name}`, and one type implements a trait once",
+                                    declaration.type_name
+                                ),
+                                *trait_span,
+                            ));
+                        }
+                        for declared_method in &declared {
+                            let Some(method) = declaration
+                                .methods
+                                .iter()
+                                .find(|method| method.name == declared_method.name)
+                            else {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3065",
+                                    format!(
+                                        "`{trait_name}` declares `{}`, and `{}` does not implement it",
+                                        declared_method.name, declaration.type_name
+                                    ),
+                                    *trait_span,
+                                ));
+                            };
+                            let params: Vec<String> = method
+                                .params
+                                .iter()
+                                .map(|param| match &param.annotation {
+                                    Some(syntax) => as_self(
+                                        &written_type(syntax, &declaration.type_name),
+                                        &declaration.type_name,
+                                    ),
+                                    None => "a composite type".to_string(),
+                                })
+                                .collect();
+                            let result = match &method.return_type {
+                                Some(syntax) => as_self(
+                                    &written_type(syntax, &declaration.type_name),
+                                    &declaration.type_name,
+                                ),
+                                None => "Unit".to_string(),
+                            };
+                            if params != declared_method.params || result != declared_method.result
+                            {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3066",
+                                    format!(
+                                        "`{trait_name}` declares `{}` with one signature, and this implementation writes another",
+                                        declared_method.name
+                                    ),
+                                    method.name_span,
+                                ));
+                            }
+                        }
+                        for method in &declaration.methods {
+                            if !declared.iter().any(|declared| declared.name == method.name) {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3068",
+                                    format!(
+                                        "`{trait_name}` does not declare `{}`, so `{}` cannot implement it",
+                                        method.name, declaration.type_name
+                                    ),
+                                    method.name_span,
+                                ));
+                            }
+                        }
+                        for declared_method in &declared {
+                            self.trait_method_spans.push((
+                                declaration.type_name.clone(),
+                                declared_method.name.clone(),
+                                *trait_span,
+                            ));
+                        }
+                    }
                     for method in &declaration.methods {
                         self.reject_builtin(&method.name, method.name_span)?;
                         let Some(receiver) = method.params.first() else {
@@ -255,7 +492,26 @@ impl Resolver {
                                 ));
                             }
                         }
-                        let mangled = format!("{}.{}", declaration.type_name, method.name);
+                        match &declaration.trait_name {
+                            Some((trait_name, _)) => {
+                                self.trait_methods
+                                    .entry(declaration.type_name.clone())
+                                    .or_default()
+                                    .push((method.name.clone(), trait_name.clone()));
+                            }
+                            None => {
+                                self.inherent
+                                    .entry(declaration.type_name.clone())
+                                    .or_default()
+                                    .insert(method.name.clone());
+                            }
+                        }
+                        let mangled = match &declaration.trait_name {
+                            Some((trait_name, _)) => {
+                                format!("{}.{}.{}", declaration.type_name, trait_name, method.name)
+                            }
+                            None => format!("{}.{}", declaration.type_name, method.name),
+                        };
                         if self
                             .functions
                             .insert(mangled, method.params.len())
@@ -274,6 +530,42 @@ impl Resolver {
                     }
                 }
                 _ => {}
+            }
+        }
+
+        // A method two traits give one type, with no method of the type's own to settle
+        // it, has no one answer: refused once the whole file is read, so the order the
+        // declarations are written in cannot decide it.
+        for (type_name, method_name, span) in std::mem::take(&mut self.trait_method_spans) {
+            let inherent = self
+                .inherent
+                .get(&type_name)
+                .is_some_and(|names| names.contains(&method_name));
+            if inherent {
+                continue;
+            }
+            let mut traits: Vec<String> = self
+                .trait_methods
+                .get(&type_name)
+                .map(|list| {
+                    list.iter()
+                        .filter(|(name, _)| *name == method_name)
+                        .map(|(_, trait_name)| trait_name.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            traits.sort();
+            traits.dedup();
+            if traits.len() > 1 {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3069",
+                    format!(
+                        "`{method_name}` on `{type_name}` comes from {}, and the call has no one answer",
+                        traits.join(" and ")
+                    ),
+                    span,
+                ));
             }
         }
 

@@ -27,7 +27,13 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
             .collect(),
         mangled: program
             .methods()
-            .map(|(type_name, _, method)| (format!("{type_name}.{}", method.name), method))
+            .map(|(type_name, declaration, method)| {
+                let name = match &declaration.trait_name {
+                    Some((trait_name, _)) => format!("{type_name}.{trait_name}.{}", method.name),
+                    None => format!("{type_name}.{}", method.name),
+                };
+                (name, method)
+            })
             .collect(),
         scopes: vec![HashMap::new()],
         out,

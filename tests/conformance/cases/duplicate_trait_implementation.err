@@ -1,0 +1,4 @@
+code: YEV3067
+line: 12
+column: 14
+message: `P` already implements `Show`, and one type implements a trait once
