@@ -156,6 +156,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             next_task: 0,
             groups: Vec::new(),
             finished: Vec::new(),
+            parents: Vec::new(),
+            live_children: Vec::new(),
+            waiting: Vec::new(),
             results: std::collections::HashMap::new(),
             cancelled: Vec::new(),
             current_task: None,
@@ -277,6 +280,16 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The tasks that have run, so `join` can tell a task that finished from one that has
     /// not started.
     finished: Vec<u64>,
+    /// The task that spawned each task, by the number `spawn` gave it: the parent a task
+    /// tree names (part 13 §13.4.6), and the parent a task waits for its children through
+    /// (part 13 §13.4.9).
+    parents: Vec<Option<u64>>,
+    /// How many tasks each task spawned that have not finished (part 13 §13.4.9).
+    live_children: Vec<usize>,
+    /// The tasks whose body has ended while a task they spawned has not: they are not on
+    /// the queue, because they have nothing left to run, and they finish when the last of
+    /// their children does (part 13 §13.4.9).
+    waiting: Vec<u64>,
     /// What each finished task answered: the value its body returned, which `join` and
     /// `await` answer (part 13 §13.4.3).
     results: std::collections::HashMap<u64, Value>,
@@ -371,6 +384,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     ));
                 }
                 self.next_task += 1;
+                self.record_spawn();
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
@@ -384,11 +398,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 Ok(id)
             }
             Value::Function(name) => {
-                let Some(declaration) = self
+                let declared: Option<&'p [Stmt]> = self
                     .functions
                     .get(name.as_str())
                     .and_then(|set| set.iter().find(|declaration| declaration.params.is_empty()))
-                else {
+                    .map(|declaration| declaration.body.as_slice());
+                let Some(statements) = declared else {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4053",
@@ -399,10 +414,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     ));
                 };
                 self.next_task += 1;
+                self.record_spawn();
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
-                    body: TaskBody::Decl(&declaration.body),
+                    body: TaskBody::Decl(statements),
                     scope: HashMap::new(),
                     deferred: Vec::new(),
                     next: 0,
@@ -420,12 +436,47 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         }
     }
 
+    /// Record that a task was put on the queue: the task that is running is its parent, and
+    /// that parent has one more child to wait for (part 13 §13.4.9). The two lists are
+    /// indexed by the number the task was given, so the entry pushed here is that task's.
+    fn record_spawn(&mut self) {
+        self.parents.push(self.current_task);
+        self.live_children.push(0);
+        if let Some(parent) = self.current_task {
+            if let Some(count) = self.live_children.get_mut(parent as usize) {
+                *count += 1;
+            }
+        }
+    }
+
+    /// Mark a task finished, and finish the parents whose last child this was: a task does
+    /// not finish before the tasks it spawned (part 13 §13.4.9).
+    fn retire(&mut self, id: u64) {
+        self.finished.push(id);
+        let mut parent = self.parents.get(id as usize).copied().flatten();
+        while let Some(waiting_on) = parent {
+            let index = waiting_on as usize;
+            if let Some(count) = self.live_children.get_mut(index) {
+                *count = count.saturating_sub(1);
+                if *count > 0 {
+                    break;
+                }
+            }
+            if !self.waiting.contains(&waiting_on) {
+                break;
+            }
+            self.waiting.retain(|held| *held != waiting_on);
+            self.finished.push(waiting_on);
+            parent = self.parents.get(index).copied().flatten();
+        }
+    }
+
     /// Run a task's statements until it finishes or suspends, and record that it finished
     /// when it does.
     fn run_task(&mut self, mut task: PendingTask<'p>) -> Result<(), Diagnostic> {
         if self.cancelled.contains(&task.id) && !task.started {
             // A task cancelled before the queue reached it never runs (part 13 §13.4).
-            self.finished.push(task.id);
+            self.retire(task.id);
             return Ok(());
         }
         let outer = self.current_task;
@@ -575,7 +626,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         if !stopped {
             self.results.insert(task.id, answer.unwrap_or(Value::Unit));
         }
-        self.finished.push(task.id);
+        // A task does not finish before the tasks it spawned: its body has ended, and it
+        // waits for the last of them off the queue, because it has nothing left to run
+        // (part 13 §13.4.9).
+        if self
+            .live_children
+            .get(task.id as usize)
+            .is_some_and(|count| *count > 0)
+        {
+            self.waiting.push(task.id);
+            return Ok(());
+        }
+        self.retire(task.id);
         Ok(())
     }
 
@@ -596,7 +658,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // A pass that ran no statement and finished no task left every task where it
             // was, which is a queue that cannot finish (part 13 §13.4).
             if self.queue_steps == steps && self.finished.len() == finished {
-                let names: Vec<String> = self
+                let mut names: Vec<String> = self
                     .tasks
                     .iter()
                     .map(|task| match task.parent {
@@ -606,6 +668,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         None => format!("task {} (spawned by the program)", task.id + 1),
                     })
                     .collect();
+                // A task waiting for its children is not on the queue and has not finished:
+                // a queue that cannot finish is one where it is named too (part 13 §13.4.9).
+                for id in &self.waiting {
+                    let parent = self.parents.get(*id as usize).copied().flatten();
+                    let name = match parent {
+                        Some(parent) => format!("task {} (spawned by task {})", id + 1, parent + 1),
+                        None => format!("task {} (spawned by the program)", id + 1),
+                    };
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
                 return Err(Diagnostic::new(
                     Phase::Runtime,
                     "YEV4060",

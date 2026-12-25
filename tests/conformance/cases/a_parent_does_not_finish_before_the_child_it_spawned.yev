@@ -1,0 +1,20 @@
+// A task does not finish before the tasks it spawned: a task that awaits the parent is not
+// released until the parent's child has run (part 13 §13.4.9).
+fn child() -> Unit {
+    print("child");
+}
+
+fn parent() -> Unit {
+    let c = spawn(child);
+    print("parent body ends");
+}
+
+fn watcher() -> Unit {
+    await(p);
+    print("watcher saw the parent finish");
+}
+
+let p = spawn(parent);
+let w = spawn(watcher);
+join(w);
+print("done");

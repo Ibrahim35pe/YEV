@@ -74,7 +74,7 @@ semantics that a later phase has to change:
 - The task tree is what a diagnostic names. Every task is named after the task or the program
   that spawned it, and a report about a stopped run names the tasks in progress with their
   parents, the way a panic names the calls that led to it (part 12 §12.8). A parent does not
-  wait for the children it spawned, so the name is a name and not yet a scope (§13.4.7).
+  finish before the children it spawned, so the name is the scope (§13.4.8).
 
 The shapes in §13.3 are the target shape, not the built one: `spawn<T>(operation: async () -> T)
 -> Task<T>`, `sleep`, `withTimeout` and `channel` are what this part is aiming at, and §13.4
@@ -248,7 +248,7 @@ target shapes.
 with `join` (§13.4.3) and a group is not the owner of it. Owning the members' results, and
 cancelling the rest when one member fails, is not merely unbuilt: it is unreachable in this
 build, because a failure in a task body is not a result at all and ends the run with its
-diagnostic (§13.4.8), so there is no moment at which a group learns that one member failed while
+diagnostic (§13.4.9), so there is no moment at which a group learns that one member failed while
 the others are still there to cancel. A group whose members await one another
 is refused by the queue itself (`YEV4060`), exactly as any queue that cannot finish is.
 
@@ -291,38 +291,36 @@ a type argument, and as a `==` operand, each with `YEV3137` and the one message 
 rule, and a task body that reads the program's group is refused when it runs (`YEV4068`). A `Map`
 key is a type argument and is refused with the rest.
 
-On §13.1's "a task MUST be inside a parent scope", the phase's first acceptance item is open.
-Every task this build makes is named after a parent - the task that spawned it, or the program -
-and §13.4.6 is what names it. A name is not a scope: a task body can spawn a child and end, and
-the queue runs the child after it, so the child outlives the scope that made it. The probe is
-four statements of output in that order:
+A group does not add a new kind of scope: it is a set of tasks, and the parent of a member is
+the task or program that called `spawn_in`. The scope a task has is the one §13.4.8 states, and
+a member's children are waited for the same way any task's are.
 
-```yev
-fn child() -> Unit {
-    print("child 1");
-    print("child 2");
-    print("child 3");
-}
+### 13.4.8 A parent does not finish before its children
 
-fn parent() -> Unit {
-    let h = spawn(child);
-    print("parent ends");
-}
+A task does not finish before the tasks it spawned. A body that ends while a task it spawned has
+not finished leaves the task waiting: it is not on the queue, because it has nothing left to run,
+and it is not finished, because its scope has not ended. The last of its children to finish
+finishes it, and that carries up the tree, so `join` on a task answers when that task and
+everything it spawned have finished.
 
-let p = spawn(parent);
-join(p);
-print("done");
-```
+A task waiting for its children is live, not finished. `group_live` (§13.4.7) counts a member
+that has ended its body and is still waiting, because it has not finished; the value its body
+answered is recorded when the body ends, and `join` answers it once the children do.
 
-That prints `parent ends`, then the child's three statements, then `done`: `join` on the parent
-answers while its child is still to run, and the parent's scope has ended by then. The item is
-therefore not met by construction and this build does not meet it. It closes in the increment
-that makes a parent wait for its children before it ends, which is the natural companion to this
-group: until a parent waits, a group is the only thing in the language that holds a set of tasks
-to an end. A group does not add a new kind of scope either; it is a set of tasks, and the parent
-of a member is the task or program that called `spawn_in`.
+`cancel` on a waiting task asks nothing of its children. The task was asked to stop and has no
+statement left to stop at, so it finishes when its children do; a child is stopped by cancelling
+the child, which is what `cancel(task)` names.
 
-### 13.4.8 What this subset does not do
+A child that waits for the task that spawned it is a queue that cannot finish, and `YEV4060`
+names both: the parent is waiting for its children and the child for the parent (§13.4.2).
+
+This is what makes §13.1's "a task MUST be inside a parent scope" true of the build. Every task
+is spawned by a task or by the program, and a spawning task's scope does not end before the task
+it spawned: a task is inside its parent's scope because the parent's scope is the interval from
+the `spawn` call to the child's end. There is no way to write a task outside a scope, and none to
+outlive the scope that made it.
+
+### 13.4.9 What this subset does not do
 
 What remains unbuilt in this part: `async` and `actor` are still reserved words with no
 meaning (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are not types
@@ -331,6 +329,6 @@ meaning (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are no
 (`YEV3009`), `channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are
 not types (`YEV3017`). A task's result has a place
 (§13.4.3), the boundary rule is enforced (§13.4.4), a running task stops at its next statement
-(§13.4.5), a failure names the task that raised it (§13.4.6), and a group of tasks exists
-(§13.4.7); a failure in a task body is still not a result at all, and it ends the run with its
-diagnostic the way a panic does.
+(§13.4.5), a failure names the task that raised it (§13.4.6), a group of tasks exists (§13.4.7),
+and a parent does not finish before its children (§13.4.9); a failure in a task body is still not
+a result at all, and it ends the run with its diagnostic the way a panic does.

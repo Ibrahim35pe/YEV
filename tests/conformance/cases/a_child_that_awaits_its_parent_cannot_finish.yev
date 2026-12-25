@@ -1,0 +1,16 @@
+// A child that waits for the task that spawned it is a queue that cannot finish: the parent
+// is waiting for its children and the child for the parent (part 13 §13.4.2, §13.4.9).
+fn child() -> Unit {
+    print("child start");
+    await(parent_task);
+    print("child end");
+}
+
+fn parent() -> Unit {
+    let c = spawn(child);
+    print("parent body ends");
+}
+
+let parent_task = spawn(parent);
+join(parent_task);
+print("done");
