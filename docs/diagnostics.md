@@ -189,6 +189,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3081` | `<name>` is not a type parameter of `<function>`, so `where` cannot constrain it | YEV-TYPE-18: a clause constrains a parameter the declaration introduces, and a clause on any other name constrains nothing. |
 | `YEV3082` | `<name>` is not a trait the file declares, and a `where` clause names one | YEV-TYPE-18: a clause grants a trait's methods, so it has to name a trait. |
 | `YEV3083` | `<name>` already has a `where` clause, and a parameter is constrained by one trait | YEV-TYPE-18: a clause constrains a parameter to one trait in this phase; relating parameters and naming associated types arrive with the rest of the type engine (§7.7). |
+| `YEV3084` | `<name>` is a type the language already has, so it cannot name a type parameter | Part 07 §7.4 YEV-TYPE-16: a body reads a type parameter's name as a type, so a parameter named after a type the language has would silently mean that type. |
+| `YEV3085` | `<name>` is declared twice as a type parameter of `<function>`, and one name binds one type | YEV-TYPE-16: one declaration introduces one parameter per name. |
 
 ## Runtime (YEV4xxx)
 

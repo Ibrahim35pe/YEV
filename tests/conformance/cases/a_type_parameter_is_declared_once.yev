@@ -1,0 +1,5 @@
+// One name binds one type (YEV-TYPE-16).
+fn pick<T, T>(a: T) -> T {
+    return a;
+}
+print(pick(1));

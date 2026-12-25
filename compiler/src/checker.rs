@@ -312,6 +312,54 @@ impl Checker {
         }
 
         for function in program.functions() {
+            // A type parameter's name is a name the body reads as a type, so it cannot
+            // be a type the language already has, and one name binds one type
+            // (YEV-TYPE-16).
+            for (index, (name, span)) in function.type_params.iter().enumerate() {
+                if name == "Self"
+                    || crate::types::numeric_from_name(name).is_some()
+                    || matches!(
+                        name.as_str(),
+                        "Bool"
+                            | "String"
+                            | "Unit"
+                            | "Option"
+                            | "Result"
+                            | "List"
+                            | "Vector"
+                            | "Array"
+                            | "Map"
+                            | "Set"
+                            | "Range"
+                            | "Decimal"
+                    )
+                    || self.structs.contains_key(name)
+                    || self.enums.contains_key(name)
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3084",
+                        format!(
+                            "`{name}` is a type the language already has, so it cannot name a type parameter"
+                        ),
+                        *span,
+                    ));
+                }
+                if function.type_params[..index]
+                    .iter()
+                    .any(|(earlier, _)| earlier == name)
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3085",
+                        format!(
+                            "`{name}` is declared twice as a type parameter of `{}`, and one name binds one type",
+                            function.name
+                        ),
+                        *span,
+                    ));
+                }
+            }
             self.type_params = function
                 .type_params
                 .iter()

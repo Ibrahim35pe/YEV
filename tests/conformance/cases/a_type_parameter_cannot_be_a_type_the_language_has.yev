@@ -1,0 +1,8 @@
+// A type parameter's name is read as a type in the body, so it cannot be a type the
+// language already has (YEV-TYPE-16).
+trait Show {
+    fn show(value: Self) -> String;
+}
+fn render<Int64>(value: Int64) -> String where Int64: Show {
+    return value.show();
+}
