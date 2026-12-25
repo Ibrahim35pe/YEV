@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `f6c0db35f11a8858cf53adebe14b85e9ce00b35c`, the tree of the commit the rows were generated at
+command printed. Generated at tree `075d8ec877e98693a28150d9bd22bac519df10c9`, the tree of the commit the rows were generated at
 (a push rewrites commits, and a tree sha names the same content whatever it rewrites them
 to); a row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
@@ -12,18 +12,20 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 357 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `357` |
+| The conformance suite holds 359 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `359` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
 | An `await` written as a task body's last statement still waits | `./target/debug/yev run tests/conformance/cases/await_as_the_last_statement_still_waits.yev` | `waiter start / other / done` |
+| A `return` in a task body ends it where it stands | `./target/debug/yev run tests/conformance/cases/a_return_ends_a_task_body.yev` | `early start / other` |
+| A `return` before an `await` ends the task body, so the `await` never runs | `./target/debug/yev run tests/conformance/cases/a_return_before_an_await_ends_the_body.yev` | `start / other` |
 | `await` waits for a `Task` | `./target/debug/yev run tests/conformance/cases/await_needs_a_task.yev` | "error[YEV3135]: `await` waits for a `Task`, and `Int64` is not one" |
 | `await` is written in a task body and nowhere else | `./target/debug/yev run tests/conformance/cases/await_outside_a_task_body.yev` | "error[YEV4058]: `await` is written in a task body and nowhere else: the program itself has no queue to wait for" |
 | `await` is a statement of a task body, not a call inside a bigger statement | `./target/debug/yev run tests/conformance/cases/await_inside_a_bigger_statement.yev` | "error[YEV4061]: `await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body" |
 | A task suspends between the statements of its own body, so a function it called cannot `await` | `./target/debug/yev run tests/conformance/cases/await_inside_a_called_function.yev` | "error[YEV4062]: `await` is written in `helper`, which a task body called: a task suspends between the statements of its own body" |
 | Two tasks that await each other cannot finish, even when the `await` is the last statement of both | `./target/debug/yev run tests/conformance/cases/await_of_a_task_that_waits_back_is_refused.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A ring of three tasks that await one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_ring_of_three_tasks_that_wait_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program), task 3 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| `await` inside a `defer` block is refused as a call inside a bigger statement | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4061]: `await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body" |
+| `await` inside a `defer` block names the block it is written in | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4063]: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers" |
 | A queue whose tasks all wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_queue_where_every_task_waits_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 0.00s` |
+| A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 0.01s` |
 | The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
