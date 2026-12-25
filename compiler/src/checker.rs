@@ -1913,7 +1913,7 @@ impl Checker {
             // changes, and a function has no equality at all, so none is a key. A type
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             Type::Param(_) => false,
         }
     }
@@ -1945,7 +1945,7 @@ impl Checker {
                 span,
             ));
         }
-        if matches!(found, Type::Task) {
+        if matches!(found, Type::Task(_)) {
             return Err(Diagnostic::new(
                 Phase::Resolve,
                 "YEV3133",
@@ -1967,7 +1967,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -2697,34 +2697,43 @@ impl Checker {
             }
             SPAWN => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(&found, Type::Function(inputs, output) if inputs.is_empty() && **output == Type::Unit)
-                {
+                let Type::Function(inputs, output) = &found else {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3131",
                         format!(
-                            "`spawn` takes a function that takes nothing and answers nothing, and `{found}` is not one"
+                            "`spawn` takes a function that takes nothing, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                };
+                if !inputs.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3131",
+                        format!(
+                            "`spawn` takes a function that takes nothing, and `{found}` is not one"
                         ),
                         span,
                     ));
                 }
-                self.require(Type::Task, expected, span)
+                self.require(Type::Task(output.clone()), expected, span)
             }
             JOIN => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(found, Type::Task) {
+                let Type::Task(result) = &found else {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3132",
                         format!("`join` waits for a `Task`, and `{found}` is not one"),
                         span,
                     ));
-                }
-                self.require(Type::Unit, expected, span)
+                };
+                self.require((**result).clone(), expected, span)
             }
             CANCEL => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(found, Type::Task) {
+                if !matches!(found, Type::Task(_)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3134",
@@ -2736,7 +2745,7 @@ impl Checker {
             }
             AWAIT => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(found, Type::Task) {
+                if !matches!(found, Type::Task(_)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3135",
@@ -2744,6 +2753,8 @@ impl Checker {
                         span,
                     ));
                 }
+                // `await` is a statement of a task body, so the value it would answer has
+                // nowhere to go: a task's result is read with `join` (part 13 §13.4.3).
                 self.require(Type::Unit, expected, span)
             }
             TEXT_BYTE => {
@@ -3343,7 +3354,12 @@ impl Checker {
                 Type::Set(Box::new(item))
             }
             "Range" => Type::Range,
-            "Task" => Type::Task,
+            "Task" => {
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("Task", 1, syntax));
+                }
+                Type::Task(Box::new(self.resolve_type(&syntax.args[0])?))
+            }
             "File" => {
                 // A resource stays in the scope that opened it, so its type is written
                 // on a binding and nowhere else: not on a parameter, a return type, a

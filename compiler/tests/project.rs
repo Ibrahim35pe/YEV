@@ -1258,7 +1258,7 @@ fn a_project_cancels_a_task_before_it_starts() {
         "yev-project-cancel",
         &[(
             "main.yev",
-            "fn work() -> Unit {\n    print(\"work\");\n}\nlet queued = spawn(work);\nprint(\"main\");\ncancel(queued);\njoin(queued);\nprint(\"after\");\n",
+            "fn work() -> Unit {\n    print(\"work\");\n}\nlet queued = spawn(work);\nprint(\"main\");\ncancel(queued);\nprint(\"after\");\n",
         )],
     );
     let project = read_project(&directory).expect("a project");
@@ -1266,6 +1266,24 @@ fn a_project_cancels_a_task_before_it_starts() {
     let mut output = Vec::new();
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(String::from_utf8(output).unwrap(), "main\nafter\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_project_reads_a_tasks_result() {
+    // A task body answers a value, and `join` answers it (part 13 §13.4.3).
+    let directory = project_directory(
+        "yev-project-task-result",
+        &[(
+            "main.yev",
+            "let first = spawn(fn () -> Int64 { return 20; });\nlet answer = join(first);\nprint(answer + 1);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "21\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
 

@@ -1,0 +1,4 @@
+code: YEV4064
+line: 9
+column: 14
+message: `join` waits for a task that was cancelled before it ran, and a task that never ran answers nothing

@@ -1,0 +1,9 @@
+// A task body that returns a value gives it to the task, and `join` answers it
+// (part 13 §13.4.3).
+fn work() -> Int64 {
+    return 41 + 1;
+}
+
+let queued = spawn(work);
+let answer = join(queued);
+print(answer);

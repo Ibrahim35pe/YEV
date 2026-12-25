@@ -7,5 +7,4 @@ fn work() -> Unit {
 let queued = spawn(work);
 print("main");
 cancel(queued);
-join(queued);
 print("after");

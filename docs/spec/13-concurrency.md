@@ -76,10 +76,10 @@ states exactly which of them exist today and what the rest will have to keep.
 
 ### 13.4.1 The queue
 
-`spawn(f: () -> Unit) -> Task` puts a call of `f` on the queue and answers the task;
-`join(task: Task)` runs the queue, in the order the tasks were spawned, until that task has
-finished; and a run drains what is left of the queue before it ends, so every spawned task runs
-once. A task cannot wait for itself (`YEV4055`), and a `Task` is a handle with no equality and
+`spawn<T>(f: () -> T) -> Task<T>` puts a call of `f` on the queue and answers the task;
+`join<T>(task: Task<T>) -> T` runs the queue, in the order the tasks were spawned, until that
+task has finished, and answers what its body returned; and a run drains what is left of the
+queue before it ends, so every spawned task runs once. A task cannot wait for itself (`YEV4055`), and a `Task` is a handle with no equality and
 no place as a `Map` key, because the queue it names changes under it. `spawn`, `join`, `cancel`
 and `await` are builtin functions rather than keywords, so `spawn` left the reserved list of
 part 06 §6.2 when it gained a meaning.
@@ -98,7 +98,9 @@ names become the task's own scope. A function value that takes a parameter is re
 
 ### 13.4.2 Suspension
 
-`await(t: Task)` is the only suspension point. If `t` has finished, the statement after the
+`await(t: Task<T>)` is the only suspension point. It answers nothing: a task's result is read
+with `join`, because an `await` is a statement of a body and the value it would answer has
+nowhere to go until `await` widens to expressions. If `t` has finished, the statement after the
 `await` runs at once. If it has not, the task goes back on the queue behind the tasks already
 there, with its remaining statements, its index into them, its scope and the blocks it
 deferred, and the queue carries on. That is real suspension: the task's state is kept and
@@ -128,9 +130,26 @@ ending as if the tasks had run: `YEV4060` names the tasks left and the task each
 by. The same diagnostic answers a `join` inside a task that joins a task awaiting the joiner.
 
 A task that fails ends the run where it stands, with its diagnostic, the way a panic does, and
-the tasks behind it on the queue do not run. A task's error is not carried anywhere yet: `spawn`
-takes `() -> Unit`, so there is no value for a failure to arrive in, and surfacing it is what a
-`Task<T>` with a result will do rather than something this subset claims.
+the tasks behind it on the queue do not run. A task's error is not carried anywhere yet: a task
+answers the value its body returned, and there is no place in `Task<T>` for a failure to arrive
+in, so surfacing one is what a result type in `Task` will do rather than something this subset
+claims.
+
+### 13.4.3 A task's result
+
+A task body is a function body, so its `return` answers a value, and that value is the task's
+result. `join<T>(task: Task<T>) -> T` answers it, and it can be read once the task has finished
+and as often as the program likes. `spawn<T>(f: () -> T) -> Task<T>` is how the result's type
+reaches the task: the type argument is the body's return type, so a body that answers nothing
+gives a `Task<Unit>`.
+
+A task that was cancelled before the queue reached it never ran, so it produced no value:
+joining it is refused (`YEV4064`) rather than answered with a value that does not exist. That
+is the honest half of cancellation this subset has, and the other half, a running task that
+stops at a checkpoint, is what comes next.
+
+A `Task<T>` is still a handle with no equality and no place as a `Map` key: two tasks are the
+same only when they are the same value, and the queue a handle names changes under it.
 
 YEV-CONC-03 asks for checkpoints in long operations. A task body's own `await` is a checkpoint,
 and a task body that loops has none: a loop cannot contain an `await` until the state a task

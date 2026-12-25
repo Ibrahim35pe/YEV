@@ -155,6 +155,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             tasks: VecDeque::new(),
             next_task: 0,
             finished: Vec::new(),
+            results: std::collections::HashMap::new(),
             cancelled: Vec::new(),
             current_task: None,
             queue_steps: 0,
@@ -258,6 +259,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The tasks that have run, so `join` can tell a task that finished from one that has
     /// not started.
     finished: Vec<u64>,
+    /// What each finished task answered: the value its body returned, which `join` and
+    /// `await` answer (part 13 §13.4.3).
+    results: std::collections::HashMap<u64, Value>,
     /// The tasks a program asked to stop (part 13 §13.4). A task that has not started is
     /// skipped when the queue reaches it; one that is already running cannot be stopped,
     /// because a task runs to its end until suspension exists.
@@ -350,6 +354,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             (None, TaskBody::Closure(_)) => unreachable!("the closure was taken above"),
         };
         let mut result = Ok(());
+        let mut answer = None;
         loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
@@ -387,8 +392,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 Flow::Normal => {}
                 // `return` ends the body where it stands, exactly as it does when the same
                 // function is called rather than spawned: the statements after it do not
-                // run (part 08 §8.5).
-                Flow::Return(_) => break,
+                // run, and the value it answers becomes the task's result (part 08 §8.5,
+                // part 13 §13.4.3).
+                Flow::Return(value) => {
+                    answer = Some(value);
+                    break;
+                }
                 // The checker refuses these outside a loop, so reaching one here means the
                 // interpreter was asked to run an unchecked program.
                 Flow::Break | Flow::Continue => {
@@ -438,6 +447,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         self.task_statement = outer_statement;
         self.frames = outer_frames;
         result?;
+        self.results.insert(task.id, answer.unwrap_or(Value::Unit));
         self.finished.push(task.id);
         Ok(())
     }
@@ -1870,7 +1880,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 }
-                return Ok(Value::Unit);
+                // A cancelled task never ran, so it answers nothing: there is no value for
+                // `join` to answer (part 13 §13.4.3).
+                let Some(answer) = self.results.get(&id).cloned() else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4064",
+                        "`join` waits for a task that was cancelled before it ran, and a task that never ran answers nothing"
+                            .to_string(),
+                        span,
+                    ));
+                };
+                return Ok(answer);
             }
             TEXT_LENGTH => {
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;

@@ -1,0 +1,10 @@
+// A task cancelled before it ran answers nothing, so joining it is refused rather than
+// answered with a value it never produced (part 13 §13.4.3).
+fn work() -> Int64 {
+    return 7;
+}
+
+let queued = spawn(work);
+cancel(queued);
+let answer = join(queued);
+print(answer);
