@@ -1701,16 +1701,23 @@ impl Checker {
                 if suspends {
                     self.body_suspends = true;
                     if !self.body_can_suspend {
-                        let caller = self.function.clone();
-                        let written = match &caller {
-                            Some(name) => format!("`{name}`"),
-                            None => "the program itself".to_string(),
+                        // What to change depends on why the body cannot keep a frame: a
+                        // call through a value is one the checker cannot follow to a
+                        // declaration, so the body says `async` and says it; the program
+                        // has no declaration to say it on (part 13 §13.5.1).
+                        let why = match (&self.function, through_value) {
+                            (None, _) => "the program's own statements keep no frame"
+                                .to_string(),
+                            (Some(name), true) => format!(
+                                "`{name}` does not declare `async`, and a call through a value is one the checker cannot follow to a declaration"
+                            ),
+                            (Some(name), false) => format!("`{name}` cannot suspend"),
                         };
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3141",
                             format!(
-                                "`{callee}` may suspend, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a body that may suspend can keep one"
+                                "`{callee}` may suspend, and {why}: a call that may suspend pushes a frame, and a body keeps one when it is a task body or is declared `async`"
                             ),
                             *span,
                         ));

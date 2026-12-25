@@ -74,7 +74,11 @@ interfaces.
   (`YEV2009`). An effect is part of the type even when the syntax cannot write it:
   `async` exists on a declaration (part [13](13-concurrency.md) §13.5), and a
   function that may suspend has a different function type from one that does not, so
-  it is not passed where a written function type does not say so. `throws` does not
+  it is not passed where a written function type does not say so. Two function types
+  are the same type only when their effects agree, and that rule is applied exactly:
+  a function that cannot suspend is refused where one that may suspend is expected,
+  even though it would be safe there, because one rule for a type is easier to hold
+  than a variance lattice the language has no second use for. `throws` does not
   exist.
 - A map literal `[key: value, ...]` keeps the keys in the order they were first written,
   and a later key that equals an earlier one replaces that key's value in place: the

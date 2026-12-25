@@ -353,9 +353,9 @@ interpreter before Phase 9B evaluated a body by recursing into calls, and a fram
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
 increment §13.5.3 makes, so a loop a mailbox needs still cannot suspend. Until it lands these
-four stay reserved rather than half-built, because a `Channel` whose `receive` did not wait and
-an `Actor` whose loop could not suspend would be programs that look concurrent and run in one
-fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
+five are absent rather than half-built, because a `Channel` whose `receive` did not wait and an
+`Actor` whose loop could not suspend would be programs that look concurrent and run in one fixed
+order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
 thing this part is waiting for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task

@@ -1,4 +1,4 @@
 code: YEV3141
 line: 13
 column: 9
-message: `middle` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a body that may suspend can keep one
+message: `middle` may suspend, and the program's own statements keep no frame: a call that may suspend pushes a frame, and a body keeps one when it is a task body or is declared `async`
