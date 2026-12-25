@@ -1,0 +1,12 @@
+// A construction assigned to a variable has the variable's type.
+struct A {
+    x: Int64,
+}
+
+struct B {
+    y: Int64,
+}
+
+var a: A = A(1);
+a = B(2);
+print(a.x);

@@ -1,0 +1,14 @@
+// A construction passed as an argument has the parameter's type.
+struct A {
+    x: Int64,
+}
+
+struct B {
+    y: Int64,
+}
+
+fn read(value: A) -> Int64 {
+    return value.x;
+}
+
+print(read(B(1)));

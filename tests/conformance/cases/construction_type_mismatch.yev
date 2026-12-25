@@ -1,0 +1,12 @@
+// A construction is a value like any other: the place it is written has to want its
+// type.
+struct A {
+    x: Int64,
+}
+
+struct B {
+    y: Int64,
+}
+
+let a: A = B(1);
+print(a.x);

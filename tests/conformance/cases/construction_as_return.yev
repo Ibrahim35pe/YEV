@@ -1,0 +1,14 @@
+// A construction returned from a function has the result's type.
+struct A {
+    x: Int64,
+}
+
+struct B {
+    y: Int64,
+}
+
+fn make() -> A {
+    return B(1);
+}
+
+print(make().x);

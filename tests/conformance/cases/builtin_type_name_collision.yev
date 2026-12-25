@@ -1,0 +1,7 @@
+// A builtin's type name cannot name a type either.
+struct String {
+    a: Int64,
+}
+
+let s: String = String(1);
+print(s);

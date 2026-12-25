@@ -1,0 +1,11 @@
+// A construction in a list has the list's element type.
+struct A {
+    x: Int64,
+}
+
+struct B {
+    y: Int64,
+}
+
+let items: List<A> = [B(1)];
+print(len(items));

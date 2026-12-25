@@ -1158,7 +1158,10 @@ impl Checker {
             }
             _ => {
                 if let Some(found) = self.construct(callee, args, span, expected)? {
-                    return Ok(found);
+                    // A construction is a value like any other: the place it is
+                    // written has to want its type. Without this the program states
+                    // one type and holds another.
+                    return self.require(found, expected, span);
                 }
                 let Some(signature) = self.functions.get(callee).cloned() else {
                     // The resolver reports an unknown function; a program that

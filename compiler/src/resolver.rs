@@ -75,7 +75,7 @@ impl Resolver {
     /// be the same name in the same call, and the compiler refuses the collision
     /// instead of choosing one reading silently (part 09 §9.1).
     fn reject_builtin(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
-        if crate::checker::builtin_arity(name).is_some() {
+        if crate::checker::builtin_arity(name).is_some() || is_builtin_type_name(name) {
             return Err(Diagnostic::new(
                 Phase::Resolve,
                 "YEV3043",
@@ -663,6 +663,15 @@ fn does_not_fit<T: std::fmt::Display>(
         format!("the value `{value}` does not fit in `{type_name}`, which holds {range}"),
         span,
     )
+}
+
+/// The type names the language owns: a type or a case cannot take one of them, or a
+/// program could write a declaration the checker reads as the builtin.
+fn is_builtin_type_name(name: &str) -> bool {
+    matches!(
+        name,
+        "Bool" | "String" | "Unit" | "Option" | "Result" | "List" | "Range"
+    ) || crate::types::numeric_from_name(name).is_some()
 }
 
 #[cfg(test)]

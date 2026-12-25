@@ -1,0 +1,35 @@
+// A construction whose type is its own, its context's, or an enum's case.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+struct Box {
+    corner: Point,
+}
+
+enum Shape {
+    Circle(radius: Int64),
+    Square(side: Int64),
+}
+
+fn area(shape: Shape) -> Int64 {
+    match shape {
+        when Circle(radius) { return radius; }
+        when Square(side) { return side; }
+    }
+}
+
+let inferred = Point(1, 2);
+print(inferred.x);
+print(inferred.y);
+
+let nested = Box(corner: Point(3, 4));
+print(nested.corner.y);
+
+print(len([Point(1, 1), Point(2, 2)]));
+
+let annotated: Shape = Circle(2);
+print(area(annotated));
+print(area(Square(3)));
+print(area(Circle(4)));
