@@ -216,3 +216,46 @@ fn a_project_lists_its_modules_and_refuses_two_files_with_one_name() {
     std::fs::remove_file(directory.join("src/a/b.c.yev")).expect("cleanup");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_symbolic_link_where_a_module_is_expected_is_refused() {
+    let directory = std::env::temp_dir().join("yev-project-symlink");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src/a")).expect("a directory");
+    std::fs::write(directory.join("src/a/m.yev"), "print(1);\n").expect("a file");
+    std::fs::write(directory.join("outside.yev"), "print(2);\n").expect("a file");
+    std::os::unix::fs::symlink(&directory, directory.join("src/a/loop")).expect("a link");
+    let diagnostic = modules(&directory.join("src")).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2035");
+    assert!(diagnostic.message.contains("loop"));
+    std::fs::remove_file(directory.join("src/a/loop")).expect("cleanup");
+
+    // A link out of `src/` is refused for the same reason: the file it names is not a
+    // module of this project.
+    std::os::unix::fs::symlink(
+        directory.join("outside.yev"),
+        directory.join("src/linked.yev"),
+    )
+    .expect("a link");
+    let diagnostic = modules(&directory.join("src")).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2035");
+    assert!(diagnostic.message.contains("linked.yev"));
+    std::fs::remove_file(directory.join("src/linked.yev")).expect("cleanup");
+
+    // The entry is checked the same way, so a manifest whose entry is a link to a file
+    // outside the project is refused rather than accepted through the link.
+    std::os::unix::fs::symlink(
+        directory.join("outside.yev"),
+        directory.join("src/main.yev"),
+    )
+    .expect("a link");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"x\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    let diagnostic = read_manifest(&directory).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2035");
+    assert!(diagnostic.message.contains("main.yev"));
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

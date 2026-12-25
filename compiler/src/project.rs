@@ -84,6 +84,9 @@ pub fn read_manifest(directory: &Path) -> Result<Manifest, Diagnostic> {
     let source = Source::new(path.display().to_string(), text);
     let manifest = parse_manifest(&source)?;
     let entry = directory.join(&manifest.entry);
+    if is_symlink(&entry) {
+        return Err(link_diagnostic(&entry, Span::new(0, 0)));
+    }
     if !entry.is_file() {
         return Err(Diagnostic::new(
             Phase::Parse,
@@ -242,6 +245,24 @@ fn check_entry(entry: &str, span: Span) -> Result<(), Diagnostic> {
     Ok(())
 }
 
+/// Whether a path is a symbolic link, rather than following it.
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+}
+
+/// A link where a file of the project is expected.
+fn link_diagnostic(path: &Path, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Parse,
+        "YEV2035",
+        format!(
+            "`{}` is a symbolic link, and a module is a file: a link can answer to a name outside the project, or to many names at once",
+            path.display()
+        ),
+        span,
+    )
+}
+
 /// The name a module answers to: its path under the source root, with dots between the
 /// directories and the extension dropped.
 ///
@@ -324,6 +345,12 @@ fn walk(root: &Path, directory: &Path, found: &mut Vec<Module>) -> Result<(), Di
     }
     paths.sort();
     for path in paths {
+        // A link is refused rather than followed: `src/a/loop -> src` would make one file
+        // answer to a name for every turn of the loop, and a link out of `src/` would put a
+        // module's file outside the project, which is the one-name-one-file rule undone.
+        if is_symlink(&path) {
+            return Err(link_diagnostic(&path, Span::new(0, 0)));
+        }
         if path.is_dir() {
             walk(root, &path, found)?;
             continue;

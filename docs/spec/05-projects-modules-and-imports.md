@@ -144,9 +144,27 @@ A wildcard import does not exist here. YEV-FILE-04 says it must not be the defau
 must warn about collisions; a bootstrap that has no wildcard has nothing to warn about,
 and adding one to satisfy a sentence about warnings would be the wrong trade.
 
+**An import is refused until the build reads more than one file.** The forms above are
+parsed, and nothing resolves through them yet: the resolver refuses an `import` (YEV3110)
+rather than accepting it and letting a program run as if the names had arrived. A word
+that brings nothing is the shape this project keeps removing, and an import that quietly
+did nothing would be exactly that. This paragraph goes when the module graph lands, in the
+same commit that makes the forms resolve.
+
+The source tree and the entry are read as files, so a symbolic link where one is expected
+is refused rather than followed (YEV2035): `src/a/loop -> src` would make one file answer
+to a name for every turn of the loop, and a link out of `src/` would put a module's file
+outside the project, which is the one-name-one-file rule undone.
+
+An import names a module of the project: one that names nothing the project holds is
+refused before anything is resolved through it (YEV2033), because a name that resolves to
+no file is not a name this build can answer for.
+
 **A cycle between modules is refused** (YEV-FILE-07), with the cycle named, because a
 compiler that read the files in whatever order it found them would answer differently
-from one that read them in another.
+from one that read them in another. The order the build reads them in is decided by the
+names alone, so the same modules in the same project are built in the same order however
+the files are laid out on disk.
 
 **`sealed` becomes real here.** A `sealed trait` may be implemented only in the module
 that declares it, and an implementation anywhere else is refused (YEV-OBJ-14). Until

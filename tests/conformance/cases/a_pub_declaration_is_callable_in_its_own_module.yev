@@ -1,0 +1,6 @@
+// Part 05 §5.6: `pub` marks what another module may reach, and it changes nothing
+// inside the module that declares it.
+pub fn double(n: Int64) -> Int64 {
+    return n * 2;
+}
+print(double(21));
