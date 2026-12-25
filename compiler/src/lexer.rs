@@ -594,9 +594,10 @@ pub enum NumericKind {
         max: i128,
         magnitude: i128,
     },
-    /// A type for numbers with a fractional part: its range, written out for
-    /// the diagnostic.
-    Float { max: f64, range: &'static str },
+    /// A type for numbers with a fractional part: the largest magnitude it holds.
+    /// The diagnostic builds its range from this, so there is no second copy of the
+    /// bound to fall out of step with the check.
+    Float { max: f64 },
 }
 
 /// The numeric types of part 07 §7.1 that a literal suffix may name.
@@ -614,10 +615,10 @@ pub fn numeric_suffix(name: &str) -> Option<NumericType> {
             },
         })
     };
-    let float = |name, max: f64, range| {
+    let float = |name, max: f64| {
         Some(NumericType {
             name,
-            kind: NumericKind::Float { max, range },
+            kind: NumericKind::Float { max },
         })
     };
     match name {
@@ -631,22 +632,10 @@ pub fn numeric_suffix(name: &str) -> Option<NumericType> {
         "UInt32" => integer("UInt32", 0, 4_294_967_295, 4_294_967_295),
         "UInt64" | "UInt" => integer("UInt64", 0, u64::MAX as i128, u64::MAX as i128),
         "UInt128" => integer("UInt128", 0, i128::MAX, i128::MAX),
-        "Float16" => float("Float16", 65_504.0, "-65504 to 65504"),
-        "Float32" => float(
-            "Float32",
-            3.402_823_466_385_288_6e38,
-            "-3.4028235e38 to 3.4028235e38",
-        ),
-        "Float64" => float(
-            "Float64",
-            f64::MAX,
-            "-1.7976931348623157e308 to 1.7976931348623157e308",
-        ),
-        "Decimal" => float(
-            "Decimal",
-            f64::MAX,
-            "-1.7976931348623157e308 to 1.7976931348623157e308",
-        ),
+        "Float16" => float("Float16", 65_504.0),
+        "Float32" => float("Float32", 3.402_823_466_385_288_6e38),
+        "Float64" => float("Float64", f64::MAX),
+        "Decimal" => float("Decimal", f64::MAX),
         _ => None,
     }
 }

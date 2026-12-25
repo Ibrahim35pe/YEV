@@ -473,7 +473,7 @@ fn check_integer_type(
 fn check_float_type(value: f64, type_name: &str, span: Span) -> Result<(), Diagnostic> {
     let numeric =
         crate::lexer::numeric_suffix(type_name).expect("the lexer checked the suffix name");
-    let crate::lexer::NumericKind::Float { max, .. } = numeric.kind else {
+    let crate::lexer::NumericKind::Float { max } = numeric.kind else {
         return Ok(());
     };
     if value.abs() > max {
