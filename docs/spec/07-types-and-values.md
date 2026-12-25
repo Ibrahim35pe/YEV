@@ -64,6 +64,16 @@ interfaces.
   types and not their names, so a call through a value takes positional arguments
   (`YEV2009`). The effects are not written yet, because `async` and `throws` do not
   exist.
+- Growing a list: `push(items, item)` takes a `List<T>` and a `T` and answers a new
+  `List<T>`, the elements of `items` in their order followed by `item`. It is a value
+  operation, not a mutation: a list is a value like a number, so two variables that hold
+  it hold two lists, `push` changes neither, and the variable a program wants to hold the
+  answer has to be `var` to be rebound to it. That answers the question a mutation would
+  leave open, which is what a list held in two variables does when one of them pushes:
+  nothing, because neither holds a reference to the other. `push` is written for any
+  `List<T>`, whether the variable that holds it is `let` or `var`; `let` refuses only the
+  rebinding. Building a collection in a loop with `push` copies the list on each turn, and
+  that cost is the honest price of value semantics until cursors and borrows arrive.
 - A copy of a range: `subsequence(items, from, to)` takes a `List<T>`, a `Vector<T>` or
   an `Array<T, N>` and answers a new `List<T>` holding the values from position `from`
   up to position `to`. It is a copy and not a view: it owns its values, it shares no

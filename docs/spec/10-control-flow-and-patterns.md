@@ -91,7 +91,11 @@ collection needs one of two things this bootstrap has neither of: a cursor that 
 through a sequence, which is `Iterator<T>` and waits for borrows, or a collection that
 grows, and no builtin appends to a list, so a `List<T>` a program holds is the one it
 built. `for (item in value)` over a `Range` still walks one number at a time and builds no
-list, which is the part of YEV-FLOW-05 that exists; a chain of library calls that answers
-a list is deferred with `Iterator<T>` rather than built eagerly and called lazy. `guard`
+list, which is the part of YEV-FLOW-05 that exists. A transformation chain is built
+**eagerly** and is called eager: `map` and `filter` are ordinary functions a program
+writes over a `List<T>` with `push` (part 07 §7.2), so a `map` runs its body once per
+element, immediately, in the order of the list, and answers a new list, and a chain of
+two of them builds the intermediate list. Nothing in the bootstrap claims otherwise, and
+the lazy forms arrive with `Iterator<T>` in the phase that builds borrows. `guard`
 and `defer` are Phase 4's and are not built either. A `for` loop over a type that implements no `Iterable` is
 refused (`YEV3035`).
