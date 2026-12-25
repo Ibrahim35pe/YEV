@@ -1,4 +1,4 @@
-code: YEV3014
+code: YEV3015
 line: 2
 column: 7
-message: the literal `9223372036854775808` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system
+message: the value `9223372036854775808` does not fit in `Int64`, which holds -9223372036854775808 to 9223372036854775807

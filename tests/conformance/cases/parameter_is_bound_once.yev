@@ -1,5 +1,5 @@
 // A parameter is a name bound once by the call, like `let`.
-fn bump(count) {
+fn bump(count: Int64) -> Int64 {
     count = count + 1;
     return count;
 }

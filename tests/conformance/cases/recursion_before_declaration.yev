@@ -1,6 +1,6 @@
 // Recursion, and a call written before the function it calls.
 print(fib(10));
-fn fib(n) {
+fn fib(n: Int64) -> Int64 {
     if (n < 2) {
         return n;
     }

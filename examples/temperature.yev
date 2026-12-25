@@ -1,8 +1,8 @@
-// Floats, unary minus, logical operators, and how the two numeric types meet.
-// Integer division truncates; mixing a float into the expression keeps the
-// fraction.
+// Floats, unary minus, logical operators, and integer division beside it. A whole
+// number and a number with a fractional part are different types, and YEV converts
+// between them only where the program says so.
 
-fn describe(celsius) {
+fn describe(celsius: Float64) -> String {
     if (celsius <= 0.0 && celsius > -10.0) {
         return "cold";
     } else if (celsius >= 30.0 || celsius < -10.0) {

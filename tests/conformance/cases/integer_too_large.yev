@@ -1,2 +1,2 @@
-// A literal that does not fit in a signed 64-bit integer.
+// A literal that does not fit `Int64`, the type an unsuffixed whole number takes.
 print(9223372036854775808);
