@@ -413,6 +413,7 @@ fn public_signature(item: &Item) -> (String, Vec<(String, Span)>) {
                 collect_types(result, &mut types);
             }
             for clause in &declaration.where_clauses {
+                types.push((clause.trait_name.clone(), clause.trait_span));
                 for argument in &clause.trait_args {
                     collect_types(argument, &mut types);
                 }
@@ -1003,4 +1004,24 @@ impl Rewriter<'_> {
         }
         Ok(())
     }
+}
+
+/// Every name a module declares at its top level, by the name it is known by.
+pub fn declared_names(program: &Program) -> Vec<&str> {
+    let mut names = Vec::new();
+    for item in &program.items {
+        match item {
+            Item::Fn(declaration) => names.push(declaration.name.as_str()),
+            Item::Struct(declaration) => names.push(declaration.name.as_str()),
+            Item::Enum(declaration) => names.push(declaration.name.as_str()),
+            Item::Trait(declaration) => names.push(declaration.name.as_str()),
+            Item::Extension(declaration) => {
+                for method in &declaration.methods {
+                    names.push(method.name.as_str());
+                }
+            }
+            Item::Import(_) | Item::Stmt(_) => {}
+        }
+    }
+    names
 }

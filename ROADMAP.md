@@ -437,8 +437,10 @@ says `pub` (`YEV3122`), a method of a private extension refused from another mod
 declaration (`YEV3127`), and `sealed` a keyword that refuses an implementation outside the
 module that declares the trait (`YEV3123`, YEV-OBJ-14).
 
-What this phase does not claim yet: aliases as bindings, re-export, platform-conditional
-imports, `yev.lock`, the package commands
+What this phase does not claim yet: a private extension that implements a `pub` trait stays
+private (that call resolves as a trait method, and that path does not know which module
+wrote the extension), aliases as bindings, re-export, platform-conditional imports,
+`yev.lock`, the package commands
 (`yev new`, `yev build`, `yev add`, `yev update`, `yev lock`, `yev clean`), a package
 registry, signing, and SBOM generation. Each is a promise a command in this repository
 would have to prove, and none of them has one.

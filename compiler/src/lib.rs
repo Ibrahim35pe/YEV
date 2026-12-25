@@ -135,7 +135,7 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
 pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnostic> {
     let program = project.program()?;
     resolver::resolve(&program)?;
-    let checked = checker::check(&program)?;
+    let checked = checker::check_in(&program, project.modules_of_declarations(), &project.entry)?;
     Ok(Compiled {
         program,
         checked,

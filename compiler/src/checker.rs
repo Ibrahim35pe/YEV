@@ -151,7 +151,20 @@ impl Warning {
 
 /// Check a resolved program.
 pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
+    check_in(program, &std::collections::HashMap::new(), "")
+}
+
+/// Check a program, knowing which module each declaration belongs to: a method of a
+/// private extension is reachable only in the module that declares it, and that needs the
+/// module a function was written in rather than the shape of its name.
+pub fn check_in(
+    program: &Program,
+    modules: &std::collections::HashMap<String, String>,
+    entry: &str,
+) -> Result<Checked, Diagnostic> {
     let mut checker = Checker::new();
+    checker.modules = modules.clone();
+    checker.entry = entry.to_string();
     checker.check_program(program)?;
     Ok(Checked {
         arithmetic: checker.arithmetic,
@@ -253,6 +266,10 @@ struct Checker {
     method_owner: HashMap<(String, String), (String, bool)>,
     /// The module whose declarations are being checked.
     current_module: String,
+    /// The module each declaration belongs to, as the linker recorded it.
+    modules: HashMap<String, String>,
+    /// The module the build starts from, which owns the top-level statements.
+    entry: String,
     /// The trait methods each type implements, by type, then by method: the trait that
     /// declares it and its signature. More than one entry is the ambiguity the
     /// resolver refuses at the implementation and the checker refuses at the call.
@@ -323,6 +340,8 @@ impl Checker {
             methods: HashMap::new(),
             method_owner: HashMap::new(),
             current_module: String::new(),
+            modules: HashMap::new(),
+            entry: String::new(),
             type_params: Vec::new(),
             trait_methods: HashMap::new(),
             method_calls: HashMap::new(),
@@ -666,12 +685,16 @@ impl Checker {
         }
 
         for statement in program.statements() {
-            self.current_module.clear();
+            self.current_module = self.entry.clone();
             self.check_stmt(statement)?;
         }
 
         for function in program.functions() {
-            self.current_module = module_of(&function.name).to_string();
+            self.current_module = self
+                .modules
+                .get(&function.name)
+                .cloned()
+                .unwrap_or_else(|| module_of(&function.name).to_string());
             // The declaration's own signature, chosen from its overload set by the
             // number of parameters it declares (part 08 §8.4).
             let signature = self
@@ -1302,9 +1325,10 @@ impl Checker {
                 Phase::Resolve,
                 "YEV3041",
                 format!(
-                    "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                    "`{}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                    crate::link::written_name(name),
                     crate::link::written_name(owners[0].as_str()),
-                    name
+                    crate::link::written_name(name)
                 ),
                 span,
             )),
@@ -1756,9 +1780,10 @@ impl Checker {
                     Phase::Resolve,
                     "YEV3041",
                     format!(
-                        "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                        "`{}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                        crate::link::written_name(name),
                         crate::link::written_name(candidates[0].0.as_str()),
-                        name
+                        crate::link::written_name(name)
                     ),
                     span,
                 ));

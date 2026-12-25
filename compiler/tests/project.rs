@@ -926,3 +926,42 @@ fn a_standard_library_module_is_read_as_a_module_of_the_build() {
     assert!(names.contains(&"<yev.collections>"), "regions: {names:?}");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_public_function_may_not_name_a_private_trait_in_a_bound() {
+    let directory = project_directory(
+        "yev-project-private-bound",
+        &[
+            ("main.yev", "import domain.Util.{show};\nprint(show(1));\n"),
+            (
+                "domain/Util.yev",
+                "trait Show {\n    fn text(value: Self) -> String;\n}\npub fn show<T>(value: T) -> Int64 where T: Show {\n    return 1;\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3127");
+    assert!(
+        failure.diagnostic.message.contains("`Show`"),
+        "message: {}",
+        failure.diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn an_entrys_own_private_extension_is_reachable_where_it_is_declared() {
+    let directory = project_directory(
+        "yev-project-entry-extension",
+        &[(
+            "main.yev",
+            "extension Int64 {\n    fn twice(value: Int64) -> Int64 {\n        return value * 2;\n    }\n}\nlet n = 3;\nprint(n.twice());\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "6\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

@@ -390,9 +390,16 @@ pub struct Project {
     pub source: Source,
     /// The modules, each one after the modules it imports.
     pub modules: Vec<crate::modules::ModuleSource>,
+    /// The module each declaration belongs to, by the name it is known by.
+    pub declaration_modules: std::collections::HashMap<String, String>,
 }
 
 impl Project {
+    /// The module each declaration belongs to, as the linker recorded it.
+    pub fn modules_of_declarations(&self) -> &std::collections::HashMap<String, String> {
+        &self.declaration_modules
+    }
+
     /// The program the modules make together.
     pub fn program(&self) -> Result<crate::ast::Program, Diagnostic> {
         let ordered: Vec<&crate::modules::ModuleSource> = self.modules.iter().collect();
@@ -523,10 +530,21 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
         diagnostic: Box::new(diagnostic),
         source: Some(Box::new(source.clone())),
     })?;
+    // The module each declaration belongs to, which the checker needs to know whether a
+    // method of a private extension is reachable where it is called.
+    let declaration_modules = modules
+        .iter()
+        .flat_map(|module| {
+            crate::link::declared_names(&module.program)
+                .into_iter()
+                .map(move |name| (name.to_string(), module.name.clone()))
+        })
+        .collect();
     Ok(Project {
         name: manifest.name,
         entry,
         source,
         modules,
+        declaration_modules,
     })
 }

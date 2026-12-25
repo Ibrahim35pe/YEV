@@ -189,6 +189,11 @@ resolution. A declaration that says `pub` may name only types that say `pub` in 
 signature, refused at the declaration that broke it (YEV3127), so `pub` means reachable at
 both ends of one signature rather than only at the end the caller reads.
 
+What this does not reach: a private extension that implements a `pub` trait. That call
+resolves as a trait method rather than as a method of the extension, and nothing in that
+path knows which module wrote the extension, so it is reachable from another module. It is
+written here rather than fixed quietly, and the ROADMAP says the same.
+
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no
 reproducible-build claim. Each is a promise that a command in this repository would have
