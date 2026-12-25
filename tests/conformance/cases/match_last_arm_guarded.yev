@@ -1,0 +1,18 @@
+// The return analysis uses the coverage the exhaustiveness check computed, so a
+// match whose arms cover every case leaves the function even with a guarded arm.
+enum Flag {
+    On,
+    Off,
+}
+
+fn show(flag: Flag, first: Bool) -> Int64 {
+    match flag {
+        when On if (first) { return 1; }
+        when On { return 2; }
+        when Off { return 3; }
+    }
+}
+
+print(show(On, true));
+print(show(On, false));
+print(show(Off, true));

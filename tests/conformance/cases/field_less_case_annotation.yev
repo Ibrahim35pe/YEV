@@ -1,0 +1,26 @@
+// Two enums may declare the same field-less case, and the context says which one
+// is meant: an annotation, a parameter, a result or a list's element type.
+enum First {
+    Shared,
+    Other,
+}
+
+enum Second {
+    Shared,
+    Another,
+}
+
+fn take(first: First) -> Int64 {
+    return 1;
+}
+
+fn give() -> First {
+    return Shared;
+}
+
+let x: First = Shared;
+let xs: List<First> = [Shared];
+print(take(Shared));
+print(take(x));
+print(len(xs));
+print(take(give()));

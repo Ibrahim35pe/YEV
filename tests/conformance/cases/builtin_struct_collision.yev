@@ -1,0 +1,6 @@
+// A struct cannot take a builtin's name either.
+struct len {
+    value: Int64,
+}
+
+print(1);

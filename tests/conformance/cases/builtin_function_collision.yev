@@ -1,0 +1,6 @@
+// A function cannot take a builtin's name.
+fn range(start: Int64, end: Int64) -> Int64 {
+    return start + end;
+}
+
+print(range(1, 2));

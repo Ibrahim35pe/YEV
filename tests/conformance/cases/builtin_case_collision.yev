@@ -1,0 +1,7 @@
+// A case cannot take a builtin's name: the two would be one name in one call.
+enum Kind {
+    print,
+    other,
+}
+
+print(1);

@@ -215,9 +215,10 @@ three turns.
 phase builds, and `struct`, `record` and `enum` the three declaration forms of part 09
 §9.1. A match arm covers a case only when its guard cannot fail, so a guarded arm
 covers nothing; an arm a wildcard or an earlier unguarded arm has already covered is
-rejected (`YEV3036`), and the same case matched twice where a guard tells the arms
-apart warns (`YEV3047`). Every diagnostic this phase adds has a conformance case, and
-the requirement-to-case table in
+rejected (`YEV3036`), and a guarded arm followed by an unguarded one for the same case
+warns (`YEV3047`). A builtin's name cannot name a function, a type or a case
+(`YEV3043`). Each diagnostic this phase adds has a conformance case or a test, and the
+requirement-to-case table in
 [`docs/spec/conformance/README.md`](docs/spec/conformance/README.md) now covers part
 10 §10.2 and §10.3 as well as part 07.
 

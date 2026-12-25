@@ -71,8 +71,26 @@ impl Resolver {
         }
     }
 
+    /// A builtin's name is taken: a function, a type or a case with that name would
+    /// be the same name in the same call, and the compiler refuses the collision
+    /// instead of choosing one reading silently (part 09 §9.1).
+    fn reject_builtin(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        if crate::checker::builtin_arity(name).is_some() {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3043",
+                format!(
+                    "`{name}` is a builtin, so it cannot also name a function, a type or a case"
+                ),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
         for function in program.functions() {
+            self.reject_builtin(&function.name, function.name_span)?;
             if self
                 .functions
                 .insert(function.name.clone(), function.params.len())
@@ -104,6 +122,7 @@ impl Resolver {
         for item in &program.items {
             match item {
                 Item::Enum(declaration) => {
+                    self.reject_builtin(&declaration.name, declaration.name_span)?;
                     if !self.types.insert(declaration.name.clone()) {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
@@ -114,6 +133,7 @@ impl Resolver {
                     }
                     let mut cases = HashSet::new();
                     for case in &declaration.cases {
+                        self.reject_builtin(&case.name, case.name_span)?;
                         self.constructors.insert(case.name.clone());
                         if case.fields.is_empty() {
                             self.bare_cases.insert(case.name.clone());
@@ -146,6 +166,7 @@ impl Resolver {
                     }
                 }
                 Item::Struct(declaration) => {
+                    self.reject_builtin(&declaration.name, declaration.name_span)?;
                     self.constructors.insert(declaration.name.clone());
                     if !self.types.insert(declaration.name.clone()) {
                         return Err(Diagnostic::new(

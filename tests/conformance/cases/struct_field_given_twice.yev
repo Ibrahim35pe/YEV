@@ -1,0 +1,8 @@
+// A construction names each field once.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+let point = Point(x: 1, x: 2);
+print(point.x);

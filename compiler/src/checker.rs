@@ -127,6 +127,10 @@ struct Checker {
     /// The function being checked, for the diagnostic that names it.
     function: Option<String>,
     arithmetic: HashMap<(usize, usize), Type>,
+    /// Whether the `match` at this source position leaves the function on every
+    /// path, keyed by where the statement starts. The exhaustiveness check is what
+    /// knows it, and the return analysis reads it instead of guessing from the arms.
+    matches_that_leave: HashMap<usize, bool>,
 }
 
 impl Checker {
@@ -141,6 +145,7 @@ impl Checker {
             returns: None,
             function: None,
             arithmetic: HashMap::new(),
+            matches_that_leave: HashMap::new(),
         }
     }
 
@@ -218,7 +223,9 @@ impl Checker {
             for statement in &function.body {
                 self.check_stmt(statement)?;
             }
-            if signature.result != Type::Unit && !always_returns(&function.body) {
+            if signature.result != Type::Unit
+                && !always_returns(&function.body, &self.matches_that_leave)
+            {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
                     "YEV3024",
@@ -528,11 +535,46 @@ impl Checker {
                 }
             }
         }
+        // Whether this `match` leaves the function on every path, for the return
+        // analysis: every case covered, and every arm returning.
+        let covers_everything = catch_all
+            || match &matched {
+                Type::Enum(name) => self
+                    .enums
+                    .get(name)
+                    .map(|info| info.cases.iter().all(|case| covered.contains(&case.name)))
+                    .unwrap_or(false),
+                _ => false,
+            };
+        let leaves = covers_everything
+            && !arms.is_empty()
+            && arms
+                .iter()
+                .all(|arm| always_returns(&arm.body, &self.matches_that_leave));
+        self.matches_that_leave.insert(span.start, leaves);
         Ok(())
     }
 
     /// The enum a name belongs to, when the name is a case that carries no fields.
-    fn bare_case(&self, name: &str, span: Span) -> Result<Option<Type>, Diagnostic> {
+    fn bare_case(
+        &self,
+        name: &str,
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<Option<Type>, Diagnostic> {
+        // The context can name the enum, exactly as it does for a case that carries
+        // fields, so `let x: First = Shared;` is not ambiguous.
+        if let Some(Type::Enum(wanted)) = expected {
+            if let Some(info) = self.enums.get(wanted) {
+                if info
+                    .cases
+                    .iter()
+                    .any(|case| case.name == name && case.fields.is_empty())
+                {
+                    return Ok(Some(Type::Enum(wanted.clone())));
+                }
+            }
+        }
         let mut owners: Vec<&String> = self
             .enums
             .iter()
@@ -728,7 +770,7 @@ impl Checker {
             }
             _ => {}
         }
-        let found = self.infer(expr)?;
+        let found = self.infer(expr, expected)?;
         self.require(found, expected, expr.span())
     }
 
@@ -799,6 +841,21 @@ impl Checker {
     ) -> Result<(), Diagnostic> {
         let named = args.iter().any(|arg| arg.name.is_some());
         if named {
+            let mut given: Vec<&str> = Vec::new();
+            for argument in args {
+                let Some(field) = argument.name.as_deref() else {
+                    continue;
+                };
+                if given.contains(&field) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3048",
+                        format!("`{name}` is given the field `{field}` more than once"),
+                        argument.name_span.unwrap_or(span),
+                    ));
+                }
+                given.push(field);
+            }
             for (field, field_type) in fields {
                 let Some(argument) = args.iter().find(|arg| arg.name.as_deref() == Some(field))
                 else {
@@ -849,15 +906,16 @@ impl Checker {
         Ok(())
     }
 
-    /// The type of an expression the context does not constrain.
-    fn infer(&mut self, expr: &Expr) -> Result<Type, Diagnostic> {
+    /// The type of an expression, with the context that may settle a name that is a
+    /// case of more than one enum.
+    fn infer(&mut self, expr: &Expr, expected: Option<&Type>) -> Result<Type, Diagnostic> {
         match expr {
             Expr::Str(_, _) => Ok(Type::String),
             Expr::Bool(_, _) => Ok(Type::Bool),
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(found) => Ok(found.clone()),
                 // A case that carries no fields is written without parentheses.
-                None => match self.bare_case(name, *span)? {
+                None => match self.bare_case(name, *span, expected)? {
                     Some(found) => Ok(found),
                     None => Err(Diagnostic::new(
                         Phase::Resolve,
@@ -1226,30 +1284,54 @@ struct Narrowings {
 }
 
 /// Whether a statement list always leaves through a `return`.
-fn always_returns(statements: &[Stmt]) -> bool {
+fn always_returns(statements: &[Stmt], matches: &HashMap<usize, bool>) -> bool {
     match statements.last() {
         Some(Stmt::Return { .. }) => true,
-        // A `match` returns when every arm does and the last arm has no guard, so
-        // one arm always applies. The exhaustiveness check above is what makes the
-        // cases complete.
-        Some(Stmt::Match { arms, .. }) => {
-            !arms.is_empty()
-                && arms.last().is_some_and(|arm| arm.guard.is_none())
-                && arms.iter().all(|arm| always_returns(&arm.body))
-        }
+        // A `match` leaves when its arms cover every case and every arm returns. That
+        // is what the exhaustiveness check computes, so the answer is read from there
+        // rather than guessed from the last arm's guard.
+        Some(Stmt::Match { span, .. }) => matches.get(&span.start).copied().unwrap_or(false),
+        // A `loop` cannot fall through: the only ways out are `return`, which leaves,
+        // or `break`, which does not.
+        Some(Stmt::Loop { body, .. }) => !contains_break(body),
         Some(Stmt::If {
             then_branch,
             else_branch: Some(branch),
             ..
         }) => {
-            always_returns(then_branch)
+            always_returns(then_branch, matches)
                 && match branch {
-                    ElseBranch::Block(statements) => always_returns(statements),
-                    ElseBranch::If(nested) => always_returns(std::slice::from_ref(&**nested)),
+                    ElseBranch::Block(statements) => always_returns(statements, matches),
+                    ElseBranch::If(nested) => {
+                        always_returns(std::slice::from_ref(&**nested), matches)
+                    }
                 }
         }
         _ => false,
     }
+}
+
+/// Whether a block contains a `break` that belongs to the loop it is the body of.
+/// A `break` inside a nested loop, a `for` or a `while` belongs to that one.
+fn contains_break(statements: &[Stmt]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Stmt::Break(_) => true,
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            contains_break(then_branch)
+                || match else_branch {
+                    Some(ElseBranch::Block(statements)) => contains_break(statements),
+                    Some(ElseBranch::If(nested)) => contains_break(std::slice::from_ref(&**nested)),
+                    None => false,
+                }
+        }
+        Stmt::Match { arms, .. } => arms.iter().any(|arm| contains_break(&arm.body)),
+        Stmt::Block { stmts, .. } => contains_break(stmts),
+        _ => false,
+    })
 }
 
 /// Whether an expression is a number written without a type.

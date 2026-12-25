@@ -1,0 +1,4 @@
+code: YEV3048
+line: 7
+column: 25
+message: `Point` is given the field `x` more than once

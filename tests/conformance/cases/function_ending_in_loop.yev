@@ -1,0 +1,8 @@
+// A `loop` cannot fall through, so a function that ends in one returns.
+fn spin() -> Int64 {
+    loop {
+        return 1;
+    }
+}
+
+print(spin());

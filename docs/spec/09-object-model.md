@@ -30,6 +30,13 @@ each of which may carry named fields; `match` reads them, and the compiler refus
 controls YEV-OBJ-01 requires, and the other five arrive with Phase 4, which builds the
 traits and interfaces that give them their meaning.
 
+**A builtin's name is taken.** `print`, `some`, `ok`, `err`, `range` and `len` are
+part of the language, and a function, a type or a case may not carry one of their
+names: `print(1)` would be two things at once, and a compiler that picked one silently
+would type the call one way and run it another. The collision is refused where the
+declaration is read (`YEV3043`), which removes the whole class rather than settling one
+order of preference.
+
 ## 9.2 Inheritance and composition
 
 **YEV-OBJ-02.** Class inheritance MUST be single, to reduce the complexity of the

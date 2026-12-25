@@ -144,10 +144,12 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3040` | `len` counts the values in a `List`, and `<type>` is not one | A range is not a list: `len(range(0, 3))` is refused. |
 | `YEV3041` | `<name>` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: <enum> = ...` | Two enums may declare the same case name; the context or an annotation settles which one is meant. |
 | `YEV3042` | `<type>` has a field `<name>`, and this does not fill it | A construction by field name fills every field. |
+| `YEV3043` | `<name>` is a builtin, so it cannot also name a function, a type or a case | Part 09 §9.1. `print`, `some`, `ok`, `err`, `range` and `len` are the builtins, and one name cannot be both in the same call. |
 | `YEV3044` | `<type>` takes `<n>` values, and this gives `<m>` | A construction in order gives one value per field. |
 | `YEV3045` | `<type>` has no fields | A field is read from a value that is not a struct or a record. |
 | `YEV3046` | `<type>` has no field `<name>` | The field does not exist, in a construction or in a read. |
-| `YEV3047` | case `<name>` is matched twice in this `match`; only a guard tells the two arms apart | **A warning, not an error** (part 10 YEV-FLOW-03). The program is accepted and runs. |
+| `YEV3047` | case `<name>` is matched twice in this `match`; only a guard tells the two arms apart | **A warning, not an error** (part 10 YEV-FLOW-03). The program is accepted and runs. The pair that warns is a guarded arm followed by an unguarded one for the same case: two guarded arms for one case leave the case uncovered, which is `YEV3039`. |
+| `YEV3048` | `<type>` is given the field `<name>` more than once | A construction by field name names each field once. The declaration-side duplicate is `YEV3032`. |
 
 ## Runtime (YEV4xxx)
 
@@ -176,6 +178,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
 | `YEV4023` | `len` counts the values in a `List`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers. |
+
+One number in the check range is a hole in the sequence, and it stays a hole because
+a code is never reused: `YEV3018` is retired, never having been assigned to anything.
 
 ## The code pairs
 

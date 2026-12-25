@@ -25,8 +25,11 @@ each has a diagnostic and a conformance case:
   unguarded arm matches it (`YEV3039`).
 - An arm that a wildcard, a binding, or an earlier unguarded arm for the same case
   has already covered can never run, and is rejected (`YEV3036`).
-- The same case matched twice where a guard could tell the two arms apart is a
-  duplicate pattern, and warns (`YEV3047`). The program is accepted and runs.
+- The pair that is a duplicate pattern, and warns (`YEV3047`), is a guarded arm
+  followed by an unguarded one for the same case: the guard can send a value on to the
+  second arm, so both can run, and the program is accepted. Two guarded arms for one
+  case are a different thing: neither covers the case, so the match is not exhaustive
+  (`YEV3039`).
 
 A bare name in a pattern is read against the matched type: when it is a case of that
 enum it is the case, and any other name binds the value. That rule is what lets a
@@ -47,6 +50,12 @@ destructuring, exhaustiveness checking, unreachable-arm rejection and the duplic
 pattern warning. `for (item in iterable)` walks a `List<T>` and a `Range`; a range is
 walked one number at a time and is never built into a list, which is the part of
 YEV-FLOW-05 that exists.
+
+A `loop` cannot fall through. Its only ways out are `return`, which leaves the
+function, and `break`, which leaves the loop, so a function whose body ends in a `loop`
+that contains no `break` returns, and the return analysis treats it that way
+(`YEV3024` is not raised). A `while` is treated as able to fall through, because its
+condition is checked before its first turn.
 
 What does not exist, and is not claimed here: the `Iterable` and `Iterator`
 protocols of YEV-FLOW-04, which need traits and therefore Phase 4; generators and

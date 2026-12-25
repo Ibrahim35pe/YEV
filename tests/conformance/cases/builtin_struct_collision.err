@@ -1,0 +1,4 @@
+code: YEV3043
+line: 2
+column: 8
+message: `len` is a builtin, so it cannot also name a function, a type or a case
