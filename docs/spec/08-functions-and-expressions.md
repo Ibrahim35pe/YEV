@@ -72,10 +72,28 @@ MUST NOT produce a result that is unrelated to addition's ordinary meaning.
 ## 8.5 The implemented subset, and the distance to this part
 
 The bootstrap compiler implements functions with a fixed number of parameters
-bound once (`YEV3011`), a return statement, recursion, calls before declaration,
-and a call-depth limit of 200 frames reported as a runtime error. It does not implement function values,
-closures, named or default arguments, overloading, generators, generics or
-effects.
+bound once (`YEV3011`), a return statement, recursion, calls before declaration, a
+call-depth limit of 200 frames reported as a runtime error, function values and function
+types (`(A, B) -> R`, with a function named by the program as the value, stored, passed,
+returned and called through whatever holds it), generic functions with `where` clauses
+(part 07 §7.4), and `extension` methods (part 09 §9.1). It does not implement closures,
+named or default arguments, overloading, generators or effects.
+
+### Closures and lambdas: the rule this bootstrap can carry
+
+An anonymous function is a `fn` declaration without a name, written where a value is
+wanted: `fn (x: Int64) -> Int64 { return x + 1; }`. Its type is the function type of its
+signature, `(Int64) -> Int64`, so it is stored, passed and called exactly as a named
+function is.
+
+A name the body reads from outside the anonymous function is captured as a **copy**,
+taken once, where the anonymous function is written. That is what this bootstrap can
+state honestly: there is no borrow, so there is nothing to capture by reference, and a
+capture that must see a later change is the phase that builds ownership. The copy is
+fixed at the moment the value is written, so an assignment to the original after that
+point does not change what the anonymous function sees, and a captured name cannot be
+assigned to inside the body, because it is a copy and the assignment would be lost. A
+function value is still not comparable and not printable (`YEV3057`).
 
 The distance to this part is closed by Phases 2 and 4 in
 [../ROADMAP.md](../../ROADMAP.md).
