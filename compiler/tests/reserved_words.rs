@@ -93,5 +93,5 @@ fn a_reserved_word_cannot_be_a_name() {
         );
         checked += 1;
     }
-    assert!(checked > 50, "only {checked} reserved words were checked");
+    assert!(checked >= 50, "only {checked} reserved words were checked");
 }

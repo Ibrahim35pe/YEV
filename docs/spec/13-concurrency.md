@@ -43,10 +43,11 @@ fn channel<T>(capacity: Int = 0) -> Channel<T>
 
 ## 13.4 The implemented subset
 
-The bootstrap compiler has no suspension and no parallelism: a program is one thread of
-execution and a call stack of at most 200 frames. `async`, `await` and `actor` are reserved words, so a
-program that names something with one of them is refused where it is written (`YEV1010`)
-rather than at a call that quietly ran in order.
+The bootstrap compiler has no parallelism: a program is one thread of execution and a call
+stack of at most 200 frames, and tasks are queued and resumed on that one thread. `async` and
+`actor` are reserved words, so a program that names something with one of them is refused where
+it is written (`YEV1010`) rather than at a call that quietly ran in order; `await` is a builtin
+function, because the subset built here gives it a meaning.
 
 This phase fixes the meaning before it writes the code, so no construct arrives with a
 semantics that a later phase has to change:
@@ -56,9 +57,10 @@ semantics that a later phase has to change:
   same on every machine until a parallel executor is a thing this part states and builds; a
   scheduler that ran tasks in an order the machine chose would make every program a test of
   its own timing.
-- `await` is the only suspension point, and a function that suspends says `async` in its
-  signature. Nothing suspends where the program did not write it, so a function that does not
-  say `async` runs to completion when it is called.
+- `await` is the only suspension point. Nothing suspends where the program did not write it,
+  so a call that is not a task body's own `await` runs to completion when it is made. The
+  subset has no `async` on a signature: what suspends is a task body, and a task body is the
+  statement list `spawn` was handed, not a function's return type.
 - Cancellation is cooperative. A task is asked to stop and stops at its next checkpoint, which
   is an `await` or an explicit checkpoint, and a task group does not answer while a child of
   it still runs.
@@ -68,15 +70,70 @@ semantics that a later phase has to change:
   stopped run names the tasks in progress with their parents, the way a panic names the calls
   that led to it (part 12 §12.8).
 
-The first piece of it is built: the queue. `spawn(f: () -> Unit) -> Task` puts a call of `f`
-on the queue and answers the task; `join(task: Task)` runs the queue, in the order the tasks
-were spawned, until that task has finished; and a run drains what is left of the queue before
-it ends, so every spawned task runs once — unless a task ends the run, because a panic or a
-failed assertion in a task stops the program where it stands and the tasks behind it never
-run. A task cannot wait for itself (`YEV4055`),
-and a `Task` is a handle with no equality and no place as a `Map` key, because the queue it
-names changes under it. `spawn` and `join` are builtin functions rather than keywords, so
-`spawn` left the reserved list of part 06 §6.2 when it gained a meaning.
+The shapes in §13.3 are the target shape, not the built one: `spawn<T>(operation: async () -> T)
+-> Task<T>`, `sleep`, `withTimeout` and `channel` are what this part is aiming at, and §13.4
+states exactly which of them exist today and what the rest will have to keep.
+
+### 13.4.1 The queue
+
+`spawn(f: () -> Unit) -> Task` puts a call of `f` on the queue and answers the task;
+`join(task: Task)` runs the queue, in the order the tasks were spawned, until that task has
+finished; and a run drains what is left of the queue before it ends, so every spawned task runs
+once. A task cannot wait for itself (`YEV4055`), and a `Task` is a handle with no equality and
+no place as a `Map` key, because the queue it names changes under it. `spawn`, `join`, `cancel`
+and `await` are builtin functions rather than keywords, so `spawn` left the reserved list of
+part 06 §6.2 when it gained a meaning.
+
+The queue hands a task control, and the task keeps it until an `await`. Nothing preempts a
+task, no statement counter decides whose turn it is, and a task that never awaits runs to its
+end before the next task on the queue starts. "One statement at a time" names the state the
+queue holds between suspensions, not a quantum the queue takes back: a task that is not waiting
+is not interrupted, and the order two tasks print in is the order they were spawned.
+
+A task body is a function value: a function declared with `fn`, or a closure, whose captured
+names become the task's own scope. A closure that takes parameters is refused (`YEV4053`),
+because a task body is called with nothing.
+
+### 13.4.2 Suspension
+
+`await(t: Task)` is the only suspension point. If `t` has finished, the statement after the
+`await` runs at once. If it has not, the task goes back on the queue behind the tasks already
+there, with its remaining statements, its index into them, its scope and the blocks it
+deferred, and the queue carries on. That is real suspension: the task's state is kept and
+resumed, and nothing about the order depends on the machine. The queue is therefore first in,
+first out, and a suspended task goes to its tail, so the order after a suspension is fixed by
+the program.
+
+The state a suspended task keeps is five things: the statements left in its body, the index of
+the one that runs next, the scope it has bound, the blocks its own scope deferred, and the task
+that spawned it. The last one is what a diagnostic uses to name the task tree, which
+YEV-CONC-05 asks for: a run that cannot finish names the tasks left and the task each was
+spawned by.
+
+Because the state is a statement list and an index, a task suspends only between the top-level
+statements of its own body. `await` is refused anywhere else, each with its own code:
+
+| Where `await` is written | Code | Why it cannot suspend there |
+| --- | --- | --- |
+| outside a task body | `YEV4058` | the program's own statements are not a task, so there is no queue to wait in |
+| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm or its guard, a `defer` block | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
+| in a function the task body called | `YEV4062` | the call's frame is not in the task's state |
+| of a value that is not a `Task` | `YEV3135`, and `YEV4059` where the program runs | `await` waits for the value `spawn` answered |
+
+A queue whose tasks all wait for one another cannot finish, and the run says so instead of
+ending as if the tasks had run: `YEV4060` names the tasks left and the task each was spawned
+by. The same diagnostic answers a `join` inside a task that joins a task awaiting the joiner.
+
+A task that fails ends the run where it stands, with its diagnostic, the way a panic does, and
+the tasks behind it on the queue do not run. A task's error is not carried anywhere yet: `spawn`
+takes `() -> Unit`, so there is no value for a failure to arrive in, and surfacing it is what a
+`Task<T>` with a result will do rather than something this subset claims.
+
+YEV-CONC-03 asks for checkpoints in long operations. A task body's own `await` is a checkpoint,
+and a task body that loops has none: a loop cannot contain an `await` until the state a task
+keeps grows to hold the loop's position, so a long loop in a task runs to its end. That is the
+honest boundary of this subset, and it is why a task that must yield writes its `await`
+between statements rather than inside a loop.
 
 `cancel(task)` is the first piece of the cancellation rule: a task that has not started is
 skipped when the queue reaches it, and the program carries on. A task that is already running

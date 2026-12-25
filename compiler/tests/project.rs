@@ -1270,6 +1270,28 @@ fn a_project_cancels_a_task_before_it_starts() {
 }
 
 #[test]
+fn a_project_awaits_a_task_and_the_queue_carries_on() {
+    // A task body suspends at its own `await` and the queue runs the task it waits for
+    // (part 13 §13.4).
+    let directory = project_directory(
+        "yev-project-await",
+        &[(
+            "main.yev",
+            "fn other() -> Unit {\n    print(\"other\");\n}\nfn waiter() -> Unit {\n    print(\"waiter start\");\n    await(handle);\n    print(\"waiter done\");\n}\nlet second = spawn(waiter);\nlet handle = spawn(other);\njoin(second);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "waiter start\nother\nwaiter done\n"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_core_library() {
     // `identity` answers any type, and `Eq` is what a generic function asks a type for, so a
     // project can write one over any type the build answers for.

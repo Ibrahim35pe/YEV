@@ -46,7 +46,7 @@ reading silently would type the program one way and run it another:
 
 - the builtin functions `print`, `some`, `ok`, `err`, `range`, `len`, `get`, `has`,
   `keys`, `values`, `subsequence`, `push`, `text_length`, `text_slice`, `text_byte`,
-  `spawn`, `join`, `cancel`, `open`, `create`, `read_text` and `write_text`, which a
+  `spawn`, `join`, `cancel`, `await`, `open`, `create`, `read_text` and `write_text`, which a
   function, a type or a case may not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
   `Array`, `Range`, `File`, `Task` and the numeric types of part 07 §7.1, which a function, a

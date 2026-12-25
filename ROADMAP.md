@@ -511,12 +511,17 @@ checkpoints; the task-tree diagnostics.
 running child, proven by a test that counts live tasks. A race-detection run over the
 concurrency suite reports nothing.
 
-**State.** In progress. The design is recorded in part 13 §13.4, and its first piece is built:
-the queue. `spawn(f: () -> Unit) -> Task` puts a call on the queue, `join(task)` drains it
-until that task has finished, `cancel(task)` skips a task that has not started, and a run
-drains what is left before it ends. Suspension is not
-built, so `await`, `async`, cancellation and `Sendable` are still rules without code, and
-`async`, `await`, `actor` and `task` are still reserved words (`YEV1010`).
+**State.** In progress. The design is recorded in part 13 §13.4, and three pieces are built:
+the queue, cancellation, and suspension. `spawn(f: () -> Unit) -> Task` puts a call on the
+queue, `join(task)` drains it until that task has finished, `cancel(task)` skips a task that
+has not started, `await(task)` in a task body suspends the task and lets the queue carry on,
+and a run drains what is left before it ends. A task body may be a function declared with `fn`
+or a closure. Suspension is a statement-level subset: `await` is refused inside a bigger
+statement (`YEV4061`), in a function a task body called (`YEV4062`) and outside a task body
+(`YEV4058`), and a queue whose tasks all wait for one another is refused (`YEV4060`). `async`
+and `actor` are still reserved words (`YEV1010`) because nothing gives them a meaning yet, and
+`Sendable`, `TaskGroup`, `Channel`, `Stream` and the task tree a diagnostic prints are still
+rules without code.
 
 **Depends on.** Phase 8.
 
