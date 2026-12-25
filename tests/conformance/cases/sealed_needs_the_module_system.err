@@ -1,4 +1,0 @@
-code: YEV1025
-line: 2
-column: 1
-message: `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time

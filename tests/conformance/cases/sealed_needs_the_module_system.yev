@@ -1,2 +1,0 @@
-trait Show { fn show(value: Self) -> String; }
-sealed trait Closed { fn id(value: Self) -> Int64; }

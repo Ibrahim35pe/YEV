@@ -1,0 +1,10 @@
+// Part 09 YEV-OBJ-14: a sealed trait may be implemented only in the module that declares
+// it, and in one file that module is this one.
+pub sealed trait Shape {
+    fn area(value: Self) -> Int64;
+}
+struct Square { side: Int64 }
+extension Square: Shape {
+    fn area(value: Square) -> Int64 { return value.side * value.side; }
+}
+print(Square(4).area());

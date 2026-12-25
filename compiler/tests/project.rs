@@ -541,3 +541,127 @@ fn a_name_that_arrives_twice_is_refused_in_a_project() {
     assert_eq!(failure.diagnostic.code, "YEV3119");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_private_declaration_in_another_module_is_refused() {
+    let directory = project_directory(
+        "yev-project-private",
+        &[
+            ("main.yev", "import domain.Util;\nprint(Util.secret());\n"),
+            (
+                "domain/Util.yev",
+                "fn secret() -> Int64 {\n    return 7;\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3122");
+    assert!(
+        failure.diagnostic.message.contains("`domain.Util`"),
+        "message: {}",
+        failure.diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_private_declaration_is_reachable_from_its_own_module() {
+    let directory = project_directory(
+        "yev-project-private-own",
+        &[
+            ("main.yev", "import domain.Util;\nprint(Util.public_one());\n"),
+            (
+                "domain/Util.yev",
+                "fn secret() -> Int64 {\n    return 7;\n}\npub fn public_one() -> Int64 {\n    return secret();\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "7\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_sealed_trait_implemented_in_another_module_is_refused() {
+    let directory = project_directory(
+        "yev-project-sealed",
+        &[
+            (
+                "main.yev",
+                "import domain.Shapes.{Shape};\nstruct Square { side: Int64 }\nextension Square: Shape {\n    fn area(value: Square) -> Int64 { return value.side; }\n}\nprint(1);\n",
+            ),
+            (
+                "domain/Shapes.yev",
+                "pub sealed trait Shape {\n    fn area(value: Self) -> Int64;\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3123");
+    assert!(
+        failure.diagnostic.message.contains("`domain.Shapes`"),
+        "message: {}",
+        failure.diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_sealed_trait_implemented_where_it_is_declared_is_accepted() {
+    let directory = project_directory(
+        "yev-project-sealed-own",
+        &[
+            ("main.yev", "import domain.Shapes;\nprint(1);\n"),
+            (
+                "domain/Shapes.yev",
+                "pub sealed trait Shape {\n    fn area(value: Self) -> Int64;\n}\nstruct Square { side: Int64 }\nextension Square: Shape {\n    fn area(value: Square) -> Int64 { return value.side; }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn an_enum_in_a_project_declares_and_matches_its_cases() {
+    let directory = project_directory(
+        "yev-project-enum",
+        &[(
+            "main.yev",
+            "enum Color { Red, Blue }\nfn code(c: Color) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\nprint(code(Red));\nprint(code(Blue));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n2\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn an_enum_in_a_module_declares_and_matches_its_cases() {
+    let directory = project_directory(
+        "yev-project-enum-module",
+        &[
+            ("main.yev", "import domain.Colours.{Colour, code};\nprint(code(Red));\n"),
+            (
+                "domain/Colours.yev",
+                "pub enum Colour { Red, Blue }\npub fn code(c: Colour) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

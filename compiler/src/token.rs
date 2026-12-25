@@ -51,6 +51,8 @@ pub enum TokenKind {
     Import,
     /// `pub`
     Pub,
+    /// `sealed`
+    Sealed,
     /// `as`
     As,
     /// `as?`
@@ -168,6 +170,7 @@ impl TokenKind {
             "false" => TokenKind::False,
             "import" => TokenKind::Import,
             "pub" => TokenKind::Pub,
+            "sealed" => TokenKind::Sealed,
             "as" => TokenKind::As,
             "none" => TokenKind::None,
             "enum" => TokenKind::Enum,
@@ -220,6 +223,7 @@ impl TokenKind {
             TokenKind::Amp => "&",
             TokenKind::Import => "import",
             TokenKind::Pub => "pub",
+            TokenKind::Sealed => "sealed",
             TokenKind::As => "as",
             TokenKind::AsQuestion => "as?",
             TokenKind::None => "none",

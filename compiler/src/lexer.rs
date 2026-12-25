@@ -331,17 +331,6 @@ impl<'a> Lexer<'a> {
             }
             return Ok(keyword);
         }
-        // `sealed` is not merely a word kept for later: a sealed trait is told from an
-        // unsealed one by what a module can see, and this compiler reads one file at a
-        // time, so the refusal says that instead of the generic one (part 09 YEV-OBJ-14).
-        if text == "sealed" {
-            return Err(Diagnostic::new(
-                Phase::Lex,
-                "YEV1025",
-                "`sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time".to_string(),
-                Span::new(start, self.pos),
-            ));
-        }
         if is_reserved_for_later(text) {
             return Err(Diagnostic::new(
                 Phase::Lex,
@@ -746,6 +735,7 @@ pub fn reserved_words() -> Vec<&'static str> {
         "as",
         "import",
         "pub",
+        "sealed",
         "none",
         "enum",
         "struct",
@@ -806,7 +796,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "final",
     "override",
     "abstract",
-    "sealed",
     "readonly",
     "actor",
     "task",

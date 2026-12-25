@@ -117,6 +117,9 @@ pub struct TraitDecl {
     /// Whether the declaration says `pub`, which is what another module may reach
     /// (part 05 §5.6).
     pub public: bool,
+    /// Whether the declaration says `sealed`: a sealed trait may be implemented only in
+    /// the module that declares it (part 09 YEV-OBJ-14).
+    pub sealed: bool,
     /// The trait's name.
     pub name: String,
     /// Where the name appears.

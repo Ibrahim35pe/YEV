@@ -70,7 +70,6 @@ as an undocumented code.
 | `YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
 | `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
-| `YEV1025` | `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time | Part 09 YEV-OBJ-14 with the phase plan: `sealed` moves to the phase that brings modules rather than being accepted as a keyword that changes nothing. |
 
 Retired codes, none of which is reused:
 
@@ -137,6 +136,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 
 | Code | Message | Notes |
 | --- | --- | --- |
+| `YEV3122` | `<name>` is declared in `<module>`, and it does not say `pub`: what a module exports is what says `pub` | Part 05 §5.6 YEV-FILE-08: another module reaches only what says `pub`. |
+| `YEV3123` | `<trait>` is sealed, and it is implemented in `<module>` rather than in `<module>`, the module that declares it | Part 09 YEV-OBJ-14: a sealed trait is implemented only where it is declared. |
+| `YEV3124` | `<name>` is a case of an enum in `<module>` and of one in `<module>`, and a case is named by its own name until the checker resolves it against the type being matched | Part 05 §5.6: two modules may not declare one case name yet, because a case is written bare and matched against the type being matched. |
 | `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
 | `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |
 | `YEV3119` | `<name>` arrives twice in `<module>`, and a name that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: two imports bringing one name are refused. |

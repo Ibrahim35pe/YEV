@@ -106,6 +106,13 @@ impl Parser {
                 public_span = Some(self.peek().span);
                 self.advance();
             }
+            // `sealed` before a `trait`: it may be implemented only in the module that
+            // declares it (part 09 YEV-OBJ-14).
+            let mut sealed_span = None;
+            if self.check(&TokenKind::Sealed) {
+                sealed_span = Some(self.peek().span);
+                self.advance();
+            }
             let declaration = if self.check(&TokenKind::Fn) {
                 let mut declaration = self.fn_decl()?;
                 declaration.hints = hints;
@@ -117,7 +124,9 @@ impl Parser {
             } else if self.check(&TokenKind::Extension) {
                 Item::Extension(self.extension_decl()?)
             } else if self.check(&TokenKind::Trait) {
-                Item::Trait(self.trait_decl()?)
+                let mut declaration = self.trait_decl()?;
+                declaration.sealed = sealed_span.is_some();
+                Item::Trait(declaration)
             } else if public_span.is_some() {
                 return Err(Diagnostic::new(
                     Phase::Parse,
@@ -424,6 +433,7 @@ impl Parser {
         let close = self.expect(&TokenKind::RBrace, "`}` to close the trait")?;
         Ok(TraitDecl {
             public: false,
+            sealed: false,
             name,
             name_span,
             type_params,

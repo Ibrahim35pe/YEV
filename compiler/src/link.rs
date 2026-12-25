@@ -60,6 +60,11 @@ pub struct Decl {
     pub module: String,
     /// Whether it says `pub`.
     pub public: bool,
+    /// Whether it is a trait, which is what `sealed` applies to.
+    pub trait_decl: bool,
+    /// Whether the trait is sealed: implemented only in the module that declares it
+    /// (part 09 YEV-OBJ-14).
+    pub sealed: bool,
 }
 
 /// What the whole project's names mean.
@@ -110,6 +115,8 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
+                            trait_decl: false,
+                            sealed: false,
                         },
                     );
                 }
@@ -121,6 +128,8 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
+                            trait_decl: false,
+                            sealed: false,
                         },
                     );
                 }
@@ -132,18 +141,31 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
+                            trait_decl: false,
+                            sealed: false,
                         },
                     );
+                    // A case is known by the name it is written with: a pattern names it
+                    // bare and the checker resolves it against the type being matched, so
+                    // giving it a name of its own would leave every pattern naming
+                    // something the enum does not declare.
                     for case in &declaration.cases {
-                        let case_internal = format!("{internal}.{}", case.name);
-                        env.cases.insert(case.name.clone(), case_internal.clone());
-                        link.decls.insert(
-                            case_internal,
-                            Decl {
-                                module: module.name.clone(),
-                                public: declaration.public,
-                            },
-                        );
+                        if let Some((_, other)) = link.envs.iter().find_map(|env| {
+                            env.cases
+                                .get(&case.name)
+                                .map(|_| (&env.module, env.module.as_str()))
+                        }) {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3124",
+                                format!(
+                                    "`{}` is a case of an enum in `{other}` and of one in `{}`, and a case is named by its own name until the checker resolves it against the type being matched",
+                                    case.name, module.name
+                                ),
+                                case.name_span,
+                            ));
+                        }
+                        env.cases.insert(case.name.clone(), case.name.clone());
                     }
                 }
                 Item::Trait(declaration) => {
@@ -154,6 +176,8 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         Decl {
                             module: module.name.clone(),
                             public: declaration.public,
+                            trait_decl: true,
+                            sealed: declaration.sealed,
                         },
                     );
                 }
@@ -269,6 +293,39 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
         env.selective = selective;
     }
 
+    // A `sealed` trait may be implemented only in the module that declares it
+    // (part 09 YEV-OBJ-14).
+    for module in ordered {
+        let Some(env) = link.env(&module.name) else {
+            continue;
+        };
+        for item in &module.program.items {
+            let Item::Extension(declaration) = item else {
+                continue;
+            };
+            let Some((trait_name, trait_span)) = &declaration.trait_name else {
+                continue;
+            };
+            let Some(internal) = env.resolve(trait_name) else {
+                continue;
+            };
+            let Some(declared) = link.decls.get(internal) else {
+                continue;
+            };
+            if !declared.trait_decl || !declared.sealed || declared.module == module.name {
+                continue;
+            }
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3123",
+                format!(
+                    "`{trait_name}` is sealed, and it is implemented in `{}` rather than in `{}`, the module that declares it",
+                    module.name, declared.module
+                ),
+                *trait_span,
+            ));
+        }
+    }
     Ok(link)
 }
 
@@ -293,6 +350,7 @@ pub fn rewrite(ordered: &[ModuleSource], link: &Link) -> Result<Vec<ModuleSource
             .expect("every module has an environment");
         let mut rewriter = Rewriter {
             env,
+            link,
             scopes: Vec::new(),
             type_parameters: Vec::new(),
         };
@@ -310,6 +368,7 @@ pub fn rewrite(ordered: &[ModuleSource], link: &Link) -> Result<Vec<ModuleSource
 /// walking, so a local binding keeps its name and hides an import.
 struct Rewriter<'a> {
     env: &'a ModuleEnv,
+    link: &'a Link,
     scopes: Vec<Vec<String>>,
     type_parameters: Vec<String>,
 }
@@ -341,7 +400,7 @@ impl Rewriter<'_> {
             Item::Enum(declaration) => {
                 declaration.name = format!("{}{}", self.env.prefix, declaration.name);
                 for case in &mut declaration.cases {
-                    case.name = format!("{}{}", self.env.prefix, case.name);
+                    // A case keeps its own name: `analyse` records it as it is written.
                     for field in &mut case.fields {
                         self.ty(&mut field.annotation)?;
                     }
@@ -371,18 +430,17 @@ impl Rewriter<'_> {
                 // like any other; the methods are functions named after the type, so their
                 // names carry the type's rewritten name too.
                 let written = declaration.type_name.clone();
-                let internal = self.type_name(&written);
+                let internal = self.type_name(&written, declaration.type_span)?;
                 declaration.type_name = internal.clone();
                 if let Some((trait_name, trait_span)) = &declaration.trait_name {
-                    let resolved = self.type_name(trait_name);
+                    let resolved = self.type_name(trait_name, *trait_span)?;
                     declaration.trait_name = Some((resolved, *trait_span));
                 }
+                // A method keeps the name the parser gave it: the rest of the compiler
+                // reaches it through the extension's type, which is resolved above, so
+                // rewriting the method's own name would name it twice.
+                let _ = &internal;
                 for method in &mut declaration.methods {
-                    let method_name = match method.name.split_once('.') {
-                        Some((_, method)) => method.to_string(),
-                        None => method.name.clone(),
-                    };
-                    method.name = format!("{internal}.{method_name}");
                     self.function(method)?;
                 }
             }
@@ -413,7 +471,7 @@ impl Rewriter<'_> {
             self.ty(result)?;
         }
         for clause in &mut declaration.where_clauses {
-            clause.trait_name = self.type_name(&clause.trait_name);
+            clause.trait_name = self.type_name(&clause.trait_name, clause.trait_span)?;
             for argument in &mut clause.trait_args {
                 self.ty(argument)?;
             }
@@ -431,29 +489,54 @@ impl Rewriter<'_> {
     }
 
     /// A name written in this module, as the merged program knows it.
-    fn name(&self, written: &str) -> String {
+    ///
+    /// A name that resolves to another module's declaration which does not say `pub` is
+    /// refused here: that is what `pub` means once a program has more than one module.
+    fn name(&self, written: &str, span: Span) -> Result<String, Diagnostic> {
         if self.bound(written) {
-            return written.to_string();
+            return Ok(written.to_string());
         }
-        match self.env.resolve(written) {
-            Some(internal) => internal.to_string(),
-            None => written.to_string(),
+        let Some(internal) = self.env.resolve(written) else {
+            return Ok(written.to_string());
+        };
+        self.visible(internal, written, span)?;
+        Ok(internal.to_string())
+    }
+
+    /// Refuse a declaration of another module that does not say `pub`.
+    fn visible(&self, internal: &str, written: &str, span: Span) -> Result<(), Diagnostic> {
+        let Some(declared) = self.link.decls.get(internal) else {
+            return Ok(());
+        };
+        if declared.module == self.env.module || declared.public {
+            return Ok(());
         }
+        Err(Diagnostic::new(
+            Phase::Resolve,
+            "YEV3122",
+            format!(
+                "`{written}` is declared in `{}`, and it does not say `pub`: what a module exports is what says `pub`",
+                declared.module
+            ),
+            span,
+        ))
     }
 
     /// A type written in this module, as the merged program knows it.
-    fn type_name(&self, written: &str) -> String {
+    fn type_name(&self, written: &str, span: Span) -> Result<String, Diagnostic> {
         if self.type_parameters.iter().any(|param| param == written) {
-            return written.to_string();
+            return Ok(written.to_string());
         }
         if let Some((qualifier, rest)) = written.rsplit_once('.') {
             if !self.bound(qualifier) {
                 if let Some(prefix) = self.env.qualifier(qualifier) {
-                    return format!("{prefix}{rest}");
+                    let resolved = format!("{prefix}{rest}");
+                    self.visible(&resolved, written, span)?;
+                    return Ok(resolved);
                 }
             }
         }
-        self.name(written)
+        self.name(written, span)
     }
 
     fn bound(&self, name: &str) -> bool {
@@ -470,7 +553,7 @@ impl Rewriter<'_> {
 
     fn ty(&mut self, ty: &mut crate::ast::TypeSyntax) -> Result<(), Diagnostic> {
         if !ty.name.is_empty() {
-            ty.name = self.type_name(&ty.name);
+            ty.name = self.type_name(&ty.name, ty.name_span)?;
         }
         for argument in &mut ty.args {
             self.ty(argument)?;
@@ -598,8 +681,13 @@ impl Rewriter<'_> {
 
     fn pattern(&mut self, pattern: &mut Pattern) -> Result<(), Diagnostic> {
         match pattern {
-            Pattern::Case { name, bindings, .. } => {
-                *name = self.name(name);
+            Pattern::Case {
+                name,
+                name_span,
+                bindings,
+                ..
+            } => {
+                *name = self.name(name, *name_span)?;
                 for binding in bindings.iter_mut().flatten() {
                     self.bind(binding);
                 }
@@ -645,6 +733,8 @@ impl Rewriter<'_> {
                     if !self.bound(qualifier) {
                         if let Some(prefix) = self.env.qualifier(qualifier) {
                             let resolved = format!("{prefix}{name}");
+                            let written = format!("{qualifier}.{name}");
+                            self.visible(&resolved, &written, expr.span())?;
                             *expr = Expr::Var {
                                 name: resolved,
                                 span: expr.span(),
@@ -665,7 +755,7 @@ impl Rewriter<'_> {
                 self.expr(value)?;
                 self.expr(fallback)?;
             }
-            Expr::Var { name, .. } => *name = self.name(name),
+            Expr::Var { name, span } => *name = self.name(name, *span)?,
             Expr::Try { value, .. } => self.expr(value)?,
             Expr::Borrow { value, .. } => self.expr(value)?,
             Expr::Unary { operand, .. } => self.expr(operand)?,
@@ -673,8 +763,13 @@ impl Rewriter<'_> {
                 self.expr(lhs)?;
                 self.expr(rhs)?;
             }
-            Expr::Call { callee, args, .. } => {
-                *callee = self.name(callee);
+            Expr::Call {
+                callee,
+                callee_span,
+                args,
+                ..
+            } => {
+                *callee = self.name(callee, *callee_span)?;
                 for arg in args {
                     self.expr(&mut arg.value)?;
                 }
