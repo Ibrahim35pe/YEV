@@ -182,6 +182,13 @@ program is made of more than one. `yev run <file>` still reads one file, and a f
 that imports anything is refused there (`YEV3125`) because there is no project to resolve
 the name in.
 
+**What `pub` does not reach yet.** A method of a private extension is reachable from
+another module, because a method call resolves through the function the parser lowered the
+method to, and nothing in that path knows which module wrote the extension; closing it
+means carrying the extension's module into method resolution. A `pub` declaration may also
+name a type that is not `pub` in its signature, which is the next question `pub` has to
+answer. Both are written here rather than fixed quietly, and the ROADMAP names them.
+
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no
 reproducible-build claim. Each is a promise that a command in this repository would have

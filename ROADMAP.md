@@ -435,10 +435,11 @@ declarations given a name of their own, `pub` enforced so another module reaches
 says `pub` (`YEV3122`), and `sealed` a keyword that refuses an implementation outside the
 module that declares the trait (`YEV3123`, YEV-OBJ-14).
 
-What this phase does not claim yet: aliases as bindings, re-export, platform-conditional
-imports, a case name declared in two modules (a case is written bare, so the checker would
-not know which enum it belongs to until it resolves a case against the type being
-matched), `yev.lock`, the package commands
+What this phase does not claim yet: a private extension's methods stay in their module
+(method resolution reaches the function the parser lowered them to, and that path does not
+know which module wrote the extension), a `pub` declaration naming only reachable types in
+its signature, aliases as bindings, re-export, platform-conditional imports, `yev.lock`,
+the package commands
 (`yev new`, `yev build`, `yev add`, `yev update`, `yev lock`, `yev clean`), a package
 registry, signing, and SBOM generation. Each is a promise a command in this repository
 would have to prove, and none of them has one.
