@@ -1,0 +1,2 @@
+// `join` waits for a `Task` and for nothing else (part 13 §13.4).
+join(1);

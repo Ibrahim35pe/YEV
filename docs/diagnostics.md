@@ -142,6 +142,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3123` | `<trait>` is sealed, and it is implemented in `<module>` rather than in `<module>`, the module that declares it | Part 09 YEV-OBJ-14: a sealed trait is implemented only where it is declared. |
 | `YEV3125` | `import <module>` names another module, and a file on its own has no other file: a project is built with `yev run <dir>` | Part 05 §5.6: an import resolves in a project, and a single file has no other file to resolve against. |
 | `YEV3126` | `<name>` is a method of an extension declared in `<module>`, and that extension does not say `pub` | Part 05 §5.6 YEV-FILE-08: a method of a private extension is reachable only where it is declared. |
+| `YEV3131` | `spawn` takes a function that takes nothing and answers nothing, and `<type>` is not one | Part 13 §13.4: a task is a call with no arguments whose answer nobody reads, so its body is `() -> Unit`. |
+| `YEV3132` | `join` waits for a `Task`, and `<type>` is not one | Part 13 §13.4: `join` takes the value `spawn` answered. |
 | `YEV3127` | `<name>` says `pub` and its signature names `<type>`, which does not say `pub`: what a module exports is what says `pub`, and a public signature is part of what it exports | Part 05 §5.6 YEV-FILE-08: a public signature names only reachable types, refused where it is written. |
 | `YEV3128` | `text_length` counts the bytes of a `String`, and `<type>` is not one | Part 09 §9.4: `text_length` counts the bytes of a text, so the checker refuses any other value before the program runs. |
 | `YEV3129` | `text_slice` takes a `String` and two whole numbers, and `<type>` is not one | Part 09 §9.4: a slice is cut from a `String`, so its first argument is one. |
@@ -278,7 +280,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4020` | `<type>` has no field `<name>` | The checker refuses it (`YEV3046`); the interpreter refuses it as well. |
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
-| `YEV4033` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. |
+| `YEV4055` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. |
 | `YEV4034` | cannot open `<path>`: `<reason>` | Part 11 §11.5: `open` or `create` failed, and whether the file is there is not known before the program runs. |
 | `YEV4035` | cannot write to `<path>`: `<reason>` | Part 11 §11.5: a write, or the flush at release, failed. |
 | `YEV4036` | `<path>` was opened for writing, and this reads it | Part 11 §11.5: `open` reads and `create` writes, and a handle does one of the two. |
@@ -292,6 +294,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4050` | `text_slice` takes a range inside the text, which is `<n>` bytes long, and `<from>` to `<to>` is not one | Part 09 §9.4: a slice's two positions are inside the text and in order, which a computed position is checked for when the program runs. |
 | `YEV4051` | `text_slice` cuts at `<from>` and `<to>`, and a cut inside a character is not a text | Part 09 §9.4: a `String` is UTF-8, so a cut between the two bytes of one character is refused rather than answered with half a character. |
 | `YEV4052` | `text_byte` reads a byte inside the text, which is `<n>` bytes long, and position `<i>` is not inside it | Part 09 §9.4: a byte is read by a position inside the text, which is checked when the program runs. |
+| `YEV4053` | `spawn` takes a function that takes nothing, and `<type>` is not one | Part 13 §13.4: the checker refuses it (`YEV3131`); the interpreter refuses it as well. |
+| `YEV4054` | `join` waits for a `Task`, and `<type>` is not one | Part 13 §13.4: the checker refuses it (`YEV3132`); the interpreter refuses it as well. |
+| `YEV4033` | `join` waits for a task that is not on the queue: a task cannot wait for itself | Part 13 §13.4: a task joins a task that is queued or finished, and the one case left is a task that joined itself. |
 | `YEV4049` | a clause needs a `Bool`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4046` | `?` needs a `Result`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4045` | an assertion needs a `Bool`, found `<type>` | Part 12 §12.8: `assert` takes a condition and a message, and the checker refuses anything else; this is the interpreter refusing an unchecked program. |

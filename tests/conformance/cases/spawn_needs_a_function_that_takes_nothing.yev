@@ -1,0 +1,6 @@
+// `spawn` takes a function that takes nothing and answers nothing (part 13 §13.4).
+fn twice(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+let queued = spawn(twice);

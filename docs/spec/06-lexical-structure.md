@@ -112,7 +112,7 @@ grouped the way the source document groups it.
 | Functions | `fn`, `init`, `operator`, `async`, `await`, `throws`, `try`, `catch`, `finally`, `throw`, `return`, `yield` |
 | Values | `let`, `var`, `const`, `static`, `lazy`, `final`, `override`, `abstract`, `sealed`, `readonly` |
 | Control | `if`, `else`, `match`, `when`, `for`, `in`, `while`, `loop`, `break`, `continue`, `guard`, `defer` |
-| Concurrency | `actor`, `task`, `spawn`, `channel`, `select`, `isolate`, `unsafe` |
+| Concurrency | `actor`, `task`, `channel`, `select`, `isolate`, `unsafe` |
 | Applications | `application`, `screen`, `component`, `state`, `computed`, `binding`, `theme`, `resource`, `permission` |
 | Safety and platforms | `platform`, `capability`, `foreign`, `extern`, `target`, `feature` |
 

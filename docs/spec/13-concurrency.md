@@ -68,6 +68,15 @@ semantics that a later phase has to change:
   stopped run names the tasks in progress with their parents, the way a panic names the calls
   that led to it (part 12 §12.8).
 
-None of that is built yet. Two conformance cases record the refusal that exists today
-(`async` and `actor` as names), and each bullet above becomes a rule with a case of its own as
-it is built, in this order.
+The first piece of it is built: the queue. `spawn(f: () -> Unit) -> Task` puts a call of `f`
+on the queue and answers the task; `join(task: Task)` runs the queue, in the order the tasks
+were spawned, until that task has finished; and a run drains what is left of the queue before
+it ends, so every spawned task runs exactly once. A task cannot wait for itself (`YEV4055`),
+and a `Task` is a handle with no equality and no place as a `Map` key, because the queue it
+names changes under it. `spawn` and `join` are builtin functions rather than keywords, so
+`spawn` left the reserved list of part 06 §6.2 when it gained a meaning.
+
+What is not built is suspension: a task's body runs to its end when the queue reaches it, so
+`await`, `async`, cancellation and `Sendable` are still rules without code, and `async`,
+`await`, `actor` and `task` are still reserved words (`YEV1010`). The queue is what they will
+be built on, and it is real rather than a task that runs where it was spawned.

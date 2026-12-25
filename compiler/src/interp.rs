@@ -4,13 +4,13 @@
 //! shortest honest path to a language that really runs programs; bytecode and a
 //! native backend are later phases (see `ROADMAP.md`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, CREATE, ERR, GET, HAS, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
-    READ_TEXT, SOME, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
+    Checked, ASSERT, CREATE, ERR, GET, HAS, JOIN, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
+    READ_TEXT, SOME, SPAWN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -151,6 +151,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 .collect(),
             checked,
             dicts: Vec::new(),
+            tasks: VecDeque::new(),
+            next_task: 0,
+            finished: Vec::new(),
             deferred: vec![Vec::new()],
         }
     }
@@ -211,6 +214,14 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// constrained parameter was bound to, innermost last (part 07 §7.4
     /// YEV-TYPE-18). A method call on a `T` reads its method from here.
     dicts: Vec<HashMap<String, String>>,
+    /// The tasks `spawn` put on the queue and no `join` has run yet, in the order they
+    /// were spawned (part 13 §13.4). A task runs when the queue reaches it, never before.
+    tasks: VecDeque<(u64, Value)>,
+    /// The number the next task is given.
+    next_task: u64,
+    /// The tasks that have run, so `join` can tell a task that finished from one that has
+    /// not started.
+    finished: Vec<u64>,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -240,6 +251,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
         }
         self.leave_scope();
+        // A task a program spawned runs before the run ends, in the order it was spawned:
+        // the queue is drained here, and `join` drains it early (part 13 §13.4).
+        while let Some((id, body)) = self.tasks.pop_front() {
+            self.run_task(id, body, Span::default())?;
+        }
         if let Some(error) = self.release_error.take() {
             return Err(error);
         }
@@ -251,6 +267,31 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 Span::default(),
             )
         })
+    }
+
+    /// Run one task's body and record that it finished.
+    fn run_task(&mut self, id: u64, body: Value, span: Span) -> Result<(), Diagnostic> {
+        match body {
+            Value::Function(name) => {
+                self.call(&name, Vec::new(), span)?;
+            }
+            closure @ Value::Closure { .. } => {
+                self.invoke_closure(closure, Vec::new(), span)?;
+            }
+            other => {
+                return Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4053",
+                    format!(
+                        "`spawn` takes a function that takes nothing, and {} is not one",
+                        other.type_name()
+                    ),
+                    span,
+                ))
+            }
+        }
+        self.finished.push(id);
+        Ok(())
     }
 
     fn exec_statements(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
@@ -1471,6 +1512,40 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     )),
                 };
+            }
+            SPAWN => {
+                let body = args.into_iter().next().expect("one argument");
+                let id = self.next_task;
+                self.next_task += 1;
+                self.tasks.push_back((id, body));
+                return Ok(Value::Task(id));
+            }
+            JOIN => {
+                let task = args.into_iter().next().expect("one argument");
+                let Value::Task(id) = task else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4054",
+                        format!(
+                            "`join` waits for a `Task`, and {} is not one",
+                            task.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                while !self.finished.contains(&id) {
+                    let Some((next, body)) = self.tasks.pop_front() else {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4055",
+                            "`join` waits for a task that is not on the queue: a task cannot wait for itself"
+                                .to_string(),
+                            span,
+                        ));
+                    };
+                    self.run_task(next, body, span)?;
+                }
+                return Ok(Value::Unit);
             }
             TEXT_LENGTH => {
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;

@@ -73,6 +73,12 @@ pub const TEXT_SLICE: &str = "text_slice";
 /// `text_byte(text, position)`: the byte at a position, as a number from 0 to 255.
 pub const TEXT_BYTE: &str = "text_byte";
 
+/// `spawn(f)`: puts a call of `f` on the queue and answers the task (part 13 §13.4).
+pub const SPAWN: &str = "spawn";
+
+/// `join(task)`: runs the queue until that task has finished (part 13 §13.4).
+pub const JOIN: &str = "join";
+
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
@@ -91,7 +97,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH => Some(Some(1)),
+        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN => Some(Some(1)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -1898,7 +1904,7 @@ impl Checker {
             // changes, and a function has no equality at all, so none is a key. A type
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task => false,
             Type::Param(_) => false,
         }
     }
@@ -1942,7 +1948,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) => false,
+            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -2665,6 +2671,33 @@ impl Checker {
                 self.check_expr(&args[2].value, Some(&index))?;
                 self.require(Type::String, expected, span)
             }
+            SPAWN => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(&found, Type::Function(inputs, output) if inputs.is_empty() && **output == Type::Unit)
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3131",
+                        format!(
+                            "`spawn` takes a function that takes nothing and answers nothing, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(Type::Task, expected, span)
+            }
+            JOIN => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::Task) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3132",
+                        format!("`join` waits for a `Task`, and `{found}` is not one"),
+                        span,
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
             TEXT_BYTE => {
                 let found = self.check_expr(&args[0].value, None)?;
                 if !matches!(found, Type::String) {
@@ -3262,6 +3295,7 @@ impl Checker {
                 Type::Set(Box::new(item))
             }
             "Range" => Type::Range,
+            "Task" => Type::Task,
             "File" => {
                 // A resource stays in the scope that opened it, so its type is written
                 // on a binding and nowhere else: not on a parameter, a return type, a

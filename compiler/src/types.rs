@@ -80,6 +80,8 @@ pub enum Type {
     /// `File`: a handle the program opened, which the scope that opened it releases
     /// (part 11 §11.5). The first type that is not `Copyable`.
     File,
+    /// `Task`: a task `spawn` put on the queue, which `join` waits for (part 13 §13.4).
+    Task,
     /// `&File` or `&mut File`: a handle lent for one call, with the `bool` saying
     /// whether the borrow is exclusive (part 11 §11.5).
     Ref(Box<Type>, bool),
@@ -312,6 +314,7 @@ impl Type {
             }
             Type::Range => "Range".to_string(),
             Type::File => "File".to_string(),
+            Type::Task => "Task".to_string(),
             Type::Ref(inner, mutable) => {
                 format!(
                     "&{}{}",

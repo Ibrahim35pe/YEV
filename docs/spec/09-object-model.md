@@ -46,10 +46,10 @@ reading silently would type the program one way and run it another:
 
 - the builtin functions `print`, `some`, `ok`, `err`, `range`, `len`, `get`, `has`,
   `keys`, `values`, `subsequence`, `push`, `text_length`, `text_slice`, `text_byte`,
-  `open`, `create`, `read_text` and `write_text`, which a function, a type or a case may
-  not be named after;
+  `spawn`, `join`, `open`, `create`, `read_text` and `write_text`, which a function, a type
+  or a case may not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
-  `Array`, `Range`, `File` and the numeric types of part 07 §7.1, which a function, a
+  `Array`, `Range`, `File`, `Task` and the numeric types of part 07 §7.1, which a function, a
   type or a case may not be named after either: `fn Int64` is refused for the same
   reason `struct Int64` is.
 

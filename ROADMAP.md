@@ -21,7 +21,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | in progress; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`; the rest of part 20 is not |
-| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the design is recorded in part 13 §13.4 and no code is built yet |
+| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue is built (`spawn`, `join`, `Task`), suspension is not |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | |
@@ -511,11 +511,11 @@ checkpoints; the task-tree diagnostics.
 running child, proven by a test that counts live tasks. A race-detection run over the
 concurrency suite reports nothing.
 
-**State.** In progress. The design is recorded in part 13 §13.4 before any code: one thread
-and one queue, `await` as the only suspension point, cooperative cancellation, `Sendable`
-checked where a value crosses a task boundary, and the task tree named by a diagnostic.
-Nothing of it is built; `async`, `await` and `actor` are refused as names today (`YEV1010`),
-and two conformance cases hold that refusal.
+**State.** In progress. The design is recorded in part 13 §13.4, and its first piece is built:
+the queue. `spawn(f: () -> Unit) -> Task` puts a call on the queue, `join(task)` drains it
+until that task has finished, and a run drains what is left before it ends. Suspension is not
+built, so `await`, `async`, cancellation and `Sendable` are still rules without code, and
+`async`, `await`, `actor` and `task` are still reserved words (`YEV1010`).
 
 **Depends on.** Phase 8.
 

@@ -58,6 +58,8 @@ pub enum Value {
     Set(SetValue),
     /// A function named by the program, used as a value of a function type.
     Function(String),
+    /// A task on the queue, by the number `spawn` gave it (part 13 §13.4).
+    Task(u64),
     /// An anonymous function, with a copy of every name it could read when it was
     /// written (part 08 §8.5): a capture is a copy, because there is no borrow.
     Closure {
@@ -105,6 +107,7 @@ impl Value {
             Value::Function(_) | Value::Closure { .. } => "a function",
             Value::Range { .. } => "a Range",
             Value::File(_) => "File",
+            Value::Task(_) => "a task",
             Value::Ref(_) => "a borrowed `File`",
         }
     }
@@ -177,6 +180,7 @@ impl Value {
             // A resource is not printable (part 11 §11.5), so this shape is written
             // only when the interpreter is asked for one directly.
             Value::File(handle) => format!("File({handle})"),
+            Value::Task(id) => format!("Task({id})"),
             Value::Ref(handle) => format!("&File({handle})"),
         }
     }
@@ -394,6 +398,7 @@ pub fn hash_value(value: &Value) -> u64 {
         Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
         // A resource has no equality (part 11 §11.5), so it is not a key either.
         Value::File(handle) => mix(&mut hash, &handle.to_le_bytes()),
+        Value::Task(id) => mix(&mut hash, &id.to_le_bytes()),
         Value::Ref(handle) => mix(&mut hash, &handle.to_le_bytes()),
     }
     hash
@@ -406,6 +411,9 @@ pub fn values_equal(lhs: &Value, rhs: &Value) -> bool {
         // comparison, so this arm answers only when it is asked directly.
         (Value::File(left), Value::File(right)) => left == right,
         (Value::Ref(left), Value::Ref(right)) => left == right,
+        // A task has no equality either (part 13 §13.4): this arm answers only when it is
+        // asked directly.
+        (Value::Task(left), Value::Task(right)) => left == right,
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),

@@ -1,0 +1,15 @@
+// `spawn` puts a call on the queue and answers the task; `join` runs the queue until that
+// task has finished, in the order the tasks were spawned (part 13 §13.4).
+fn first() -> Unit {
+    print("first");
+}
+
+fn second() -> Unit {
+    print("second");
+}
+
+let a = spawn(first);
+let b = spawn(second);
+print("main");
+join(b);
+print("after join");
