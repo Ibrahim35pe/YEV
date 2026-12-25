@@ -58,7 +58,7 @@ fn a_name_that_arrives_twice_is_refused() {
         module("domain.Point", "pub fn describe() -> Int64 { return 2; }\n"),
     ];
     let diagnostic = analyse(&modules, "main").expect_err("a refusal");
-    assert_eq!(diagnostic.code, "YEV2043");
+    assert_eq!(diagnostic.code, "YEV3119");
     assert!(diagnostic.message.contains("`describe`"));
 }
 
@@ -69,6 +69,6 @@ fn a_name_a_module_does_not_declare_is_refused() {
         module("domain.User", "pub fn describe() -> Int64 { return 1; }\n"),
     ];
     let diagnostic = analyse(&modules, "main").expect_err("a refusal");
-    assert_eq!(diagnostic.code, "YEV2042");
+    assert_eq!(diagnostic.code, "YEV3118");
     assert!(diagnostic.message.contains("`missing`"));
 }

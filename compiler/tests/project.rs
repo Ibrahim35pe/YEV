@@ -340,7 +340,11 @@ fn project_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     )
     .expect("a manifest");
     for (path, text) in files {
-        std::fs::write(directory.join("src").join(path), text).expect("a file");
+        let file = directory.join("src").join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).expect("a directory");
+        }
+        std::fs::write(file, text).expect("a file");
     }
     directory
 }
@@ -397,4 +401,24 @@ fn a_project_whose_entry_is_not_one_of_its_modules_is_refused() {
     let ordered: Vec<&yev::modules::ModuleSource> = modules.iter().collect();
     let diagnostic = yev::modules::merge(&ordered, "main").expect_err("a refusal");
     assert_eq!(diagnostic.code, "YEV2041");
+}
+
+#[test]
+fn an_error_in_the_last_module_names_that_module_and_not_the_first() {
+    // The module that sorts last is the one with the error, so a rendered path that took
+    // the first file's name would be caught here.
+    let directory = project_directory(
+        "yev-project-error-last",
+        &[
+            ("main.yev", "print(1);\n"),
+            ("a.yev", "pub fn fine() -> Int64 {\n    return 1;\n}\n"),
+            ("zone/Zed.yev", "pub fn broken( -> Int64 {\n"),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    let source = failure.source.expect("the text the error is in");
+    let rendered = failure.diagnostic.render(&source);
+    assert!(rendered.contains("zone/Zed.yev:1:"), "rendered: {rendered}");
+    assert!(!rendered.contains("main.yev"), "rendered: {rendered}");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
 }

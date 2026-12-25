@@ -96,7 +96,7 @@ impl Diagnostic {
             out,
             "{:width$}--> {}:{}:{}",
             "",
-            source.name,
+            source.name_at(self.span.start),
             line,
             column,
             width = gutter_width + 1

@@ -187,12 +187,15 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
         let mut selective: BTreeMap<String, String> = BTreeMap::new();
         let mut imports = Vec::new();
         for import in module.program.imports() {
+            // `modules::order` refuses an import of a module the project does not hold
+            // before anything is linked, so a module missing here is the linker being
+            // handed modules that were not ordered.
             let Some(target) = link.envs.iter().find(|env| env.module == import.module) else {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
-                    "YEV2033",
+                    "YEV3117",
                     format!(
-                        "`{}` imports `{}`, and no module of this project answers to that name",
+                        "`{}` imports `{}`, which is not one of the modules being linked",
                         module.name, import.module
                     ),
                     import.span,
@@ -207,7 +210,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                     let Some(internal) = target.resolve(name) else {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
-                            "YEV2042",
+                            "YEV3118",
                             format!(
                                 "`{}` takes `{name}` from `{}`, and that module declares nothing by that name",
                                 module.name, import.module
@@ -219,7 +222,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         if seen != internal {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
-                                "YEV2043",
+                                "YEV3119",
                                 format!(
                                     "`{name}` arrives twice in `{}`, and a name that arrives twice is refused rather than resolved by order",
                                     module.name
@@ -236,7 +239,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                 if seen != &target.prefix {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
-                        "YEV2043",
+                        "YEV3120",
                         format!(
                             "`{qualifier}` names two modules in `{}`, and a name that arrives twice is refused rather than resolved by order",
                             module.name
@@ -259,7 +262,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
             if env.own.contains_key(name) || env.cases.contains_key(name) {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
-                    "YEV2043",
+                    "YEV3121",
                     format!(
                         "`{name}` arrives from another module and is also declared in `{}`, and a name that arrives twice is refused rather than resolved by order",
                         module.name

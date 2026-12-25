@@ -139,6 +139,11 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | Code | Message | Notes |
 | --- | --- | --- |
 | `YEV3110` | `import <module>` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored | Part 05 §5.6: an import that brought nothing would be a word that changes nothing, so it is refused until the build reads the modules of a project. |
+| `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
+| `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |
+| `YEV3119` | `<name>` arrives twice in `<module>`, and a name that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: two imports bringing one name are refused. |
+| `YEV3120` | `<qualifier>` names two modules in `<module>`, and a qualifier that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: two modules written under one name are refused. |
+| `YEV3121` | `<name>` arrives from another module and is also declared in `<module>`, and a name that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: an imported name that the module also declares is refused rather than one of them winning. |
 | `YEV3002` | parameter `<name>` appears twice in `<function>` | |
 | `YEV3003` | cannot assign to `<name>`: no variable with that name is declared | |
 | `YEV3004` | `return` can only be used inside a function | |
