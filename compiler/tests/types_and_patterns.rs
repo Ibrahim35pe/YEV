@@ -31,7 +31,7 @@ fn run_unchecked(text: &str) -> Result<String, Diagnostic> {
         canonical_types: HashMap::new(),
     };
     let mut output = Vec::new();
-    yev::interp::run(&program, &checked, &mut output)?;
+    yev::interp::run(&program, &checked, &source, &mut output)?;
     Ok(String::from_utf8(output).expect("program output is UTF-8"))
 }
 
