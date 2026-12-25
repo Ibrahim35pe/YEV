@@ -1,0 +1,10 @@
+// `push` is a value operation: it answers a new list and changes neither (part 07 §7.2).
+let original: List<Int64> = [1, 2];
+let grown = push(original, 3);
+print(len(original));
+print(len(grown));
+var counted: List<Int64> = [];
+for (n in [4, 5]) {
+    counted = push(counted, n);
+}
+print(len(counted));

@@ -193,6 +193,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3085` | `<name>` is declared twice as a type parameter of `<function>`, and one name binds one type | YEV-TYPE-16: one declaration introduces one parameter per name. |
 | `YEV3086` | `<trait>` takes `<n>` type arguments and this clause gives `<m>` | Part 10 §10.3 with part 07 §7.4 YEV-TYPE-18: a clause names the trait's arguments, and a trait takes as many as it declares. |
 | `YEV3087` | `<name>` has no `where` clause granting `Iterable<T>`, so a `for` loop cannot walk it | Part 10 §10.3: a `for` over a type parameter walks it through the protocol, and the clause is what grants it. |
+| `YEV3088` | `<name>` adds an item to a `List`, and `<type>` is not one | Part 07 §7.2: `push` answers a new list, so it takes one and a value of its element type. |
 
 ## Runtime (YEV4xxx)
 

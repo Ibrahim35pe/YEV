@@ -1,0 +1,15 @@
+// `map` is an ordinary function a program writes over `List<T>` with `push`, and it is
+// eager: the body runs once per element, immediately, in order (part 10 §10.4).
+fn map<T, U>(items: List<T>, f: (T) -> U) -> List<U> {
+    var out: List<U> = [];
+    for (item in items) {
+        out = push(out, f(item));
+    }
+    return out;
+}
+fn double(n: Int64) -> Int64 {
+    print(n);
+    return n * 2;
+}
+let doubled = map([1, 2, 3], double);
+print(len(doubled));

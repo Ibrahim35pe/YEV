@@ -9,7 +9,7 @@ use std::io::Write;
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, RANGE, SOME, SUBSEQUENCE, VALUES,
+    Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, PUSH, RANGE, SOME, SUBSEQUENCE, VALUES,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -873,6 +873,28 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     ));
                 }
                 return Ok(Value::List(items[from as usize..to as usize].to_vec()));
+            }
+            PUSH => {
+                // A new list, with the item after the elements of the old one: the old
+                // one is untouched, because a list is a value (part 07 §7.2).
+                let mut values = args.into_iter();
+                let container = values.next().expect("two arguments");
+                let item = values.next().expect("two arguments");
+                let Value::List(mut items) = container else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4028",
+                        format!(
+                            "`{}` needs {}, and `{}` is not one",
+                            "push",
+                            "a list",
+                            container.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                items.push(item);
+                return Ok(Value::List(items));
             }
             LEN => {
                 return match args.into_iter().next().expect("one argument") {

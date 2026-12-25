@@ -49,6 +49,10 @@ pub const VALUES: &str = "values";
 /// The builtin that copies a range of a sequence: part 07 §7.2.
 pub const SUBSEQUENCE: &str = "subsequence";
 
+/// `push(items, item)`: a new list with `item` after the elements of `items`
+/// (part 07 §7.2). A value operation, not a mutation.
+pub const PUSH: &str = "push";
+
 /// The builtins that are not declared in the program, with their arity.
 pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
     match name {
@@ -59,6 +63,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         GET | HAS => Some(Some(2)),
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
+        PUSH => Some(Some(2)),
         _ => None,
     }
 }
@@ -605,6 +610,10 @@ impl Checker {
             self.scopes.push(scope);
             self.returns = Some(signature.result.clone());
             self.function = Some(function.name.clone());
+            // A body may name its own type parameters in an annotation, `var out:
+            // List<U> = []`, so they are in scope while the body is checked
+            // (part 07 §7.4 YEV-TYPE-16).
+            self.type_params = signature.type_params.clone();
             self.where_clauses = signature
                 .where_clauses
                 .iter()
@@ -630,6 +639,7 @@ impl Checker {
             }
             self.returns = None;
             self.function = None;
+            self.type_params.clear();
             self.where_clauses.clear();
             self.scopes.pop();
         }
@@ -2110,6 +2120,25 @@ impl Checker {
                 self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.require(Type::Range, expected, span)
+            }
+            PUSH => {
+                // `push` answers a new list and changes neither: a list is a value.
+                let container = self.check_expr(&args[0].value, None)?;
+                let element = match &container {
+                    Type::List(element) => (**element).clone(),
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3088",
+                            format!(
+                                "`{callee}` adds an item to a `List`, and `{other}` is not one"
+                            ),
+                            span,
+                        ));
+                    }
+                };
+                self.check_expr(&args[1].value, Some(&element))?;
+                self.require(Type::List(Box::new(element)), expected, span)
             }
             SUBSEQUENCE => {
                 // A copy of a range, not a view: the result is a new `List<T>`, and the
