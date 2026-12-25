@@ -78,4 +78,45 @@ borrows, which need a reference to borrow through, and with them `YEV-MEM-03` an
 lifetime inference of `YEV-MEM-04`; then `unsafe` with its written justification
 (`YEV-MEM-09`) and the test that every `unsafe` block in the repository carries one.
 
+### The resource this phase builds
+
+`File` is the first resource the language has, and the first type that is not
+`Copyable`. `open(path: String) -> File` opens a file for reading; `create(path:
+String) -> File` opens one for writing and truncates what was there; `read_text(file:
+File) -> String` reads from the handle's position to the end; `write_text(file: File,
+text: String) -> Unit` writes at the position. `File` is a builtin type name, so no
+declaration may take it (part 09 §9.1). A resource is not printable (`YEV3023`) and not
+comparable (`YEV3097`), and a path that cannot be opened or written is a run-time error
+that names the path, because the program cannot know before it runs whether the file is
+there.
+
+**The scope that opens a resource owns it, and the end of that scope releases it.**
+Every value has an owner (YEV-MEM-01); for a resource the owner is the scope that ran
+the `open` or the `create`. When that scope ends — because its statements ran out,
+because of a `return`, a `break`, a `continue`, or an error — the handle is released
+exactly once (YEV-MEM-05). A file opened for writing is flushed at release, and that is
+what makes the release observable: a program that writes and then leaves the scope that
+opened the file has written, and one that writes and never leaves it has not.
+
+**A resource does not leave the scope that opened it, in this increment.** Carrying it
+out is the move rule (YEV-MEM-02). A handle that escaped before that rule existed would
+be a handle released while a name still held it, which is a use after release no check
+here can see, so this increment refuses the escape instead of pretending to check it:
+
+- a resource type written anywhere but on a `let` or a `var` binding is refused
+  (`YEV3095`): a parameter, a return type, a field, an element type, a type argument;
+- a resource value placed in a container, in a tuple, in a struct, in a closure's
+  capture, or passed as an argument is refused (`YEV3096`).
+
+Both say one thing, that a resource stays where it was opened, and the move rule
+replaces them with the rule that says where it may go. Nothing else about the resource
+changes when that happens, which is why the increment is worth landing on its own.
+
+**What the tests prove.** A conformance case writes text inside a scope and reads the
+file after that scope has ended, so the text is there only if the release flushed it. A
+second case opens handles in a function that leaves through `return` and through a
+`break`, and the count of open handles the interpreter keeps is zero when the program
+ends. That count is a property of the runtime rather than of one program's output, so
+`compiler/tests/resources.rs` holds it.
+
 This part is Phase 5 in [../ROADMAP.md](../../ROADMAP.md).
