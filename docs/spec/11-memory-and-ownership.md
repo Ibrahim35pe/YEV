@@ -110,7 +110,10 @@ here can see, so this increment refuses the escape instead of pretending to chec
   (`YEV3096`). An `Option` and a `Result` are containers: `some(handle)`, `ok(handle)`
   and `err(handle)` are refused, because a `?File` or a `Result<File, E>` is a value a
   task could be handed, and the type they would be written with is refused first
-  (`YEV3095`). A binding that holds a handle may hold a handle opened again in the same
+  (`YEV3095`). A `?File` may be written on a binding and holds no handle: the only value it
+  can have is `none`, so `let held = other;` where `other` is one copies an empty option and
+  nothing more. A handle bound to a second name is a move, not a copy, and the first name is
+  refused from then on (`YEV3099`). A binding that holds a handle may hold a handle opened again in the same
   scope, `out = create(path)`, because both handles belong to that scope and both are
   released with it; any other assignment would give a handle a second owner, or carry
   it out of the scope that owns it.

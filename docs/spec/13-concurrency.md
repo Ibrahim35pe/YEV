@@ -252,9 +252,18 @@ diagnostic (§13.4.8), so there is no moment at which a group learns that one me
 the others are still there to cancel. A group whose members await one another
 is refused by the queue itself (`YEV4060`), exactly as any queue that cannot finish is.
 
-`cancel_group` asks, and a member stops when the queue next reaches it (§13.4.5). The count
-`group_live` answers is therefore meaningful after `join_group`: a member that has been asked to
-stop but has not yet returned to the queue is still counted, because it is still there to run.
+`cancel_group` asks every member to stop, and the state a member is in when it is asked is
+settled by the queue. A member that has not started is skipped when the queue reaches it, and a
+member that has finished is untouched; those are the two states a member is in when its group is
+cancelled. A member in flight - one that started and suspended - is not one of them, and the
+reason is the queue: a member is reached after every task it can name. A task body reads the
+program's names and every task the program spawns is on the queue before a member that a task
+spawns, and a closure member is written after the task it captures, so the task a member awaits
+has always finished by the time the member runs. The checkpoint and the group therefore never
+meet: cancellation reaches a running task through `cancel(task)` from another task (§13.4.5), and
+a group stops the members that have not started. The count `group_live` answers is still
+meaningful after `join_group`: a member asked to stop is counted until the queue reaches it,
+because it is still on the queue to be skipped.
 The phase's third acceptance item is written that way - a cancelled group, drained by
 `join_group`, leaves no running member - and a count read straight after `cancel_group` proves
 nothing on its own. That item is about the group's direct members, because `cancel_group` is not
