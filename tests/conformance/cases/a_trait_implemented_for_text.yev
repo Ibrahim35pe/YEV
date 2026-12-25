@@ -1,0 +1,10 @@
+// A trait implemented for `String` returns a `String`, and `Self` is that type.
+trait Show {
+    fn show(value: Self) -> String;
+}
+extension String: Show {
+    fn show(value: String) -> String {
+        return value;
+    }
+}
+print("hi".show());

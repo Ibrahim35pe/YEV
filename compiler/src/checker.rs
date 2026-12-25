@@ -1378,6 +1378,19 @@ impl Checker {
                     Some(found) => Ok(found),
                     // A function named by the program is a value of a function type.
                     None => match self.functions.get(name) {
+                        // A generic function is not a value: a value has one type, and
+                        // a generic function has as many as its calls give it, so the
+                        // name alone says nothing a value could hold.
+                        Some(signature) if !signature.type_params.is_empty() => {
+                            Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3079",
+                                format!(
+                                    "`{name}` has a type parameter, so it is not a value: its type comes from a call, and a value has one type"
+                                ),
+                                *span,
+                            ))
+                        }
                         Some(signature) => Ok(Type::Function(
                             signature.params.clone(),
                             Box::new(signature.result.clone()),

@@ -183,6 +183,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3076` | `extension` adds methods to a type a value can have, and `<name>` is a type that takes arguments: write the arguments, or extend the type a value of it has | Part 09 §9.1 YEV-OBJ-11: an `extension` names a type a value has, and `List` on its own is not one. |
 | `YEV3077` | a method cannot be generic yet: a generic function is a declaration of its own, and a method that takes type parameters arrives with the rest of the function surface | Part 09 §9.1: methods are built before generic methods, and the refusal says so rather than reporting the type parameter as an unknown type. |
 | `YEV3078` | `<name>` cannot be compared: a type parameter has equality only when a `where` clause grants it, and `where` is not built yet | Part 07 §7.9 YEV-TYPE-13 with §7.4 YEV-TYPE-18: nothing is known about a parameter until a clause says so, and the message names that rather than blaming a function the type does not hold. |
+| `YEV3079` | `<name>` has a type parameter, so it is not a value: its type comes from a call, and a value has one type | Part 07 §7.2 with §7.4 YEV-TYPE-17: a generic function's type is settled per call, so the name alone cannot be a function value. |
 | `YEV3074` | `<name>` in `<function>` is `<type>` in one argument and `<type>` in another | YEV-TYPE-17 and YEV-TYPE-22: two arguments that settle one parameter on two types is refused rather than settled by argument order, and the message names the parameter beside the function it belongs to. |
 
 ## Runtime (YEV4xxx)

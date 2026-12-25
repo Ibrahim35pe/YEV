@@ -1,0 +1,6 @@
+// A generic function's type comes from a call, so its name alone is not a value.
+fn identity<T>(value: T) -> T {
+    return value;
+}
+let f = identity;
+print(f(3));

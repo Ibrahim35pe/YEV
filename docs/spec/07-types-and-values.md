@@ -127,7 +127,11 @@ only in the result has nothing to infer it from. That case is refused where the
 declaration is written, with the parameter named: a generic function whose `T` appears
 in no parameter cannot be called, so the declaration is the defect. Inference that finds
 two different types for one parameter is refused at the call, naming the parameter and
-the two arguments that disagreed (`YEV3073`), rather than picking one.
+the two arguments that disagreed (`YEV3073`), rather than picking one. A generic
+function's name is not a value for the same reason: with no call there are no argument
+types, so naming it without calling it is refused where the name is used, naming the
+function (`YEV3079`). The case this decides: `let f = identity;` is refused, and
+`identity` passed to a function that takes `fn(Int64) -> Int64` is refused too.
 
 **YEV-TYPE-18.** A `where` clause constrains
 a type parameter to a trait, `where T: Show`, and grants exactly that trait's methods on
@@ -174,7 +178,7 @@ rules that follow from that, each with the case it decides:
   written before it. The case this decides is a call in the first line of the file and
   the implementation of its trait on the last.
 - A call whose `where` clause no type satisfies is refused before the program runs,
-  naming the type, the trait and the function that asked (`YEV3079`). A pair satisfied
+  naming the type, the trait and the function that asked (`YEV3080`). A pair satisfied
   twice cannot reach a call, because one type implements a trait once (`YEV3067`).
 - A dictionary is not observable. It cannot be printed, compared, stored in a variable,
   returned, or reached from the value it belongs to; a `T` is printed only when a clause

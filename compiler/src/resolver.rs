@@ -47,85 +47,54 @@ enum Binding {
 #[derive(Clone)]
 struct TraitMethod {
     name: String,
-    params: Vec<String>,
-    result: String,
+    params: Vec<Option<crate::ast::TypeSyntax>>,
+    result: Option<crate::ast::TypeSyntax>,
 }
 
-/// A type as it is written, with `Self` replaced by the type that implements the
-/// trait, so two signatures compare equal when they mean the same thing.
-fn written_type(syntax: &crate::ast::TypeSyntax, self_name: &str) -> String {
-    let base = if let Some(output) = &syntax.output {
-        let inputs: Vec<String> = syntax
-            .args
-            .iter()
-            .map(|argument| written_type(argument, self_name))
-            .collect();
-        format!(
-            "({}) -> {}",
-            inputs.join(", "),
-            written_type(output, self_name)
-        )
-    } else if let Some(elements) = &syntax.tuple {
-        let parts: Vec<String> = elements
-            .iter()
-            .map(|element| written_type(element, self_name))
-            .collect();
-        format!("({})", parts.join(", "))
+/// Whether two written types are the same, with `Self` on the trait's side standing for
+/// the type that implements it. Comparing the written forms is exact: `extension String:
+/// Show` returns a `String`, and a rewrite of the type's own name would turn that
+/// `String` into a `Self`.
+fn same_written(
+    declared: &crate::ast::TypeSyntax,
+    written: &crate::ast::TypeSyntax,
+    self_name: &str,
+) -> bool {
+    if declared.optional != written.optional {
+        return false;
+    }
+    if declared.output.is_some() != written.output.is_some() {
+        return false;
+    }
+    if declared.args.len() != written.args.len()
+        || declared.tuple.is_some() != written.tuple.is_some()
+        || declared.length != written.length
+    {
+        return false;
+    }
+    let declared_name = if declared.name == "Self" {
+        self_name
     } else {
-        let name = if syntax.name == "Self" {
-            self_name.to_string()
-        } else {
-            syntax.name.clone()
-        };
-        if let Some(length) = syntax.length {
-            format!(
-                "{name}<{}, {length}>",
-                written_type(&syntax.args[0], self_name)
-            )
-        } else if syntax.args.is_empty() {
-            name
-        } else {
-            let parts: Vec<String> = syntax
-                .args
-                .iter()
-                .map(|argument| written_type(argument, self_name))
-                .collect();
-            format!("{name}<{}>", parts.join(", "))
-        }
+        declared.name.as_str()
     };
-    if syntax.optional {
-        format!("?{base}")
-    } else {
-        base
+    if declared_name != written.name {
+        return false;
     }
-}
-
-/// The same written type with the implementing type's name standing for `Self`, so an
-/// implementation's signature compares equal to the trait's. Whole words only: a type
-/// named `Int` must not rewrite the `Int` inside `Int64`.
-fn as_self(text: &str, type_name: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(offset) = rest.find(type_name) {
-        let before_ok = match rest[..offset].chars().next_back() {
-            Some(character) => !(character.is_alphanumeric() || character == '_'),
-            None => true,
-        };
-        let after = &rest[offset + type_name.len()..];
-        let after_ok = match after.chars().next() {
-            Some(character) => !(character.is_alphanumeric() || character == '_'),
-            None => true,
-        };
-        out.push_str(&rest[..offset]);
-        if before_ok && after_ok {
-            out.push_str("Self");
-        } else {
-            out.push_str(type_name);
+    if let (Some(a), Some(b)) = (&declared.output, &written.output) {
+        if !same_written(a, b, self_name) {
+            return false;
         }
-        rest = after;
     }
-    out.push_str(rest);
-    out
+    if let (Some(a), Some(b)) = (&declared.tuple, &written.tuple) {
+        if a.len() != b.len() || !a.iter().zip(b).all(|(a, b)| same_written(a, b, self_name)) {
+            return false;
+        }
+    }
+    declared
+        .args
+        .iter()
+        .zip(written.args.iter())
+        .all(|(a, b)| same_written(a, b, self_name))
 }
 
 struct Resolver {
@@ -227,22 +196,14 @@ impl Resolver {
             self.reject_builtin(&declaration.name, declaration.name_span)?;
             let mut methods = Vec::new();
             for method in &declaration.methods {
-                let params = method
-                    .params
-                    .iter()
-                    .map(|param| match &param.annotation {
-                        Some(syntax) => written_type(syntax, "Self"),
-                        None => "a composite type".to_string(),
-                    })
-                    .collect();
-                let result = match &method.return_type {
-                    Some(syntax) => written_type(syntax, "Self"),
-                    None => "Unit".to_string(),
-                };
                 methods.push(TraitMethod {
                     name: method.name.clone(),
-                    params,
-                    result,
+                    params: method
+                        .params
+                        .iter()
+                        .map(|param| param.annotation.clone())
+                        .collect(),
+                    result: method.return_type.clone(),
                 });
             }
             if self
@@ -406,26 +367,25 @@ impl Resolver {
                                     *trait_span,
                                 ));
                             };
-                            let params: Vec<String> = method
-                                .params
-                                .iter()
-                                .map(|param| match &param.annotation {
-                                    Some(syntax) => as_self(
-                                        &written_type(syntax, &declaration.type_name),
-                                        &declaration.type_name,
-                                    ),
-                                    None => "a composite type".to_string(),
-                                })
-                                .collect();
-                            let result = match &method.return_type {
-                                Some(syntax) => as_self(
-                                    &written_type(syntax, &declaration.type_name),
-                                    &declaration.type_name,
-                                ),
-                                None => "Unit".to_string(),
-                            };
-                            if params != declared_method.params || result != declared_method.result
+                            let params_match = method.params.len() == declared_method.params.len()
+                                && method.params.iter().zip(&declared_method.params).all(
+                                    |(param, declared)| match (&param.annotation, declared) {
+                                        (Some(written), Some(declared)) => {
+                                            same_written(declared, written, &declaration.type_name)
+                                        }
+                                        (None, None) => true,
+                                        _ => false,
+                                    },
+                                );
+                            let result_match = match (&method.return_type, &declared_method.result)
                             {
+                                (Some(written), Some(declared)) => {
+                                    same_written(declared, written, &declaration.type_name)
+                                }
+                                (None, None) => true,
+                                _ => false,
+                            };
+                            if !params_match || !result_match {
                                 return Err(Diagnostic::new(
                                     Phase::Resolve,
                                     "YEV3066",
