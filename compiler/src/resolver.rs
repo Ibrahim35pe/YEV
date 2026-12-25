@@ -750,7 +750,11 @@ impl Resolver {
             }
             Stmt::While { cond, body, .. } => {
                 self.check_expr(cond)?;
+                // A `while` is a loop, so `break` and `continue` are at home in it
+                // (part 10 §10.1).
+                self.loops += 1;
                 self.check_scoped(body)?;
+                self.loops -= 1;
             }
             Stmt::Return { value, span } => {
                 if !self.in_function {

@@ -1,0 +1,14 @@
+// A `while` is a loop, so `break` and `continue` belong in it (part 10 §10.1).
+var i = 0;
+var total = 0;
+while (i < 5) {
+    i = i + 1;
+    guard i != 2 else {
+        continue;
+    }
+    guard i < 5 else {
+        break;
+    }
+    total = total + i;
+}
+print(total);
