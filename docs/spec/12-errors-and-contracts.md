@@ -91,3 +91,41 @@ Phase 6.
 
 There is no `null`. Absence is `none` of an optional type, which settles Q-03 in
 [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md): a value of no type is not a value.
+
+## 12.8 What Phase 6 builds
+
+The bootstrap cannot carry exceptions, because it has no stack to unwind in a way a
+program could observe, and Q-02 is still open. What it can carry is the part of this
+part that does not need them, and it builds that in this order.
+
+**A failure that stops the program reports where it stopped.** `panic(message: String)`
+ends the run with a diagnostic report: the message, the position, and the call stack
+innermost first, each frame naming the function and the line its call is written on. A
+programming defect that cannot be recovered from is the one case YEV-ERR-05 allows a
+panic for, and a report that does not say where the defect was found is not a report.
+
+**`assert(condition: Bool, message: String)`** is a panic with a condition in front of
+it: it stops the run the same way when the condition does not hold, and does nothing
+when it does. YEV-ERR-05 forbids using an assert to validate input from a network, a
+file or an external system, and no compiler can see where a value came from, so the
+rule is carried where it can be: the section says it, the diagnostic says that this is
+a programming defect, and the code that validates input returns a `Result` instead.
+
+**`?` after a `Result`** is the propagation YEV-ERR-03 asks for. In a function that
+returns `Result<T, E>`, an expression of type `Result<U, E>` written `expr?` is the `U`
+when it is `ok`, and when it is `err` the function returns that error at once. It is
+the one form of propagation that needs no unwinding: the error travels as a value, and
+the signature already says it may.
+
+**`requires` and `ensures`** are the contracts this bootstrap can check: a condition
+written on a function, checked when it is called and when it returns, and reported as a
+panic naming the clause that did not hold. They are checked, never proven: YEV-ERR-06
+forbids presenting an unproven property as verified, so this section claims no proof at
+all, and the phase that adds a verifier adds the report of what it could not prove. An
+invariant waits for a type with a lifetime, which this phase does not have.
+
+**What stays out.** `throws`, `try` and `catch` wait for Q-02: the source documents both
+decide the question and list it as undecided, and a language that answers it before its
+author does would be answering for him. The verification engine's static proofs wait for
+the type engine's later phases. Both are named here so that the absence is a decision
+rather than an omission.
