@@ -448,7 +448,17 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
     }
     let mut sources = Vec::new();
     for file in &files {
-        sources.push(crate::source::read(&file.path).map_err(ProjectError::without_source)?);
+        // A file that cannot be read is reported against its own name, with no text to
+        // point into, so a module the build cannot decode is still named.
+        sources.push(
+            crate::source::read(&file.path).map_err(|diagnostic| ProjectError {
+                diagnostic: Box::new(diagnostic),
+                source: Some(Box::new(Source::new(
+                    file.path.display().to_string(),
+                    String::new(),
+                ))),
+            })?,
+        );
     }
     let source = Source::merge(sources);
     let parsed =

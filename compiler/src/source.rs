@@ -168,7 +168,8 @@ pub fn read(path: &Path) -> Result<Source, Diagnostic> {
         Diagnostic::new(
             Phase::Lex,
             "YEV1009",
-            "the source file is not valid UTF-8: part 06 requires every source file to be UTF-8",
+            "the source file is not valid UTF-8: part 06 requires every source file to be UTF-8"
+                .to_string(),
             Span::new(0, 0),
         )
     })?;

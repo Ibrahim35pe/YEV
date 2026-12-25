@@ -163,7 +163,13 @@ pub fn parse_modules(
             .filter(|token| token.span.start >= start && token.span.start < end)
             .cloned()
             .collect();
-        mine.push(Token::new(TokenKind::Eof, Span::new(end, end)));
+        // The closing token sits on the last byte of this module, not at the boundary the
+        // next module starts at: a boundary offset would name the following file, and an
+        // unterminated module would be reported against it.
+        mine.push(Token::new(
+            TokenKind::Eof,
+            Span::new(end.saturating_sub(1).max(start), end),
+        ));
         let program = crate::parser::parse(mine)?;
         parsed.push(ModuleSource {
             name: file.name.clone(),
@@ -183,7 +189,7 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
     let mut items = Vec::new();
     let mut declared: Vec<(&str, &str)> = Vec::new();
     for module in ordered.iter().filter(|module| module.name != entry) {
-        for name in top_level_names(&module.program) {
+        for (name, span) in top_level_names(&module.program) {
             if let Some((_, other)) = declared.iter().find(|(seen, _)| *seen == name) {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
@@ -192,7 +198,7 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
                         "`{name}` is declared in `{other}` and in `{}`, and a project's modules are one namespace until each module has its own",
                         module.name
                     ),
-                    Span::new(0, 0),
+                    span,
                 ));
             }
             declared.push((name, module.name.as_str()));
@@ -218,7 +224,7 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
             Span::new(0, 0),
         ));
     };
-    for name in top_level_names(&entry_module.program) {
+    for (name, span) in top_level_names(&entry_module.program) {
         if let Some((_, other)) = declared.iter().find(|(seen, _)| *seen == name) {
             return Err(Diagnostic::new(
                 Phase::Resolve,
@@ -226,7 +232,7 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
                 format!(
                     "`{name}` is declared in `{other}` and in `{entry}`, and a project's modules are one namespace until each module has its own"
                 ),
-                Span::new(0, 0),
+                span,
             ));
         }
         declared.push((name, entry));
@@ -235,15 +241,23 @@ pub fn merge(ordered: &[&ModuleSource], entry: &str) -> Result<Program, Diagnost
     Ok(Program { items })
 }
 
-/// Every name a module declares at its top level.
-fn top_level_names(program: &Program) -> Vec<&str> {
+/// Every name a module declares at its top level, and where it is written.
+fn top_level_names(program: &Program) -> Vec<(&str, Span)> {
     let mut names = Vec::new();
     for item in &program.items {
         match item {
-            crate::ast::Item::Fn(declaration) => names.push(declaration.name.as_str()),
-            crate::ast::Item::Struct(declaration) => names.push(declaration.name.as_str()),
-            crate::ast::Item::Enum(declaration) => names.push(declaration.name.as_str()),
-            crate::ast::Item::Trait(declaration) => names.push(declaration.name.as_str()),
+            crate::ast::Item::Fn(declaration) => {
+                names.push((declaration.name.as_str(), declaration.name_span))
+            }
+            crate::ast::Item::Struct(declaration) => {
+                names.push((declaration.name.as_str(), declaration.name_span))
+            }
+            crate::ast::Item::Enum(declaration) => {
+                names.push((declaration.name.as_str(), declaration.name_span))
+            }
+            crate::ast::Item::Trait(declaration) => {
+                names.push((declaration.name.as_str(), declaration.name_span))
+            }
             crate::ast::Item::Extension(_) | crate::ast::Item::Import(_) => {}
             crate::ast::Item::Stmt(_) => {}
         }

@@ -326,9 +326,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         let mut text = format!("{what}: {message}");
         // One line, because a diagnostic's message is one line everywhere else and the
         // stack is a fact about the same report (part 12 §12.8).
+        // A line number without a file cannot be followed in a project, so the file is
+        // named when the program is made of more than one.
+        let many_files = self.source.regions().len() > 1;
         for (name, call_span) in self.frames.iter().rev() {
             let (line, _) = self.source.line_col(call_span.start);
-            text.push_str(&format!(" (at `{name}`, line {line})"));
+            if many_files {
+                let file = self.source.name_at(call_span.start);
+                text.push_str(&format!(" (at `{name}`, line {line} in {file})"));
+            } else {
+                text.push_str(&format!(" (at `{name}`, line {line})"));
+            }
         }
         Diagnostic::new(Phase::Runtime, code, text, span)
     }

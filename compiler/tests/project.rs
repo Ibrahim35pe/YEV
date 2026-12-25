@@ -422,3 +422,91 @@ fn an_error_in_the_last_module_names_that_module_and_not_the_first() {
     assert!(!rendered.contains("main.yev"), "rendered: {rendered}");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_duplicate_name_points_at_the_declaration_that_repeats_it() {
+    let directory = project_directory(
+        "yev-project-duplicate-span",
+        &[
+            (
+                "main.yev",
+                "fn helper() -> Int64 {\n    return 1;\n}\nprint(helper());\n",
+            ),
+            ("zone/Zed.yev", "fn helper() -> Int64 {\n    return 2;\n}\n"),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = project.program().expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2039");
+    let rendered = diagnostic.render(&project.source);
+    // The modules other than the entry are merged first, so the entry's `helper` is the
+    // one that repeats a name and the caret is on it.
+    assert!(rendered.contains("main.yev:1:4"), "rendered: {rendered}");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_statement_in_another_module_points_at_that_statement() {
+    let directory = project_directory(
+        "yev-project-statement-span",
+        &[
+            ("main.yev", "print(1);\n"),
+            (
+                "zone/Zed.yev",
+                "fn f() -> Int64 {\n    return 1;\n}\nprint(2);\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = project.program().expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2040");
+    let rendered = diagnostic.render(&project.source);
+    assert!(
+        rendered.contains("zone/Zed.yev:4:1"),
+        "rendered: {rendered}"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn an_unterminated_module_is_reported_against_itself() {
+    let directory = project_directory(
+        "yev-project-unterminated",
+        &[
+            ("main.yev", "print(1);\n"),
+            (
+                "zone/Zed.yev",
+                "pub fn broken() -> Int64 {\n    return 1;\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    let source = failure.source.expect("the text the error is in");
+    let rendered = failure.diagnostic.render(&source);
+    assert!(rendered.contains("zone/Zed.yev:"), "rendered: {rendered}");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_panic_frame_names_the_file_of_the_call() {
+    let directory = project_directory(
+        "yev-project-panic-frame",
+        &[
+            ("main.yev", "print(outer(1));\n"),
+            (
+                "zone/Zed.yev",
+                "pub fn inner(n: Int64) -> Int64 {\n    panic(\"stop\");\n}\npub fn outer(n: Int64) -> Int64 {\n    return inner(n);\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    let diagnostic = yev::execute(&compiled, &mut output).expect_err("the run stops");
+    let rendered = diagnostic.render(&project.source);
+    assert!(
+        rendered.contains("zone/Zed.yev"),
+        "the frame names the file of the call: {rendered}"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

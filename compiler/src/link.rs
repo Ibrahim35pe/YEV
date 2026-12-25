@@ -12,19 +12,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{Item, Program};
+use crate::ast::Item;
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::modules::ModuleSource;
 use crate::span::Span;
-
-/// The name a declaration is known by once the project is linked.
-pub fn internal_name(module: &str, entry: &str, name: &str) -> String {
-    if module == entry {
-        name.to_string()
-    } else {
-        format!("{module}::{name}")
-    }
-}
 
 /// What one module's names mean.
 #[derive(Debug, Default)]
@@ -76,7 +67,9 @@ pub struct Decl {
 /// What the whole project's names mean.
 #[derive(Debug)]
 pub struct Link {
-    /// One environment per module, in the order the modules are built.
+    /// One environment per module. Nothing here depends on the order they are given in:
+    /// every module's own names are collected before any import is resolved, so a module
+    /// may be handed over before or after the modules it imports.
     pub envs: Vec<ModuleEnv>,
     /// Every declaration, by the name it is known by.
     pub decls: BTreeMap<String, Decl>,
@@ -185,7 +178,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
     for module in ordered {
         let mut qualifiers: BTreeMap<String, String> = BTreeMap::new();
         let mut selective: BTreeMap<String, String> = BTreeMap::new();
-        let mut imports = Vec::new();
         for import in module.program.imports() {
             // `modules::order` refuses an import of a module the project does not hold
             // before anything is linked, so a module missing here is the linker being
@@ -249,7 +241,6 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                 }
             }
             qualifiers.insert(qualifier, target.prefix.clone());
-            imports.push(import);
         }
         let env = link
             .envs
@@ -260,6 +251,14 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
         // would have two answers for one name.
         for name in selective.keys() {
             if env.own.contains_key(name) || env.cases.contains_key(name) {
+                // The caret belongs on the import that brought the name, not on the first
+                // line of the first module.
+                let span = module
+                    .program
+                    .imports()
+                    .find(|import| import.names.iter().any(|imported| imported == name))
+                    .map(|import| import.span)
+                    .unwrap_or(Span::new(0, 0));
                 return Err(Diagnostic::new(
                     Phase::Resolve,
                     "YEV3121",
@@ -267,7 +266,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                         "`{name}` arrives from another module and is also declared in `{}`, and a name that arrives twice is refused rather than resolved by order",
                         module.name
                     ),
-                    Span::new(0, 0),
+                    span,
                 ));
             }
         }
@@ -280,19 +279,4 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
 
 fn last_part(module: &str) -> &str {
     module.rsplit('.').next().unwrap_or(module)
-}
-
-/// Every name a program declares at the top level, which is what a module may not repeat.
-pub fn declared_names(program: &Program) -> Vec<&str> {
-    let mut names = Vec::new();
-    for item in &program.items {
-        match item {
-            Item::Fn(declaration) => names.push(declaration.name.as_str()),
-            Item::Struct(declaration) => names.push(declaration.name.as_str()),
-            Item::Enum(declaration) => names.push(declaration.name.as_str()),
-            Item::Trait(declaration) => names.push(declaration.name.as_str()),
-            Item::Extension(_) | Item::Import(_) | Item::Stmt(_) => {}
-        }
-    }
-    names
 }

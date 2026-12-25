@@ -127,7 +127,11 @@ what is written here is the shape of the mapping that makes it so.
 
 **What a module exports is what says `pub`.** `pub fn`, `pub struct`, `pub enum`,
 `pub trait` and `pub extension` are reachable from another module; everything else is
-private to its own. `internal` and `protected` are refused with a diagnostic naming the
+private to its own. **Nothing is hidden yet.** The keyword is parsed and recorded, and a
+private declaration in another module is still reachable, because the check that refuses
+it arrives with the rewrite that gives each module its own names; until then this
+paragraph describes what `pub` will mean and not what this build does, and the ROADMAP
+says the same. `internal` and `protected` are refused with a diagnostic naming the
 phase that brings them, because a visibility level with nothing to hide from would be a
 word that changes nothing (YEV-FILE-08 states the full set; this phase carries the two
 that mean something when the unit of compilation is a file).
@@ -144,8 +148,9 @@ A wildcard import does not exist here. YEV-FILE-04 says it must not be the defau
 must warn about collisions; a bootstrap that has no wildcard has nothing to warn about,
 and adding one to satisfy a sentence about warnings would be the wrong trade.
 
-**An import is refused until the build reads more than one file.** The forms above are
-parsed, and nothing resolves through them yet: the resolver refuses an `import` (YEV3110)
+**An import is refused until names resolve across files.** The forms above are
+parsed, and nothing resolves through them yet, and the build reads every module of a project without
+resolving a name through one: the resolver refuses an `import` (YEV3110)
 rather than accepting it and letting a program run as if the names had arrived. A word
 that brings nothing is the shape this project keeps removing, and an import that quietly
 did nothing would be exactly that. This paragraph goes when the module graph lands, in the
@@ -175,8 +180,11 @@ modules there is a unit to compare against, so the keyword does what it says and
 **The build runs a project.** `yev run <dir>` and `yev check <dir>` read the manifest,
 read every module under `src/`, and run the entry module's top-level statements with every
 module's declarations in scope; a diagnostic in a module names that module's file and its
-own line, not the entry file's. `yev run <file>` still reads one file, and a file that
-imports anything is refused there.
+own line, not the entry file's, and a panic's stack names the file of each call when the
+program is made of more than one. `yev run <file>` still reads one file. **A project's
+imports are still refused too**: the build reads several files and resolves nothing
+through them yet, so `import` is refused everywhere until the rewrite lands, and the
+paragraph above says why.
 
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no

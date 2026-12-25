@@ -68,7 +68,7 @@ fn execute(command: &str, path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
         Err(diagnostic) => {
-            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            report_unreadable(&diagnostic, path);
             return ExitCode::from(EXIT_ERROR);
         }
     };
@@ -156,6 +156,13 @@ fn execute_project(command: &str, directory: &Path) -> ExitCode {
 
 fn read_source(path: &str) -> Result<Source, Diagnostic> {
     yev::read_source(Path::new(path))
+}
+
+/// Report a file the build could not read, naming it: there is no text to point into, so
+/// the message alone would not say which file.
+fn report_unreadable(diagnostic: &Diagnostic, path: &str) {
+    eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+    eprintln!("  --> {path}");
 }
 
 fn report(diagnostic: &Diagnostic, source: &Source) {

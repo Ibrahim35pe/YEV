@@ -72,3 +72,17 @@ fn a_name_a_module_does_not_declare_is_refused() {
     assert_eq!(diagnostic.code, "YEV3118");
     assert!(diagnostic.message.contains("`missing`"));
 }
+
+#[test]
+fn an_imported_name_the_module_also_declares_points_at_the_import() {
+    let text =
+        "import domain.User.{describe};\nfn describe() -> Int64 {\n    return 1;\n}\nprint(1);\n";
+    let modules = vec![
+        module("main", text),
+        module("domain.User", "pub fn describe() -> Int64 { return 2; }\n"),
+    ];
+    let diagnostic = analyse(&modules, "main").expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV3121");
+    let expected = text.find("import domain.User").expect("the line");
+    assert_eq!(diagnostic.span.start, expected);
+}
