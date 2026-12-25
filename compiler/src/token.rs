@@ -77,6 +77,10 @@ pub enum TokenKind {
     Continue,
     /// `where`
     Where,
+    /// `guard`
+    Guard,
+    /// `defer`
+    Defer,
 
     // Punctuation.
     /// `(`
@@ -171,6 +175,8 @@ impl TokenKind {
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
             "where" => TokenKind::Where,
+            "guard" => TokenKind::Guard,
+            "defer" => TokenKind::Defer,
             _ => return None,
         })
     }
@@ -223,6 +229,8 @@ impl TokenKind {
             TokenKind::Break => "break",
             TokenKind::Continue => "continue",
             TokenKind::Where => "where",
+            TokenKind::Guard => "guard",
+            TokenKind::Defer => "defer",
             TokenKind::Dot => ".",
             TokenKind::LBracket => "[",
             TokenKind::RBracket => "]",

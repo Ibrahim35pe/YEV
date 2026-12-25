@@ -781,6 +781,25 @@ impl Resolver {
                 self.scopes.pop();
                 self.loops -= 1;
             }
+            Stmt::Guard {
+                condition,
+                otherwise,
+                ..
+            } => {
+                self.check_expr(condition)?;
+                self.scopes.push(HashMap::new());
+                for statement in otherwise {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+            }
+            Stmt::Defer { body, .. } => {
+                self.scopes.push(HashMap::new());
+                for statement in body {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+            }
             Stmt::Loop { body, .. } => {
                 self.loops += 1;
                 self.check_scoped(body)?;

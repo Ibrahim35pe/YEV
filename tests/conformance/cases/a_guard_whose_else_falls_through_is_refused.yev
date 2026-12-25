@@ -1,0 +1,8 @@
+// A guard whose `else` falls through would let the rest of the body run on a condition
+// that did not hold (part 10 §10.1).
+fn half(value: Int64) -> Int64 {
+    guard value > 0 else {
+        let nothing = 0;
+    }
+    return value / 2;
+}

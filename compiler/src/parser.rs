@@ -357,6 +357,8 @@ impl Parser {
             TokenKind::Var => self.let_stmt(BindKind::Var),
             TokenKind::Const => self.let_stmt(BindKind::Const),
             TokenKind::If => self.if_stmt(),
+            TokenKind::Guard => self.guard_stmt(),
+            TokenKind::Defer => self.defer_stmt(),
             TokenKind::While => self.while_stmt(),
             TokenKind::Return => self.return_stmt(),
             TokenKind::For => self.for_stmt(),
@@ -571,6 +573,30 @@ impl Parser {
             then_branch,
             else_branch,
             span,
+        })
+    }
+
+    /// `guard <condition> else { ... }`: the condition has to hold, and the `else` block
+    /// leaves the function when it does not (part 10 §10.1).
+    fn guard_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+        let keyword = self.advance();
+        let condition = self.expression()?;
+        self.expect(&TokenKind::Else, "`else` after a `guard` condition")?;
+        let (otherwise, body_span) = self.block()?;
+        Ok(Stmt::Guard {
+            condition: Box::new(condition),
+            otherwise,
+            span: keyword.span.merge(body_span),
+        })
+    }
+
+    /// `defer { ... }`: the block runs when the enclosing scope exits (part 10 §10.1).
+    fn defer_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+        let keyword = self.advance();
+        let (body, body_span) = self.block()?;
+        Ok(Stmt::Defer {
+            body,
+            span: keyword.span.merge(body_span),
         })
     }
 

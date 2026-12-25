@@ -730,6 +730,8 @@ pub fn reserved_words() -> Vec<&'static str> {
         "extension",
         "trait",
         "where",
+        "guard",
+        "defer",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();
@@ -778,8 +780,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "abstract",
     "sealed",
     "readonly",
-    "guard",
-    "defer",
     "actor",
     "task",
     "spawn",

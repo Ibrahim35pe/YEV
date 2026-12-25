@@ -1,0 +1,4 @@
+code: YEV3092
+line: 5
+column: 9
+message: the `else` of a `guard` has to leave the function, with `return`, `break` or `continue`

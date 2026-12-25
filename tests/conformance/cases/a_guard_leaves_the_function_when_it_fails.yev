@@ -1,0 +1,10 @@
+// `guard` runs its `else` when the condition does not hold, and the `else` leaves the
+// function (part 10 §10.1).
+fn half(value: Int64) -> Int64 {
+    guard value > 0 else {
+        return 0;
+    }
+    return value / 2;
+}
+print(half(8));
+print(half(-3));

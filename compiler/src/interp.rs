@@ -84,6 +84,7 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
             .collect(),
         checked,
         dicts: Vec::new(),
+        deferred: vec![Vec::new()],
     };
     interpreter.run_program(program)
 }
@@ -115,6 +116,9 @@ struct Interpreter<'p, 'o, 'c> {
     /// What the checker learned: the type of each arithmetic expression, so a
     /// fixed width is enforced here as well as when the program is compiled.
     checked: &'c Checked,
+    /// What each scope has deferred, innermost last: a block runs its own when it exits,
+    /// in reverse order (part 10 §10.1).
+    deferred: Vec<Vec<Vec<Stmt>>>,
     /// The dictionaries the calls in progress passed: the type each `where`
     /// constrained parameter was bound to, innermost last (part 07 §7.4
     /// YEV-TYPE-18). A method call on a `T` reads its method from here.
@@ -169,9 +173,30 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
 
     fn exec_block(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
         self.scopes.push(HashMap::new());
-        let result = self.exec_statements(statements);
+        let result = self.exec_scoped(statements);
         self.scopes.pop();
         result
+    }
+
+    /// Run statements in the scope that is already pushed, and run what that scope
+    /// deferred as it exits, the last one first, however it was left (part 10 §10.1).
+    fn exec_scoped(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
+        self.deferred.push(Vec::new());
+        let result = self.exec_statements(statements);
+        // The blocks this scope deferred run as it exits, the last one first, and they
+        // run however the scope was left (part 10 §10.1).
+        let deferred = self.deferred.pop().unwrap_or_default();
+        let mut flow = result;
+        for body in deferred.into_iter().rev() {
+            // A deferred block that only does its work leaves the scope's own outcome
+            // alone; one that leaves on its own replaces it (part 10 §10.1).
+            match self.exec_block(&body) {
+                Ok(Flow::Normal) => {}
+                Ok(other) => flow = Ok(other),
+                Err(error) => flow = Err(error),
+            }
+        }
+        flow
     }
 
     fn exec_stmt(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
@@ -327,6 +352,26 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             iterable.span(),
                         ));
                     }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Guard {
+                condition,
+                otherwise,
+                ..
+            } => {
+                // A guard that does not hold runs its `else`, which leaves the function.
+                let holds = self.eval(condition)?;
+                if matches!(holds, Value::Bool(true)) {
+                    Ok(Flow::Normal)
+                } else {
+                    self.exec_block(otherwise)
+                }
+            }
+            Stmt::Defer { body, .. } => {
+                // The block runs when the scope it is written in exits (part 10 §10.1).
+                if let Some(frame) = self.deferred.last_mut() {
+                    frame.push(body.clone());
                 }
                 Ok(Flow::Normal)
             }
@@ -1071,7 +1116,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 .zip(args)
                 .collect(),
         );
-        let result = self.exec_statements(&declaration.body);
+        let result = self.exec_scoped(&declaration.body);
         self.scopes.pop();
         self.depth -= 1;
         match result? {

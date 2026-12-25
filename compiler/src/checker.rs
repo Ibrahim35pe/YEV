@@ -869,6 +869,43 @@ impl Checker {
                 self.scopes.pop();
                 Ok(())
             }
+            Stmt::Guard {
+                condition,
+                otherwise,
+                span,
+            } => {
+                self.check_expr(condition, Some(&Type::Bool))?;
+                // The `else` block has to leave the function: a guard whose else falls
+                // through would let the rest of the body run on a condition that did not
+                // hold (part 10 §10.1).
+                self.scopes.push(HashMap::new());
+                for statement in otherwise {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+                if !always_returns(otherwise, &self.matches_that_leave)
+                    && !leaves_otherwise(otherwise)
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3092",
+                        "the `else` of a `guard` has to leave the function, with `return`, `break` or `continue`".to_string(),
+                        otherwise.first().map(|statement| statement.span()).unwrap_or(*span),
+                    ));
+                }
+                // What held when the guard passed holds for the rest of the scope.
+                let narrowings = self.narrowing(condition);
+                self.scopes.push(narrowings.then_branch);
+                Ok(())
+            }
+            Stmt::Defer { body, .. } => {
+                self.scopes.push(HashMap::new());
+                for statement in body {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+                Ok(())
+            }
             Stmt::Loop { body, .. } => {
                 self.scopes.push(HashMap::new());
                 for statement in body {
@@ -2713,6 +2750,16 @@ struct Narrowings {
 }
 
 /// Whether a statement list always leaves through a `return`.
+/// Whether a block leaves through `return`, `break` or `continue`, which is what a
+/// `guard`'s `else` has to do (part 10 §10.1).
+fn leaves_otherwise(statements: &[Stmt]) -> bool {
+    match statements.last() {
+        Some(Stmt::Return { .. } | Stmt::Break(_) | Stmt::Continue(_)) => true,
+        Some(Stmt::Block { stmts, .. }) => leaves_otherwise(stmts),
+        _ => false,
+    }
+}
+
 fn always_returns(statements: &[Stmt], matches: &HashMap<usize, bool>) -> bool {
     match statements.last() {
         Some(Stmt::Return { .. }) => true,

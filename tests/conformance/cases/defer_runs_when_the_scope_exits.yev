@@ -1,0 +1,9 @@
+// `defer` runs when the enclosing scope exits, and the last one written runs first
+// (part 10 §10.1).
+fn work() -> Int64 {
+    defer { print("second"); }
+    defer { print("first"); }
+    print("body");
+    return 1;
+}
+print(work());

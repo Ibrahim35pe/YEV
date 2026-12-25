@@ -378,6 +378,24 @@ pub enum Stmt {
         /// The whole statement.
         span: Span,
     },
+    /// `guard <condition> else { ... }`: the condition has to hold, and the `else`
+    /// block leaves the function when it does not (part 10 §10.1).
+    Guard {
+        /// The condition that has to hold.
+        condition: Box<Expr>,
+        /// What runs when it does not, which cannot fall through.
+        otherwise: Vec<Stmt>,
+        /// The whole statement.
+        span: Span,
+    },
+    /// `defer { ... }`: the block runs when the enclosing scope exits, in reverse order
+    /// (part 10 §10.1).
+    Defer {
+        /// The block.
+        body: Vec<Stmt>,
+        /// The whole statement.
+        span: Span,
+    },
     /// `break;`
     Break(Span),
     /// `continue;`
@@ -412,6 +430,8 @@ impl Stmt {
             | Stmt::Block { span, .. }
             | Stmt::For { span, .. }
             | Stmt::Loop { span, .. }
+            | Stmt::Guard { span, .. }
+            | Stmt::Defer { span, .. }
             | Stmt::Match { span, .. } => *span,
             Stmt::Break(span) | Stmt::Continue(span) => *span,
             Stmt::Expr(expr) => expr.span(),
