@@ -1,0 +1,17 @@
+// A closure carries the body the checker found a wait in, so a call through the value is a
+// call that may suspend: it pushes a frame and the task resumes after it (part 13 §13.5.1).
+fn other() -> Unit {
+    print("other");
+}
+
+let handle = spawn(other);
+let queued = spawn(fn () -> Unit {
+    let body = fn () -> Unit {
+        print("inner start");
+        await(handle);
+        print("inner end");
+    };
+    body();
+    print("after");
+});
+join(queued);

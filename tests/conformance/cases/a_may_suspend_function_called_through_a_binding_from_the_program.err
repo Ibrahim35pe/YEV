@@ -1,0 +1,4 @@
+code: YEV3141
+line: 13
+column: 14
+message: `f` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a body that may suspend can keep one

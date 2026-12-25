@@ -348,13 +348,15 @@ call that has to give the queue a turn.
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
 position, so a task can suspend inside a call and inside an iteration rather than only between
-the statements of its body. That is a different interpreter, not a wider statement list: the one
-this build has evaluates a body by recursing into calls, and a frame on that stack cannot be kept
-and resumed. Until it exists `await` is the whole of suspension here, and these four are reserved
-rather than half-built, because a `Channel` whose `receive` did not wait and an `Actor` whose
-loop could not suspend would be programs that look concurrent and run in one fixed order. That
-increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only thing this part is
-waiting for.
+the statements of its body. That was a different interpreter, not a wider statement list: the
+interpreter before Phase 9B evaluated a body by recursing into calls, and a frame on that stack
+could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
+inside a call and `await` is no longer the whole of suspension; a loop's position is the
+increment §13.5.3 makes, so a loop a mailbox needs still cannot suspend. Until it lands these
+four stay reserved rather than half-built, because a `Channel` whose `receive` did not wait and
+an `Actor` whose loop could not suspend would be programs that look concurrent and run in one
+fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
+thing this part is waiting for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
 stops at its next statement (§13.4.5), a failure names the task that raised it (§13.4.6), a
@@ -366,10 +368,11 @@ way a panic does.
 
 Phase 9B is the phase that makes a task suspend inside a call and inside a loop. This section is
 its design, and §13.5.1 and §13.5.2 are built: a task's state is a stack of frames, a call to a
-function that may suspend pushes one, and `await` written as a whole statement of a called
-function suspends the task and resumes it there. The rest is not built: `async`, `Actor`,
-`Channel`, `Stream`, `sleep` and `withTimeout` do not exist (§13.4.9), a loop in a frame has no
-position yet, and the shapes below are what the rest of the phase will make true.
+function that may suspend pushes one, `async` is a keyword on a declaration, and `await` written
+as a whole statement of a called function suspends the task and resumes it there. The rest is
+not built: `Actor`, `Channel`, `Stream`, `sleep` and `withTimeout` do not exist (§13.4.9), a loop
+in a frame has no position yet, and the shapes below are what the rest of the phase will make
+true.
 
 ### 13.5.1 The shape the evaluator takes
 
@@ -386,7 +389,7 @@ Phase 9B replaces it with a frame stack the interpreter owns. A task's state bec
   its body, the index of the statement that runs next, the scope it has bound, and the blocks it
   deferred;
 - for each frame, the loops it is inside: the loop statement and its position, so an iteration
-  can be left and entered again;
+  can be left and entered again (§13.5.3, not built yet);
 - the call site in the frame below that pushed each frame, which is where that frame resumes.
 
 A call to a function that may suspend pushes a frame rather than recursing. A function may
@@ -395,6 +398,23 @@ declared `async`; the checker works that out once, transitively, so it is a prop
 declaration and not a guess at the call site. A call to an `async` function is refused where the
 caller cannot suspend, which is the program's own statements: a function that calls one becomes
 a function that may suspend itself, so the refusal is the program's and not a function's.
+
+A call through a value is a call all the same, so the property travels with the value. A
+function's type says whether it may suspend: `let f = load;` binds a value of type
+`() -> Int64 (may suspend)`, a call through `f` is a call that may suspend, and it pushes a
+frame exactly as a call by name does. An anonymous function's body is a body a frame can keep,
+which is what makes it a task body (§13.4.1), so a wait and a call that may suspend are legal in
+it; its type says whether its body turned out to do either, and a call through that value pushes
+a frame too. A function that may suspend is a different type from one that does not, so it is
+not passed where a written function type does not say it may suspend (`YEV3016`): a call through
+that parameter is a call the checker cannot see, and a program that took it would start the
+function and fail inside it after its side effects. That is why the property is part of the type
+rather than a fact about a name.
+
+What the property cannot do is make a body that calls through a value one that may suspend: the
+checker works that out from the names a body calls, and a call through a binding has no name it
+can follow. A function whose body calls through a value and may suspend says so on its
+declaration with `async`, which is the word for a promise the checker cannot read off the body.
 
 ### 13.5.2 Where a wait may be written
 

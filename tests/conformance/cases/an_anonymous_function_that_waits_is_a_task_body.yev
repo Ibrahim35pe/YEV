@@ -1,0 +1,12 @@
+// An anonymous function's body is a body a frame can keep, which is what makes it a task
+// body: it may call a function that may suspend (part 13 §13.4.1, §13.5.1).
+async fn load() -> Int64 {
+    print("load start");
+    return 5;
+}
+
+let queued = spawn(fn () -> Unit {
+    let value = load();
+    print(value);
+});
+join(queued);

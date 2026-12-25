@@ -157,6 +157,10 @@ pub struct Checked {
     /// call to a function that may suspend is one. The interpreter pushes a frame for a
     /// call to one of these instead of running it to its end (part 13 §13.5.1).
     pub may_suspend: std::collections::HashSet<String>,
+    /// The anonymous functions whose body may suspend, keyed by where the anonymous
+    /// function is written. A closure carries its body with it, so this is how the
+    /// interpreter knows a call through a value pushes a frame (part 13 §13.5.1).
+    pub suspending_lambdas: std::collections::HashSet<usize>,
     /// The type each name an `extension` writes stands for, by the name as written:
     /// `Int` and `Int64` are one type, and a method is registered under the one name
     /// every call site reaches it by.
@@ -221,6 +225,7 @@ pub fn check_in(
         dictionaries: checker.dictionaries,
         canonical_types: checker.canonical_types,
         may_suspend: checker.may_suspend,
+        suspending_lambdas: checker.suspending_lambdas,
     })
 }
 
@@ -373,6 +378,16 @@ struct Checker {
     /// Where the call that is a whole statement starts, while that statement is checked: a
     /// call to a function that may suspend is allowed there and nowhere else.
     statement_call: Option<usize>,
+    /// Whether the body being checked may suspend: a wait written in it, or a call to a
+    /// function or a value that may suspend (part 13 §13.5.1).
+    body_suspends: bool,
+    /// Whether the body being checked can keep a frame, which is what makes a call to a
+    /// function that may suspend legal in it: a task body and a body that may suspend
+    /// can, and the program itself cannot (part 13 §13.5.1).
+    body_can_suspend: bool,
+    /// The anonymous functions whose body may suspend, keyed by where they are written
+    /// (part 13 §13.5.1).
+    suspending_lambdas: std::collections::HashSet<usize>,
 }
 
 /// The module a declaration belongs to, given the name the merged program knows it by.
@@ -416,6 +431,9 @@ impl Checker {
             may_suspend: std::collections::HashSet::new(),
             asynchronous: std::collections::HashSet::new(),
             statement_call: None,
+            body_suspends: false,
+            body_can_suspend: false,
+            suspending_lambdas: std::collections::HashSet::new(),
         }
     }
 
@@ -776,6 +794,9 @@ impl Checker {
             self.scopes.push(scope);
             self.returns = Some(signature.result.clone());
             self.function = Some(function.name.clone());
+            // A body that may suspend can keep a frame, which is what makes a call to a
+            // function that may suspend legal in it (part 13 §13.5.1).
+            self.body_can_suspend = self.may_suspend.contains(&function.name);
             // A body may name its own type parameters in an annotation, `var out:
             // List<U> = []`, so they are in scope while the body is checked
             // (part 07 §7.4 YEV-TYPE-16).
@@ -833,6 +854,7 @@ impl Checker {
             }
             self.returns = None;
             self.function = None;
+            self.body_can_suspend = false;
             self.type_params.clear();
             self.where_clauses.clear();
             self.scopes.pop();
@@ -1524,8 +1546,22 @@ impl Checker {
                 let saved_function = self.function.clone();
                 self.returns = Some(output.clone());
                 self.function = Some("an anonymous function".to_string());
+                // An anonymous function's body is a body a frame can keep: it is what a
+                // task body is written as (part 13 §13.4.1). Whether it may suspend is
+                // what its body turns out to do, and its type says so, so a call through
+                // the value is a call the checker can see (part 13 §13.5.1).
+                let saved_suspends = self.body_suspends;
+                let saved_can_suspend = self.body_can_suspend;
+                self.body_suspends = false;
+                self.body_can_suspend = true;
                 for statement in &lambda.body {
                     self.check_stmt(statement)?;
+                }
+                let suspends = self.body_suspends;
+                self.body_suspends = saved_suspends;
+                self.body_can_suspend = saved_can_suspend;
+                if suspends {
+                    self.suspending_lambdas.insert(lambda.span.start);
                 }
                 if output != Type::Unit && !always_returns(&lambda.body, &self.matches_that_leave) {
                     return Err(Diagnostic::new(
@@ -1542,7 +1578,7 @@ impl Checker {
                 self.function = saved_function;
                 self.scopes.pop();
                 return self.require(
-                    Type::Function(inputs, Box::new(output)),
+                    Type::Function(inputs, Box::new(output), suspends),
                     expected,
                     lambda.span,
                 );
@@ -1639,10 +1675,16 @@ impl Checker {
             } => {
                 // A call that may suspend pushes a frame, and the frame below resumes at the
                 // statement after it: the call is a statement of its own and cannot be part
-                // of a bigger expression (part 13 §13.5.2).
-                if self.may_suspend.contains(callee.as_str())
-                    && self.statement_call != Some(span.start)
-                {
+                // of a bigger expression (part 13 §13.5.2). The property belongs to the
+                // value as well as to the name: a binding whose type says the function may
+                // suspend is a call that may suspend, whether the value came from a
+                // declaration or from an anonymous function (part 13 §13.5.1).
+                let through_value = matches!(
+                    self.lookup(callee.as_str()),
+                    Some(Type::Function(_, _, true))
+                );
+                let suspends = self.may_suspend.contains(callee.as_str()) || through_value;
+                if suspends && self.statement_call != Some(span.start) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3140",
@@ -1652,16 +1694,14 @@ impl Checker {
                         *span,
                     ));
                 }
-                // A function that may suspend may be called only from a function that may
-                // suspend itself: the caller has to be able to keep a frame
-                // (part 13 §13.5). The keyword is not the test, because a body that waits
-                // makes its function one of these whether or not the declaration says so.
-                if self.may_suspend.contains(callee.as_str()) {
-                    let caller = self.function.clone();
-                    let caller_suspends = caller
-                        .as_ref()
-                        .is_some_and(|name| self.may_suspend.contains(name));
-                    if !caller_suspends {
+                // A call that may suspend may be written only in a body that can keep a
+                // frame: a task body, or a body that may suspend itself (part 13 §13.5).
+                // The keyword is not the test, because a body that waits makes its
+                // function one of these whether or not the declaration says so.
+                if suspends {
+                    self.body_suspends = true;
+                    if !self.body_can_suspend {
+                        let caller = self.function.clone();
                         let written = match &caller {
                             Some(name) => format!("`{name}`"),
                             None => "the program itself".to_string(),
@@ -1670,7 +1710,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3141",
                             format!(
-                                "`{callee}` may suspend, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one"
+                                "`{callee}` may suspend, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a body that may suspend can keep one"
                             ),
                             *span,
                         ));
@@ -2016,7 +2056,7 @@ impl Checker {
             // changes, and a function has no equality at all, so none is a key. A type
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
+            Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             Type::TaskGroup => false,
             Type::Param(_) => false,
         }
@@ -2079,7 +2119,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
-            Type::Function(_, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
+            Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             Type::TaskGroup => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
@@ -2315,9 +2355,13 @@ impl Checker {
                                 *span,
                             ))
                         }
+                        // A function named by the program is a value whose type says
+                        // whether it may suspend, so a call through a binding is a call
+                        // the checker can still see the frame for (part 13 §13.5.1).
                         Some(signature) => Ok(Type::Function(
                             signature.params.clone(),
                             Box::new(signature.result.clone()),
+                            self.may_suspend.contains(name),
                         )),
                         None => Err(Diagnostic::new(
                             Phase::Resolve,
@@ -2628,7 +2672,7 @@ impl Checker {
             }
         }
         let found = self.check_expr(callee, None)?;
-        let Type::Function(inputs, output) = found else {
+        let Type::Function(inputs, output, _) = found else {
             return Err(Diagnostic::new(
                 Phase::Resolve,
                 "YEV3058",
@@ -2817,7 +2861,7 @@ impl Checker {
             }
             SPAWN => {
                 let found = self.check_expr(&args[0].value, None)?;
-                let Type::Function(inputs, output) = &found else {
+                let Type::Function(inputs, output, _) = &found else {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3131",
@@ -2864,6 +2908,9 @@ impl Checker {
                 self.require(Type::Unit, expected, span)
             }
             AWAIT => {
+                // A body that waits may suspend, which is what its type says when it is an
+                // anonymous function (part 13 §13.5.1).
+                self.body_suspends = true;
                 let found = self.check_expr(&args[0].value, None)?;
                 if !matches!(found, Type::Task(_)) {
                     return Err(Diagnostic::new(
@@ -2892,7 +2939,7 @@ impl Checker {
                     ));
                 }
                 let body = self.check_expr(&args[1].value, None)?;
-                let Type::Function(inputs, output) = &body else {
+                let Type::Function(inputs, output, _) = &body else {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3139",
@@ -3043,7 +3090,7 @@ impl Checker {
                 // A call through a variable is a call through a function value, and
                 // the variable's type says what it takes and returns.
                 if let Some(found) = self.lookup(callee).cloned() {
-                    let Type::Function(inputs, output) = found else {
+                    let Type::Function(inputs, output, _) = found else {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3056",
@@ -3516,7 +3563,7 @@ impl Checker {
                 inputs.push(self.resolve_type(argument)?);
             }
             let result = self.resolve_type(output)?;
-            let function = Type::Function(inputs, Box::new(result));
+            let function = Type::Function(inputs, Box::new(result), false);
             return Ok(if syntax.optional {
                 Type::Option(Box::new(function))
             } else {
@@ -3836,7 +3883,7 @@ fn mentions(found: &Type, name: &str) -> bool {
             mentions(ok, name) || mentions(error, name)
         }
         Type::Tuple(elements) => elements.iter().any(|element| mentions(element, name)),
-        Type::Function(inputs, output) => {
+        Type::Function(inputs, output, _) => {
             inputs.iter().any(|input| mentions(input, name)) || mentions(output, name)
         }
         _ => false,
@@ -3865,8 +3912,9 @@ fn unify(pattern: &Type, found: &Type, bindings: &mut HashMap<String, Type>) -> 
         (Type::Tuple(a), Type::Tuple(b)) => {
             a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| unify(a, b, bindings))
         }
-        (Type::Function(a, a_out), Type::Function(b, b_out)) => {
+        (Type::Function(a, a_out, a_suspends), Type::Function(b, b_out, b_suspends)) => {
             a.len() == b.len()
+                && a_suspends == b_suspends
                 && a.iter().zip(b.iter()).all(|(a, b)| unify(a, b, bindings))
                 && unify(a_out, b_out, bindings)
         }
@@ -3898,12 +3946,13 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
                 .map(|element| substitute(element, bindings))
                 .collect(),
         ),
-        Type::Function(inputs, output) => Type::Function(
+        Type::Function(inputs, output, suspends) => Type::Function(
             inputs
                 .iter()
                 .map(|input| substitute(input, bindings))
                 .collect(),
             Box::new(substitute(output, bindings)),
+            *suspends,
         ),
         other => other.clone(),
     }
@@ -3914,6 +3963,138 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
 /// call graph so the answer belongs to the declaration and not to a call site
 /// (part 13 §13.5.1). A wait written anywhere but as a whole statement is refused where it
 /// is written, so only a whole statement can make a body suspend.
+/// Collect every call written in a body, and whether the body waits anywhere: a wait
+/// inside a loop, a branch, a `match` arm or a deferred block is still a wait of that body,
+/// and a call written there is still a call it makes (part 13 §13.5.1).
+fn collect_calls(statements: &[Stmt], callees: &mut Vec<String>, waits: &mut bool) {
+    for statement in statements {
+        match statement {
+            Stmt::Let { value, .. } | Stmt::Assign { value, .. } => {
+                collect_expr_calls(value, callees, waits);
+            }
+            Stmt::Expr(expr) => collect_expr_calls(expr, callees, waits),
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                collect_expr_calls(cond, callees, waits);
+                collect_calls(then_branch, callees, waits);
+                match else_branch {
+                    Some(ElseBranch::Block(statements)) => {
+                        collect_calls(statements, callees, waits)
+                    }
+                    Some(ElseBranch::If(nested)) => {
+                        collect_calls(std::slice::from_ref(&**nested), callees, waits)
+                    }
+                    None => {}
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                collect_expr_calls(cond, callees, waits);
+                collect_calls(body, callees, waits);
+            }
+            Stmt::For { iterable, body, .. } => {
+                collect_expr_calls(iterable, callees, waits);
+                collect_calls(body, callees, waits);
+            }
+            Stmt::Loop { body, .. } | Stmt::Defer { body, .. } => {
+                collect_calls(body, callees, waits);
+            }
+            Stmt::Block { stmts, .. } => collect_calls(stmts, callees, waits),
+            Stmt::Return { value, .. } => {
+                if let Some(expr) = value {
+                    collect_expr_calls(expr, callees, waits);
+                }
+            }
+            Stmt::Guard {
+                condition,
+                otherwise,
+                ..
+            } => {
+                collect_expr_calls(condition, callees, waits);
+                collect_calls(otherwise, callees, waits);
+            }
+            Stmt::Match { value, arms, .. } => {
+                collect_expr_calls(value, callees, waits);
+                for arm in arms {
+                    collect_calls(&arm.body, callees, waits);
+                }
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => {}
+        }
+    }
+}
+
+/// Collect the calls one expression makes, and whether it waits.
+fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) {
+    match expr {
+        Expr::Call {
+            callee, args, span, ..
+        } => {
+            if callee == AWAIT {
+                *waits = true;
+            } else {
+                callees.push(callee.clone());
+            }
+            let _ = span;
+            for argument in args {
+                collect_expr_calls(&argument.value, callees, waits);
+            }
+        }
+        Expr::CallValue { callee, args, .. } => {
+            collect_expr_calls(callee, callees, waits);
+            for argument in args {
+                collect_expr_calls(&argument.value, callees, waits);
+            }
+        }
+        Expr::List(items, _) | Expr::Tuple(items, _) => {
+            for item in items {
+                collect_expr_calls(item, callees, waits);
+            }
+        }
+        Expr::Map(entries, _) => {
+            for (key, value) in entries {
+                collect_expr_calls(key, callees, waits);
+                collect_expr_calls(value, callees, waits);
+            }
+        }
+        Expr::Index { value, index, .. } => {
+            collect_expr_calls(value, callees, waits);
+            collect_expr_calls(index, callees, waits);
+        }
+        Expr::Element { value, .. } => collect_expr_calls(value, callees, waits),
+        Expr::Field { value, .. } => collect_expr_calls(value, callees, waits),
+        Expr::Cast { value, .. } | Expr::Try { value, .. } | Expr::Borrow { value, .. } => {
+            collect_expr_calls(value, callees, waits)
+        }
+        Expr::Fallback {
+            value, fallback, ..
+        } => {
+            collect_expr_calls(value, callees, waits);
+            collect_expr_calls(fallback, callees, waits);
+        }
+        Expr::Unary { operand, .. } => collect_expr_calls(operand, callees, waits),
+        Expr::Binary { lhs, rhs, .. } => {
+            collect_expr_calls(lhs, callees, waits);
+            collect_expr_calls(rhs, callees, waits);
+        }
+        // An anonymous function's body is checked where it is written, and a wait in it is
+        // a wait of the anonymous function, not of the body that holds the value
+        // (part 13 §13.5.1).
+        Expr::Lambda(_)
+        | Expr::Int(..)
+        | Expr::IntTyped { .. }
+        | Expr::FloatTyped { .. }
+        | Expr::Float(..)
+        | Expr::Str(..)
+        | Expr::Bool(..)
+        | Expr::None(..)
+        | Expr::Var { .. } => {}
+    }
+}
+
 fn may_suspend_set(
     program: &Program,
 ) -> (
@@ -3931,23 +4112,14 @@ fn may_suspend_set(
             asynchronous.insert(declaration.name.clone());
             suspends.insert(declaration.name.clone());
         }
+        // A wait and a call are looked for wherever they are written in the body: a wait
+        // inside a loop or a branch is still a wait of that body, and the caller of the
+        // function has to know before it calls it (part 13 §13.5.1).
         let mut callees: Vec<String> = Vec::new();
-        for statement in &declaration.body {
-            let called = match statement {
-                Stmt::Expr(Expr::Call { callee, .. }) => Some(callee),
-                Stmt::Let { value, .. } | Stmt::Assign { value, .. } => match value {
-                    Expr::Call { callee, .. } => Some(callee),
-                    _ => None,
-                },
-                _ => None,
-            };
-            match called {
-                Some(callee) if callee == AWAIT => {
-                    suspends.insert(declaration.name.clone());
-                }
-                Some(callee) => callees.push(callee.clone()),
-                None => {}
-            }
+        let mut waits = false;
+        collect_calls(&declaration.body, &mut callees, &mut waits);
+        if waits {
+            suspends.insert(declaration.name.clone());
         }
         calls.push((declaration.name.clone(), callees));
     }

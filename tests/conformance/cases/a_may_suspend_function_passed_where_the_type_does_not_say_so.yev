@@ -1,0 +1,18 @@
+// A function that may suspend is a different type from one that does not, so it is not
+// passed where the written type does not say it may suspend: a call through that parameter
+// would be a call the checker could not see (part 13 §13.5.1).
+async fn load() -> Int64 {
+    return 5;
+}
+
+fn middle() -> Int64 {
+    let value = load();
+    return value + 1;
+}
+
+fn call(f: () -> Int64) -> Int64 {
+    return f();
+}
+
+let answer = call(middle);
+print(answer);

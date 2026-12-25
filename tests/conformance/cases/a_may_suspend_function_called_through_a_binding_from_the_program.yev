@@ -1,0 +1,14 @@
+// The program itself cannot suspend, so a call through a binding that holds a function
+// that may suspend is refused where it is written (part 13 §13.5.1).
+async fn load() -> Int64 {
+    return 5;
+}
+
+fn middle() -> Int64 {
+    let value = load();
+    return value + 1;
+}
+
+let f = middle;
+let answer = f();
+print(answer);

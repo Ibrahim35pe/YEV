@@ -75,8 +75,11 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     /// `Set<T>`: the distinct values of one type.
     Set(Box<Type>),
-    /// `(A, B) -> R`: a function from its inputs to its output (part 07 §7.2).
-    Function(Vec<Type>, Box<Type>),
+    /// `(A, B) -> R`: a function from its inputs to its output (part 07 §7.2). The `bool`
+    /// says the function may suspend: a call to it pushes a frame, so it is a different
+    /// type from one that does not, and only a body that can keep a frame may call it
+    /// (part 13 §13.5.1).
+    Function(Vec<Type>, Box<Type>, bool),
     /// `File`: a handle the program opened, which the scope that opened it releases
     /// (part 11 §11.5). The first type that is not `Copyable`.
     File,
@@ -312,10 +315,18 @@ impl Type {
                 )
             }
             Type::Set(item) => format!("Set<{}>", item.render(qualified)),
-            Type::Function(inputs, output) => {
+            Type::Function(inputs, output, suspends) => {
                 let rendered: Vec<String> =
                     inputs.iter().map(|input| input.render(qualified)).collect();
-                format!("({}) -> {}", rendered.join(", "), output.render(qualified))
+                let written = format!("({}) -> {}", rendered.join(", "), output.render(qualified));
+                // A function that may suspend is a different type from one that does not,
+                // and the two have to read differently in a message that names them
+                // (part 13 §13.5.1).
+                if *suspends {
+                    format!("{written} (may suspend)")
+                } else {
+                    written
+                }
             }
             Type::Range => "Range".to_string(),
             Type::File => "File".to_string(),

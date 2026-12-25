@@ -71,7 +71,10 @@ interfaces.
   a parenthesised expression. The call checks its arity and its argument types against
   the function type, wherever the value is held. A function type names its parameters'
   types and not their names, so a call through a value takes positional arguments
-  (`YEV2009`). The effects are not written yet, because `async` and `throws` do not
+  (`YEV2009`). An effect is part of the type even when the syntax cannot write it:
+  `async` exists on a declaration (part [13](13-concurrency.md) §13.5), and a
+  function that may suspend has a different function type from one that does not, so
+  it is not passed where a written function type does not say so. `throws` does not
   exist.
 - A map literal `[key: value, ...]` keeps the keys in the order they were first written,
   and a later key that equals an earlier one replaces that key's value in place: the

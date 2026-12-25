@@ -1,0 +1,20 @@
+// A function that may suspend is a value whose type says so, and a call through a binding
+// is a call that pushes a frame: the task suspends there and carries on from the statement
+// after the call (part 13 §13.5.1).
+fn other() -> Unit {
+    print("other");
+}
+
+fn helper() -> Unit {
+    print("helper start");
+    await(handle);
+    print("helper end");
+}
+
+let queued = spawn(fn () -> Unit {
+    let f = helper;
+    f();
+    print("after");
+});
+let handle = spawn(other);
+join(queued);

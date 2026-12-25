@@ -230,6 +230,33 @@ impl Statements<'_> {
     }
 }
 
+/// A call that may suspend, with the frame it pushes ready: a declared function's body, or
+/// a closure's, which carries the names it captured (part 13 §13.5.1).
+enum Suspending<'p> {
+    /// A call to a declared function.
+    Declared {
+        /// The declaration whose body the frame runs.
+        declaration: &'p FnDecl,
+        /// The arguments, evaluated where the call is written.
+        arguments: Vec<Value>,
+        /// The name the value lands in, in the frame below.
+        sink: Option<String>,
+        /// Where the call is written.
+        call_span: Span,
+    },
+    /// A call through a value that holds an anonymous function.
+    Closure {
+        /// The body the frame runs.
+        body: std::rc::Rc<crate::ast::Lambda>,
+        /// The names it captured, with its parameters bound.
+        scope: HashMap<String, Value>,
+        /// The name the value lands in, in the frame below.
+        sink: Option<String>,
+        /// Where the call is written.
+        call_span: Span,
+    },
+}
+
 /// One frame of a task's stack: the body of a function a call pushed, or the task's own
 /// body, with where it is and what it has bound (part 13 §13.5.1). A frame is kept while
 /// the frame above it runs and while the task is off the queue, which is what lets a call
@@ -602,21 +629,54 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     break;
                 }
             };
-            if let Some((declaration, arguments, sink, call_span)) = push {
+            if let Some(call) = push {
                 current.next += 1;
-                let mut scope = HashMap::new();
-                for (param, value) in declaration.params.iter().zip(arguments) {
-                    scope.insert(param.name.clone(), value);
-                }
                 current.scope = Some(self.scopes.pop().unwrap_or_default());
                 current.deferred = Some(self.deferred.pop().unwrap_or_default());
                 task.frames.push(current);
+                let (scope, declaration, statements, name, sink, call_span) = match call {
+                    Suspending::Declared {
+                        declaration,
+                        arguments,
+                        sink,
+                        call_span,
+                    } => {
+                        let mut scope = HashMap::new();
+                        for (param, value) in declaration.params.iter().zip(arguments) {
+                            scope.insert(param.name.clone(), value);
+                        }
+                        (
+                            scope,
+                            Some(declaration),
+                            Statements::Declared(&declaration.body),
+                            declaration.name.clone(),
+                            sink,
+                            call_span,
+                        )
+                    }
+                    // A closure carries its body and the names it captured, so the frame
+                    // runs it exactly as `spawn` runs a task body (part 08 §8.5,
+                    // part 13 §13.5.1).
+                    Suspending::Closure {
+                        body,
+                        scope,
+                        sink,
+                        call_span,
+                    } => (
+                        scope,
+                        None,
+                        Statements::Closure(body),
+                        "an anonymous function".to_string(),
+                        sink,
+                        call_span,
+                    ),
+                };
                 self.scopes.push(scope);
                 self.deferred.push(Vec::new());
-                self.frames.push((declaration.name.clone(), call_span));
+                self.frames.push((name, call_span));
                 current = Frame {
-                    declaration: Some(declaration),
-                    statements: Statements::Declared(&declaration.body),
+                    declaration,
+                    statements,
                     next: 0,
                     scope: None,
                     deferred: None,
@@ -624,13 +684,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 };
                 // `requires` is checked when the function is called, with its parameters
                 // bound and before its body runs (part 12 §12.8).
-                if let Err(error) = self.check_clauses(
-                    &declaration.requires,
-                    "YEV4047",
-                    "a precondition did not hold",
-                ) {
-                    result = Err(error);
-                    break;
+                if let Some(declaration) = declaration {
+                    if let Err(error) = self.check_clauses(
+                        &declaration.requires,
+                        "YEV4047",
+                        "a precondition did not hold",
+                    ) {
+                        result = Err(error);
+                        break;
+                    }
                 }
                 continue;
             }
@@ -782,14 +844,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         Ok(())
     }
 
-    /// A statement that is a call to a function that may suspend, with its arguments
-    /// evaluated: the frame it pushes runs that function's body, and the name the value
-    /// lands in is the binding the call is written on (part 13 §13.5.1).
-    #[allow(clippy::type_complexity)]
-    fn suspending_call(
-        &mut self,
-        statement: &Stmt,
-    ) -> Result<Option<(&'p FnDecl, Vec<Value>, Option<String>, Span)>, Diagnostic> {
+    /// A statement that is a call that may suspend, with its arguments evaluated: the
+    /// frame it pushes runs the body it names, and the name the value lands in is the
+    /// binding the call is written on (part 13 §13.5.1).
+    fn suspending_call(&mut self, statement: &Stmt) -> Result<Option<Suspending<'p>>, Diagnostic> {
         let (name, arguments, sink) = match statement {
             Stmt::Expr(Expr::Call { callee, args, .. }) => (callee.as_str(), args, None),
             Stmt::Let {
@@ -804,17 +862,66 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             } => (callee.as_str(), args, Some(name.clone())),
             _ => return Ok(None),
         };
+        // A call through a value is a call through the function the value holds. The
+        // value carries the property: a function value that may suspend says so in its
+        // type, and a closure carries the body the checker found a wait in
+        // (part 13 §13.5.1).
+        let held = self
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .cloned();
+        if let Some(held) = held {
+            let target = match held {
+                Value::Function(target) => target,
+                Value::Closure {
+                    params,
+                    body,
+                    captured,
+                } => {
+                    if !self.checked.suspending_lambdas.contains(&body.span.start) {
+                        return Ok(None);
+                    }
+                    let mut values = Vec::with_capacity(arguments.len());
+                    for argument in arguments {
+                        values.push(self.eval(&argument.value)?);
+                    }
+                    let mut scope = captured;
+                    for (parameter, value) in params.iter().zip(values) {
+                        scope.insert(parameter.clone(), value);
+                    }
+                    return Ok(Some(Suspending::Closure {
+                        body,
+                        scope,
+                        sink,
+                        call_span: statement.span(),
+                    }));
+                }
+                _ => return Ok(None),
+            };
+            if !self.checked.may_suspend.contains(&target) {
+                return Ok(None);
+            }
+            let declaration = self.declaration_of(&target, arguments.len());
+            let Some(declaration) = declaration else {
+                return Ok(None);
+            };
+            let mut values = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                values.push(self.eval(&argument.value)?);
+            }
+            return Ok(Some(Suspending::Declared {
+                declaration,
+                arguments: values,
+                sink,
+                call_span: statement.span(),
+            }));
+        }
         if !self.checked.may_suspend.contains(name) {
             return Ok(None);
         }
-        let declaration = self
-            .functions
-            .get(name)
-            .and_then(|set| {
-                set.iter()
-                    .find(|declaration| declaration.params.len() == arguments.len())
-            })
-            .copied();
+        let declaration = self.declaration_of(name, arguments.len());
         let Some(declaration) = declaration else {
             return Ok(None);
         };
@@ -822,7 +929,24 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         for argument in arguments {
             values.push(self.eval(&argument.value)?);
         }
-        Ok(Some((declaration, values, sink, statement.span())))
+        Ok(Some(Suspending::Declared {
+            declaration,
+            arguments: values,
+            sink,
+            call_span: statement.span(),
+        }))
+    }
+
+    /// The declaration a name is called as, chosen from its overload set by how many
+    /// arguments the call passes (part 08 §8.4).
+    fn declaration_of(&self, name: &str, arity: usize) -> Option<&'p FnDecl> {
+        self.functions
+            .get(name)
+            .and_then(|set| {
+                set.iter()
+                    .find(|declaration| declaration.params.len() == arity)
+            })
+            .copied()
     }
 
     /// Run the queued tasks until none is left, in the order they were spawned, and refuse

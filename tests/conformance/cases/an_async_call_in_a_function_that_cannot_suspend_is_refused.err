@@ -1,4 +1,4 @@
 code: YEV3141
 line: 8
 column: 9
-message: `load` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one
+message: `load` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a body that may suspend can keep one
