@@ -1,0 +1,9 @@
+// The implementation writes the element type the trait declares, not the parameter's
+// name (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+struct Numbers { a: Int64 }
+extension Numbers: Iterable<String> {
+    fn items(value: Numbers) -> List<Int64> { return [value.a]; }
+}

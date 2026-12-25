@@ -95,6 +95,9 @@ pub struct TraitDecl {
     pub name: String,
     /// Where the name appears.
     pub name_span: Span,
+    /// The type parameters it declares, `<T>`, with where each name appears
+    /// (part 10 §10.3: `Iterable<T>`).
+    pub type_params: Vec<(String, Span)>,
     /// The methods it declares, in order.
     pub methods: Vec<MethodSig>,
     /// The whole declaration.
@@ -131,6 +134,8 @@ pub struct ExtensionDecl {
     pub type_span: Span,
     /// The trait it implements, when it implements one (YEV-OBJ-10).
     pub trait_name: Option<(String, Span)>,
+    /// The arguments the trait is implemented for, `Iterable<Int64>` (part 10 §10.3).
+    pub trait_args: Vec<TypeSyntax>,
     /// The methods it declares, lowered to functions.
     pub methods: Vec<FnDecl>,
     /// The whole declaration.
@@ -224,6 +229,8 @@ pub struct WhereClause {
     pub trait_name: String,
     /// Where the trait's name appears.
     pub trait_span: Span,
+    /// The arguments the trait is constrained for, `Iterable<Int64>` (part 10 §10.3).
+    pub trait_args: Vec<TypeSyntax>,
 }
 
 /// One declared parameter.

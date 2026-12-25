@@ -8,7 +8,7 @@
 //! the type of every arithmetic expression, so a fixed width is enforced when the
 //! program runs as well as when it is compiled.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::ast::{BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
@@ -145,9 +145,17 @@ struct Signature {
     result: Type,
     /// The type parameters the declaration introduces, by name (part 07 §7.4).
     type_params: Vec<String>,
-    /// The `where` clauses it declares, as the parameter and the trait it is
-    /// constrained to (part 07 §7.4 YEV-TYPE-18).
-    where_clauses: Vec<(String, String)>,
+    /// The `where` clauses it declares: the parameter, the trait it is constrained to
+    /// and that trait's arguments (part 07 §7.4 YEV-TYPE-18).
+    where_clauses: Vec<(String, String, Vec<Type>)>,
+}
+
+/// What a declared trait looks like to the checker: the type parameters it takes, in
+/// order, and the methods it declares.
+#[derive(Clone)]
+struct TraitInfo {
+    params: Vec<String>,
+    methods: Vec<(String, Signature)>,
 }
 
 /// What a declared enum looks like to the checker.
@@ -186,17 +194,20 @@ struct Checker {
     /// The dictionary each call to a generic function passes, keyed by where the
     /// call starts.
     dictionaries: HashMap<usize, Vec<(String, String)>>,
-    /// The methods each trait declares, by the trait's name, with `Self` standing for
-    /// the implementing type (part 07 §7.4 YEV-TYPE-18).
-    traits: HashMap<String, Vec<(String, Signature)>>,
-    /// What the type being checked may do with its type parameters: the parameter
-    /// and the trait its `where` clause grants.
-    where_clauses: HashMap<String, String>,
+    /// The traits the file declares: their type parameters and their methods, with
+    /// `Self` standing for the implementing type (part 07 §7.4 YEV-TYPE-18, part 10
+    /// §10.3).
+    traits: HashMap<String, TraitInfo>,
+    /// What the type being checked may do with its type parameters: the parameter,
+    /// the trait its `where` clause grants and that trait's arguments.
+    where_clauses: HashMap<String, (String, Vec<Type>)>,
     /// The type `Self` stands for while a trait's own signatures are resolved.
     self_type: Option<Type>,
     /// The (type, trait) pairs the file implements, so a call site can tell whether a
     /// `where` clause is satisfied (YEV-TYPE-18).
-    implemented: HashSet<(String, String)>,
+    /// The arguments each implementation writes, by type and trait: `Numbers` and
+    /// `Iterable` hold `Int64` here (part 10 §10.3).
+    implemented: HashMap<(String, String), Vec<String>>,
     /// The type each written name stands for, by the name as written.
     canonical_types: HashMap<String, String>,
     /// Each scope maps a name to its type. Narrowed bindings live in their own
@@ -233,7 +244,7 @@ impl Checker {
             traits: HashMap::new(),
             where_clauses: HashMap::new(),
             self_type: None,
-            implemented: HashSet::new(),
+            implemented: HashMap::new(),
             canonical_types: HashMap::new(),
             scopes: vec![HashMap::new()],
             returns: None,
@@ -283,6 +294,12 @@ impl Checker {
         // with `Self` replaced by that parameter (YEV-TYPE-18).
         for declaration in program.traits() {
             self.self_type = Some(Type::Param("Self".to_string()));
+            let params: Vec<String> = declaration
+                .type_params
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
+            self.type_params = params.clone();
             let mut methods = Vec::new();
             for method in &declaration.methods {
                 let mut params = Vec::new();
@@ -308,7 +325,9 @@ impl Checker {
                 ));
             }
             self.self_type = None;
-            self.traits.insert(declaration.name.clone(), methods);
+            self.type_params.clear();
+            self.traits
+                .insert(declaration.name.clone(), TraitInfo { params, methods });
         }
 
         for function in program.functions() {
@@ -395,7 +414,7 @@ impl Checker {
             }
             // A clause constrains a parameter the declaration introduces, to a trait
             // the file declares, and one parameter carries one clause (YEV-TYPE-18).
-            let mut clauses: Vec<(String, String)> = Vec::new();
+            let mut clauses: Vec<(String, String, Vec<Type>)> = Vec::new();
             for clause in &function.where_clauses {
                 if !function
                     .type_params
@@ -425,7 +444,7 @@ impl Checker {
                 }
                 if clauses
                     .iter()
-                    .any(|(parameter, _)| parameter == &clause.parameter)
+                    .any(|(parameter, _, _)| parameter == &clause.parameter)
                 {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -437,7 +456,37 @@ impl Checker {
                         clause.parameter_span,
                     ));
                 }
-                clauses.push((clause.parameter.clone(), clause.trait_name.clone()));
+                // The trait's arguments have to be as many as it declares, and each one
+                // is a type the declaration can name (part 10 §10.3).
+                let declared = self
+                    .traits
+                    .get(&clause.trait_name)
+                    .expect("the trait was found above")
+                    .params
+                    .len();
+                if declared != clause.trait_args.len() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3086",
+                        format!(
+                            "`{}` takes {} type argument{} and this clause gives {}",
+                            clause.trait_name,
+                            declared,
+                            if declared == 1 { "" } else { "s" },
+                            clause.trait_args.len()
+                        ),
+                        clause.trait_span,
+                    ));
+                }
+                let mut arguments = Vec::new();
+                for argument in &clause.trait_args {
+                    arguments.push(self.resolve_type(argument)?);
+                }
+                clauses.push((
+                    clause.parameter.clone(),
+                    clause.trait_name.clone(),
+                    arguments,
+                ));
             }
             self.functions.insert(
                 function.name.clone(),
@@ -478,8 +527,15 @@ impl Checker {
                 .insert(type_name.to_string(), extended.to_string());
             match &declaration.trait_name {
                 Some((trait_name, _)) => {
-                    self.implemented
-                        .insert((extended.to_string(), trait_name.clone()));
+                    self.implemented.insert(
+                        (extended.to_string(), trait_name.clone()),
+                        declaration
+                            .trait_args
+                            .iter()
+                            .filter_map(|argument| self.resolve_type(argument).ok())
+                            .map(|argument| argument.to_string())
+                            .collect(),
+                    );
                     self.trait_methods
                         .entry(extended.to_string())
                         .or_default()
@@ -531,7 +587,13 @@ impl Checker {
             self.scopes.push(scope);
             self.returns = Some(signature.result.clone());
             self.function = Some(function.name.clone());
-            self.where_clauses = signature.where_clauses.iter().cloned().collect();
+            self.where_clauses = signature
+                .where_clauses
+                .iter()
+                .map(|(parameter, trait_name, arguments)| {
+                    (parameter.clone(), (trait_name.clone(), arguments.clone()))
+                })
+                .collect();
             for statement in &function.body {
                 self.check_stmt(statement)?;
             }
@@ -1739,37 +1801,46 @@ impl Checker {
                 // for the parameter, and the call is recorded against the parameter so
                 // the dictionary the call site passes decides the method at run time.
                 let granted = match &base_type {
-                    Type::Param(parameter) => {
-                        self.where_clauses
-                            .get(parameter)
-                            .cloned()
-                            .and_then(|trait_name| {
-                                let signature = self
-                                    .traits
-                                    .get(&trait_name)
-                                    .and_then(|methods| {
-                                        methods
-                                            .iter()
-                                            .find(|(declared, _)| declared == name)
-                                            .map(|(_, signature)| signature.clone())
-                                    })
-                                    .map(|signature| {
-                                        let mut bindings = HashMap::new();
-                                        bindings.insert("Self".to_string(), base_type.clone());
-                                        Signature {
-                                            params: signature
-                                                .params
-                                                .iter()
-                                                .map(|param| substitute(param, &bindings))
-                                                .collect(),
-                                            result: substitute(&signature.result, &bindings),
-                                            type_params: Vec::new(),
-                                            where_clauses: Vec::new(),
+                    Type::Param(parameter) => self.where_clauses.get(parameter).cloned().and_then(
+                        |(trait_name, arguments)| {
+                            let signature = self
+                                .traits
+                                .get(&trait_name)
+                                .and_then(|info| {
+                                    info.methods
+                                        .iter()
+                                        .find(|(declared, _)| declared == name)
+                                        .map(|(_, signature)| signature.clone())
+                                })
+                                .map(|signature| {
+                                    let mut bindings = HashMap::new();
+                                    bindings.insert("Self".to_string(), base_type.clone());
+                                    for (position, parameter) in self
+                                        .traits
+                                        .get(&trait_name)
+                                        .map(|info| info.params.clone())
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .enumerate()
+                                    {
+                                        if let Some(argument) = arguments.get(position) {
+                                            bindings.insert(parameter.clone(), argument.clone());
                                         }
-                                    });
-                                signature.map(|signature| (Some(trait_name), signature))
-                            })
-                    }
+                                    }
+                                    Signature {
+                                        params: signature
+                                            .params
+                                            .iter()
+                                            .map(|param| substitute(param, &bindings))
+                                            .collect(),
+                                        result: substitute(&signature.result, &bindings),
+                                        type_params: Vec::new(),
+                                        where_clauses: Vec::new(),
+                                    }
+                                });
+                            signature.map(|signature| (Some(trait_name), signature))
+                        },
+                    ),
                     _ => None,
                 };
                 let inherent = self
@@ -2103,14 +2174,47 @@ impl Checker {
                 // type the call bound the parameter to must implement the trait, and
                 // the dictionary this call passes records that binding (YEV-TYPE-18).
                 let mut dictionary: Vec<(String, String)> = Vec::new();
-                for (parameter, trait_name) in &signature.where_clauses {
+                for (parameter, trait_name, arguments) in &signature.where_clauses {
+                    // The trait's arguments are what the clause asks the type to
+                    // implement, with the call's bindings applied to them.
+                    let wanted: Vec<Type> = arguments
+                        .iter()
+                        .map(|argument| substitute(argument, &bindings))
+                        .collect();
+                    // An implementation that is absent is not an implementation with no
+                    // arguments: the two are told apart before the arguments are read.
+                    // The trait is named with its arguments, because `Iterable<Int64>`
+                    // and `Iterable<String>` are two requirements (part 10 §10.3).
+                    let named = if wanted.is_empty() {
+                        trait_name.clone()
+                    } else {
+                        format!(
+                            "{trait_name}<{}>",
+                            wanted
+                                .iter()
+                                .map(|argument| argument.to_string())
+                                .collect::<Vec<String>>()
+                                .join(", ")
+                        )
+                    };
+                    let satisfied = |implemented: Option<&Vec<String>>| {
+                        implemented.is_some_and(|written_arguments| {
+                            written_arguments.len() == wanted.len()
+                                && written_arguments
+                                    .iter()
+                                    .zip(wanted.iter())
+                                    .all(|(written, wanted)| written == &wanted.to_string())
+                        })
+                    };
                     match bindings.get(parameter).cloned() {
                         Some(Type::Param(inner)) => {
                             // Inside a generic body the clause already in scope is what
                             // discharges the callee's, so the dictionary passes the
                             // parameter through and the call site further out fills it.
                             match self.where_clauses.get(&inner) {
-                                Some(granted) if granted == trait_name => {
+                                Some((granted, granted_arguments))
+                                    if granted == trait_name && granted_arguments == &wanted =>
+                                {
                                     dictionary.push((parameter.clone(), inner.clone()));
                                 }
                                 _ => {
@@ -2118,7 +2222,7 @@ impl Checker {
                                         Phase::Resolve,
                                         "YEV3080",
                                         format!(
-                                            "`{inner}` does not satisfy `{trait_name}`, and `{callee}` needs it for `{parameter}`"
+                                            "`{inner}` does not satisfy `{named}`, and `{callee}` needs it for `{parameter}`"
                                         ),
                                         span,
                                     ));
@@ -2126,15 +2230,15 @@ impl Checker {
                             }
                         }
                         Some(found) => {
-                            if !self
+                            let implements = self
                                 .implemented
-                                .contains(&(found.to_string(), trait_name.clone()))
-                            {
+                                .get(&(found.to_string(), trait_name.clone()));
+                            if !satisfied(implements) {
                                 return Err(Diagnostic::new(
                                     Phase::Resolve,
                                     "YEV3080",
                                     format!(
-                                        "`{found}` does not satisfy `{trait_name}`, and `{callee}` needs it for `{parameter}`"
+                                        "`{found}` does not satisfy `{named}`, and `{callee}` needs it for `{parameter}`"
                                     ),
                                     span,
                                 ));

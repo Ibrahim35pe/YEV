@@ -1,0 +1,13 @@
+// A type that implements `Iterable<String>` does not satisfy `Iterable<Int64>`
+// (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+struct Words { w: String }
+extension Words: Iterable<String> {
+    fn items(value: Words) -> List<String> { return [value.w]; }
+}
+fn total<C>(c: C) -> Int64 where C: Iterable<Int64> {
+    return 0;
+}
+print(total(Words("hi")));

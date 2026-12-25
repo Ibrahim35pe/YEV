@@ -1,0 +1,15 @@
+// `Iterable<T>` takes the element type, an implementation writes it, and a generic
+// function asks for it in a clause (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+struct Numbers { a: Int64 }
+extension Numbers: Iterable<Int64> {
+    fn items(value: Numbers) -> List<Int64> { return [value.a]; }
+}
+fn total<C>(c: C) -> Int64 where C: Iterable<Int64> {
+    var sum = 0;
+    for (n in c.items()) { sum = sum + n; }
+    return sum;
+}
+print(total(Numbers(7)));

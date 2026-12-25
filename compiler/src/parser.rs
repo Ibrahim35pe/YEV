@@ -53,9 +53,24 @@ impl Parser {
 
     // ----------------------------------------------------------------- items
 
-    fn fn_decl(&mut self) -> Result<FnDecl, Diagnostic> {
-        let keyword = self.expect(&TokenKind::Fn, "`fn`")?;
-        let (name, name_span) = self.identifier("a name after `fn`")?;
+    /// `<A, B>`, the type arguments a trait is written with, or none.
+    fn type_arguments(&mut self) -> Result<Vec<TypeSyntax>, Diagnostic> {
+        let mut args = Vec::new();
+        if self.check(&TokenKind::Lt) {
+            self.advance();
+            loop {
+                args.push(self.type_syntax()?);
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::Gt, "`>` to close the type arguments")?;
+        }
+        Ok(args)
+    }
+
+    /// `<T, U>`, the type parameters a declaration introduces, or none.
+    fn type_parameter_list(&mut self) -> Result<Vec<(String, Span)>, Diagnostic> {
         let mut type_params = Vec::new();
         if self.check(&TokenKind::Lt) {
             self.advance();
@@ -68,6 +83,13 @@ impl Parser {
             }
             self.expect(&TokenKind::Gt, "`>` to close the type parameters")?;
         }
+        Ok(type_params)
+    }
+
+    fn fn_decl(&mut self) -> Result<FnDecl, Diagnostic> {
+        let keyword = self.expect(&TokenKind::Fn, "`fn`")?;
+        let (name, name_span) = self.identifier("a name after `fn`")?;
+        let type_params = self.type_parameter_list()?;
         self.expect(&TokenKind::LParen, "`(` after the function name")?;
         let mut params = Vec::new();
         if !self.check(&TokenKind::RParen) {
@@ -103,11 +125,13 @@ impl Parser {
                     "`:` and the trait the parameter is constrained to",
                 )?;
                 let (trait_name, trait_span) = self.identifier("a trait name")?;
+                let trait_args = self.type_arguments()?;
                 where_clauses.push(WhereClause {
                     parameter,
                     parameter_span,
                     trait_name,
                     trait_span,
+                    trait_args,
                 });
                 if self.eat(&TokenKind::Comma).is_none() {
                     break;
@@ -209,6 +233,7 @@ impl Parser {
     fn trait_decl(&mut self) -> Result<TraitDecl, Diagnostic> {
         let keyword = self.expect(&TokenKind::Trait, "`trait`")?;
         let (name, name_span) = self.identifier("a name after `trait`")?;
+        let type_params = self.type_parameter_list()?;
         self.expect(&TokenKind::LBrace, "`{` to open the trait")?;
         let mut methods = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -250,6 +275,7 @@ impl Parser {
         Ok(TraitDecl {
             name,
             name_span,
+            type_params,
             methods,
             span: keyword.span.merge(close.span),
         })
@@ -294,6 +320,11 @@ impl Parser {
         } else {
             None
         };
+        let trait_args = if trait_name.is_some() {
+            self.type_arguments()?
+        } else {
+            Vec::new()
+        };
         self.expect(&TokenKind::LBrace, "`{` to open the extension")?;
         let mut methods = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -314,6 +345,7 @@ impl Parser {
             type_name,
             type_span,
             trait_name,
+            trait_args,
             methods,
             span: keyword.span.merge(close.span),
         })

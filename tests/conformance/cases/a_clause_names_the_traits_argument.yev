@@ -1,0 +1,8 @@
+// A clause names the trait's arguments, and a trait takes as many as it declares
+// (part 10 §10.3).
+trait Iterable<T> {
+    fn items(value: Self) -> List<T>;
+}
+fn total<C>(c: C) -> Int64 where C: Iterable {
+    return 0;
+}

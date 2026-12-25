@@ -116,4 +116,4 @@ holds itself to.
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
-| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | Part 10 §10.3 states `Iterable<T>` and why `Iterator<T>` waits for borrows; the cases arrive with the build |
+| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | case: a_generic_trait_is_implemented_for_one_element_type, case: a_map_is_walked_over_its_keys | case: a_clause_names_the_traits_argument, case: an_implementation_of_a_generic_trait_writes_the_element_type, case: a_clause_for_another_element_type_is_refused |

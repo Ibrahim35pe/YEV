@@ -45,6 +45,14 @@ enum Binding {
 /// One method a trait declares, as the resolver compares it: the name, the parameter
 /// types as they are written with `Self` still in them, and the result.
 #[derive(Clone)]
+struct TraitInfo {
+    /// The type parameters the trait declares, in order (part 10 §10.3).
+    parameters: Vec<String>,
+    /// The methods it declares.
+    methods: Vec<TraitMethod>,
+}
+
+#[derive(Clone)]
 struct TraitMethod {
     name: String,
     params: Vec<Option<crate::ast::TypeSyntax>>,
@@ -58,7 +66,7 @@ struct TraitMethod {
 fn same_written(
     declared: &crate::ast::TypeSyntax,
     written: &crate::ast::TypeSyntax,
-    self_name: &str,
+    bindings: &std::collections::HashMap<String, crate::ast::TypeSyntax>,
 ) -> bool {
     if declared.optional != written.optional {
         return false;
@@ -72,21 +80,21 @@ fn same_written(
     {
         return false;
     }
-    let declared_name = if declared.name == "Self" {
-        self_name
-    } else {
-        declared.name.as_str()
-    };
-    if declared_name != written.name {
+    // A name the trait binds, `Self` or one of its own type parameters, stands for
+    // what the implementation wrote in its place (part 10 §10.3).
+    if let Some(bound) = bindings.get(&declared.name) {
+        return same_written(bound, written, &std::collections::HashMap::new());
+    }
+    if declared.name != written.name {
         return false;
     }
     if let (Some(a), Some(b)) = (&declared.output, &written.output) {
-        if !same_written(a, b, self_name) {
+        if !same_written(a, b, bindings) {
             return false;
         }
     }
     if let (Some(a), Some(b)) = (&declared.tuple, &written.tuple) {
-        if a.len() != b.len() || !a.iter().zip(b).all(|(a, b)| same_written(a, b, self_name)) {
+        if a.len() != b.len() || !a.iter().zip(b).all(|(a, b)| same_written(a, b, bindings)) {
             return false;
         }
     }
@@ -94,7 +102,7 @@ fn same_written(
         .args
         .iter()
         .zip(written.args.iter())
-        .all(|(a, b)| same_written(a, b, self_name))
+        .all(|(a, b)| same_written(a, b, bindings))
 }
 
 struct Resolver {
@@ -104,7 +112,7 @@ struct Resolver {
     /// The struct names and enum case names, which a program builds rather than calls.
     constructors: HashSet<String>,
     /// The traits the file declares, with the methods each one states.
-    traits: HashMap<String, Vec<TraitMethod>>,
+    traits: HashMap<String, TraitInfo>,
     /// The methods each type declares itself, by type name.
     inherent: HashMap<String, HashSet<String>>,
     /// The traits each type implements, by type name.
@@ -208,7 +216,17 @@ impl Resolver {
             }
             if self
                 .traits
-                .insert(declaration.name.clone(), methods)
+                .insert(
+                    declaration.name.clone(),
+                    TraitInfo {
+                        parameters: declaration
+                            .type_params
+                            .iter()
+                            .map(|(name, _)| name.clone())
+                            .collect(),
+                        methods,
+                    },
+                )
                 .is_some()
             {
                 return Err(Diagnostic::new(
@@ -324,7 +342,7 @@ impl Resolver {
                         ));
                     }
                     if let Some((trait_name, trait_span)) = &declaration.trait_name {
-                        let Some(declared) = self.traits.get(trait_name).cloned() else {
+                        let Some(declared_trait) = self.traits.get(trait_name).cloned() else {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
                                 "YEV3070",
@@ -351,6 +369,30 @@ impl Resolver {
                                 *trait_span,
                             ));
                         }
+                        // What the trait's own names stand for here: `Self` is the type
+                        // that implements it, and a parameter of the trait is the
+                        // argument the extension wrote (part 10 §10.3).
+                        let mut bindings: std::collections::HashMap<
+                            String,
+                            crate::ast::TypeSyntax,
+                        > = std::collections::HashMap::new();
+                        let self_syntax = crate::ast::TypeSyntax {
+                            name: declaration.type_name.clone(),
+                            name_span: declaration.type_span,
+                            args: Vec::new(),
+                            tuple: None,
+                            length: None,
+                            output: None,
+                            optional: false,
+                            span: declaration.type_span,
+                        };
+                        bindings.insert("Self".to_string(), self_syntax);
+                        for (position, argument) in declaration.trait_args.iter().enumerate() {
+                            if let Some(parameter) = declared_trait.parameters.get(position) {
+                                bindings.insert(parameter.clone(), argument.clone());
+                            }
+                        }
+                        let declared = declared_trait.methods.clone();
                         for declared_method in &declared {
                             let Some(method) = declaration
                                 .methods
@@ -371,7 +413,7 @@ impl Resolver {
                                 && method.params.iter().zip(&declared_method.params).all(
                                     |(param, declared)| match (&param.annotation, declared) {
                                         (Some(written), Some(declared)) => {
-                                            same_written(declared, written, &declaration.type_name)
+                                            same_written(declared, written, &bindings)
                                         }
                                         (None, None) => true,
                                         _ => false,
@@ -380,7 +422,7 @@ impl Resolver {
                             let result_match = match (&method.return_type, &declared_method.result)
                             {
                                 (Some(written), Some(declared)) => {
-                                    same_written(declared, written, &declaration.type_name)
+                                    same_written(declared, written, &bindings)
                                 }
                                 (None, None) => true,
                                 _ => false,
