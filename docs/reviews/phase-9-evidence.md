@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `ab7781777b55984e424053eb3f1c5095a8e8b2ec`, the tree of the commit the rows were generated at
+command printed. Generated at tree `e1b426785ee3ab5f942cf87a19c34778bb962067`, the tree of the commit the rows were generated at
 in the builder's own repository; the commit pushed for that tree has a different sha and the same
 tree, because a push rewrites commits and a tree sha names the same content whatever it rewrites
 them to. A row is regenerated with every commit that touches a test target, because a row that
@@ -13,7 +13,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 394 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `394` |
+| The conformance suite holds 395 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `395` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -56,10 +56,11 @@ no longer reproduces is worse than no row.
 | `spawn_in` needs a function that takes nothing | `./target/debug/yev run tests/conformance/cases/spawn_in_needs_a_function_that_takes_nothing.yev` | "error[YEV3139]: `spawn_in` takes a function that takes nothing, and `Int64` is not one" |
 | A group whose members wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_group_whose_members_wait_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A call that may suspend is a statement of its own | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_is_a_statement_of_its_own.yev` | "error[YEV3140]: `helper` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression" |
-| The program cannot call an `async` function | `./target/debug/yev run tests/conformance/cases/an_async_call_in_a_function_that_cannot_suspend_is_refused.yev` | "error[YEV3141]: `load` is `async`, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one" |
-| A call that may suspend inside a block is refused at the call | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_inside_a_block_is_refused.yev` | "error[YEV4069]: `helper` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression (in task 2, spawned by the program)" |
+| A may-suspend function called from the program is refused | `./target/debug/yev run tests/conformance/cases/a_may_suspend_function_called_from_the_program_is_refused.yev` | "error[YEV3141]: `middle` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one" |
+| The program cannot call an `async` function | `./target/debug/yev run tests/conformance/cases/an_async_call_in_a_function_that_cannot_suspend_is_refused.yev` | "error[YEV3141]: `load` may suspend, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one" |
+| A call that may suspend inside a block is refused at the call | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_inside_a_block_is_refused.yev` | "error[YEV4069]: `helper` may suspend, and a call that may suspend is a statement of the frame it is written in: a task suspends between those statements, and a block, a branch or a `defer` has no position in the frame (in task 2, spawned by the program)" |
 | A child that awaits its parent cannot finish | `./target/debug/yev run tests/conformance/cases/a_child_that_awaits_its_parent_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 2 (spawned by task 1), task 1 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.13s` |
+| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.15s` |
 | An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
