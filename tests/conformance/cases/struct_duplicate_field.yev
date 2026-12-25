@@ -1,0 +1,7 @@
+// A struct declares one field twice.
+struct Point {
+    x: Int64,
+    x: Int64,
+}
+
+print(1);

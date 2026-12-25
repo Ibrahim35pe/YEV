@@ -1,0 +1,13 @@
+// A match that leaves a case out is refused, and the missing case is named.
+enum Shape {
+    Circle(radius: Int64),
+    Square(side: Int64),
+}
+
+fn area(shape: Shape) -> Int64 {
+    match shape {
+        when Circle(radius) { return radius; }
+    }
+}
+
+print(area(Circle(1)));

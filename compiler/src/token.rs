@@ -51,6 +51,26 @@ pub enum TokenKind {
     AsQuestion,
     /// `none`
     None,
+    /// `enum`
+    Enum,
+    /// `struct`
+    Struct,
+    /// `record`
+    Record,
+    /// `match`
+    Match,
+    /// `when`
+    When,
+    /// `for`
+    For,
+    /// `in`
+    In,
+    /// `loop`
+    Loop,
+    /// `break`
+    Break,
+    /// `continue`
+    Continue,
 
     // Punctuation.
     /// `(`
@@ -73,6 +93,12 @@ pub enum TokenKind {
     Question,
     /// `??`
     QuestionQuestion,
+    /// `.`
+    Dot,
+    /// `[`
+    LBracket,
+    /// `]`
+    RBracket,
 
     // Operators.
     /// `=`
@@ -126,6 +152,16 @@ impl TokenKind {
             "false" => TokenKind::False,
             "as" => TokenKind::As,
             "none" => TokenKind::None,
+            "enum" => TokenKind::Enum,
+            "struct" => TokenKind::Struct,
+            "record" => TokenKind::Record,
+            "match" => TokenKind::Match,
+            "when" => TokenKind::When,
+            "for" => TokenKind::For,
+            "in" => TokenKind::In,
+            "loop" => TokenKind::Loop,
+            "break" => TokenKind::Break,
+            "continue" => TokenKind::Continue,
             _ => return None,
         })
     }
@@ -165,6 +201,19 @@ impl TokenKind {
             TokenKind::Arrow => "->",
             TokenKind::Question => "?",
             TokenKind::QuestionQuestion => "??",
+            TokenKind::Enum => "enum",
+            TokenKind::Struct => "struct",
+            TokenKind::Record => "record",
+            TokenKind::Match => "match",
+            TokenKind::When => "when",
+            TokenKind::For => "for",
+            TokenKind::In => "in",
+            TokenKind::Loop => "loop",
+            TokenKind::Break => "break",
+            TokenKind::Continue => "continue",
+            TokenKind::Dot => ".",
+            TokenKind::LBracket => "[",
+            TokenKind::RBracket => "]",
             TokenKind::LParen => "(",
             TokenKind::RParen => ")",
             TokenKind::LBrace => "{",

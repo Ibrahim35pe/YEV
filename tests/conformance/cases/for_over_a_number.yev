@@ -1,0 +1,4 @@
+// A `for` loop walks a list or a range, and a number is neither.
+for (number in 1) {
+    print(number);
+}

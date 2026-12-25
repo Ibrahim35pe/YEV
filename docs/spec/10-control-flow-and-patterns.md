@@ -17,6 +17,21 @@ cleanup, and `try` and `catch` for thrown errors.
 **YEV-FLOW-03.** Unreachable branches MUST be rejected, and duplicate patterns MUST
 produce a warning.
 
+**How this compiler reads the three rules above.** A `match` arm is a `when`, a
+pattern, an optional guard in parentheses and a block. Three consequences follow, and
+each has a diagnostic and a conformance case:
+
+- An arm whose guard may fail covers nothing: a case counts as covered only when an
+  unguarded arm matches it (`YEV3039`).
+- An arm that a wildcard, a binding, or an earlier unguarded arm for the same case
+  has already covered can never run, and is rejected (`YEV3036`).
+- The same case matched twice where a guard could tell the two arms apart is a
+  duplicate pattern, and warns (`YEV3047`). The program is accepted and runs.
+
+A bare name in a pattern is read against the matched type: when it is a case of that
+enum it is the case, and any other name binds the value. That rule is what lets a
+field-less case be written `when Red` without a second spelling for a binding.
+
 ## 10.3 Iteration and iterators
 
 **YEV-FLOW-04.** Every iterable type MUST implement the `Iterable` and `Iterator`
@@ -26,7 +41,14 @@ so that transformation chains do not create unnecessary intermediate collections
 
 ## 10.4 The implemented subset
 
-The bootstrap compiler implements `if` and `else if` and `else`, `while`, blocks
-and `return`. It has no `for`, no `break`, no `continue`, no `match`, no `guard`
-and no `defer`. Pattern matching is Phase 3 and the remaining control forms follow
-it in [../ROADMAP.md](../../ROADMAP.md).
+The bootstrap compiler implements `if`, `else if` and `else`, `while`, `loop`,
+`break`, `continue`, blocks, `return`, and the `match` of §10.2 with guards,
+destructuring, exhaustiveness checking, unreachable-arm rejection and the duplicate
+pattern warning. `for (item in iterable)` walks a `List<T>` and a `Range`; a range is
+walked one number at a time and is never built into a list, which is the part of
+YEV-FLOW-05 that exists.
+
+What does not exist, and is not claimed here: the `Iterable` and `Iterator`
+protocols of YEV-FLOW-04, which need traits and therefore Phase 4; generators and
+transformation chains, the rest of YEV-FLOW-05; and `guard` and `defer`, which are
+Phase 4's. A `for` loop over anything but a list or a range is refused (`YEV3035`).

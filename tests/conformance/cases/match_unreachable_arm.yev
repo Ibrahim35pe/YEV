@@ -1,0 +1,14 @@
+// An arm after a wildcard can never run.
+enum Flag {
+    On,
+    Off,
+}
+
+fn show(flag: Flag) -> Int64 {
+    match flag {
+        when _ { return 0; }
+        when On { return 1; }
+    }
+}
+
+print(show(On));

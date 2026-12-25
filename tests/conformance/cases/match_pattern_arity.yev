@@ -1,0 +1,14 @@
+// A pattern names a different number of fields than the case carries.
+enum Shape {
+    Circle(radius: Int64),
+    Square(side: Int64),
+}
+
+fn area(shape: Shape) -> Int64 {
+    match shape {
+        when Circle(radius, other) { return radius; }
+        when Square(side) { return side; }
+    }
+}
+
+print(area(Circle(1)));

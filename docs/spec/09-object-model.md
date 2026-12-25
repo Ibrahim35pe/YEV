@@ -19,6 +19,17 @@
 **YEV-OBJ-01.** `union` MUST require explicit safety controls and MUST NOT be
 usable in ordinary application code without them.
 
+**The implemented subset.** Phase 3 implements `struct`, `record` and `enum` of the
+table above, and nothing else in it. A `struct` and a `record` are the same thing to
+this compiler: a value with named fields of declared types, built by field name or in
+order, read with `.`, and checked for a field that does not exist (`YEV3046`) or one
+that a construction leaves unfilled (`YEV3042`). An `enum` is a closed set of cases,
+each of which may carry named fields; `match` reads them, and the compiler refuses a
+`match` that leaves a case out (`YEV3039`). `class`, `interface`, `trait`,
+`extension`, `actor` and `union` do not exist yet: `union` waits for the safety
+controls YEV-OBJ-01 requires, and the other five arrive with Phase 4, which builds the
+traits and interfaces that give them their meaning.
+
 ## 9.2 Inheritance and composition
 
 **YEV-OBJ-02.** Class inheritance MUST be single, to reduce the complexity of the

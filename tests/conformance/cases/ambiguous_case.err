@@ -1,0 +1,4 @@
+code: YEV3041
+line: 12
+column: 13
+message: `Shared` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: First = ...`

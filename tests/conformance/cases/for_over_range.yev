@@ -1,0 +1,6 @@
+// `for` walks a range: from the first number up to, but not including, the second.
+var total = 0;
+for (number in range(1, 5)) {
+    total = total + number;
+}
+print(total);

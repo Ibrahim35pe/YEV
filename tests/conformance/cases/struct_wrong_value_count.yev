@@ -1,0 +1,8 @@
+// A construction in order gives one value per field.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+let point = Point(1);
+print(point.x);

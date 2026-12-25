@@ -136,14 +136,25 @@ widths; `Float16`, `Float32` and `Float64`; `?T`, which `Option<T>` also spells,
 result; inference from the initializer and from the context, with `Int64` the type of
 a whole number the context does not type and `Float64` the type of a number with a
 fractional part; `some`, `none`, `ok` and `err`; the fallback `??`; the narrowing that
-`if (x != none)` performs in the branch it guards; and the two conversions of §7.6,
-`as` and `as?`.
+`if (x != none)` performs in the branch it guards; the two conversions of §7.6, `as`
+and `as?`; and, from §7.2, `List<T>` and `Range`, which are the two composite types
+Phase 3 built, together with the `struct`, `record` and `enum` of part
+[09](09-object-model.md) §9.1 and the `match` of §7.5.
+
+An enum case's fields are named, as a struct's are: `Circle(radius: Int64)`, built as
+`Circle(radius: 2)` or `Circle(2)`. A pattern binds them in order, so
+`when Circle(radius)` binds the one field the case carries. A field name is part of
+the declaration, not of the construction.
 
 What does not exist, and is not claimed here: `Decimal`, which is refused as a type
 with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
-`Bytes` and `Buffer`; the composite types of §7.2; generics and constraints (§7.4);
-sum types and `match` (§7.5); dimension, currency and identifier types (YEV-TYPE-11);
-and the advanced type engine of §7.7. Those are Phases 3, 4, 10 and 17.
+`Bytes` and `Buffer`; the composite types of §7.2 that Phase 3 did not build, which
+are `Tuple`, `Array<T, N>`, `Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>`
+and function types; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
+names beside `enum`; dimension, currency and identifier types (YEV-TYPE-11); and the
+advanced type engine of §7.7. The collection types are Phase 4's, because a map and a
+set are built on equality and hashing and the protocols that state it; `sealed` is
+Phase 4's for the same reason; the rest are Phases 10 and 17.
 
 The interpreter holds every whole number in a signed 128-bit integer, and it holds the
 type of every arithmetic expression, unary and binary, so a narrower type's range is

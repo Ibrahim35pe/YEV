@@ -1,0 +1,7 @@
+// An enum declares one case twice.
+enum Flag {
+    On,
+    On,
+}
+
+print(1);

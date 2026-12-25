@@ -1,0 +1,18 @@
+// The same case matched twice with guards is a duplicate pattern: it warns and
+// the program still runs.
+enum Flag {
+    On,
+    Off,
+}
+
+fn show(flag: Flag, first: Bool) -> Int64 {
+    match flag {
+        when On if (first) { return 1; }
+        when On { return 2; }
+        when Off { return 3; }
+    }
+}
+
+print(show(On, true));
+print(show(On, false));
+print(show(Off, true));

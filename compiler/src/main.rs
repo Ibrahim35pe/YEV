@@ -11,7 +11,8 @@ use std::process::ExitCode;
 
 use yev::source::Source;
 use yev::{
-    compile, run, Diagnostic, CHANNEL, COMPILER_VERSION, LANGUAGE_EDITION, LANGUAGE_VERSION,
+    compile, execute as run_compiled, Diagnostic, CHANNEL, COMPILER_VERSION, LANGUAGE_EDITION,
+    LANGUAGE_VERSION,
 };
 
 /// Exit code for a successful run.
@@ -69,7 +70,10 @@ fn execute(command: &str, path: &str) -> ExitCode {
 
     if command == "check" {
         return match compile(&source) {
-            Ok(_) => ExitCode::from(EXIT_OK),
+            Ok(compiled) => {
+                report_warnings(compiled.warnings(), &source);
+                ExitCode::from(EXIT_OK)
+            }
             Err(diagnostic) => {
                 report(&diagnostic, &source);
                 ExitCode::from(EXIT_ERROR)
@@ -77,11 +81,22 @@ fn execute(command: &str, path: &str) -> ExitCode {
         };
     }
 
+    // A warning is a property of the program, not of the run, so it is reported
+    // before the program starts.
+    let compiled = match compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    report_warnings(compiled.warnings(), &source);
+
     // `Stdout` is `Send`, so the interpreter can write to it from its own
     // thread; a locked handle is not, and the interpreter runs on a thread with
     // a stack big enough to guarantee its call-depth limit.
     let mut out = io::stdout();
-    let result = run(&source, &mut out);
+    let result = run_compiled(&compiled, &mut out);
     // Flush whatever the program printed before reporting a runtime error.
     let flush = out.flush();
     if let Err(diagnostic) = result {
@@ -101,6 +116,12 @@ fn read_source(path: &str) -> Result<Source, Diagnostic> {
 
 fn report(diagnostic: &Diagnostic, source: &Source) {
     eprint!("{}", diagnostic.render(source));
+}
+
+fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {
+    for warning in warnings {
+        eprint!("{}", warning.render(source));
+    }
 }
 
 fn print_usage() {

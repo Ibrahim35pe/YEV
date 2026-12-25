@@ -1,0 +1,4 @@
+code: YEV3032
+line: 4
+column: 5
+message: field `x` appears twice in `Point`

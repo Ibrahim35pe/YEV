@@ -57,13 +57,33 @@ pub const LANGUAGE_EDITION: &str = "2026";
 /// management, which is Phase 13's work.
 pub const CHANNEL: &str = "nightly";
 
+/// A program that compiled, and what the checker noticed without refusing it.
+#[derive(Debug)]
+pub struct Compiled {
+    program: ast::Program,
+    checked: checker::Checked,
+}
+
+impl Compiled {
+    /// The program, as the parser produced it.
+    pub fn program(&self) -> &ast::Program {
+        &self.program
+    }
+
+    /// What the checker reported without refusing the program (part 10
+    /// YEV-FLOW-03).
+    pub fn warnings(&self) -> &[checker::Warning] {
+        &self.checked.warnings
+    }
+}
+
 /// Lex, parse and check a program without running it.
-pub fn compile(source: &Source) -> Result<ast::Program, Diagnostic> {
+pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     let tokens = lexer::tokenize(source)?;
     let program = parser::parse(tokens)?;
     resolver::resolve(&program)?;
-    checker::check(&program)?;
-    Ok(program)
+    let checked = checker::check(&program)?;
+    Ok(Compiled { program, checked })
 }
 
 /// The stack the interpreter runs on.
@@ -83,15 +103,23 @@ pub fn run<W>(source: &Source, out: &mut W) -> Result<(), Diagnostic>
 where
     W: Write + Send,
 {
-    let tokens = lexer::tokenize(source)?;
-    let program = parser::parse(tokens)?;
-    resolver::resolve(&program)?;
-    let checked = checker::check(&program)?;
+    let compiled = compile(source)?;
+    execute(&compiled, out)
+}
+
+/// Run a program that has already compiled, writing everything `print` produces
+/// to `out`.
+pub fn execute<W>(compiled: &Compiled, out: &mut W) -> Result<(), Diagnostic>
+where
+    W: Write + Send,
+{
+    let program = &compiled.program;
+    let checked = &compiled.checked;
     std::thread::scope(|scope| {
         let handle = std::thread::Builder::new()
             .name("yev-interpreter".to_string())
             .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || interp::run(&program, &checked, out))
+            .spawn_scoped(scope, || interp::run(program, checked, out))
             .expect("the interpreter thread starts");
         match handle.join() {
             Ok(result) => result,

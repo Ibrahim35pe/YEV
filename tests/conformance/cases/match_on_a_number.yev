@@ -1,0 +1,12 @@
+// A pattern that names a case cannot match a value that is not an enum.
+enum Shape {
+    Circle(radius: Int64),
+}
+
+fn area(size: Int64) -> Int64 {
+    match size {
+        when Circle(radius) { return radius; }
+    }
+}
+
+print(area(1));

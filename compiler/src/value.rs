@@ -31,6 +31,29 @@ pub enum Value {
     Ok(Box<Value>),
     /// `err(value)`: a `Result` that failed.
     Err(Box<Value>),
+    /// A case of an enum, with the values it carries.
+    Enum {
+        /// The case's name.
+        case: String,
+        /// The values its fields hold, in order.
+        fields: Vec<Value>,
+    },
+    /// A struct or a record, with the values its fields hold.
+    Struct {
+        /// The type's name.
+        name: String,
+        /// The fields, in declaration order.
+        fields: Vec<(String, Value)>,
+    },
+    /// A list of values of one type.
+    List(Vec<Value>),
+    /// The numbers from `from` up to `to`, produced one at a time.
+    Range {
+        /// The first number.
+        from: i128,
+        /// The bound it stops before.
+        to: i128,
+    },
 }
 
 impl Value {
@@ -44,6 +67,10 @@ impl Value {
             Value::Str(_) => "String",
             Value::None | Value::Some(_) => "an optional",
             Value::Ok(_) | Value::Err(_) => "a Result",
+            Value::Enum { .. } => "an enum case",
+            Value::Struct { .. } => "a struct",
+            Value::List(_) => "a List",
+            Value::Range { .. } => "a Range",
         }
     }
 
@@ -69,6 +96,22 @@ impl Value {
             Value::Some(value) => format!("some({})", value.to_display_string()),
             Value::Ok(value) => format!("ok({})", value.to_display_string()),
             Value::Err(value) => format!("err({})", value.to_display_string()),
+            Value::Enum { case, fields } => {
+                let rendered: Vec<String> = fields.iter().map(Value::to_display_string).collect();
+                format!("{case}({})", rendered.join(", "))
+            }
+            Value::Struct { name, fields } => {
+                let rendered: Vec<String> = fields
+                    .iter()
+                    .map(|(field, value)| format!("{field}: {}", value.to_display_string()))
+                    .collect();
+                format!("{name} {{ {} }}", rendered.join(", "))
+            }
+            Value::List(items) => {
+                let rendered: Vec<String> = items.iter().map(Value::to_display_string).collect();
+                format!("[{}]", rendered.join(", "))
+            }
+            Value::Range { from, to } => format!("{from}..{to}"),
         }
     }
 

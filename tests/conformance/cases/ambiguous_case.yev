@@ -1,0 +1,13 @@
+// A case that two enums declare has no type of its own.
+enum First {
+    Shared,
+    Other,
+}
+
+enum Second {
+    Shared,
+    Another,
+}
+
+let value = Shared;
+print(1);

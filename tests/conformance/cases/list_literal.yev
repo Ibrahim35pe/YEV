@@ -1,0 +1,4 @@
+// A list holds values of one type, and `len` counts them.
+let numbers = [10, 20, 30];
+print(len(numbers));
+print(len([7]));

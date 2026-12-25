@@ -55,6 +55,14 @@ pub enum Type {
     Option(Box<Type>),
     /// `Result<T, E>`.
     Result(Box<Type>, Box<Type>),
+    /// An `enum` the program declares, by name (part 07 §7.5).
+    Enum(String),
+    /// A `struct` or a `record` the program declares, by name (part 09 §9.1).
+    Struct(String),
+    /// `List<T>`: a sequence whose length can change (part 07 §7.2).
+    List(Box<Type>),
+    /// `Range`: the numbers between two bounds, produced one at a time.
+    Range,
 }
 
 /// The range an integer type holds.
@@ -241,6 +249,9 @@ impl fmt::Display for Type {
             Type::Unit => f.write_str("Unit"),
             Type::Option(inner) => write!(f, "?{inner}"),
             Type::Result(ok, err) => write!(f, "Result<{ok}, {err}>"),
+            Type::Enum(name) | Type::Struct(name) => f.write_str(name),
+            Type::List(item) => write!(f, "List<{item}>"),
+            Type::Range => f.write_str("Range"),
         }
     }
 }

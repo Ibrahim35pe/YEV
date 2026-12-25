@@ -1,0 +1,9 @@
+// A record is declared like a struct and used the same way.
+record Person {
+    age: Int64,
+    height: Int64,
+}
+
+let person = Person(age: 30, height: 180);
+print(person.age);
+print(person.height);

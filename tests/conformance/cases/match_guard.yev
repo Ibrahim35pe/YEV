@@ -1,0 +1,17 @@
+// A guard decides one arm; the wildcard takes what is left.
+enum Step {
+    Small,
+    Large,
+}
+
+fn weight(step: Step, size: Int64) -> Int64 {
+    match step {
+        when Small if (size > 10) { return 100; }
+        when Large { return 1000; }
+        when _ { return 10; }
+    }
+}
+
+print(weight(Small, 20));
+print(weight(Small, 5));
+print(weight(Large, 0));

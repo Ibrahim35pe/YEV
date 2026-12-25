@@ -10,8 +10,9 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{BinOp, ElseBranch, Expr, Program, Stmt, TypeSyntax, UnOp};
+use crate::ast::{BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::source::Source;
 use crate::span::Span;
 use crate::types::{signed_value, Type};
 
@@ -28,20 +29,53 @@ pub const OK: &str = "ok";
 /// `err(value)`, which builds the failure half of a `Result`.
 pub const ERR: &str = "err";
 
+/// `range(from, to)`, the numbers from `from` up to `to`.
+pub const RANGE: &str = "range";
+
+/// `len(list)`, how many values a list holds.
+pub const LEN: &str = "len";
+
 /// The builtins that are not declared in the program, with their arity.
 pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
     match name {
         PRINT => Some(None),
         SOME | OK | ERR => Some(Some(1)),
+        RANGE => Some(Some(2)),
+        LEN => Some(Some(1)),
         _ => None,
     }
 }
 
 /// What the checker learned that the interpreter needs: the type of each
 /// arithmetic expression, keyed by the source range it covers.
+#[derive(Debug)]
 pub struct Checked {
     /// Every arithmetic expression's type, so a fixed width is enforced at run time.
     pub arithmetic: HashMap<(usize, usize), Type>,
+    /// What the checker noticed without refusing the program (part 10 YEV-FLOW-03).
+    pub warnings: Vec<Warning>,
+    /// The patterns the checker read as a case of an enum rather than as a binding,
+    /// keyed by where the pattern starts: the interpreter needs the same reading.
+    pub case_patterns: HashMap<usize, String>,
+}
+
+/// A condition the checker reports without refusing the program.
+#[derive(Clone, Debug)]
+pub struct Warning {
+    /// The warning's stable code.
+    pub code: &'static str,
+    /// What it says.
+    pub message: String,
+    /// Where it points.
+    pub span: Span,
+}
+
+impl Warning {
+    /// Render the warning for a terminal, the way an error is rendered.
+    pub fn render(&self, source: &Source) -> String {
+        Diagnostic::new(Phase::Resolve, self.code, self.message.clone(), self.span)
+            .render_as("warning", source)
+    }
 }
 
 /// Check a resolved program.
@@ -50,6 +84,8 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
     checker.check_program(program)?;
     Ok(Checked {
         arithmetic: checker.arithmetic,
+        warnings: checker.warnings,
+        case_patterns: checker.case_patterns,
     })
 }
 
@@ -60,8 +96,29 @@ struct Signature {
     result: Type,
 }
 
+/// What a declared enum looks like to the checker.
+#[derive(Clone)]
+struct EnumInfo {
+    cases: Vec<CaseInfo>,
+}
+
+/// One case of an enum: its name and the types of the fields it carries.
+#[derive(Clone)]
+struct CaseInfo {
+    name: String,
+    fields: Vec<(String, Type)>,
+}
+
 struct Checker {
     functions: HashMap<String, Signature>,
+    /// The enums the program declares, by name.
+    enums: HashMap<String, EnumInfo>,
+    /// The structs and records the program declares, by name.
+    structs: HashMap<String, Vec<(String, Type)>>,
+    /// What the checker noticed without refusing the program.
+    warnings: Vec<Warning>,
+    /// The patterns that name a case rather than binding a name.
+    case_patterns: HashMap<usize, String>,
     /// Each scope maps a name to its type. Narrowed bindings live in their own
     /// scope, so leaving the branch restores the optional type.
     scopes: Vec<HashMap<String, Type>>,
@@ -76,6 +133,10 @@ impl Checker {
     fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            enums: HashMap::new(),
+            structs: HashMap::new(),
+            warnings: Vec::new(),
+            case_patterns: HashMap::new(),
             scopes: vec![HashMap::new()],
             returns: None,
             function: None,
@@ -86,6 +147,38 @@ impl Checker {
     // ------------------------------------------------------------- the program
 
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
+        // Every type is registered by name first, so a field can name a type the
+        // file declares after it.
+        for declaration in program.enums() {
+            self.enums
+                .insert(declaration.name.clone(), EnumInfo { cases: Vec::new() });
+        }
+        for declaration in program.structs() {
+            self.structs.insert(declaration.name.clone(), Vec::new());
+        }
+        for declaration in program.enums() {
+            let mut cases = Vec::new();
+            for case in &declaration.cases {
+                let mut fields = Vec::new();
+                for field in &case.fields {
+                    fields.push((field.name.clone(), self.resolve_type(&field.annotation)?));
+                }
+                cases.push(CaseInfo {
+                    name: case.name.clone(),
+                    fields,
+                });
+            }
+            self.enums
+                .insert(declaration.name.clone(), EnumInfo { cases });
+        }
+        for declaration in program.structs() {
+            let mut fields = Vec::new();
+            for field in &declaration.fields {
+                fields.push((field.name.clone(), self.resolve_type(&field.annotation)?));
+            }
+            self.structs.insert(declaration.name.clone(), fields);
+        }
+
         for function in program.functions() {
             let mut params = Vec::new();
             for param in &function.params {
@@ -230,6 +323,46 @@ impl Checker {
                 }
                 Ok(())
             }
+            Stmt::For {
+                item,
+                item_span,
+                iterable,
+                body,
+                span,
+            } => {
+                let _ = (item_span, span);
+                let iterated = self.check_expr(iterable, None)?;
+                let element = match &iterated {
+                    Type::List(element) => (**element).clone(),
+                    Type::Range => Type::Int(crate::types::Width::W64),
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3035",
+                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>` and a `Range`"),
+                            iterable.span(),
+                        ));
+                    }
+                };
+                let _ = span;
+                self.scopes
+                    .push([(item.clone(), element)].into_iter().collect());
+                for statement in body {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+                Ok(())
+            }
+            Stmt::Loop { body, .. } => {
+                self.scopes.push(HashMap::new());
+                for statement in body {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+                Ok(())
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => Ok(()),
+            Stmt::Match { value, arms, span } => self.check_match(value, arms, *span),
             Stmt::Block { stmts, .. } => {
                 self.scopes.push(HashMap::new());
                 for statement in stmts {
@@ -239,6 +372,203 @@ impl Checker {
                 Ok(())
             }
         }
+    }
+
+    /// A `match`: every arm is checked against the matched type, every case is
+    /// covered or there is a wildcard, a case that appears twice is a warning, and
+    /// an arm after a wildcard can never run (part 10 YEV-FLOW-01 to YEV-FLOW-03).
+    fn check_match(
+        &mut self,
+        value: &Expr,
+        arms: &[crate::ast::MatchArm],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let matched = self.check_expr(value, None)?;
+        // A case an unguarded arm matches is covered. A guarded arm may not run, so
+        // it covers nothing, and a case an unguarded arm already covered cannot be
+        // matched again (part 10 YEV-FLOW-01 to YEV-FLOW-03).
+        let mut covered: Vec<String> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut catch_all = false;
+        for arm in arms {
+            if catch_all {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3036",
+                    "this arm can never run: an earlier arm already matches every value it could"
+                        .to_string(),
+                    arm.span,
+                ));
+            }
+            let guarded = arm.guard.is_some();
+            let mut scope: HashMap<String, Type> = HashMap::new();
+            let case = match &arm.pattern {
+                Pattern::Wildcard(_) => {
+                    catch_all = !guarded;
+                    None
+                }
+                Pattern::Binding { name, .. } => match self.case_of(&matched, name).cloned() {
+                    // A bare name that is a case of the matched enum is that case;
+                    // any other bare name binds the whole value (part 10 §10.2).
+                    Some(case) => {
+                        self.case_patterns
+                            .insert(arm.pattern.span().start, case.name.clone());
+                        if !case.fields.is_empty() {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3038",
+                                format!(
+                                    "case `{name}` carries {} field{}, and this pattern names {}",
+                                    case.fields.len(),
+                                    if case.fields.len() == 1 { "" } else { "s" },
+                                    0
+                                ),
+                                arm.pattern.span(),
+                            ));
+                        }
+                        Some(case)
+                    }
+                    None => {
+                        scope.insert(name.clone(), matched.clone());
+                        catch_all = !guarded;
+                        None
+                    }
+                },
+                Pattern::Case {
+                    name,
+                    name_span,
+                    bindings,
+                    ..
+                } => {
+                    let case = self.case_of(&matched, name).cloned().ok_or_else(|| {
+                        Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3037",
+                            format!("`{name}` is not a case of `{matched}`"),
+                            *name_span,
+                        )
+                    })?;
+                    if bindings.len() != case.fields.len() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3038",
+                            format!(
+                                "case `{name}` carries {} field{}, and this pattern names {}",
+                                case.fields.len(),
+                                if case.fields.len() == 1 { "" } else { "s" },
+                                bindings.len()
+                            ),
+                            arm.pattern.span(),
+                        ));
+                    }
+                    for (binding, (_, field_type)) in bindings.iter().zip(case.fields.iter()) {
+                        if let Some(binding) = binding {
+                            scope.insert(binding.clone(), field_type.clone());
+                        }
+                    }
+                    Some(case)
+                }
+            };
+            if let Some(case) = &case {
+                if covered.contains(&case.name) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3036",
+                        "this arm can never run: an earlier arm already matches every value it could"
+                            .to_string(),
+                        arm.span,
+                    ));
+                }
+                if seen.contains(&case.name) {
+                    self.warnings.push(Warning {
+                        code: "YEV3047",
+                        message: format!(
+                            "case `{}` is matched twice in this `match`; only a guard tells the two arms apart",
+                            case.name
+                        ),
+                        span: arm.pattern.span(),
+                    });
+                }
+                seen.push(case.name.clone());
+                if !guarded {
+                    covered.push(case.name.clone());
+                }
+            }
+            self.scopes.push(scope);
+            if let Some(guard) = &arm.guard {
+                self.check_expr(guard, Some(&Type::Bool))?;
+            }
+            for statement in &arm.body {
+                self.check_stmt(statement)?;
+            }
+            self.scopes.pop();
+        }
+        if let Type::Enum(name) = &matched {
+            if !catch_all {
+                let cases = self
+                    .enums
+                    .get(name)
+                    .map(|info| info.cases.clone())
+                    .unwrap_or_default();
+                let missing: Vec<String> = cases
+                    .into_iter()
+                    .map(|case| case.name)
+                    .filter(|case| !covered.contains(case))
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3039",
+                        format!(
+                            "this `match` does not cover `{name}`: it has no arm for {}",
+                            missing.join(", ")
+                        ),
+                        span,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The enum a name belongs to, when the name is a case that carries no fields.
+    fn bare_case(&self, name: &str, span: Span) -> Result<Option<Type>, Diagnostic> {
+        let mut owners: Vec<&String> = self
+            .enums
+            .iter()
+            .filter(|(_, info)| {
+                info.cases
+                    .iter()
+                    .any(|case| case.name == name && case.fields.is_empty())
+            })
+            .map(|(enum_name, _)| enum_name)
+            .collect();
+        owners.sort();
+        match owners.len() {
+            0 => Ok(None),
+            1 => Ok(Some(Type::Enum(owners[0].clone()))),
+            _ => Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3041",
+                format!(
+                    "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: {} = ...`",
+                    owners[0]
+                ),
+                span,
+            )),
+        }
+    }
+
+    /// The case an enum type declares under this name.
+    fn case_of(&self, matched: &Type, name: &str) -> Option<&CaseInfo> {
+        let Type::Enum(enum_name) = matched else {
+            return None;
+        };
+        self.enums
+            .get(enum_name)?
+            .cases
+            .iter()
+            .find(|case| case.name == name)
     }
 
     /// The bindings an `if` condition proves inside its branches.
@@ -377,10 +707,146 @@ impl Checker {
                 self.check_expr(fallback, Some(&inner))?;
                 return self.require(inner, expected, *span);
             }
+            Expr::List(items, span) => {
+                // A list takes its element type from the context, or from its first
+                // value when the context does not say.
+                let wanted = match expected {
+                    Some(Type::List(element)) => Some((**element).clone()),
+                    _ => None,
+                };
+                let element = match (&wanted, items.first()) {
+                    (Some(wanted), _) => wanted.clone(),
+                    (None, Some(first)) => self.check_expr(first, None)?,
+                    (None, None) => {
+                        return Err(cannot_infer("an empty list", *span));
+                    }
+                };
+                for item in items {
+                    self.check_expr(item, Some(&element))?;
+                }
+                return self.require(Type::List(Box::new(element)), expected, *span);
+            }
             _ => {}
         }
         let found = self.infer(expr)?;
         self.require(found, expected, expr.span())
+    }
+
+    /// A struct or an enum case being built. Returns `None` when the name is not a
+    /// constructor, so the caller can go on to look for a function.
+    fn construct(
+        &mut self,
+        name: &str,
+        args: &[crate::ast::Arg],
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<Option<Type>, Diagnostic> {
+        if let Some(fields) = self.structs.get(name).cloned() {
+            self.check_fields(name, &fields, args, span)?;
+            return Ok(Some(Type::Struct(name.to_string())));
+        }
+        // An enum case: the enum comes from the expected type when the program states
+        // one, and from the only enum that declares the case when it does not.
+        let candidates: Vec<(String, CaseInfo)> = self
+            .enums
+            .iter()
+            .filter_map(|(enum_name, info)| {
+                info.cases
+                    .iter()
+                    .find(|case| case.name == name)
+                    .map(|case| (enum_name.clone(), case.clone()))
+            })
+            .collect();
+        let mut candidates = candidates;
+        candidates.sort_by(|left, right| left.0.cmp(&right.0));
+        let (enum_name, case) = match (candidates.len(), expected) {
+            (0, _) => return Ok(None),
+            (1, _) => candidates.into_iter().next().expect("one candidate"),
+            (_, Some(Type::Enum(wanted))) => candidates
+                .into_iter()
+                .find(|(enum_name, _)| enum_name == wanted)
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3037",
+                        format!("`{name}` is not a case of `{wanted}`"),
+                        span,
+                    )
+                })?,
+            _ => {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3041",
+                    format!(
+                        "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: {} = ...`",
+                        candidates[0].0
+                    ),
+                    span,
+                ));
+            }
+        };
+        self.check_fields(name, &case.fields, args, span)?;
+        Ok(Some(Type::Enum(enum_name)))
+    }
+
+    /// The fields a construction fills, by name or in order.
+    fn check_fields(
+        &mut self,
+        name: &str,
+        fields: &[(String, Type)],
+        args: &[crate::ast::Arg],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let named = args.iter().any(|arg| arg.name.is_some());
+        if named {
+            for (field, field_type) in fields {
+                let Some(argument) = args.iter().find(|arg| arg.name.as_deref() == Some(field))
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3042",
+                        format!("`{name}` has a field `{field}`, and this does not fill it"),
+                        span,
+                    ));
+                };
+                self.check_expr(&argument.value, Some(field_type))?;
+            }
+            for argument in args {
+                let known = argument
+                    .name
+                    .as_deref()
+                    .is_some_and(|argument| fields.iter().any(|(field, _)| field == argument));
+                if !known {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3046",
+                        format!(
+                            "`{name}` has no field `{}`",
+                            argument.name.clone().unwrap_or_default()
+                        ),
+                        argument.name_span.unwrap_or(span),
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        if args.len() != fields.len() {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3044",
+                format!(
+                    "`{name}` takes {} value{}, and this gives {}",
+                    fields.len(),
+                    if fields.len() == 1 { "" } else { "s" },
+                    args.len()
+                ),
+                span,
+            ));
+        }
+        for (argument, (_, field_type)) in args.iter().zip(fields.iter()) {
+            self.check_expr(&argument.value, Some(field_type))?;
+        }
+        Ok(())
     }
 
     /// The type of an expression the context does not constrain.
@@ -390,15 +856,43 @@ impl Checker {
             Expr::Bool(_, _) => Ok(Type::Bool),
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(found) => Ok(found.clone()),
-                // The resolver reports an undeclared name; a program that reaches
-                // here has one, so this cannot happen.
-                None => Err(Diagnostic::new(
-                    Phase::Resolve,
-                    "YEV3005",
-                    format!("undefined variable `{name}`"),
-                    *span,
-                )),
+                // A case that carries no fields is written without parentheses.
+                None => match self.bare_case(name, *span)? {
+                    Some(found) => Ok(found),
+                    None => Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3005",
+                        format!("undefined variable `{name}`"),
+                        *span,
+                    )),
+                },
             },
+            Expr::Field {
+                value,
+                name,
+                name_span,
+                ..
+            } => {
+                let owner = self.check_expr(value, None)?;
+                let Type::Struct(type_name) = &owner else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3045",
+                        format!("`{owner}` has no fields"),
+                        *name_span,
+                    ));
+                };
+                let fields = self.structs.get(type_name).cloned().unwrap_or_default();
+                match fields.into_iter().find(|(field, _)| field == name) {
+                    Some((_, field_type)) => Ok(field_type),
+                    None => Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3046",
+                        format!("`{owner}` has no field `{name}`"),
+                        *name_span,
+                    )),
+                }
+            }
             Expr::Unary {
                 op: UnOp::Not,
                 operand,
@@ -497,14 +991,14 @@ impl Checker {
     fn check_call(
         &mut self,
         callee: &str,
-        args: &[Expr],
+        args: &[crate::ast::Arg],
         span: Span,
         expected: Option<&Type>,
     ) -> Result<Type, Diagnostic> {
         match callee {
             PRINT => {
                 for argument in args {
-                    let found = self.check_expr(argument, None)?;
+                    let found = self.check_expr(&argument.value, None)?;
                     if !printable(&found) {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
@@ -512,7 +1006,7 @@ impl Checker {
                             format!(
                                 "`print` cannot write a value of type `{found}`: a program prints a number, a `Bool` or a `String`"
                             ),
-                            argument.span(),
+                            argument.value.span(),
                         ));
                     }
                 }
@@ -522,7 +1016,7 @@ impl Checker {
                 // `some(4)` in an `?Int8` place is an `Int8`: the expectation
                 // reaches the argument, as it does for `ok` and `err`.
                 let wanted = expected.and_then(|found| found.inner().cloned());
-                let inner = self.check_expr(&args[0], wanted.as_ref())?;
+                let inner = self.check_expr(&args[0].value, wanted.as_ref())?;
                 self.require(Type::Option(Box::new(inner)), expected, span)
             }
             OK | ERR => {
@@ -536,10 +1030,30 @@ impl Checker {
                     unreachable!("the match above accepts only a Result")
                 };
                 let wanted_half = if callee == OK { ok } else { error };
-                self.check_expr(&args[0], Some(&wanted_half))?;
+                self.check_expr(&args[0].value, Some(&wanted_half))?;
                 Ok(wanted)
             }
+            RANGE => {
+                self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
+                self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
+                self.require(Type::Range, expected, span)
+            }
+            LEN => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::List(_)) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3040",
+                        format!("`len` counts the values in a `List`, and `{found}` is not one"),
+                        span,
+                    ));
+                }
+                self.require(Type::Int(crate::types::Width::W64), expected, span)
+            }
             _ => {
+                if let Some(found) = self.construct(callee, args, span, expected)? {
+                    return Ok(found);
+                }
                 let Some(signature) = self.functions.get(callee).cloned() else {
                     // The resolver reports an unknown function; a program that
                     // reaches here has one.
@@ -551,7 +1065,7 @@ impl Checker {
                     ));
                 };
                 for (argument, param) in args.iter().zip(signature.params.iter()) {
-                    self.check_expr(argument, Some(param))?;
+                    self.check_expr(&argument.value, Some(param))?;
                 }
                 self.require(signature.result, expected, span)
             }
@@ -659,6 +1173,13 @@ impl Checker {
                 let error = self.resolve_type(&syntax.args[1])?;
                 Type::Result(Box::new(ok), Box::new(error))
             }
+            "List" => {
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("List", 1, syntax));
+                }
+                Type::List(Box::new(self.resolve_type(&syntax.args[0])?))
+            }
+            "Range" => Type::Range,
             "Decimal" => {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
@@ -670,16 +1191,24 @@ impl Checker {
             other => match crate::types::numeric_from_name(other) {
                 Some(found) => found,
                 None => {
-                    return Err(Diagnostic::new(
-                        Phase::Resolve,
-                        "YEV3017",
-                        format!("`{other}` is not a type"),
-                        syntax.name_span,
-                    ));
+                    if let Some(declaration) = self.enums.get(other) {
+                        let _ = declaration;
+                        Type::Enum(other.to_string())
+                    } else if self.structs.contains_key(other) {
+                        Type::Struct(other.to_string())
+                    } else {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3017",
+                            format!("`{other}` is not a type"),
+                            syntax.name_span,
+                        ));
+                    }
                 }
             },
         };
-        if !syntax.args.is_empty() && !matches!(syntax.name.as_str(), "Option" | "Result") {
+        if !syntax.args.is_empty() && !matches!(syntax.name.as_str(), "Option" | "Result" | "List")
+        {
             return Err(type_arguments(&syntax.name, 0, syntax));
         }
         if syntax.optional {
@@ -700,6 +1229,14 @@ struct Narrowings {
 fn always_returns(statements: &[Stmt]) -> bool {
     match statements.last() {
         Some(Stmt::Return { .. }) => true,
+        // A `match` returns when every arm does and the last arm has no guard, so
+        // one arm always applies. The exhaustiveness check above is what makes the
+        // cases complete.
+        Some(Stmt::Match { arms, .. }) => {
+            !arms.is_empty()
+                && arms.last().is_some_and(|arm| arm.guard.is_none())
+                && arms.iter().all(|arm| always_returns(&arm.body))
+        }
         Some(Stmt::If {
             then_branch,
             else_branch: Some(branch),

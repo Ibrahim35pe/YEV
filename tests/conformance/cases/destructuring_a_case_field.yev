@@ -1,0 +1,20 @@
+// A pattern binds the value a case carries, and the binding has the field's type.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+enum Shape {
+    Circle(radius: Int64),
+    Box(corner: Point),
+}
+
+fn width(shape: Shape) -> Int64 {
+    match shape {
+        when Circle(radius) { return radius * 2; }
+        when Box(corner) { return corner.x; }
+    }
+}
+
+print(width(Circle(4)));
+print(width(Box(Point(9, 9))));

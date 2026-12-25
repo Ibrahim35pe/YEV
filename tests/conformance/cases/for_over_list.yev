@@ -1,0 +1,7 @@
+// `for` walks a list.
+let numbers = [4, 5, 6];
+var total = 0;
+for (number in numbers) {
+    total = total + number;
+}
+print(total);

@@ -38,7 +38,7 @@
 | Every rule of part 07 has a row in the map, or a stated gap. | `cargo test --test conformance_map` | `test result: ok. 4 passed`. |
 | Formatting. | `cargo fmt --all --check` | exit 0. |
 | Linting. | `cargo clippy --all-targets -- -D warnings` | exit 0. |
-| The suite as CI runs it. | `cargo test` | `137 passed; 0 failed` across the test binaries. |
+| The suite as CI runs it. | `cargo test` | `136 passed; 0 failed` in the test binaries, and 1 doc-test passed. |
 
 ## Not built in this phase
 
@@ -50,6 +50,7 @@
 | The advanced type engine. | Part 07 §7.7; Phase 17. |
 | `Int128`'s lowest value and `UInt128` above a signed 128-bit maximum. | Part 06 §6.1; the back end. |
 | A constant-expression evaluator for `const`. | Part 06 §6.3. |
+| Rounding a float result to its type's precision. A `Float16` or `Float32` value is range-checked only, so `16777217.0` is a `Float32` here. | Part 07 §7.8; the back end. |
 | The diagnostics this phase did not add cases for, which the compiler raised before it. | `docs/diagnostics.md`; their cases arrive with the parts that own them. |
 
 ## Reproduction

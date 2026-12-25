@@ -1,0 +1,4 @@
+code: YEV3034
+line: 8
+column: 14
+message: `value` is bound twice in one pattern

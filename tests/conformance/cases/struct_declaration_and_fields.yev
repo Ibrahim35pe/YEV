@@ -1,0 +1,15 @@
+// A struct is built by field name or in order, and its fields are read with `.`.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+fn manhattan(point: Point) -> Int64 {
+    return point.x + point.y;
+}
+
+let named = Point(x: 3, y: 4);
+let ordered = Point(10, 20);
+print(manhattan(named));
+print(manhattan(ordered));
+print(named.y);

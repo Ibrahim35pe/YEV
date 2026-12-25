@@ -1,0 +1,18 @@
+// A case that carries no data is written without parentheses, and a bare name in
+// a pattern that is a case of the matched enum is that case.
+enum Colour {
+    Red,
+    Green,
+    Blue,
+}
+
+fn code(colour: Colour) -> Int64 {
+    match colour {
+        when Red { return 1; }
+        when Green { return 2; }
+        when Blue { return 3; }
+    }
+}
+
+print(code(Red));
+print(code(Blue));

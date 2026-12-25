@@ -1,0 +1,18 @@
+// An enum whose cases carry data, and a `match` that destructures them.
+enum Shape {
+    Circle(radius: Int64),
+    Square(side: Int64),
+    Dot,
+}
+
+fn area(shape: Shape) -> Int64 {
+    match shape {
+        when Circle(radius) { return 3 * radius * radius; }
+        when Square(side) { return side * side; }
+        when Dot { return 0; }
+    }
+}
+
+print(area(Circle(2)));
+print(area(Square(5)));
+print(area(Dot));

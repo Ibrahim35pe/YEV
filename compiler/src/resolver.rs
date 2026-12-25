@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{BindKind, ElseBranch, Expr, Program, Stmt, UnOp};
+use crate::ast::{BindKind, ElseBranch, Expr, Item, Pattern, Program, Stmt, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 
@@ -44,6 +44,14 @@ enum Binding {
 
 struct Resolver {
     functions: HashMap<String, usize>,
+    /// The type names the program declares.
+    types: HashSet<String>,
+    /// The struct names and enum case names, which a program builds rather than calls.
+    constructors: HashSet<String>,
+    /// The cases that carry no fields, which a program writes without parentheses.
+    bare_cases: HashSet<String>,
+    /// How deeply nested in loops the checker is, so `break` outside one is refused.
+    loops: usize,
     /// Each scope maps a name to how it was bound, which is what decides whether
     /// a later assignment to it is allowed.
     scopes: Vec<HashMap<String, Binding>>,
@@ -54,6 +62,10 @@ impl Resolver {
     fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            types: HashSet::new(),
+            constructors: HashSet::new(),
+            bare_cases: HashSet::new(),
+            loops: 0,
             scopes: vec![HashMap::new()],
             in_function: false,
         }
@@ -86,6 +98,79 @@ impl Resolver {
                         param.span,
                     ));
                 }
+            }
+        }
+
+        for item in &program.items {
+            match item {
+                Item::Enum(declaration) => {
+                    if !self.types.insert(declaration.name.clone()) {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3030",
+                            format!("type `{}` is declared more than once", declaration.name),
+                            declaration.name_span,
+                        ));
+                    }
+                    let mut cases = HashSet::new();
+                    for case in &declaration.cases {
+                        self.constructors.insert(case.name.clone());
+                        if case.fields.is_empty() {
+                            self.bare_cases.insert(case.name.clone());
+                        }
+                        if !cases.insert(case.name.as_str()) {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3031",
+                                format!(
+                                    "case `{}` appears twice in `{}`",
+                                    case.name, declaration.name
+                                ),
+                                case.name_span,
+                            ));
+                        }
+                        let mut fields = HashSet::new();
+                        for field in &case.fields {
+                            if !fields.insert(field.name.as_str()) {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3032",
+                                    format!(
+                                        "field `{}` appears twice in `{}`",
+                                        field.name, case.name
+                                    ),
+                                    field.name_span,
+                                ));
+                            }
+                        }
+                    }
+                }
+                Item::Struct(declaration) => {
+                    self.constructors.insert(declaration.name.clone());
+                    if !self.types.insert(declaration.name.clone()) {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3030",
+                            format!("type `{}` is declared more than once", declaration.name),
+                            declaration.name_span,
+                        ));
+                    }
+                    let mut fields = HashSet::new();
+                    for field in &declaration.fields {
+                        if !fields.insert(field.name.as_str()) {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3032",
+                                format!(
+                                    "field `{}` appears twice in `{}`",
+                                    field.name, declaration.name
+                                ),
+                                field.name_span,
+                            ));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -229,6 +314,77 @@ impl Resolver {
                     self.check_expr(value)?;
                 }
             }
+            Stmt::For {
+                item,
+                iterable,
+                body,
+                ..
+            } => {
+                self.check_expr(iterable)?;
+                self.loops += 1;
+                self.scopes
+                    .push([(item.clone(), Binding::Let)].into_iter().collect());
+                for statement in body {
+                    self.check_stmt(statement)?;
+                }
+                self.scopes.pop();
+                self.loops -= 1;
+            }
+            Stmt::Loop { body, .. } => {
+                self.loops += 1;
+                self.check_scoped(body)?;
+                self.loops -= 1;
+            }
+            Stmt::Break(span) | Stmt::Continue(span) => {
+                if self.loops == 0 {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3033",
+                        "`break` and `continue` leave a loop, and this is not inside one"
+                            .to_string(),
+                        *span,
+                    ));
+                }
+            }
+            Stmt::Match { value, arms, .. } => {
+                self.check_expr(value)?;
+                for arm in arms {
+                    self.scopes.push(HashMap::new());
+                    let mut names = HashSet::new();
+                    match &arm.pattern {
+                        Pattern::Case { bindings, .. } => {
+                            for binding in bindings.iter().flatten() {
+                                if !names.insert(binding.as_str()) {
+                                    return Err(Diagnostic::new(
+                                        Phase::Resolve,
+                                        "YEV3034",
+                                        format!("`{binding}` is bound twice in one pattern"),
+                                        arm.pattern.span(),
+                                    ));
+                                }
+                                self.scopes
+                                    .last_mut()
+                                    .expect("a scope")
+                                    .insert(binding.clone(), Binding::Let);
+                            }
+                        }
+                        Pattern::Binding { name, .. } => {
+                            self.scopes
+                                .last_mut()
+                                .expect("a scope")
+                                .insert(name.clone(), Binding::Let);
+                        }
+                        Pattern::Wildcard(_) => {}
+                    }
+                    if let Some(guard) = &arm.guard {
+                        self.check_expr(guard)?;
+                    }
+                    for statement in &arm.body {
+                        self.check_stmt(statement)?;
+                    }
+                    self.scopes.pop();
+                }
+            }
             Stmt::Block { stmts, .. } => self.check_scoped(stmts)?,
         }
         Ok(())
@@ -259,6 +415,12 @@ impl Resolver {
                 span,
             } => check_float_type(*value, type_name, *span)?,
             Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) | Expr::None(_) => {}
+            Expr::List(items, _) => {
+                for item in items {
+                    self.check_expr(item)?;
+                }
+            }
+            Expr::Field { value, .. } => self.check_expr(value)?,
             Expr::Cast { value, .. } => self.check_expr(value)?,
             Expr::Fallback {
                 value, fallback, ..
@@ -267,7 +429,7 @@ impl Resolver {
                 self.check_expr(fallback)?;
             }
             Expr::Var { name, span } => {
-                if !self.is_defined(name) {
+                if !self.is_defined(name) && !self.bare_cases.contains(name) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3005",
@@ -311,7 +473,7 @@ impl Resolver {
                 ..
             } => {
                 for arg in args {
-                    self.check_expr(arg)?;
+                    self.check_expr(&arg.value)?;
                 }
                 self.check_call(callee, *callee_span, args.len())?;
             }
@@ -319,7 +481,15 @@ impl Resolver {
         Ok(())
     }
 
+    /// Whether a name is a struct or an enum case, which is built rather than called.
+    fn is_a_constructor(&self, name: &str) -> bool {
+        self.constructors.contains(name)
+    }
+
     fn check_call(&self, callee: &str, span: Span, argc: usize) -> Result<(), Diagnostic> {
+        if self.is_a_constructor(callee) {
+            return Ok(());
+        }
         if let Some(expected) = self.functions.get(callee) {
             if *expected != argc {
                 return Err(Diagnostic::new(

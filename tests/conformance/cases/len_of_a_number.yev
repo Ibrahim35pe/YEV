@@ -1,0 +1,2 @@
+// `len` counts the values in a list.
+print(len(1));

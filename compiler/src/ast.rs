@@ -17,7 +17,7 @@ impl Program {
     pub fn functions(&self) -> impl Iterator<Item = &FnDecl> {
         self.items.iter().filter_map(|item| match item {
             Item::Fn(decl) => Some(decl),
-            Item::Stmt(_) => None,
+            _ => None,
         })
     }
 
@@ -25,7 +25,23 @@ impl Program {
     pub fn statements(&self) -> impl Iterator<Item = &Stmt> {
         self.items.iter().filter_map(|item| match item {
             Item::Stmt(stmt) => Some(stmt),
-            Item::Fn(_) => None,
+            _ => None,
+        })
+    }
+
+    /// Every enum declared at the top level, in source order.
+    pub fn enums(&self) -> impl Iterator<Item = &EnumDecl> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Enum(decl) => Some(decl),
+            _ => None,
+        })
+    }
+
+    /// Every struct or record declared at the top level, in source order.
+    pub fn structs(&self) -> impl Iterator<Item = &StructDecl> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Struct(decl) => Some(decl),
+            _ => None,
         })
     }
 }
@@ -35,8 +51,64 @@ impl Program {
 pub enum Item {
     /// A function declaration.
     Fn(FnDecl),
+    /// An `enum` declaration.
+    Enum(EnumDecl),
+    /// A `struct` or a `record` declaration.
+    Struct(StructDecl),
     /// A statement that runs when the program starts.
     Stmt(Stmt),
+}
+
+/// `enum Name { Case(field: T), Other }`: a closed set of cases that may carry data
+/// (part 09 §9.1, part 07 §7.5).
+#[derive(Clone, Debug)]
+pub struct EnumDecl {
+    /// The enum's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// Its cases, in the order they are declared.
+    pub cases: Vec<CaseDecl>,
+    /// The whole declaration.
+    pub span: Span,
+}
+
+/// One case of an enum.
+#[derive(Clone, Debug)]
+pub struct CaseDecl {
+    /// The case's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// The fields it carries, in order.
+    pub fields: Vec<FieldDecl>,
+    /// The whole case.
+    pub span: Span,
+}
+
+/// `struct Name { field: T }` or `record Name { field: T }`: a value with named
+/// fields (part 09 §9.1).
+#[derive(Clone, Debug)]
+pub struct StructDecl {
+    /// The type's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// Its fields, in the order they are declared.
+    pub fields: Vec<FieldDecl>,
+    /// The whole declaration.
+    pub span: Span,
+}
+
+/// One field of a case or of a struct.
+#[derive(Clone, Debug)]
+pub struct FieldDecl {
+    /// The field's name.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// The type the field holds.
+    pub annotation: TypeSyntax,
 }
 
 /// `fn name(params) { body }`
@@ -159,6 +231,39 @@ pub enum Stmt {
         /// The whole statement.
         span: Span,
     },
+    /// `for (item in iterable) { .. }`
+    For {
+        /// The name each value is bound to.
+        item: String,
+        /// Where the name appears.
+        item_span: Span,
+        /// What is being iterated.
+        iterable: Expr,
+        /// Run once per value.
+        body: Vec<Stmt>,
+        /// The whole statement.
+        span: Span,
+    },
+    /// `loop { .. }`, which repeats until `break`.
+    Loop {
+        /// Run once per iteration.
+        body: Vec<Stmt>,
+        /// The whole statement.
+        span: Span,
+    },
+    /// `break;`
+    Break(Span),
+    /// `continue;`
+    Continue(Span),
+    /// `match value { when Pattern { .. } }`
+    Match {
+        /// The value being matched.
+        value: Expr,
+        /// The arms, in order.
+        arms: Vec<MatchArm>,
+        /// The whole statement.
+        span: Span,
+    },
     /// A bare `{ .. }` block, which introduces its own scope.
     Block {
         /// The statements inside the braces.
@@ -177,8 +282,61 @@ impl Stmt {
             | Stmt::If { span, .. }
             | Stmt::While { span, .. }
             | Stmt::Return { span, .. }
-            | Stmt::Block { span, .. } => *span,
+            | Stmt::Block { span, .. }
+            | Stmt::For { span, .. }
+            | Stmt::Loop { span, .. }
+            | Stmt::Match { span, .. } => *span,
+            Stmt::Break(span) | Stmt::Continue(span) => *span,
             Stmt::Expr(expr) => expr.span(),
+        }
+    }
+}
+
+/// One arm of a `match`.
+#[derive(Clone, Debug)]
+pub struct MatchArm {
+    /// What the arm matches.
+    pub pattern: Pattern,
+    /// An extra condition, which must hold for the arm to be taken.
+    pub guard: Option<Expr>,
+    /// Run when the arm is taken.
+    pub body: Vec<Stmt>,
+    /// The whole arm.
+    pub span: Span,
+}
+
+/// A pattern in a `match` arm.
+#[derive(Clone, Debug)]
+pub enum Pattern {
+    /// `Case` or `Case(a, _)`: one case of an enum, with a name for each field it
+    /// carries, or `_` for a field the arm does not use.
+    Case {
+        /// The case's name.
+        name: String,
+        /// Where the name appears.
+        name_span: Span,
+        /// One entry per field, in the case's order.
+        bindings: Vec<Option<String>>,
+        /// The whole pattern.
+        span: Span,
+    },
+    /// A bare name, which binds the whole matched value.
+    Binding {
+        /// The name.
+        name: String,
+        /// Where it appears.
+        span: Span,
+    },
+    /// `_`, which matches anything and binds nothing.
+    Wildcard(Span),
+}
+
+impl Pattern {
+    /// The source range this pattern covers.
+    pub fn span(&self) -> Span {
+        match self {
+            Pattern::Case { span, .. } | Pattern::Binding { span, .. } => *span,
+            Pattern::Wildcard(span) => *span,
         }
     }
 }
@@ -224,6 +382,19 @@ pub enum Expr {
     Bool(bool, Span),
     /// `none`, the absent value of an optional type.
     None(Span),
+    /// `[a, b, c]`, a list of values of one type.
+    List(Vec<Expr>, Span),
+    /// `value.field`.
+    Field {
+        /// The value the field belongs to.
+        value: Box<Expr>,
+        /// The field's name.
+        name: String,
+        /// Where the name appears.
+        name_span: Span,
+        /// The whole expression.
+        span: Span,
+    },
     /// `value as Type`, or `value as? Type` for the fallible form.
     Cast {
         /// The value being converted.
@@ -271,14 +442,15 @@ pub enum Expr {
         /// The whole expression.
         span: Span,
     },
-    /// A call to a named function, such as `print(x)`.
+    /// A call to a named function, such as `print(x)`, or the construction of a
+    /// struct or an enum case, such as `Point(1.0, 2.0)`.
     Call {
         /// The function's name.
         callee: String,
         /// Where the name appears.
         callee_span: Span,
         /// The arguments, in order.
-        args: Vec<Expr>,
+        args: Vec<Arg>,
         /// The whole call.
         span: Span,
     },
@@ -294,15 +466,28 @@ impl Expr {
             | Expr::Float(_, span)
             | Expr::Str(_, span)
             | Expr::Bool(_, span)
-            | Expr::None(span) => *span,
+            | Expr::None(span)
+            | Expr::List(_, span) => *span,
             Expr::Var { span, .. } => *span,
             Expr::Unary { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Call { span, .. }
             | Expr::Cast { span, .. }
-            | Expr::Fallback { span, .. } => *span,
+            | Expr::Fallback { span, .. }
+            | Expr::Field { span, .. } => *span,
         }
     }
+}
+
+/// One argument of a call.
+#[derive(Clone, Debug)]
+pub struct Arg {
+    /// The field's name when the argument is written `name: value`.
+    pub name: Option<String>,
+    /// Where the name appears, when there is one.
+    pub name_span: Option<Span>,
+    /// The value.
+    pub value: Expr,
 }
 
 /// A prefix operator.

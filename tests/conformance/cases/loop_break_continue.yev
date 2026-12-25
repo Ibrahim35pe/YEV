@@ -1,0 +1,18 @@
+// `loop` repeats until `break`, and `continue` skips the rest of one turn.
+var count = 0;
+loop {
+    count = count + 1;
+    if (count == 3) {
+        break;
+    }
+}
+print(count);
+
+var skipped = 0;
+for (number in range(0, 6)) {
+    if (number == 2) {
+        continue;
+    }
+    skipped = skipped + 1;
+}
+print(skipped);

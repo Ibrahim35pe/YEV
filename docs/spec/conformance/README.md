@@ -2,12 +2,13 @@
 
 The conformance suite in `tests/conformance/cases/` is the contract a second
 implementation would be checked against. This file is the index that keeps the
-contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3 and
-every rule of part [07](../07-types-and-values.md) names, on this page, at least one
-positive check (something that must be accepted and produce a stated result) and at
-least one negative check (something that must be rejected in a stated way). A rule of
-part 07 that no program can yet exercise is listed in the table at the end of this
-page, with the place its gap is recorded.
+contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3,
+every rule of part [07](../07-types-and-values.md), and every rule of part
+[10](../10-control-flow-and-patterns.md) §10.2 and §10.3 names, on this page, at
+least one positive check (something that must be accepted and produce a stated
+result) and at least one negative check (something that must be rejected in a stated
+way). A rule that no program can yet exercise is listed in the table at the end of
+this page, with the place its gap is recorded.
 
 A check is one of two things:
 
@@ -57,6 +58,13 @@ beside. Saying so is part of keeping it honest:
 - **`const` with a computed value** (YEV-LEX-10) is checked as far as this phase goes:
   a `const` binds a literal, cannot be assigned to, and rejects anything else
   (`YEV3013`). The constant-expression evaluator arrives with the type system.
+- **`sealed` hierarchies** (part of YEV-TYPE-06) are not implemented, so the
+  YEV-TYPE-06 row checks the `enum` and the `match` the rule also requires. Part 09
+  §9.1 records the gap.
+- **Generators and transformation chains** (part of YEV-FLOW-05) are not implemented.
+  The row checks the part that is: a `Range` is walked one number at a time and is not
+  a `List`, proven by a loop that leaves a range of a hundred million numbers after
+  three turns. Part 10 §10.4 records the gap.
 
 A case may also exist for behaviour outside parts 06 and 07, such as recursion. Those
 cases answer to other parts of the specification and are not listed in either table
@@ -74,13 +82,28 @@ holds itself to.
 | YEV-TYPE-08 | A conversion that can lose data is explicit, and a fallible one exists | case: convert_a_whole_number, case: convert_a_whole_number_fallible | case: convert_a_fraction_out_of_range |
 | YEV-TYPE-09 | A type may be inferred from the initializer, and never across an interface | case: typed_declarations | case: type_mismatch |
 | YEV-TYPE-10 | Equality between incompatible types is not allowed without a comparison protocol | case: null_and_equality | case: equality_across_types |
+| YEV-TYPE-06 | `enum` with data-carrying cases, `sealed` hierarchies, and `match` | case: enum_and_match, case: destructuring_a_case_field | case: match_unknown_case, case: enum_duplicate_case |
+| YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
+
+## The rules of part 10, and their checks
+
+| Rule | Requirement | Positive checks | Negative checks |
+| --- | --- | --- | --- |
+| YEV-FLOW-01 | The compiler verifies that a `match` covers every case of an enum and of a closed type | case: enum_and_match, case: match_guard | case: match_not_exhaustive |
+| YEV-FLOW-02 | Matching supports conditions, guards and value extraction | case: match_guard, case: destructuring_a_case_field, case: match_binding_and_wildcard | case: match_pattern_arity, case: match_unknown_case |
+| YEV-FLOW-03 | Unreachable branches are rejected, and duplicate patterns warn | case: match_duplicate_pattern | case: match_unreachable_arm |
+| YEV-FLOW-05 | Lazy sequences, so a transformation chain builds no intermediate collection | case: range_is_lazy | test: a_range_is_not_a_list |
 
 ## The rules of part 07 that no program can yet exercise
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
-| YEV-TYPE-06 | Sum types with data-carrying cases, and `match` | Part 07 §7.8; Phase 3 |
-| YEV-TYPE-07 | An analyser verifies a `match` is exhaustive | Part 07 §7.8; Phase 3 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
+
+## The rules of part 10 that no program can yet exercise
+
+| Rule | Requirement | Where the gap is recorded |
+| --- | --- | --- |
+| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | Part 10 §10.4; Phase 4, because a protocol needs traits |

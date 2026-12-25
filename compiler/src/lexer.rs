@@ -490,6 +490,9 @@ impl<'a> Lexer<'a> {
             ('-', Some('>')) => Some((TokenKind::Arrow, 2)),
             ('?', _) => Some((TokenKind::Question, 1)),
             (':', _) => Some((TokenKind::Colon, 1)),
+            ('.', _) => Some((TokenKind::Dot, 1)),
+            ('[', _) => Some((TokenKind::LBracket, 1)),
+            (']', _) => Some((TokenKind::RBracket, 1)),
             ('=', _) => Some((TokenKind::Assign, 1)),
             ('+', _) => Some((TokenKind::Plus, 1)),
             ('-', _) => Some((TokenKind::Minus, 1)),
@@ -702,7 +705,9 @@ fn unterminated_multiline(start: usize, end: usize) -> Diagnostic {
 /// compiling one day.
 pub fn reserved_words() -> Vec<&'static str> {
     let mut words: Vec<&'static str> = vec![
-        "let", "var", "const", "fn", "return", "if", "else", "while", "true", "false", "as", "none",
+        "let", "var", "const", "fn", "return", "if", "else", "while", "true", "false", "as",
+        "none", "enum", "struct", "record", "match", "when", "for", "in", "loop", "break",
+        "continue",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();
@@ -727,12 +732,9 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "private",
     "from",
     "type",
-    "struct",
     "class",
     "interface",
     "trait",
-    "enum",
-    "record",
     "union",
     "alias",
     "where",
@@ -756,13 +758,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "abstract",
     "sealed",
     "readonly",
-    "match",
-    "when",
-    "for",
-    "in",
-    "loop",
-    "break",
-    "continue",
     "guard",
     "defer",
     "actor",

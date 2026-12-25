@@ -1,0 +1,12 @@
+// One pattern binds the same name twice.
+enum Pair {
+    Both(left: Int64, right: Int64),
+}
+
+fn sum(pair: Pair) -> Int64 {
+    match pair {
+        when Both(value, value) { return value; }
+    }
+}
+
+print(sum(Both(1, 2)));

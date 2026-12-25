@@ -1,0 +1,4 @@
+code: YEV3031
+line: 4
+column: 5
+message: case `On` appears twice in `Flag`

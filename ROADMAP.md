@@ -15,7 +15,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 0 | Foundation: a compiler that really runs programs | none (before the specification existed) | — | done |
 | 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | done |
 | 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | done |
-| 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) | 2 | **next** |
+| 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 | 2 | done |
 | 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.2–§9.3 | 3 | |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
@@ -201,16 +201,33 @@ closed: there is no `null`, absence is `none`, and part 07 §7.3, part 12 §12.7
 §7.5; part [09](docs/spec/09-object-model.md) §9.1 for `struct`, `record` and `enum`;
 part [10](docs/spec/10-control-flow-and-patterns.md) §10.2 and §10.3.
 
-**Work.** Tuples, fixed arrays, lists, maps, sets, slices and ranges; `struct`,
-`record` and `enum` with data-carrying cases; `match` and `when` with exhaustiveness
-checking, guards and destructuring; `for`, `break`, `continue` and `loop`; the
-`Iterable` and `Iterator` protocols.
+**Work.** `List<T>` and `Range`; `struct`, `record` and `enum` with data-carrying
+cases; `match` and `when` with exhaustiveness checking, guards and destructuring;
+`for`, `break`, `continue` and `loop`.
 
 **Acceptance.** A program that matches an `enum` without covering every case is
-rejected, with the missing cases named. Unreachable branches are rejected and
-duplicate patterns warn. Iteration over a list, a map and a range works, with lazy
-sequences proven not to build intermediate collections (a counting test on a
-transformation chain).
+rejected, with the missing case named. Unreachable branches are rejected and
+duplicate patterns warn. Iteration over a list and over a range works, and a range is
+proven not to become a list: a loop leaves a range of a hundred million numbers after
+three turns.
+
+**State.** Implemented. `List<T>` and `Range` are the two composite types of §7.2 this
+phase builds, and `struct`, `record` and `enum` the three declaration forms of part 09
+§9.1. A match arm covers a case only when its guard cannot fail, so a guarded arm
+covers nothing; an arm a wildcard or an earlier unguarded arm has already covered is
+rejected (`YEV3036`), and the same case matched twice where a guard tells the arms
+apart warns (`YEV3047`). Every diagnostic this phase adds has a conformance case, and
+the requirement-to-case table in
+[`docs/spec/conformance/README.md`](docs/spec/conformance/README.md) now covers part
+10 §10.2 and §10.3 as well as part 07.
+
+Not built in this phase, and moved by it: the other composite types of §7.2, which are
+`Tuple`, `Array<T, N>`, `Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>` and
+function types; the `Iterable` and `Iterator` protocols of YEV-FLOW-04 and the
+generators and transformation chains of YEV-FLOW-05; and `sealed`, which §7.5 names
+beside `enum`. A map, a set and a protocol all rest on equality, hashing and traits,
+which is Phase 4's work, so they are Phase 4's now rather than this phase's; the
+recorded gaps are in part 07 §7.8, part 09 §9.1 and part 10 §10.4.
 
 **Depends on.** Phase 2.
 
@@ -221,14 +238,24 @@ transformation chain).
 **Goal.** The function surface the specification defines.
 
 **Specification implemented.** Part [08](docs/spec/08-functions-and-expressions.md) in
-full; part [09](docs/spec/09-object-model.md) §9.2 and §9.3; part [07](docs/spec/07-types-and-values.md)
-§7.4.
+full; part [09](docs/spec/09-object-model.md) §9.1 for `interface`, `trait`,
+`extension` and `sealed`, and §9.2 and §9.3; part [07](docs/spec/07-types-and-values.md)
+§7.2 for the composite types Phase 3 did not build, §7.4, and §7.5 for `sealed`.
 
-**Work.** Function values, closures and lambdas; named, default and variadic
-parameters; overloading with ambiguity rejection; generic functions and types with
-`where` constraints; `interface` and `trait` with default implementations; extension
-functions; operator overloading under YEV-FN-04; generator functions with `yield`;
-`guard` and `defer`; the purity marker and the optimisation hints with their
+**Work, opening with what Phase 3 deferred.** First, the composite types of part 07
+§7.2 that Phase 3 did not build and could not: tuples, fixed arrays `Array<T, N>`,
+`Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>` and function types, and
+`sealed` from §7.5. They come first because a map and a set rest on equality and
+hashing and on the traits this phase builds, and a slice rests on the borrows Phase 5
+builds. Second, the `Iterable` and `Iterator` protocols of part 10 YEV-FLOW-04 and the
+generators and transformation chains of YEV-FLOW-05, which are traits applied to those
+collections.
+
+Then the function surface: function values, closures and lambdas; named, default and
+variadic parameters; overloading with ambiguity rejection; generic functions and types
+with `where` constraints; `interface` and `trait` with default implementations;
+extension functions; operator overloading under YEV-FN-04; generator functions with
+`yield`; `guard` and `defer`; the purity marker and the optimisation hints with their
 meaning-preserving tests.
 
 **Acceptance.** A generic function with a constraint compiles and rejects a type that

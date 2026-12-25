@@ -1,0 +1,3 @@
+// `break` leaves a loop, and this is not inside one.
+print(1);
+break;

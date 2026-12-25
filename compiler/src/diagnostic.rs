@@ -66,6 +66,12 @@ impl Diagnostic {
     /// that has text, so `expected \`;\`, found end of file` underlines
     /// something the reader can see.
     pub fn render(&self, source: &Source) -> String {
+        self.render_as("error", source)
+    }
+
+    /// Render with a severity word other than `error`, for a condition the
+    /// compiler reports without refusing the program.
+    pub fn render_as(&self, severity: &str, source: &Source) -> String {
         let (mut line, mut column) = source.line_col(self.span.start);
         let (end_line, end_column) = source.line_col(self.span.end);
         let mut line_text = source.line_text(line);
@@ -79,7 +85,7 @@ impl Diagnostic {
         let gutter_width = line.to_string().len();
 
         let mut out = String::new();
-        let _ = writeln!(out, "error[{}]: {}", self.code, self.message);
+        let _ = writeln!(out, "{severity}[{}]: {}", self.code, self.message);
         let _ = writeln!(
             out,
             "{:width$}--> {}:{}:{}",

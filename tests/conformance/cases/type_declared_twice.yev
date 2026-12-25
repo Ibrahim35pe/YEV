@@ -1,0 +1,10 @@
+// A type is declared more than once.
+struct Point {
+    x: Int64,
+}
+
+struct Point {
+    y: Int64,
+}
+
+print(1);

@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Program, Stmt, UnOp};
-use crate::checker::{Checked, ERR, OK, PRINT, SOME};
+use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
+use crate::checker::{Checked, ERR, LEN, OK, PRINT, RANGE, SOME};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::types::Type;
@@ -28,6 +28,36 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
         scopes: vec![HashMap::new()],
         out,
         depth: 0,
+        structs: program
+            .structs()
+            .map(|declaration| {
+                (
+                    declaration.name.as_str(),
+                    declaration
+                        .fields
+                        .iter()
+                        .map(|field| field.name.as_str())
+                        .collect(),
+                )
+            })
+            .collect(),
+        cases: program
+            .enums()
+            .flat_map(|declaration| {
+                declaration.cases.iter().map(move |case| {
+                    (
+                        case.name.as_str(),
+                        (
+                            declaration.name.clone(),
+                            case.fields
+                                .iter()
+                                .map(|field| field.name.as_str())
+                                .collect(),
+                        ),
+                    )
+                })
+            })
+            .collect(),
         checked,
     };
     interpreter.run_program(program)
@@ -37,6 +67,10 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
 enum Flow {
     Normal,
     Return(Value),
+    /// `break;` left the innermost loop.
+    Break,
+    /// `continue;` moved to the next iteration.
+    Continue,
 }
 
 struct Interpreter<'p, 'o, 'c> {
@@ -44,6 +78,10 @@ struct Interpreter<'p, 'o, 'c> {
     scopes: Vec<HashMap<String, Value>>,
     out: &'o mut dyn Write,
     depth: usize,
+    /// The structs and enum cases the program declares, so a construction can build
+    /// one without the checker's types.
+    structs: HashMap<&'p str, Vec<&'p str>>,
+    cases: HashMap<&'p str, (String, Vec<&'p str>)>,
     /// What the checker learned: the type of each arithmetic expression, so a
     /// fixed width is enforced here as well as when the program is compiled.
     checked: &'c Checked,
@@ -62,6 +100,17 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                         statement.span(),
                     ));
                 }
+                // The checker refuses these outside a loop, so reaching one here
+                // means the interpreter was asked to run an unchecked program.
+                Flow::Break | Flow::Continue => {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4019",
+                        "`break` and `continue` leave a loop, and this is not inside one"
+                            .to_string(),
+                        statement.span(),
+                    ));
+                }
             }
         }
         self.out.flush().map_err(|error| {
@@ -76,8 +125,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
 
     fn exec_statements(&mut self, statements: &'p [Stmt]) -> Result<Flow, Diagnostic> {
         for statement in statements {
-            if let Flow::Return(value) = self.exec_stmt(statement)? {
-                return Ok(Flow::Return(value));
+            match self.exec_stmt(statement)? {
+                Flow::Normal => {}
+                flow => return Ok(flow),
             }
         }
         Ok(Flow::Normal)
@@ -159,6 +209,90 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 };
                 Ok(Flow::Return(value))
             }
+            Stmt::For {
+                item,
+                iterable,
+                body,
+                ..
+            } => {
+                // A range is walked one number at a time, so it never becomes a
+                // list (part 10 YEV-FLOW-05).
+                match self.eval(iterable)? {
+                    Value::Range { from, to } => {
+                        for number in from..to {
+                            match self.walk_once(body, item, Value::Int(number))? {
+                                Flow::Break => break,
+                                Flow::Continue | Flow::Normal => {}
+                                Flow::Return(value) => return Ok(Flow::Return(value)),
+                            }
+                        }
+                    }
+                    Value::List(items) => {
+                        for value in items {
+                            match self.walk_once(body, item, value)? {
+                                Flow::Break => break,
+                                Flow::Continue | Flow::Normal => {}
+                                Flow::Return(value) => return Ok(Flow::Return(value)),
+                            }
+                        }
+                    }
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4022",
+                            format!(
+                                "`{}` is not something a `for` loop can walk: it walks a `List<T>` and a `Range`",
+                                other.type_name()
+                            ),
+                            iterable.span(),
+                        ));
+                    }
+                }
+                Ok(Flow::Normal)
+            }
+            Stmt::Loop { body, .. } => loop {
+                match self.exec_block(body)? {
+                    Flow::Break => return Ok(Flow::Normal),
+                    Flow::Continue | Flow::Normal => {}
+                    Flow::Return(value) => return Ok(Flow::Return(value)),
+                }
+            },
+            Stmt::Break(_) => Ok(Flow::Break),
+            Stmt::Continue(_) => Ok(Flow::Continue),
+            Stmt::Match { value, arms, .. } => {
+                let matched = self.eval(value)?;
+                for arm in arms {
+                    let Some(scope) = bindings(&arm.pattern, &matched, &self.checked.case_patterns)
+                    else {
+                        continue;
+                    };
+                    self.scopes.push(scope);
+                    let taken = match &arm.guard {
+                        Some(guard) => {
+                            let guard_span = guard.span();
+                            let condition = self.eval(guard)?;
+                            let held = expect_bool(condition, guard_span, "a match guard")?;
+                            if !held {
+                                self.scopes.pop();
+                                continue;
+                            }
+                            true
+                        }
+                        None => true,
+                    };
+                    if taken {
+                        let flow = self.exec_block(&arm.body);
+                        self.scopes.pop();
+                        return flow;
+                    }
+                }
+                Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4021",
+                    "no arm of this `match` matched the value".to_string(),
+                    statement.span(),
+                ))
+            }
             Stmt::Block { stmts, .. } => self.exec_block(stmts),
         }
     }
@@ -174,7 +308,20 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             Expr::Float(value, _) => Ok(Value::Float(*value)),
             Expr::Str(value, _) => Ok(Value::Str(value.clone())),
             Expr::Bool(value, _) => Ok(Value::Bool(*value)),
-            Expr::Var { name, span } => self.lookup(name, *span),
+            Expr::Var { name, span } => {
+                // A case that carries no fields is written without parentheses, and
+                // is a value rather than a name.
+                if let Some((_, fields)) = self.cases.get(name.as_str()) {
+                    if fields.is_empty() && self.scopes.iter().rev().all(|s| !s.contains_key(name))
+                    {
+                        return Ok(Value::Enum {
+                            case: name.clone(),
+                            fields: Vec::new(),
+                        });
+                    }
+                }
+                self.lookup(name, *span)
+            }
             Expr::Unary { op, operand, span } => {
                 // `-9223372036854775808` is the lowest 64-bit integer and has to be
                 // writable, so the minus is applied to the literal before the value
@@ -258,12 +405,43 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 Value::None | Value::Err(_) => self.eval(fallback),
                 other => Ok(other),
             },
+            Expr::List(items, _) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    values.push(self.eval(item)?);
+                }
+                Ok(Value::List(values))
+            }
+            Expr::Field {
+                value, name, span, ..
+            } => {
+                let owner = self.eval(value)?;
+                let owner_name = match &owner {
+                    Value::Struct { name, .. } => name.clone(),
+                    other => other.type_name().to_string(),
+                };
+                let found = match owner {
+                    Value::Struct { fields, .. } => fields
+                        .into_iter()
+                        .find(|(field, _)| field == name)
+                        .map(|(_, value)| value),
+                    _ => None,
+                };
+                found.ok_or_else(|| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4020",
+                        format!("`{owner_name}` has no field `{name}`"),
+                        *span,
+                    )
+                })
+            }
             Expr::Call {
                 callee, args, span, ..
             } => {
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {
-                    values.push(self.eval(arg)?);
+                    values.push(self.eval(&arg.value)?);
                 }
                 self.call(callee, values, *span)
             }
@@ -271,7 +449,43 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     }
 
     fn call(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
+        if let Some(fields) = self.structs.get(name).cloned() {
+            let mut built = Vec::with_capacity(fields.len());
+            for (field, value) in fields.iter().zip(args) {
+                built.push((field.to_string(), value));
+            }
+            return Ok(Value::Struct {
+                name: name.to_string(),
+                fields: built,
+            });
+        }
+        if self.cases.contains_key(name) {
+            return Ok(Value::Enum {
+                case: name.to_string(),
+                fields: args,
+            });
+        }
         match name {
+            RANGE => {
+                let mut values = args.into_iter();
+                let from = expect_int(values.next().expect("two arguments"), span)?;
+                let to = expect_int(values.next().expect("two arguments"), span)?;
+                return Ok(Value::Range { from, to });
+            }
+            LEN => {
+                return match args.into_iter().next().expect("one argument") {
+                    Value::List(items) => Ok(Value::Int(items.len() as i128)),
+                    other => Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4023",
+                        format!(
+                            "`len` counts the values in a `List`, and `{}` is not one",
+                            other.type_name()
+                        ),
+                        span,
+                    )),
+                };
+            }
             SOME => {
                 return Ok(Value::Some(Box::new(
                     args.into_iter().next().expect("one argument"),
@@ -333,7 +547,29 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         match result? {
             Flow::Normal => Ok(Value::Unit),
             Flow::Return(value) => Ok(value),
+            // The checker refuses a `break` that is not inside a loop, so a
+            // function body never hands one back.
+            Flow::Break | Flow::Continue => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4019",
+                "`break` and `continue` leave a loop, and this is not inside one".to_string(),
+                span,
+            )),
         }
+    }
+
+    /// Run one turn of a `for` loop's body, with the item bound to one value.
+    fn walk_once(
+        &mut self,
+        body: &'p [Stmt],
+        item: &str,
+        value: Value,
+    ) -> Result<Flow, Diagnostic> {
+        self.scopes
+            .push([(item.to_string(), value)].into_iter().collect());
+        let flow = self.exec_block(body);
+        self.scopes.pop();
+        flow
     }
 
     /// The binding an `if` condition proves in the branch it guards: `x != none`
@@ -418,6 +654,63 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             format!("undefined variable `{name}`"),
             span,
         ))
+    }
+}
+
+/// The names an arm's pattern binds, and the values they take, or `None` when the
+/// pattern does not match.
+fn bindings(
+    pattern: &Pattern,
+    value: &Value,
+    case_patterns: &HashMap<usize, String>,
+) -> Option<HashMap<String, Value>> {
+    let mut scope = HashMap::new();
+    match pattern {
+        Pattern::Wildcard(_) => {}
+        Pattern::Binding { name, span } => {
+            // A bare name the checker read as a case is that case; any other bare
+            // name binds the whole value (part 10 §10.2).
+            if let Some(case) = case_patterns.get(&span.start) {
+                let Value::Enum {
+                    case: matched,
+                    fields,
+                } = value
+                else {
+                    return None;
+                };
+                if matched != case || !fields.is_empty() {
+                    return None;
+                }
+                return Some(scope);
+            }
+            scope.insert(name.clone(), value.clone());
+        }
+        Pattern::Case { name, bindings, .. } => {
+            let Value::Enum { case, fields } = value else {
+                return None;
+            };
+            if case != name || fields.len() != bindings.len() {
+                return None;
+            }
+            for (binding, field) in bindings.iter().zip(fields.iter()) {
+                if let Some(binding) = binding {
+                    scope.insert(binding.clone(), field.clone());
+                }
+            }
+        }
+    }
+    Some(scope)
+}
+
+fn expect_int(value: Value, span: Span) -> Result<i128, Diagnostic> {
+    match value {
+        Value::Int(number) => Ok(number),
+        other => Err(Diagnostic::new(
+            Phase::Runtime,
+            "YEV4024",
+            format!("expected a whole number, found {}", other.type_name()),
+            span,
+        )),
     }
 }
 
@@ -563,6 +856,48 @@ fn values_equal(lhs: &Value, rhs: &Value) -> bool {
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),
+        (Value::List(left), Value::List(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (
+            Value::Enum {
+                case: left_case,
+                fields: left_fields,
+            },
+            Value::Enum {
+                case: right_case,
+                fields: right_fields,
+            },
+        ) => {
+            left_case == right_case
+                && left_fields.len() == right_fields.len()
+                && left_fields
+                    .iter()
+                    .zip(right_fields.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (
+            Value::Struct {
+                name: left_name,
+                fields: left_fields,
+            },
+            Value::Struct {
+                name: right_name,
+                fields: right_fields,
+            },
+        ) => {
+            left_name == right_name
+                && left_fields.len() == right_fields.len()
+                && left_fields.iter().zip(right_fields.iter()).all(
+                    |((left_field, a), (right_field, b))| {
+                        left_field == right_field && values_equal(a, b)
+                    },
+                )
+        }
         (Value::Ok(left), Value::Ok(right)) => values_equal(left, right),
         (Value::Err(left), Value::Err(right)) => values_equal(left, right),
         (Value::Bool(left), Value::Bool(right)) => left == right,

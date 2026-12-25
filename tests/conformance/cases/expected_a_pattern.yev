@@ -1,0 +1,15 @@
+// A `when` takes a pattern, and a number is not one.
+enum Flag {
+    On,
+    Off,
+}
+
+fn show(flag: Flag) -> Int64 {
+    match flag {
+        when 1 { return 1; }
+        when Off { return 0; }
+        when On { return 2; }
+    }
+}
+
+print(show(On));

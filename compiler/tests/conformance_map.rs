@@ -35,42 +35,41 @@ struct Row {
     negative: Vec<Check>,
 }
 
-/// The rules part 06 states, in the order it states them.
-fn rules_in_part_06() -> BTreeSet<String> {
-    let text = read("docs/spec/06-lexical-structure.md");
+/// The rules one part states, in the order it states them: a rule is a bolded
+/// identifier such as `**YEV-TYPE-06.**`.
+fn rules_in(relative: &str, prefix: &str) -> BTreeSet<String> {
+    let text = read(relative);
     let mut rules = BTreeSet::new();
     let mut rest = text.as_str();
-    while let Some(start) = rest.find("**YEV-LEX-") {
+    while let Some(start) = rest.find(&format!("**{prefix}")) {
         let after = &rest[start + 2..];
         let Some(end) = after.find(".**") else { break };
         rules.insert(after[..end].to_string());
         rest = &after[end..];
     }
     rules
+}
+
+/// The rules part 06 states, in the order it states them.
+fn rules_in_part_06() -> BTreeSet<String> {
+    rules_in("docs/spec/06-lexical-structure.md", "YEV-LEX-")
 }
 
 /// The rules part 07 states, in the order it states them.
 fn rules_in_part_07() -> BTreeSet<String> {
-    let text = read("docs/spec/07-types-and-values.md");
-    let mut rules = BTreeSet::new();
-    let mut rest = text.as_str();
-    while let Some(start) = rest.find("**YEV-TYPE-") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find(".**") else { break };
-        rules.insert(after[..end].to_string());
-        rest = &after[end..];
-    }
-    rules
+    rules_in("docs/spec/07-types-and-values.md", "YEV-TYPE-")
 }
 
-/// The rules of part 07 the map puts in its table of rules no program can yet
-/// exercise, read from the table's first column.
-fn rules_without_cases_in_part_07() -> BTreeSet<String> {
+/// The rules part 10 states, in the order it states them.
+fn rules_in_part_10() -> BTreeSet<String> {
+    rules_in("docs/spec/10-control-flow-and-patterns.md", "YEV-FLOW-")
+}
+
+/// The rules the map puts in its table of rules no program can yet exercise, read
+/// from the table's first column. `heading` names the section that table is under.
+fn rules_without_cases(heading: &str, prefix: &str) -> BTreeSet<String> {
     let text = read("docs/spec/conformance/README.md");
-    let section = text
-        .split("## The rules of part 07 that no program can yet exercise")
-        .nth(1)
-        .unwrap_or_default();
+    let section = text.split(heading).nth(1).unwrap_or_default();
     let mut rules = BTreeSet::new();
     for line in section.lines() {
         let line = line.trim();
@@ -78,11 +77,29 @@ fn rules_without_cases_in_part_07() -> BTreeSet<String> {
             continue;
         }
         let first = line.split('|').nth(1).unwrap_or_default().trim();
-        if first.starts_with("YEV-TYPE-") {
+        if first.starts_with(prefix) {
             rules.insert(first.to_string());
         }
     }
     rules
+}
+
+/// The rules of part 07 the map puts in its table of rules no program can yet
+/// exercise.
+fn rules_without_cases_in_part_07() -> BTreeSet<String> {
+    rules_without_cases(
+        "## The rules of part 07 that no program can yet exercise",
+        "YEV-TYPE-",
+    )
+}
+
+/// The rules of part 10 the map puts in its table of rules no program can yet
+/// exercise.
+fn rules_without_cases_in_part_10() -> BTreeSet<String> {
+    rules_without_cases(
+        "## The rules of part 10 that no program can yet exercise",
+        "YEV-FLOW-",
+    )
 }
 
 /// The checks a cell names, as `case: <name>` or `test: <name>` entries.
@@ -121,10 +138,18 @@ fn rows() -> Vec<Row> {
         .next()
         .unwrap_or_default()
         .to_string();
+    let text = text
+        .split("## The rules of part 10 that no program can yet exercise")
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let mut rows = Vec::new();
     for line in text.lines() {
         let line = line.trim();
-        if !(line.starts_with("| YEV-LEX-") || line.starts_with("| YEV-TYPE-")) {
+        if !(line.starts_with("| YEV-LEX-")
+            || line.starts_with("| YEV-TYPE-")
+            || line.starts_with("| YEV-FLOW-"))
+        {
             continue;
         }
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
@@ -225,6 +250,45 @@ fn the_map_names_every_rule_of_part_07() {
     assert!(
         extra.is_empty(),
         "map rows for rules part 07 no longer states: {extra:?}"
+    );
+}
+
+#[test]
+fn the_map_names_every_rule_of_part_10() {
+    let stated = rules_in_part_10();
+    assert!(
+        !stated.is_empty(),
+        "part 10 states no rules the map could name"
+    );
+    let mapped: BTreeSet<String> = rows()
+        .iter()
+        .map(|row| row.rule.clone())
+        .filter(|rule| rule.starts_with("YEV-FLOW-"))
+        .collect();
+    let without_cases = rules_without_cases_in_part_10();
+    let mut missing: Vec<&String> = stated
+        .difference(&mapped)
+        .filter(|rule| !without_cases.contains(*rule))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "rules of part 10 with no map row and no stated gap: {missing:?}"
+    );
+    for rule in &without_cases {
+        assert!(
+            stated.contains(rule),
+            "the gap table names {rule}, which part 10 does not state"
+        );
+        assert!(
+            !mapped.contains(rule),
+            "{rule} is in both the map and the gap table"
+        );
+    }
+    let extra: Vec<&String> = mapped.difference(&stated).collect();
+    assert!(
+        extra.is_empty(),
+        "map rows for rules part 10 no longer states: {extra:?}"
     );
 }
 

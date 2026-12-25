@@ -1,0 +1,10 @@
+// A range is walked one number at a time: a range of a hundred million numbers is
+// not built as a list before the loop starts.
+var seen = 0;
+for (number in range(0, 100000000)) {
+    seen = seen + 1;
+    if (seen == 3) {
+        break;
+    }
+}
+print(seen);

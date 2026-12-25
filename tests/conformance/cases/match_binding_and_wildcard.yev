@@ -1,0 +1,15 @@
+// A bare name that is not a case binds the value it matched.
+enum Flag {
+    On,
+    Off,
+}
+
+fn show(flag: Flag) -> Int64 {
+    match flag {
+        when On { return 1; }
+        when other { return 0; }
+    }
+}
+
+print(show(On));
+print(show(Off));
