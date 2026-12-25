@@ -1,0 +1,28 @@
+// A stopped task runs the blocks it deferred, and two of them run last in, first out
+// (part 10 §10.1, part 13 §13.4.5).
+fn other() -> Unit {
+    print("other");
+}
+
+fn victim() -> Unit {
+    defer {
+        print("first defer");
+    }
+    defer {
+        print("second defer");
+    }
+    print("victim start");
+    await(other_handle);
+    print("victim end");
+}
+
+fn killer() -> Unit {
+    print("kill");
+    cancel(victim_handle);
+}
+
+let victim_handle = spawn(victim);
+let other_handle = spawn(other);
+let killer_handle = spawn(killer);
+join(killer_handle);
+print("done");
