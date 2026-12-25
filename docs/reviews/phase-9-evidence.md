@@ -1,9 +1,10 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `9c244ad880b0c4b0170957f3dddf582994fcb2fa`, the tree of the commit the rows were generated at
-(a push rewrites commits, and a tree sha names the same content whatever it rewrites them
-to); a row is regenerated with every commit that touches a test target, because a row that
+command printed. Generated at tree `e93e6577719fa54371a04d698e37be2241f07e28`, the tree of the commit the rows were generated at
+in the builder's own repository; the commit pushed for that tree has a different sha and the same
+tree, because a push rewrites commits and a tree sha names the same content whatever it rewrites
+them to. A row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
 
 | Requirement | Command | Result |
@@ -54,10 +55,10 @@ no longer reproduces is worse than no row.
 | `spawn_in` needs a function that takes nothing | `./target/debug/yev run tests/conformance/cases/spawn_in_needs_a_function_that_takes_nothing.yev` | "error[YEV3139]: `spawn_in` takes a function that takes nothing, and `Int64` is not one" |
 | A group whose members wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_group_whose_members_wait_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A child that awaits its parent cannot finish | `./target/debug/yev run tests/conformance/cases/a_child_that_awaits_its_parent_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 2 (spawned by task 1), task 1 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.10s` |
+| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.29s` |
 | An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A handle is not the `err` half of a `Result` | `./target/debug/yev run tests/conformance/cases/err_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A `Result` holding a handle is not a task's result | `./target/debug/yev run tests/conformance/cases/a_file_inside_a_result_does_not_cross_into_a_task.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
-| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
+| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
