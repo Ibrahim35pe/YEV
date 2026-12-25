@@ -1,0 +1,4 @@
+code: YEV2007
+line: 2
+column: 8
+message: expected a type name, found `=`

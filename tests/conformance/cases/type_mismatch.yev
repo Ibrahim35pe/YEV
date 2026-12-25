@@ -1,0 +1,2 @@
+// A declaration says what it holds, and the value is another type.
+let count: Int32 = "text";

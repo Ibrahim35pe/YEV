@@ -1,0 +1,4 @@
+// A Result carries a value or a failure, and the fallback unwraps either.
+let good: Result<Int64, String> = ok(3);
+let bad: Result<Int64, String> = err("no");
+print(good ?? 0, bad ?? 0);

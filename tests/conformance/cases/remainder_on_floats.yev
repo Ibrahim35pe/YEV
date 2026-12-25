@@ -1,0 +1,2 @@
+// `%` is defined for whole numbers, and a number with a fractional part is not one.
+print(5.5 % 2.0);

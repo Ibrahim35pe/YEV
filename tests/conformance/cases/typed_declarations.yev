@@ -1,0 +1,7 @@
+// A declaration states its type or takes it from the value.
+let count: Int32 = 7;
+let total = count + 1;
+let ratio: Float64 = 0.5;
+var name: String = "yev";
+name = name + "!";
+print(count, total, ratio, name);
