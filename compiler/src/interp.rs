@@ -256,8 +256,12 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     if !expect_bool(condition, cond_span, "a `while` condition")? {
                         return Ok(Flow::Normal);
                     }
-                    if let Flow::Return(value) = self.exec_block(body)? {
-                        return Ok(Flow::Return(value));
+                    // A `while` is a loop, so `break` ends it and `continue` moves to the
+                    // next turn; only `return` leaves the function (part 10 §10.1).
+                    match self.exec_block(body)? {
+                        Flow::Break => return Ok(Flow::Normal),
+                        Flow::Continue | Flow::Normal => {}
+                        Flow::Return(value) => return Ok(Flow::Return(value)),
                     }
                 }
             }

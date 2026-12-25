@@ -198,6 +198,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3090` | `<name>` is declared more than once taking `<n>` argument`<s>`, and the set has no one answer | Part 08 §8.4: a name may hold more than one declaration when they take different numbers of arguments, and two that take the same number cannot be told apart. |
 | `YEV3091` | `<name>` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration | Part 08 §8.4: a name is a value only when it holds one function. |
 | `YEV3092` | the `else` of a `guard` has to leave the function, with `return`, `break` or `continue` | Part 10 §10.1: a guard whose `else` falls through would let the rest of the body run on a condition that did not hold. |
+| `YEV3093` | cannot assign to `<name>` inside an anonymous function: it is captured as a copy, so the assignment would be lost | Part 08 §8.5: a capture is a copy taken where the anonymous function is written, so a write to it inside the body reaches nothing. |
 
 ## Runtime (YEV4xxx)
 

@@ -137,6 +137,10 @@ struct Resolver {
     bare_cases: HashSet<String>,
     /// How deeply nested in loops the checker is, so `break` outside one is refused.
     loops: usize,
+    /// Where each anonymous function's own scopes begin, innermost last: a name found
+    /// below the last of these is a capture, and a capture cannot be assigned to
+    /// (part 08 §8.5).
+    captured_from: Vec<usize>,
     /// Each scope maps a name to how it was bound, which is what decides whether
     /// a later assignment to it is allowed.
     scopes: Vec<HashMap<String, Binding>>,
@@ -156,6 +160,7 @@ impl Resolver {
             trait_method_spans: Vec::new(),
             bare_cases: HashSet::new(),
             loops: 0,
+            captured_from: Vec::new(),
             scopes: vec![HashMap::new()],
             in_function: false,
         }
@@ -699,6 +704,21 @@ impl Resolver {
                         *name_span,
                     ));
                 }
+                if let Some(boundary) = self.captured_from.last() {
+                    let inside = self.scopes[*boundary..]
+                        .iter()
+                        .any(|scope| scope.contains_key(name));
+                    if !inside {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3093",
+                            format!(
+                                "cannot assign to `{name}` inside an anonymous function: it is captured as a copy, so the assignment would be lost"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                }
                 match self.binding(name) {
                     Binding::Var => {}
                     Binding::Let => {
@@ -918,12 +938,17 @@ impl Resolver {
                     }
                 }
                 self.scopes.push(scope);
+                // A name from outside is captured as a copy, so assigning to it inside
+                // the body would be a write that goes nowhere (part 08 §8.5): the depth
+                // this lambda's own scopes begin at is what tells the two apart.
+                self.captured_from.push(self.scopes.len());
                 let saved = self.in_function;
                 self.in_function = true;
                 for statement in &lambda.body {
                     self.check_stmt(statement)?;
                 }
                 self.in_function = saved;
+                self.captured_from.pop();
                 self.scopes.pop();
             }
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,

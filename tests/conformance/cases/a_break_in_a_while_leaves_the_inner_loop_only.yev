@@ -1,0 +1,12 @@
+var total = 0;
+for (n in [1, 2]) {
+    var i = 0;
+    while (true) {
+        i = i + 1;
+        if (i == 2) {
+            break;
+        }
+    }
+    total = total + i;
+}
+print(total);

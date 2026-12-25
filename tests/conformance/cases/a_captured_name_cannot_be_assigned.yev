@@ -1,0 +1,8 @@
+// A name captured by an anonymous function is a copy, so assigning to it inside the body
+// would be a write that goes nowhere (part 08 §8.5).
+var captured = 1;
+let f = fn () -> Int64 {
+    captured = 5;
+    return captured;
+};
+print(f());
