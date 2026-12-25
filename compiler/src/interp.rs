@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
-use crate::checker::{Checked, ERR, LEN, OK, PRINT, RANGE, SOME};
+use crate::checker::{Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, RANGE, SOME, VALUES};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::types::Type;
@@ -227,6 +227,15 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             }
                         }
                     }
+                    Value::Set(set) => {
+                        for value in set.entries().to_vec() {
+                            match self.walk_once(body, item, value)? {
+                                Flow::Break => break,
+                                Flow::Continue | Flow::Normal => {}
+                                Flow::Return(value) => return Ok(Flow::Return(value)),
+                            }
+                        }
+                    }
                     Value::Array(items) | Value::List(items) => {
                         for value in items {
                             match self.walk_once(body, item, value)? {
@@ -241,7 +250,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             Phase::Runtime,
                             "YEV4022",
                             format!(
-                                "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range`",
+                                "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range`",
                                 other.type_name()
                             ),
                             iterable.span(),
@@ -405,6 +414,13 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 Value::None | Value::Err(_) => self.eval(fallback),
                 other => Ok(other),
             },
+            Expr::Map(entries, _) => {
+                let mut pairs = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    pairs.push((self.eval(key)?, self.eval(value)?));
+                }
+                Ok(Value::Map(crate::value::MapValue::from_entries(pairs)))
+            }
             Expr::Tuple(items, _) => {
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
@@ -467,12 +483,20 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     *index_span,
                 )),
             },
-            Expr::List(items, _) => {
+            Expr::List(items, span) => {
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
                     values.push(self.eval(item)?);
                 }
-                Ok(Value::List(values))
+                // The checker decided what the literal builds: the same `[1, 2]` is a
+                // list, an array or a set according to the type its place wants.
+                Ok(match self.checked.literal_kinds.get(&span.start) {
+                    Some(crate::checker::Literal::Array) => Value::Array(values),
+                    Some(crate::checker::Literal::Set) => {
+                        Value::Set(crate::value::SetValue::from_values(values))
+                    }
+                    _ => Value::List(values),
+                })
             }
             Expr::Field {
                 value, name, span, ..
@@ -534,16 +558,87 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 let to = expect_int(values.next().expect("two arguments"), span)?;
                 return Ok(Value::Range { from, to });
             }
+            GET => {
+                let mut values = args.into_iter();
+                let container = values.next().expect("two arguments");
+                let key = values.next().expect("two arguments");
+                return match container {
+                    Value::Map(map) => Ok(match map.get(&key) {
+                        Some(value) => Value::Some(Box::new(value.clone())),
+                        None => Value::None,
+                    }),
+                    other => Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4028",
+                        format!(
+                            "`{}` needs {}, and `{}` is not one",
+                            "get",
+                            "a map",
+                            other.type_name()
+                        ),
+                        span,
+                    )),
+                };
+            }
+            HAS => {
+                let mut values = args.into_iter();
+                let container = values.next().expect("two arguments");
+                let item = values.next().expect("two arguments");
+                return match container {
+                    Value::Map(map) => Ok(Value::Bool(map.contains(&item))),
+                    Value::Set(set) => Ok(Value::Bool(set.contains(&item))),
+                    other => Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4028",
+                        format!(
+                            "`{}` needs {}, and `{}` is not one",
+                            "has",
+                            "a map or a set",
+                            other.type_name()
+                        ),
+                        span,
+                    )),
+                };
+            }
+            KEYS | VALUES => {
+                let wants_keys = name == KEYS;
+                let container = args.into_iter().next().expect("one argument");
+                let found = container.type_name().to_string();
+                let Value::Map(map) = container else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4028",
+                        format!(
+                            "`{}` needs {}, and `{}` is not one",
+                            if wants_keys { "keys" } else { "values" },
+                            "a map",
+                            found
+                        ),
+                        span,
+                    ));
+                };
+                let parts: Vec<Value> = if wants_keys {
+                    map.entries().iter().map(|(key, _)| key.clone()).collect()
+                } else {
+                    map.entries()
+                        .iter()
+                        .map(|(_, value)| value.clone())
+                        .collect()
+                };
+                return Ok(Value::List(parts));
+            }
             LEN => {
                 return match args.into_iter().next().expect("one argument") {
                     Value::List(items) | Value::Array(items) => {
                         Ok(Value::Int(items.len() as i128))
                     }
+                    Value::Map(map) => Ok(Value::Int(map.len() as i128)),
+                    Value::Set(set) => Ok(Value::Int(set.len() as i128)),
                     other => Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4023",
                         format!(
-                            "`len` counts the values in a `List` or an `Array`, and `{}` is not one",
+                            "`len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `{}` is not one",
                             other.type_name()
                         ),
                         span,
@@ -915,79 +1010,7 @@ fn compare(
     }
 }
 
-fn values_equal(lhs: &Value, rhs: &Value) -> bool {
-    match (lhs, rhs) {
-        (Value::Unit, Value::Unit) => true,
-        (Value::None, Value::None) => true,
-        (Value::Some(left), Value::Some(right)) => values_equal(left, right),
-        (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right.iter())
-                    .all(|(a, b)| values_equal(a, b))
-        }
-        (Value::Tuple(left), Value::Tuple(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right.iter())
-                    .all(|(a, b)| values_equal(a, b))
-        }
-        (Value::List(left), Value::List(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right.iter())
-                    .all(|(a, b)| values_equal(a, b))
-        }
-        (
-            Value::Enum {
-                case: left_case,
-                fields: left_fields,
-            },
-            Value::Enum {
-                case: right_case,
-                fields: right_fields,
-            },
-        ) => {
-            left_case == right_case
-                && left_fields.len() == right_fields.len()
-                && left_fields
-                    .iter()
-                    .zip(right_fields.iter())
-                    .all(|(a, b)| values_equal(a, b))
-        }
-        (
-            Value::Struct {
-                name: left_name,
-                fields: left_fields,
-            },
-            Value::Struct {
-                name: right_name,
-                fields: right_fields,
-            },
-        ) => {
-            left_name == right_name
-                && left_fields.len() == right_fields.len()
-                && left_fields.iter().zip(right_fields.iter()).all(
-                    |((left_field, a), (right_field, b))| {
-                        left_field == right_field && values_equal(a, b)
-                    },
-                )
-        }
-        (Value::Ok(left), Value::Ok(right)) => values_equal(left, right),
-        (Value::Err(left), Value::Err(right)) => values_equal(left, right),
-        (Value::Bool(left), Value::Bool(right)) => left == right,
-        (Value::Str(left), Value::Str(right)) => left == right,
-        (Value::Int(left), Value::Int(right)) => left == right,
-        (Value::Float(left), Value::Float(right)) => left == right,
-        (left, right) if left.is_number() && right.is_number() => {
-            left.as_float() == right.as_float()
-        }
-        _ => false,
-    }
-}
+use crate::value::values_equal;
 
 fn type_error(symbol: &str, lhs: &Value, rhs: &Value, span: Span) -> Diagnostic {
     Diagnostic::new(

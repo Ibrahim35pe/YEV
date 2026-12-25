@@ -1,0 +1,4 @@
+code: YEV3054
+line: 2
+column: 16
+message: `Float64` cannot be a key: a key's equality has to hold for the value itself, and its value cannot change

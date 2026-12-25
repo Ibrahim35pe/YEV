@@ -5,6 +5,7 @@
 //! the shapes a value can have: a scalar, the absent value of an optional, and the
 //! two halves of a `Result`.
 
+use std::collections::HashMap;
 use std::fmt;
 
 /// A value the interpreter can hold.
@@ -51,6 +52,10 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// An `Array<T, N>`: a fixed number of values of one type (part 07 §7.2).
     Array(Vec<Value>),
+    /// A `Map<K, V>`: keys of one type, each holding a value of another.
+    Map(MapValue),
+    /// A `Set<T>`: the distinct values of one type.
+    Set(SetValue),
     /// The numbers from `from` up to `to`, produced one at a time.
     Range {
         /// The first number.
@@ -76,6 +81,8 @@ impl Value {
             Value::List(_) => "a List",
             Value::Tuple(_) => "a tuple",
             Value::Array(_) => "an array",
+            Value::Map(_) => "a map",
+            Value::Set(_) => "a set",
             Value::Range { .. } => "a Range",
         }
     }
@@ -125,6 +132,21 @@ impl Value {
                 let rendered: Vec<String> = items.iter().map(Value::to_display_string).collect();
                 format!("[{}]", rendered.join(", "))
             }
+            Value::Map(map) => {
+                let rendered: Vec<String> = map
+                    .entries()
+                    .iter()
+                    .map(|(key, value)| {
+                        format!("{}: {}", key.to_display_string(), value.to_display_string())
+                    })
+                    .collect();
+                format!("[{}]", rendered.join(", "))
+            }
+            Value::Set(set) => {
+                let rendered: Vec<String> =
+                    set.entries().iter().map(Value::to_display_string).collect();
+                format!("{{{}}}", rendered.join(", "))
+            }
             Value::Range { from, to } => format!("{from}..{to}"),
         }
     }
@@ -147,6 +169,281 @@ impl Value {
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.to_display_string())
+    }
+}
+
+/// A `Map<K, V>`: its entries in the order they were written, with an index from a
+/// key's hash to the entries that hash there. Two keys that are equal hash equally
+/// (part 07 YEV-TYPE-15), so the index always finds the entry, and equality of two
+/// maps is by content, not by order.
+#[derive(Clone, Debug, Default)]
+pub struct MapValue {
+    entries: Vec<(Value, Value)>,
+    index: HashMap<u64, Vec<usize>>,
+}
+
+impl MapValue {
+    /// Build a map from its entries, in order, with a later key replacing an earlier
+    /// one that equals it.
+    pub fn from_entries(entries: Vec<(Value, Value)>) -> Self {
+        let mut map = MapValue::default();
+        for (key, value) in entries {
+            map.insert(key, value);
+        }
+        map
+    }
+
+    /// Put one entry in, replacing the value of an equal key.
+    pub fn insert(&mut self, key: Value, value: Value) {
+        let hash = hash_value(&key);
+        let bucket = self.index.entry(hash).or_default().clone();
+        for position in bucket {
+            if values_equal(&self.entries[position].0, &key) {
+                self.entries[position].1 = value;
+                return;
+            }
+        }
+        self.index.entry(hash).or_default().push(self.entries.len());
+        self.entries.push((key, value));
+    }
+
+    /// The value a key holds, when the map has that key.
+    pub fn get(&self, key: &Value) -> Option<&Value> {
+        let hash = hash_value(key);
+        let bucket = self.index.get(&hash)?;
+        bucket
+            .iter()
+            .find(|position| values_equal(&self.entries[**position].0, key))
+            .map(|position| &self.entries[*position].1)
+    }
+
+    /// Whether the map has this key.
+    pub fn contains(&self, key: &Value) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// The entries, in the order they were written.
+    pub fn entries(&self) -> &[(Value, Value)] {
+        &self.entries
+    }
+
+    /// How many entries the map holds.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the map holds no entries.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// A `Set<T>`: its values in the order they were written, with the same hash index a
+/// map uses.
+#[derive(Clone, Debug, Default)]
+pub struct SetValue {
+    entries: Vec<Value>,
+    index: HashMap<u64, Vec<usize>>,
+}
+
+impl SetValue {
+    /// Build a set from its values, in order, keeping one of each distinct value.
+    pub fn from_values(values: Vec<Value>) -> Self {
+        let mut set = SetValue::default();
+        for value in values {
+            set.insert(value);
+        }
+        set
+    }
+
+    /// Add one value, keeping the set distinct.
+    pub fn insert(&mut self, value: Value) {
+        let hash = hash_value(&value);
+        if let Some(bucket) = self.index.get(&hash) {
+            if bucket
+                .iter()
+                .any(|position| values_equal(&self.entries[*position], &value))
+            {
+                return;
+            }
+        }
+        self.index.entry(hash).or_default().push(self.entries.len());
+        self.entries.push(value);
+    }
+
+    /// Whether the set holds this value.
+    pub fn contains(&self, value: &Value) -> bool {
+        let hash = hash_value(value);
+        self.index.get(&hash).is_some_and(|bucket| {
+            bucket
+                .iter()
+                .any(|position| values_equal(&self.entries[*position], value))
+        })
+    }
+
+    /// The values, in the order they were written.
+    pub fn entries(&self) -> &[Value] {
+        &self.entries
+    }
+
+    /// How many distinct values the set holds.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the set holds no values.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// A value's hash: equal values hash equally, so a container can find one by equality
+/// through the hash. The rule is part 07 YEV-TYPE-15, and a type that cannot keep it
+/// is refused as a key before the program runs.
+pub fn hash_value(value: &Value) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = OFFSET;
+    fn mix(hash: &mut u64, bytes: &[u8]) {
+        for byte in bytes {
+            *hash ^= u64::from(*byte);
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    let _ = PRIME;
+    match value {
+        Value::Unit => mix(&mut hash, b"unit"),
+        Value::Bool(value) => mix(&mut hash, &[u8::from(*value)]),
+        Value::Int(value) => mix(&mut hash, &value.to_le_bytes()),
+        // A float is not a key (part 07 §7.9), so this arm exists only so that a
+        // container can never be built with one: it is refused before it runs.
+        Value::Float(value) => mix(&mut hash, &value.to_bits().to_le_bytes()),
+        Value::Str(value) => mix(&mut hash, value.as_bytes()),
+        Value::None => mix(&mut hash, b"none"),
+        Value::Some(inner) => {
+            mix(&mut hash, b"some");
+            mix(&mut hash, &hash_value(inner).to_le_bytes());
+        }
+        Value::Ok(inner) => {
+            mix(&mut hash, b"ok");
+            mix(&mut hash, &hash_value(inner).to_le_bytes());
+        }
+        Value::Err(inner) => {
+            mix(&mut hash, b"err");
+            mix(&mut hash, &hash_value(inner).to_le_bytes());
+        }
+        Value::Enum { case, fields } => {
+            mix(&mut hash, case.as_bytes());
+            for field in fields {
+                mix(&mut hash, &hash_value(field).to_le_bytes());
+            }
+        }
+        Value::Struct { name, fields } => {
+            mix(&mut hash, name.as_bytes());
+            for (field, value) in fields {
+                mix(&mut hash, field.as_bytes());
+                mix(&mut hash, &hash_value(value).to_le_bytes());
+            }
+        }
+        Value::Tuple(items) | Value::Array(items) | Value::List(items) => {
+            mix(&mut hash, &items.len().to_le_bytes());
+            for item in items {
+                mix(&mut hash, &hash_value(item).to_le_bytes());
+            }
+        }
+        Value::Range { from, to } => {
+            mix(&mut hash, &from.to_le_bytes());
+            mix(&mut hash, &to.to_le_bytes());
+        }
+        // Neither is a key, for the same reason a float is not.
+        Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
+    }
+    hash
+}
+
+/// Whether two values are equal, by the structural rule of part 07 YEV-TYPE-13.
+pub fn values_equal(lhs: &Value, rhs: &Value) -> bool {
+    match (lhs, rhs) {
+        (Value::Unit, Value::Unit) => true,
+        (Value::None, Value::None) => true,
+        (Value::Some(left), Value::Some(right)) => values_equal(left, right),
+        (Value::Map(left), Value::Map(right)) => {
+            left.len() == right.len()
+                && left.entries().iter().all(|(key, value)| {
+                    right
+                        .get(key)
+                        .is_some_and(|other| values_equal(value, other))
+                })
+        }
+        (Value::Set(left), Value::Set(right)) => {
+            left.len() == right.len() && left.entries().iter().all(|value| right.contains(value))
+        }
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (Value::Tuple(left), Value::Tuple(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (Value::List(left), Value::List(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (
+            Value::Enum {
+                case: left_case,
+                fields: left_fields,
+            },
+            Value::Enum {
+                case: right_case,
+                fields: right_fields,
+            },
+        ) => {
+            left_case == right_case
+                && left_fields.len() == right_fields.len()
+                && left_fields
+                    .iter()
+                    .zip(right_fields.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
+        (
+            Value::Struct {
+                name: left_name,
+                fields: left_fields,
+            },
+            Value::Struct {
+                name: right_name,
+                fields: right_fields,
+            },
+        ) => {
+            left_name == right_name
+                && left_fields.len() == right_fields.len()
+                && left_fields.iter().zip(right_fields.iter()).all(
+                    |((left_field, a), (right_field, b))| {
+                        left_field == right_field && values_equal(a, b)
+                    },
+                )
+        }
+        (Value::Ok(left), Value::Ok(right)) => values_equal(left, right),
+        (Value::Err(left), Value::Err(right)) => values_equal(left, right),
+        (Value::Bool(left), Value::Bool(right)) => left == right,
+        (Value::Str(left), Value::Str(right)) => left == right,
+        (Value::Int(left), Value::Int(right)) => left == right,
+        (Value::Float(left), Value::Float(right)) => left == right,
+        (left, right) if left.is_number() && right.is_number() => {
+            left.as_float() == right.as_float()
+        }
+        _ => false,
     }
 }
 

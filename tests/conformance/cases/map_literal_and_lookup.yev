@@ -1,0 +1,12 @@
+// A map is built from key and value pairs, looked up by key, and compared by content.
+let ages = ["sam": 31, "ada": 36];
+print(len(ages));
+print(has(ages, "ada"));
+print(has(ages, "bob"));
+print(get(ages, "sam") ?? 0);
+print(get(ages, "bob") ?? -1);
+print(len(keys(ages)));
+print(len(values(ages)));
+
+let same = ["ada": 36, "sam": 31];
+print(ages == same);

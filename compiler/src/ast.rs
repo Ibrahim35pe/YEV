@@ -389,6 +389,8 @@ pub enum Expr {
     None(Span),
     /// `[a, b, c]`, a list of values of one type.
     List(Vec<Expr>, Span),
+    /// `[key: value, ...]`, a map of keys of one type to values of another.
+    Map(Vec<(Expr, Expr)>, Span),
     /// `(a, b)`, a grouping of values of fixed types (part 07 §7.2).
     Tuple(Vec<Expr>, Span),
     /// `value[i]`: one element of an array, a list or a vector, by position.
@@ -495,6 +497,7 @@ impl Expr {
             | Expr::Bool(_, span)
             | Expr::None(span)
             | Expr::List(_, span)
+            | Expr::Map(_, span)
             | Expr::Tuple(_, span) => *span,
             Expr::Var { span, .. } => *span,
             Expr::Unary { span, .. }

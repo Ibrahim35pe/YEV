@@ -840,17 +840,28 @@ impl Parser {
             TokenKind::None => Expr::None(token.span),
             TokenKind::LBracket => {
                 self.advance();
-                let mut items = Vec::new();
+                // `[a, b]` is a list; `[key: value]` is a map.
                 if !self.check(&TokenKind::RBracket) {
-                    loop {
-                        items.push(self.expression()?);
-                        if self.eat(&TokenKind::Comma).is_none() {
-                            break;
+                    let first = self.expression()?;
+                    if self.eat(&TokenKind::Colon).is_some() {
+                        let mut entries = vec![(first, self.expression()?)];
+                        while self.eat(&TokenKind::Comma).is_some() {
+                            let key = self.expression()?;
+                            self.expect(&TokenKind::Colon, "`:` between a key and its value")?;
+                            entries.push((key, self.expression()?));
                         }
+                        let close = self.expect(&TokenKind::RBracket, "`]` to close the map")?;
+                        return Ok(Expr::Map(entries, token.span.merge(close.span)));
                     }
+                    let mut items = vec![first];
+                    while self.eat(&TokenKind::Comma).is_some() {
+                        items.push(self.expression()?);
+                    }
+                    let close = self.expect(&TokenKind::RBracket, "`]` to close the list")?;
+                    return Ok(Expr::List(items, token.span.merge(close.span)));
                 }
                 let close = self.expect(&TokenKind::RBracket, "`]` to close the list")?;
-                return Ok(Expr::List(items, token.span.merge(close.span)));
+                return Ok(Expr::List(Vec::new(), token.span.merge(close.span)));
             }
             TokenKind::Ident(ref name) => Expr::Var {
                 name: name.clone(),

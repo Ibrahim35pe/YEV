@@ -1,0 +1,9 @@
+// A set holds each distinct value once, in the order it was written.
+let letters: Set<String> = ["a", "b", "a"];
+print(len(letters));
+print(has(letters, "a"));
+print(has(letters, "z"));
+
+for (letter in letters) {
+    print(letter);
+}

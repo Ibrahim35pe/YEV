@@ -1,0 +1,15 @@
+// A key can be any type whose equality holds for the value itself and whose value
+// cannot change: a whole number, text, a tuple of those, a struct of those.
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+let by_name = ["one": 1, "two": 2];
+print(get(by_name, "two") ?? 0);
+
+let by_point = [Point(x: 1, y: 2): "here"];
+print(has(by_point, Point(x: 1, y: 2)));
+
+let by_pair = [(1, 2): "pair"];
+print(get(by_pair, (1, 2)) ?? "missing");

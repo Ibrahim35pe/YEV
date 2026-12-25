@@ -270,11 +270,13 @@ ordering and hashing mean for every type before the containers rest on them
 (YEV-TYPE-13 to YEV-TYPE-15); `Tuple` in the language and in the type system, with
 `.0` reads; `Array<T, N>` with a length the compiler knows, a bracket literal typed by
 its context, a length that has to match, and position reads checked when the program
-is compiled (`YEV3049`); `Vector<T>` as the second spelling of `List<T>`; and
-`value[i]` over a list, a vector and an array, with a computed position checked when
-the program runs (`YEV4026`). Still to come: `Map`, `Set`, `Slice`, `Span`, function
-types, the `Iterable`/`Iterator` protocols and generator chains, then the function
-surface.
+is compiled (`YEV3049`); `Vector<T>` as the second spelling of `List<T>`; `value[i]` over a list, a vector and
+an array, with a computed position checked when the program runs (`YEV4026`); and
+`Map<K, V>` and `Set<T>`, built on a hash that agrees with equality, with `get`,
+`has`, `keys`, `values`, `len`, a `for` loop over a set, and the key rule of
+YEV-TYPE-15 enforced before the program runs (`YEV3054`). Still to come: `Slice`,
+`Span`, function types, the `Iterable`/`Iterator` protocols and generator chains, then
+the function surface.
 
 **Depends on.** Phase 3.
 

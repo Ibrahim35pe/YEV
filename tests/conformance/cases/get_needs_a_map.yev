@@ -1,0 +1,2 @@
+// `get` reads a map.
+print(get(1, 2));

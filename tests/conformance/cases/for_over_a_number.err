@@ -1,4 +1,4 @@
 code: YEV3035
 line: 2
 column: 16
-message: `Int64` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range`
+message: `Int64` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range`

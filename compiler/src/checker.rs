@@ -35,6 +35,18 @@ pub const RANGE: &str = "range";
 /// `len(list)`, how many values a list holds.
 pub const LEN: &str = "len";
 
+/// `get(map, key)`: the value a key holds, when the map has that key.
+pub const GET: &str = "get";
+
+/// `has(map, key)` and `has(set, value)`: whether the container holds it.
+pub const HAS: &str = "has";
+
+/// `keys(map)`: the map's keys, in the order they were written.
+pub const KEYS: &str = "keys";
+
+/// `values(map)`: the map's values, in the order they were written.
+pub const VALUES: &str = "values";
+
 /// The builtins that are not declared in the program, with their arity.
 pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
     match name {
@@ -42,6 +54,8 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         SOME | OK | ERR => Some(Some(1)),
         RANGE => Some(Some(2)),
         LEN => Some(Some(1)),
+        GET | HAS => Some(Some(2)),
+        KEYS | VALUES => Some(Some(1)),
         _ => None,
     }
 }
@@ -57,6 +71,21 @@ pub struct Checked {
     /// The patterns the checker read as a case of an enum rather than as a binding,
     /// keyed by where the pattern starts: the interpreter needs the same reading.
     pub case_patterns: HashMap<usize, String>,
+    /// What each bracket literal builds, keyed by where the literal starts.
+    pub literal_kinds: HashMap<usize, Literal>,
+}
+
+/// What a bracket literal builds, which the checker decides and the interpreter needs:
+/// the same `[1, 2]` is a list, an array or a set according to the type its place
+/// wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Literal {
+    /// A `List<T>`.
+    List,
+    /// An `Array<T, N>`.
+    Array,
+    /// A `Set<T>`.
+    Set,
 }
 
 /// A condition the checker reports without refusing the program.
@@ -86,6 +115,7 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
         arithmetic: checker.arithmetic,
         warnings: checker.warnings,
         case_patterns: checker.case_patterns,
+        literal_kinds: checker.literal_kinds,
     })
 }
 
@@ -119,6 +149,8 @@ struct Checker {
     warnings: Vec<Warning>,
     /// The patterns that name a case rather than binding a name.
     case_patterns: HashMap<usize, String>,
+    /// What each bracket literal builds.
+    literal_kinds: HashMap<usize, Literal>,
     /// Each scope maps a name to its type. Narrowed bindings live in their own
     /// scope, so leaving the branch restores the optional type.
     scopes: Vec<HashMap<String, Type>>,
@@ -141,6 +173,7 @@ impl Checker {
             structs: HashMap::new(),
             warnings: Vec::new(),
             case_patterns: HashMap::new(),
+            literal_kinds: HashMap::new(),
             scopes: vec![HashMap::new()],
             returns: None,
             function: None,
@@ -342,12 +375,13 @@ impl Checker {
                 let element = match &iterated {
                     Type::List(element) => (**element).clone(),
                     Type::Array(element, _) => (**element).clone(),
+                    Type::Set(item) => (**item).clone(),
                     Type::Range => Type::Int(crate::types::Width::W64),
                     other => {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3035",
-                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range`"),
+                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>` and a `Range`"),
                             iterable.span(),
                         ));
                     }
@@ -750,6 +784,35 @@ impl Checker {
                 self.check_expr(fallback, Some(&inner))?;
                 return self.require(inner, expected, *span);
             }
+            Expr::Map(entries, span) => {
+                // A map takes its key and value types from the context, or from its
+                // first entry when the context does not say.
+                let (wanted_key, wanted_value) = match expected {
+                    Some(Type::Map(key, value)) => (Some((**key).clone()), Some((**value).clone())),
+                    _ => (None, None),
+                };
+                let (key_type, value_type) = match (wanted_key, wanted_value) {
+                    (Some(key), Some(value)) => (key, value),
+                    _ => match entries.first() {
+                        Some((key, value)) => {
+                            let key = self.check_expr(key, None)?;
+                            let value = self.check_expr(value, None)?;
+                            (key, value)
+                        }
+                        None => return Err(cannot_infer("an empty map", *span)),
+                    },
+                };
+                self.require_key(&key_type, *span)?;
+                for (key, value) in entries {
+                    self.check_expr(key, Some(&key_type))?;
+                    self.check_expr(value, Some(&value_type))?;
+                }
+                return self.require(
+                    Type::Map(Box::new(key_type), Box::new(value_type)),
+                    expected,
+                    *span,
+                );
+            }
             Expr::List(items, span) => {
                 // A bracket literal is a `List<T>` unless the context wants an
                 // `Array<T, N>`, and then its length has to be the array's.
@@ -769,6 +832,11 @@ impl Checker {
                     self.check_expr(item, Some(&element))?;
                 }
                 let found = match expected {
+                    Some(Type::Set(item)) => {
+                        self.require_key(item, *span)?;
+                        self.literal_kinds.insert(span.start, Literal::Set);
+                        Type::Set(item.clone())
+                    }
                     Some(Type::Array(_, length)) => {
                         if items.len() != *length {
                             return Err(Diagnostic::new(
@@ -781,9 +849,13 @@ impl Checker {
                                 *span,
                             ));
                         }
+                        self.literal_kinds.insert(span.start, Literal::Array);
                         Type::Array(Box::new(element), *length)
                     }
-                    _ => Type::List(Box::new(element)),
+                    _ => {
+                        self.literal_kinds.insert(span.start, Literal::List);
+                        Type::List(Box::new(element))
+                    }
                 };
                 return self.require(found, expected, *span);
             }
@@ -923,6 +995,45 @@ impl Checker {
             self.check_expr(&argument.value, Some(field_type))?;
         }
         Ok(())
+    }
+
+    /// Whether a type can be a key: its equality has to hold for the value itself, and
+    /// its value must not change while it is a key (part 07 YEV-TYPE-15).
+    fn key_allowed(&self, found: &Type) -> bool {
+        match found {
+            Type::Bool | Type::Int(_) | Type::UInt(_) | Type::String | Type::Unit => true,
+            Type::Option(inner) | Type::Set(inner) => self.key_allowed(inner),
+            Type::Result(ok, error) => self.key_allowed(ok) && self.key_allowed(error),
+            Type::Tuple(elements) => elements.iter().all(|element| self.key_allowed(element)),
+            Type::Array(element, _) => self.key_allowed(element),
+            Type::Struct(name) => self
+                .structs
+                .get(name)
+                .is_some_and(|fields| fields.iter().all(|(_, field)| self.key_allowed(field))),
+            Type::Enum(name) => self.enums.get(name).is_some_and(|info| {
+                info.cases
+                    .iter()
+                    .all(|case| case.fields.iter().all(|(_, field)| self.key_allowed(field)))
+            }),
+            // A float's equality does not hold for `NaN`, and a collection's value
+            // changes, so neither can be a key.
+            Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
+        }
+    }
+
+    /// Refuse a key type that cannot keep the rule of part 07 YEV-TYPE-15.
+    fn require_key(&self, found: &Type, span: Span) -> Result<(), Diagnostic> {
+        if self.key_allowed(found) {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            Phase::Resolve,
+            "YEV3054",
+            format!(
+                "`{found}` cannot be a key: a key's equality has to hold for the value itself, and its value cannot change"
+            ),
+            span,
+        ))
     }
 
     /// The type of an expression, with the context that may settle a name that is a
@@ -1191,6 +1302,55 @@ impl Checker {
                 self.check_expr(&args[0].value, Some(&wanted_half))?;
                 Ok(wanted)
             }
+            GET => {
+                let container = self.check_expr(&args[0].value, None)?;
+                let Type::Map(key, value) = &container else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3055",
+                        format!("`{callee}` needs {}, and `{container}` is not one", "a map"),
+                        span,
+                    ));
+                };
+                self.check_expr(&args[1].value, Some(key))?;
+                self.require(Type::Option(value.clone()), expected, span)
+            }
+            HAS => {
+                let container = self.check_expr(&args[0].value, None)?;
+                match &container {
+                    Type::Map(key, _) => {
+                        self.check_expr(&args[1].value, Some(key))?;
+                    }
+                    Type::Set(item) => {
+                        self.check_expr(&args[1].value, Some(item))?;
+                    }
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3055",
+                            format!(
+                                "`{callee}` needs {}, and `{other}` is not one",
+                                "a map or a set"
+                            ),
+                            span,
+                        ));
+                    }
+                }
+                self.require(Type::Bool, expected, span)
+            }
+            KEYS | VALUES => {
+                let container = self.check_expr(&args[0].value, None)?;
+                let Type::Map(key, value) = &container else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3055",
+                        format!("`{callee}` needs {}, and `{container}` is not one", "a map"),
+                        span,
+                    ));
+                };
+                let part = if callee == KEYS { key } else { value };
+                self.require(Type::List(part.clone()), expected, span)
+            }
             RANGE => {
                 self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
@@ -1198,12 +1358,15 @@ impl Checker {
             }
             LEN => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(found, Type::List(_) | Type::Array(_, _)) {
+                if !matches!(
+                    found,
+                    Type::List(_) | Type::Array(_, _) | Type::Map(_, _) | Type::Set(_)
+                ) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3040",
                         format!(
-                            "`len` counts the values in a `List` or an `Array`, and `{found}` is not one"
+                            "`len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `{found}` is not one"
                         ),
                         span,
                     ));
@@ -1371,6 +1534,23 @@ impl Checker {
                 };
                 Type::Array(Box::new(self.resolve_type(&syntax.args[0])?), length)
             }
+            "Map" => {
+                if syntax.args.len() != 2 {
+                    return Err(type_arguments("Map", 2, syntax));
+                }
+                let key = self.resolve_type(&syntax.args[0])?;
+                self.require_key(&key, syntax.args[0].span)?;
+                let value = self.resolve_type(&syntax.args[1])?;
+                Type::Map(Box::new(key), Box::new(value))
+            }
+            "Set" => {
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("Set", 1, syntax));
+                }
+                let item = self.resolve_type(&syntax.args[0])?;
+                self.require_key(&item, syntax.args[0].span)?;
+                Type::Set(Box::new(item))
+            }
             "Range" => Type::Range,
             "Decimal" => {
                 return Err(Diagnostic::new(
@@ -1402,7 +1582,7 @@ impl Checker {
         if !syntax.args.is_empty()
             && !matches!(
                 syntax.name.as_str(),
-                "Option" | "Result" | "List" | "Vector" | "Array"
+                "Option" | "Result" | "List" | "Vector" | "Array" | "Map" | "Set"
             )
         {
             return Err(type_arguments(&syntax.name, 0, syntax));

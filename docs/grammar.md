@@ -141,12 +141,15 @@ primary           = int-literal
                   | "true"
                   | "false"
                   | list-literal
+                  | map-literal
                   | identifier
                   | "(" expression ")"
                   | "(" expression "," expression { "," expression } ")"
                   | primary "." ( identifier | int-literal )
                   | primary "[" expression "]" ;
 list-literal      = "[" [ expression { "," expression } ] "]" ;
+map-literal       = "[" expression ":" expression
+                        { "," expression ":" expression } "]" ;
 ```
 
 Two rules are enforced by the parser rather than by the grammar:

@@ -441,6 +441,12 @@ impl Resolver {
                     self.check_expr(item)?;
                 }
             }
+            Expr::Map(entries, _) => {
+                for (key, value) in entries {
+                    self.check_expr(key)?;
+                    self.check_expr(value)?;
+                }
+            }
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
             Expr::Index { value, index, .. } => {
                 self.check_expr(value)?;

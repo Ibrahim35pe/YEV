@@ -1,0 +1,3 @@
+// A float's equality does not hold for `NaN`, so a float is not a key.
+let by_size = [1.5: "one and a half"];
+print(len(by_size));

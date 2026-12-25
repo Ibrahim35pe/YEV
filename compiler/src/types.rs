@@ -67,6 +67,10 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// `Array<T, N>`: `N` values of one type, fixed when the program is compiled.
     Array(Box<Type>, usize),
+    /// `Map<K, V>`: keys of one type, each holding a value of another.
+    Map(Box<Type>, Box<Type>),
+    /// `Set<T>`: the distinct values of one type.
+    Set(Box<Type>),
 }
 
 /// The range an integer type holds.
@@ -256,6 +260,8 @@ impl fmt::Display for Type {
             Type::Enum(name) | Type::Struct(name) => f.write_str(name),
             Type::List(item) => write!(f, "List<{item}>"),
             Type::Array(item, length) => write!(f, "Array<{item}, {length}>"),
+            Type::Map(key, value) => write!(f, "Map<{key}, {value}>"),
+            Type::Set(item) => write!(f, "Set<{item}>"),
             Type::Range => f.write_str("Range"),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();
