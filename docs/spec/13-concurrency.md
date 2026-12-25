@@ -190,6 +190,18 @@ its message: `panic: boom (in task 2, spawned by task 1)`. The inner task names 
 tasks the error passes through on its way out add nothing to it, so the message names the task
 that failed rather than the chain of tasks that waited for it.
 
+### 13.4.7 A group of tasks, which is the next piece
+
+The next increment builds `TaskGroup`, and this paragraph is its design rather than a
+description of the build. A group is a set of tasks one part of a program owns together:
+`group()` makes an empty one, `spawn_in(g, f)` puts a call on the queue as a member of `g` and
+answers its `Task<T>`, `join_group(g)` runs the queue until every member has finished,
+`cancel_group(g)` asks every member to stop - a member that has not started is skipped, and one
+that is running stops at its next statement (§13.4.5) - and `group_live(g)` answers how many
+members have not finished, which is how the phase's test counts what a cancelled group left
+running. A group will not be a scope of its own: it will not own its members' results, and it
+will not close them when the block that made it ends.
+
 The check is written against `File` because `File` is the only resource this build has. When a
 second one arrives - a `Channel`, a socket - the rule is about resources, not about `File`, and
 the three refusals generalize with it rather than gaining a case of their own. That is the
