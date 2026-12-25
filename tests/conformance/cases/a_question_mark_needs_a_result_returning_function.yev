@@ -1,0 +1,6 @@
+// The error `?` finds is returned from the function, so the function returns a `Result`.
+fn twice(n: Int64) -> Int64 {
+    let source: Result<Int64, String> = ok(n);
+    let value = source?;
+    return value;
+}

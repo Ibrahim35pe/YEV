@@ -1412,6 +1412,42 @@ impl Checker {
                 self.record(*span, found.clone());
                 return self.require(found, expected, *span);
             }
+            Expr::Try { value, span } => {
+                // `?` is the propagation YEV-ERR-03 asks for: the function's own
+                // signature already says it may fail, so the error travels as a value
+                // (part 12 §12.8).
+                let found = self.check_expr(value, None)?;
+                let Type::Result(inside, error) = found.clone() else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3105",
+                        format!("`?` needs a `Result`, and this is `{found}`"),
+                        *span,
+                    ));
+                };
+                let returns = self.returns.clone().unwrap_or(Type::Unit);
+                let Type::Result(_, their_error) = &returns else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3107",
+                        format!(
+                            "`?` returns the error it finds, so the function has to return a `Result`, and this one returns `{returns}`"
+                        ),
+                        *span,
+                    ));
+                };
+                if **their_error != *error {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3106",
+                        format!(
+                            "`?` returns the error `{error}`, and this function returns `{returns}`: the two have to be one type"
+                        ),
+                        *span,
+                    ));
+                }
+                return Ok(*inside);
+            }
             Expr::Borrow {
                 mutable,
                 value,
@@ -3140,11 +3176,26 @@ struct Narrowings {
 }
 
 /// Whether a statement list always leaves through a `return`.
-/// Whether a block leaves through `return`, `break` or `continue`, which is what a
-/// `guard`'s `else` has to do (part 10 §10.1).
+/// Whether a statement is a call that ends the run: `panic` and `assert` stop the
+/// program, so a function that ends in one does not reach its end (part 12 §12.8).
+fn ends_the_run(statement: &Stmt) -> bool {
+    let expression = match statement {
+        Stmt::Expr(expression) => expression,
+        Stmt::Return {
+            value: Some(expression),
+            ..
+        } => expression,
+        _ => return false,
+    };
+    matches!(expression, Expr::Call { callee, .. } if callee == PANIC || callee == ASSERT)
+}
+
+/// Whether a block leaves through `return`, `break`, `continue` or a call that ends the
+/// run, which is what a `guard`'s `else` has to do (part 10 §10.1).
 fn leaves_otherwise(statements: &[Stmt]) -> bool {
     match statements.last() {
         Some(Stmt::Return { .. } | Stmt::Break(_) | Stmt::Continue(_)) => true,
+        Some(statement) if ends_the_run(statement) => true,
         Some(Stmt::Block { stmts, .. }) => leaves_otherwise(stmts),
         _ => false,
     }
@@ -3153,6 +3204,9 @@ fn leaves_otherwise(statements: &[Stmt]) -> bool {
 fn always_returns(statements: &[Stmt], matches: &HashMap<usize, bool>) -> bool {
     match statements.last() {
         Some(Stmt::Return { .. }) => true,
+        // A call that ends the run never comes back, so the function does not reach its
+        // end after one (part 12 §12.8).
+        Some(statement) if ends_the_run(statement) => true,
         // A `match` leaves when its arms cover every case and every arm returns. That
         // is what the exhaustiveness check computes, so the answer is read from there
         // rather than guessed from the last arm's guard.

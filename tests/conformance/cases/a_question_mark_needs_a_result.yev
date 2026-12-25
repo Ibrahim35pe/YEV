@@ -1,0 +1,5 @@
+// `?` unwraps a `Result`, and a number is not one (part 12 §12.8).
+fn twice(n: Int64) -> Result<Int64, String> {
+    let value = n?;
+    return ok(value);
+}

@@ -116,6 +116,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             steps: 0,
             source,
             frames: Vec::new(),
+            early: None,
             out,
             depth: 0,
             structs: program
@@ -191,6 +192,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The calls in progress, innermost last: the function's name and where its call is
     /// written.
     frames: Vec<(String, Span)>,
+    /// The error a `?` is returning, which leaves the function at the end of the
+    /// statement that wrote it (part 12 §12.8).
+    early: Option<Value>,
     out: &'o mut dyn Write,
     depth: usize,
     /// The structs and enum cases the program declares, so a construction can build
@@ -254,6 +258,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             match self.exec_stmt(statement)? {
                 Flow::Normal => {}
                 flow => return Ok(flow),
+            }
+            // A `?` that found an error returns it here, at the end of the statement
+            // that wrote it (part 12 §12.8).
+            if let Some(value) = self.early.take() {
+                return Ok(Flow::Return(value));
             }
         }
         Ok(Flow::Normal)
@@ -774,6 +783,23 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let right = self.eval(rhs)?;
                 let value = apply_binary(*op, left, right, *span)?;
                 self.enforce_width(*span, value)
+            }
+            Expr::Try { value, span } => {
+                match self.eval(value)? {
+                    Value::Ok(inside) => Ok(*inside),
+                    Value::Err(error) => {
+                        // The error the function returns at once; the statement it is
+                        // written in ends and the function leaves with it.
+                        self.early = Some(Value::Err(error));
+                        Ok(Value::Unit)
+                    }
+                    other => Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4046",
+                        format!("`?` needs a `Result`, found {}", other.type_name()),
+                        *span,
+                    )),
+                }
             }
             Expr::Borrow { value, span, .. } => {
                 // A borrow lends the handle: the value is the same file, and the scope

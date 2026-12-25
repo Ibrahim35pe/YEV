@@ -953,6 +953,7 @@ impl Resolver {
                 self.captured_from.pop();
                 self.scopes.pop();
             }
+            Expr::Try { value, .. } => self.check_expr(value)?,
             Expr::Borrow { value, .. } => self.check_expr(value)?,
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
             Expr::Index { value, index, .. } => {

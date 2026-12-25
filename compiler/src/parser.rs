@@ -1007,6 +1007,17 @@ impl Parser {
     fn call_expr(&mut self) -> Result<Expr, Diagnostic> {
         let mut expr = self.primary()?;
         loop {
+            // `value?`: the `ok` inside a `Result`, or the error the function returns
+            // at once (part 12 §12.8).
+            if self.check(&TokenKind::Question) {
+                let token = self.advance();
+                let span = expr.span().merge(token.span);
+                expr = Expr::Try {
+                    value: Box::new(expr),
+                    span,
+                };
+                continue;
+            }
             if self.check(&TokenKind::Dot) {
                 self.advance();
                 // `value.0` reads one element of a tuple, `value.field` reads a field.

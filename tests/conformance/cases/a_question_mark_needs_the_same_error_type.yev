@@ -1,0 +1,8 @@
+// The error a `?` returns is the error the function returns: one type, not two.
+fn read(path: String) -> Result<Int64, String> {
+    return ok(1);
+}
+fn twice(n: Int64) -> Result<Int64, Int64> {
+    let value = read("x")?;
+    return ok(value);
+}

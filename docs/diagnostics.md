@@ -205,6 +205,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3101` | `<type>` is not something a borrow lends: every other value is a copy, and borrowing a copy changes nothing, so `&` is written before a resource | Part 11 §11.5: a borrow exists to lend a handle without moving it, and every other value is a copy. |
 | `YEV3102` | a borrow lives for the call it is passed to, so `&File` is written on a parameter and nowhere else: not on a binding, a return type, a field or an element of another type | Part 11 §11.5: there is one lifetime here, the call, so a borrow that would outlive it is refused rather than given a longer life. |
 | `YEV3103` | `<name>` is borrowed exclusively in this call, and an exclusive borrow promises that nothing else is reading it: take one `&mut` and no other borrow of it, or take shared borrows | Part 11 §11.5, YEV-MEM-03: several shared borrows are allowed, one exclusive borrow is allowed, and the two do not mix. |
+| `YEV3105` | `?` needs a `Result`, and this is `<type>` | Part 12 §12.8: `?` unwraps a `Result` and nothing else. |
+| `YEV3107` | `?` returns the error it finds, so the function has to return a `Result`, and this one returns `<type>` | Part 12 §12.8: the error travels by returning it, so the function's own signature has to say it may fail. |
+| `YEV3106` | `?` returns the error `<e>`, and this function returns `<type>`: the two have to be one type | Part 12 §12.8: the error travels as a value of the function's own error type. |
 | `YEV3104` | expected a `File`, found `<type>` | Part 11 §11.5: `read_text` and `write_text` take a handle or a borrow of one, because neither takes the ownership. |
 | `YEV3100` | `<name>` is declared outside the loop, and a move into the loop's body would release the handle when the turn ends: move it before the loop, or open it inside the body | Part 11 §11.5: a move is sound only when the scope it moves into outlives the one it moves from, and a loop body ends with every turn. |
 | `YEV3099` | `<name>` was moved into `<other>`, and a handle has one owner: read `<other>`, or bind `<name>` again with `create` or `open` | Part 11 §11.5: binding a handle to a second name moves it (YEV-MEM-02), so the name it left is dead. |
@@ -246,6 +249,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. |
 | `YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. |
 | `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
+| `YEV4046` | `?` needs a `Result`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4045` | an assertion needs a `Bool`, found `<type>` | Part 12 §12.8: `assert` takes a condition and a message, and the checker refuses anything else; this is the interpreter refusing an unchecked program. |
 | `YEV4043` | panic: `<message>`, then `(at \`<function>\`, line \`<n>\`)` for each call in progress, innermost first | Part 12 §12.8: a panic is the last path for a programming defect, and its report says what stopped the run and the calls that led there. |
 | `YEV4044` | an assertion failed: `<message>` with the same calls named | Part 12 §12.8: `assert` is a panic with a condition in front of it. |

@@ -16,4 +16,4 @@ command printed.
 | YEV-MEM-03: shared borrows beside each other, and an exclusive borrow of another handle, are allowed | `cargo test --test conformance` with `two_shared_borrows_are_allowed.out` and `an_exclusive_borrow_beside_a_shared_one_of_another_handle.out` | `test result: ok. 2 passed` |
 | YEV-MEM-04: a borrow that would outlive its call is refused | `cargo test --test conformance` with `a_borrow_is_not_bound_to_a_name.err` and `a_borrow_of_a_borrow_is_refused.err` | `test result: ok. 2 passed` |
 | YEV-MEM-09: every `unsafe` construct carries a justification | `cargo test --test unsafe_justification` | `2 passed` |
-| The conformance suite is green | `cargo test --test conformance` | `test result: ok. 2 passed; 0 failed`, 314 programs |
+| The conformance suite is green | `cargo test --test conformance` | `test result: ok. 2 passed; 0 failed`, 315 programs |

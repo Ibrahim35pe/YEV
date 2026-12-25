@@ -1,0 +1,14 @@
+// `?` is the `ok` inside a `Result`, and the error returned at once (part 12 §12.8).
+fn half(n: Int64) -> Result<Int64, String> {
+    if (n % 2 != 0) {
+        return err("an odd number has no half");
+    }
+    return ok(n / 2);
+}
+fn quarter(n: Int64) -> Result<Int64, String> {
+    let first = half(n)?;
+    let second = half(first)?;
+    return ok(second);
+}
+print(quarter(8) == ok(2));
+print(quarter(6) == err("an odd number has no half"));

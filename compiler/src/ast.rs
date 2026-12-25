@@ -600,6 +600,13 @@ pub enum Expr {
         /// Where it appears.
         span: Span,
     },
+    /// `value?`: the `ok` inside a `Result`, or the error returned at once (part 12 §12.8).
+    Try {
+        /// The `Result` being unwrapped.
+        value: Box<Expr>,
+        /// Where it is written.
+        span: Span,
+    },
     /// `&value` or `&mut value`: a borrow, which lives for the call it is passed to
     /// (part 11 §11.5).
     Borrow {
@@ -673,7 +680,8 @@ impl Expr {
             | Expr::Tuple(_, span) => *span,
             Expr::Lambda(lambda) => lambda.span,
             Expr::Var { span, .. } => *span,
-            Expr::Borrow { span, .. }
+            Expr::Try { span, .. }
+            | Expr::Borrow { span, .. }
             | Expr::Unary { span, .. }
             | Expr::Binary { span, .. }
             | Expr::Call { span, .. }
