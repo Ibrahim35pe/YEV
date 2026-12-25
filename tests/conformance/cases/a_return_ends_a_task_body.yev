@@ -1,0 +1,15 @@
+// A task body is a function body: `return` ends it where it stands, and the statements
+// after it do not run (part 08 §8.5, part 13 §13.4.1).
+fn early() -> Unit {
+    print("early start");
+    return;
+    print("never");
+}
+
+fn other() -> Unit {
+    print("other");
+}
+
+let first = spawn(early);
+let second = spawn(other);
+join(first);

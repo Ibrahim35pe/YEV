@@ -84,6 +84,8 @@ no place as a `Map` key, because the queue it names changes under it. `spawn`, `
 and `await` are builtin functions rather than keywords, so `spawn` left the reserved list of
 part 06 §6.2 when it gained a meaning.
 
+A task body is a function body, so `return` ends it where it stands and the statements after it do not run, whether the task is spawned or the function is called.
+
 The queue hands a task control, and the task keeps it until an `await`. Nothing preempts a
 task, no statement counter decides whose turn it is, and a task that never awaits runs to its
 end before the next task on the queue starts. "One statement at a time" names the state the
@@ -116,8 +118,9 @@ statements of its own body. `await` is refused anywhere else, each with its own 
 | Where `await` is written | Code | Why it cannot suspend there |
 | --- | --- | --- |
 | outside a task body | `YEV4058` | the program's own statements are not a task, so there is no queue to wait in |
-| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm, a `defer` block | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
+| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
 | in a function the task body called | `YEV4062` | the call's frame is not in the task's state |
+| in a `defer` block of the task body | `YEV4063` | the deferred blocks run when the body ends, and the queue holds a task's remaining statements, not what it deferred |
 | of a value that is not a `Task` | `YEV3135`, and `YEV4059` where the program runs | `await` waits for the value `spawn` answered |
 
 A queue whose tasks all wait for one another cannot finish, and the run says so instead of

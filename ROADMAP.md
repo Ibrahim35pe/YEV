@@ -20,7 +20,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | complete; the record is part 11 §11.5 and `docs/reviews/phase-5-complete-evidence.md`; borrows carry one lifetime, so a reference with a named lifetime, an owning container and an owning parameter moved to later phases |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
-| 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | in progress; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`; the rest of part 20 is not |
+| 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation and statement-level `await` are built, and part 13 §13.4 states the subset and what it refuses; `Sendable`, `Task<T>`, `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
@@ -476,7 +476,7 @@ private helpers for text and collections, and a test asserts the dependency. TLS
 by default and a test proves certificate verification cannot be disabled in a
 production profile.
 
-**State.** In progress. Landed: `yev.core` (`identity`, and the traits `Eq` and `Ord` with
+**State.** Accepted at `73f0e98`, and the verdict is `docs/reviews/phase-8.md`. Landed: `yev.core` (`identity`, and the traits `Eq` and `Ord` with
 an extension for each type the language already compares or orders), `yev.collections`
 (`count`, `contains`, `first`, `last`, `appended`, `sum`, `distinct`, `sorted`, `flatMap`,
 `zip`, `chunked`, `reduce`, and the generic `map`, `filter`, `any`, `all`, `fold`, which take

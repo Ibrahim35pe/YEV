@@ -1,4 +1,4 @@
-code: YEV4061
+code: YEV4063
 line: 11
 column: 9
-message: `await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body
+message: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers

@@ -1,0 +1,16 @@
+// A `return` before an `await` ends the task body, so the `await` after it never runs
+// (part 08 §8.5, part 13 §13.4.1).
+fn other() -> Unit {
+    print("other");
+}
+
+fn waiter() -> Unit {
+    print("start");
+    return;
+    await(handle);
+    print("after the await");
+}
+
+let first = spawn(waiter);
+let handle = spawn(other);
+join(first);

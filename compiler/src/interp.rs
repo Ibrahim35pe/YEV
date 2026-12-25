@@ -160,6 +160,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             queue_steps: 0,
             awaiting: None,
             task_statement: None,
+            in_deferred_block: false,
             deferred: vec![Vec::new()],
         }
     }
@@ -273,6 +274,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
+    /// Whether the running statements are one of the task's deferred blocks, which run
+    /// after the body's statements, so `await` can name the block it was written in.
+    in_deferred_block: bool,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -371,14 +375,33 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             let statement = &statements[task.next];
             self.task_statement = Some(statement.span());
             self.queue_steps += 1;
-            match self.exec_stmt(statement) {
-                Ok(_) => {}
+            let flow = match self.exec_stmt(statement) {
+                Ok(flow) => flow,
                 Err(error) => {
                     result = Err(error);
                     break;
                 }
-            }
+            };
             task.next += 1;
+            match flow {
+                Flow::Normal => {}
+                // `return` ends the body where it stands, exactly as it does when the same
+                // function is called rather than spawned: the statements after it do not
+                // run (part 08 §8.5).
+                Flow::Return(_) => break,
+                // The checker refuses these outside a loop, so reaching one here means the
+                // interpreter was asked to run an unchecked program.
+                Flow::Break | Flow::Continue => {
+                    result = Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4019",
+                        "`break` and `continue` leave a loop, and this is not inside one"
+                            .to_string(),
+                        statement.span(),
+                    ));
+                    break;
+                }
+            }
             // `await` asked the queue to carry on while another task has not finished: the
             // statements after this one and the scope they run in go back on the queue, and
             // this task resumes there (part 13 §13.4).
@@ -402,7 +425,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         // task is still the task that is running, so an `await` written in one is refused as
         // a call inside a bigger statement rather than as a call outside a task body.
         for body in task.deferred.into_iter().rev() {
-            if let Err(error) = self.exec_block(&body) {
+            self.in_deferred_block = true;
+            let outcome = self.exec_block(&body);
+            self.in_deferred_block = false;
+            if let Err(error) = outcome {
                 if result.is_ok() {
                     result = Err(error);
                 }
@@ -1766,6 +1792,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                             "`await` is written in `{}`, which a task body called: a task suspends between the statements of its own body",
                             self.frames.last().expect("a call in progress").0
                         ),
+                        span,
+                    ));
+                }
+                if self.current_task.is_some() && self.in_deferred_block {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4063",
+                        "`await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers"
+                            .to_string(),
                         span,
                     ));
                 }
