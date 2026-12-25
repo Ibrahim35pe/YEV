@@ -363,6 +363,14 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 // A guard that does not hold runs its `else`, which leaves the function.
                 let holds = self.eval(condition)?;
                 if matches!(holds, Value::Bool(true)) {
+                    // What the condition settled holds for the rest of the scope, the way
+                    // the checker narrows it: `guard x != none` leaves `x` as the value
+                    // inside (part 10 §10.1).
+                    if let Some((name, value)) = self.narrowed(condition, true) {
+                        if let Some(scope) = self.scopes.last_mut() {
+                            scope.insert(name, value);
+                        }
+                    }
                     Ok(Flow::Normal)
                 } else {
                     self.exec_block(otherwise)
