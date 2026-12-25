@@ -1,0 +1,7 @@
+// A generic method is not built: a generic function is a declaration of its own.
+extension Int64 {
+    fn pick<T>(value: Int64, other: T) -> T {
+        return other;
+    }
+}
+print(1);

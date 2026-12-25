@@ -1,0 +1,4 @@
+code: YEV3077
+line: 3
+column: 8
+message: a method cannot be generic yet: a generic function is a declaration of its own, and a method that takes type parameters arrives with the rest of the function surface

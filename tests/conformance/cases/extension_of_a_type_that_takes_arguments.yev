@@ -1,0 +1,7 @@
+// An `extension` adds methods to a type a value can have, not to `List` itself.
+extension List {
+    fn head(values: List<Int64>) -> Int64 {
+        return values[0];
+    }
+}
+print(1);

@@ -334,6 +334,21 @@ impl Resolver {
                 }
                 Item::Extension(declaration) => {
                     // The type it adds to has to be a type the language has.
+                    let composite = matches!(
+                        declaration.type_name.as_str(),
+                        "Option" | "Result" | "List" | "Array" | "Map" | "Set"
+                    );
+                    if composite {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3076",
+                            format!(
+                                "`extension` adds methods to a type a value can have, and `{}` is a type that takes arguments: write the arguments, or extend the type a value of it has",
+                                declaration.type_name
+                            ),
+                            declaration.type_span,
+                        ));
+                    }
                     if !self.types.contains(&declaration.type_name)
                         && !is_builtin_type_name(&declaration.type_name)
                     {
@@ -445,6 +460,15 @@ impl Resolver {
                     }
                     for method in &declaration.methods {
                         self.reject_builtin(&method.name, method.name_span)?;
+                        if !method.type_params.is_empty() {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3077",
+                                "a method cannot be generic yet: a generic function is a declaration of its own, and a method that takes type parameters arrives with the rest of the function surface"
+                                    .to_string(),
+                                method.name_span,
+                            ));
+                        }
                         let Some(receiver) = method.params.first() else {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,

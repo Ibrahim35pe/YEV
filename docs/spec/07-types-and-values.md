@@ -129,7 +129,7 @@ in no parameter cannot be called, so the declaration is the defect. Inference th
 two different types for one parameter is refused at the call, naming the parameter and
 the two arguments that disagreed (`YEV3073`), rather than picking one.
 
-**YEV-TYPE-18.** In the bootstrap a `where` clause constrains
+**YEV-TYPE-18.** A `where` clause constrains
 a type parameter to a trait, `where T: Show`, and grants exactly that trait's methods on
 a value of type `T` inside the body. It does not relate two parameters to each other, and
 it does not name an associated type; both are stated here as arriving with the rest of
@@ -149,11 +149,38 @@ stopped at run time by the call-depth limit (`YEV4005`). The case this decides: 
 `fn walk<T>(items: List<T>) -> Int64` that recurses on `subsequence(items, 1, len(items))`
 is accepted, and the language makes no claim that it terminates.
 
-**YEV-TYPE-21.** A value carries no type tag,
-so a call to a generic function is an ordinary call: the checker settles every type
-before the program runs, and the interpreter runs the one body it was given. A generic
-function therefore costs nothing at run time and cannot behave differently for two
-instantiations.
+**YEV-TYPE-21.** A value carries no type tag, so a call to a generic function is an
+ordinary call: the checker settles every type before the program runs, and the
+interpreter runs the one body it was given. A generic body that reaches a trait method
+does so through a **dictionary**: a record of the implementing type's methods, which the
+call site passes implicitly, one per (type, trait) pair the body's `where` clauses ask
+for. Dispatch stays static, values stay tagless, and a generic function cannot behave
+differently for two instantiations except through the dictionary it was handed. The
+rules that follow from that, each with the case it decides:
+
+- A dictionary is per (type, trait) pair and is passed at the call site. A program
+  cannot write one, name one, pass one by hand or store one: the case this decides is a
+  call that tries to pass a dictionary where the function takes no parameter for it,
+  which is an ordinary arity error, because there is no place in the syntax for one.
+- A generic function that calls another generic function needing a `where` propagates
+  the dictionary it was given, automatically, without restating the clause. A clause is
+  written where the knowledge is absent, which is a call site; inside a generic body the
+  parameter's clause is already in scope. The case this decides: `fn render<T>(v: T) ->
+  String where T: Show` calling `fn label<T>(v: T) -> String where T: Show` compiles
+  with `render`'s clause discharging `label`'s requirement, and a body with no clause
+  for `T` that makes such a call is refused, naming both functions.
+- Declaration order never decides anything: the whole file is read before it is checked,
+  so an `extension Type: Trait` written after a call that needs it counts exactly as one
+  written before it. The case this decides is a call in the first line of the file and
+  the implementation of its trait on the last.
+- A call whose `where` clause no type satisfies is refused before the program runs,
+  naming the type, the trait and the function that asked (`YEV3079`). A pair satisfied
+  twice cannot reach a call, because one type implements a trait once (`YEV3067`).
+- A dictionary is not observable. It cannot be printed, compared, stored in a variable,
+  returned, or reached from the value it belongs to; a `T` is printed only when a clause
+  grants a way to, compared only when a clause grants equality (`YEV3078` until then),
+  and a method is not a value, so a method of a `T` cannot be stored in a function-typed
+  variable.
 
 **YEV-TYPE-22.** A diagnostic names the
 parameter as it was written in the declaration, `T`, and names the function it belongs

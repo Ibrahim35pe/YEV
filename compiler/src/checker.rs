@@ -1189,6 +1189,19 @@ impl Checker {
         if self.equality_allowed(found, &mut Vec::new()) {
             return Ok(());
         }
+        // A type parameter is refused for its own reason: nothing about it is known
+        // yet, so equality has to be granted by a `where` clause, and until then the
+        // message says that rather than blaming a function the type does not hold.
+        if let Type::Param(name) = found {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3078",
+                format!(
+                    "`{name}` cannot be compared: a type parameter has equality only when a `where` clause grants it, and `where` is not built yet"
+                ),
+                span,
+            ));
+        }
         Err(Diagnostic::new(
             Phase::Resolve,
             "YEV3057",
