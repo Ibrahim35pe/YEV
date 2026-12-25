@@ -1,0 +1,15 @@
+// An `await` written as a task body's last statement waits for the task it names, even
+// though the body has no statement left to run (part 13 §13.4.2).
+fn other() -> Unit {
+    print("other");
+}
+
+fn waiter() -> Unit {
+    print("waiter start");
+    await(handle);
+}
+
+let second = spawn(waiter);
+let handle = spawn(other);
+join(second);
+print("done");

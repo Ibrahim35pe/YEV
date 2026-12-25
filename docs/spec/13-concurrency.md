@@ -91,8 +91,8 @@ queue holds between suspensions, not a quantum the queue takes back: a task that
 is not interrupted, and the order two tasks print in is the order they were spawned.
 
 A task body is a function value: a function declared with `fn`, or a closure, whose captured
-names become the task's own scope. A closure that takes parameters is refused (`YEV4053`),
-because a task body is called with nothing.
+names become the task's own scope. A function value that takes a parameter is refused
+(`YEV3131`), because a task body is called with nothing.
 
 ### 13.4.2 Suspension
 
@@ -116,7 +116,7 @@ statements of its own body. `await` is refused anywhere else, each with its own 
 | Where `await` is written | Code | Why it cannot suspend there |
 | --- | --- | --- |
 | outside a task body | `YEV4058` | the program's own statements are not a task, so there is no queue to wait in |
-| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm or its guard, a `defer` block | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
+| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm, a `defer` block | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
 | in a function the task body called | `YEV4062` | the call's frame is not in the task's state |
 | of a value that is not a `Task` | `YEV3135`, and `YEV4059` where the program runs | `await` waits for the value `spawn` answered |
 
@@ -137,29 +137,12 @@ between statements rather than inside a loop.
 
 `cancel(task)` is the first piece of the cancellation rule: a task that has not started is
 skipped when the queue reaches it, and the program carries on. A task that is already running
-cannot be stopped, because a task runs to its end until there is a suspension point, so the
-checkpoint a running task would stop at arrives with suspension rather than being promised
-now.
+cannot be stopped yet, because `cancel` is asked once, when the queue reaches a task, and
+nothing asks again between two of its statements; the checkpoint a running task stops at is
+what the increment after this one adds.
 
-**How suspension will be built.** The interpreter walks the syntax tree with a recursive
-evaluator, so a frame cannot be paused where it stands. Two routes were considered and are
-rejected for this increment: rewriting the evaluator as continuation-passing, which changes
-every expression and every call for one construct, and one OS thread per task with a
-hand-off, which would give the phase a parallelism it has not stated and an order the machine
-decides.
-
-What this phase will build instead is a subset that is real suspension and keeps the queue's
-order. A task's body runs from the queue one statement at a time, with the task's own scope
-held beside it, and `await(t)` written as a statement in a task body means: if `t` has not
-finished, put the statements after this one back on the queue and let the queue carry on. A
-task's state is then the statements it has left and its scope, which the queue holds already,
-so nothing is copied out of a frame. Two limits follow from the subset and are refusals rather
-than surprises: `await` outside a task body's statement is refused when it runs, and a task
-body written as a closure is refused when it is spawned, because a closure's body is not a
-statement list the queue can resume. When the evaluator becomes resumable, `await` widens to
-expressions inside an `async fn` without changing what it means where it already works.
-
-What is not built is suspension: a task's body runs to its end when the queue reaches it, so
-`await`, `async`, cancellation and `Sendable` are still rules without code, and `async`,
-`await`, `actor` and `task` are still reserved words (`YEV1010`). The queue is what they will
-be built on, and it is real rather than a task that runs where it was spawned.
+What remains unbuilt in this part: `async` and `actor` are still reserved words with no
+meaning (`YEV1010`), `task` is still reserved, `Sendable` is not checked at the boundary, a
+running task cannot be stopped, and a task's result and its error have no place to go, because
+`spawn` answers a `Task` and not a `Task<T>`. Those are what the next increments add, in that
+order, on the queue that is built.

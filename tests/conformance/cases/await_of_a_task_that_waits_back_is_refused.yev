@@ -1,0 +1,15 @@
+// Two tasks that await each other cannot finish, and the run says so even when the `await`
+// is the last statement of both bodies (part 13 §13.4.2).
+fn first() -> Unit {
+    print("first");
+    await(handle_b);
+}
+
+fn second() -> Unit {
+    print("second");
+    await(handle_a);
+}
+
+let handle_a = spawn(first);
+let handle_b = spawn(second);
+join(handle_a);

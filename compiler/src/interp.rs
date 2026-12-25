@@ -346,9 +346,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             (None, TaskBody::Closure(_)) => unreachable!("the closure was taken above"),
         };
         let mut result = Ok(());
-        while task.next < statements.len() {
+        loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
+            // This is checked before the body is asked whether it has statements left, so an
+            // `await` written as a task body's last statement still waits: the body is done
+            // and the task is not.
             if let Some(awaited) = task.blocked_on {
                 if self.finished.contains(&awaited) {
                     task.blocked_on = None;
@@ -361,6 +364,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     self.tasks.push_back(task);
                     return Ok(());
                 }
+            }
+            if task.next >= statements.len() {
+                break;
             }
             let statement = &statements[task.next];
             self.task_statement = Some(statement.span());
@@ -391,15 +397,21 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         }
         task.scope = self.scopes.pop().expect("the task's scope");
         task.deferred = self.deferred.pop().unwrap_or_default();
+        // The blocks the task deferred run as its body ends, the last one first, the way a
+        // block's own deferred blocks run when it exits (part 10 §10.1). They run while the
+        // task is still the task that is running, so an `await` written in one is refused as
+        // a call inside a bigger statement rather than as a call outside a task body.
+        for body in task.deferred.into_iter().rev() {
+            if let Err(error) = self.exec_block(&body) {
+                if result.is_ok() {
+                    result = Err(error);
+                }
+            }
+        }
         self.current_task = outer;
         self.task_statement = outer_statement;
         self.frames = outer_frames;
         result?;
-        // The blocks the task deferred run as its body ends, the last one first, the way a
-        // block's own deferred blocks run when it exits (part 10 §10.1).
-        for body in task.deferred.into_iter().rev() {
-            self.exec_block(&body)?;
-        }
         self.finished.push(task.id);
         Ok(())
     }

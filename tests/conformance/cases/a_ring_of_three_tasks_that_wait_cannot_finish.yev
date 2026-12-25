@@ -1,0 +1,21 @@
+// A ring of three tasks that await one another cannot finish, and the run names all three
+// (part 13 §13.4.2).
+fn first() -> Unit {
+    print("first");
+    await(handle_b);
+}
+
+fn second() -> Unit {
+    print("second");
+    await(handle_c);
+}
+
+fn third() -> Unit {
+    print("third");
+    await(handle_a);
+}
+
+let handle_a = spawn(first);
+let handle_b = spawn(second);
+let handle_c = spawn(third);
+join(handle_a);
