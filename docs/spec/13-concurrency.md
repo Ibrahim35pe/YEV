@@ -330,17 +330,17 @@ outlive the scope that made it.
 
 ### 13.4.9 What this subset does not do
 
-What remains unbuilt in this part: `async` and `actor` are still reserved words with no
-meaning (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are not types
-(`YEV3017`). Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
+What remains unbuilt in this part: `actor` is still a reserved word with no meaning
+(`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are not types (`YEV3017`).
+`async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
 §13.4.1 gives it and nothing else does: `sleep` and `withTimeout` are unknown functions
 (`YEV3009`), `channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are
 not types (`YEV3017`).
 
-That is one gap rather than six, and it is the same gap each time: a wait that starts inside
-something a task's state does not hold. `async` on a signature is a call that may suspend, and a
-call's frame is not in a task's state, which is why `await` written in a called function is
-refused (`YEV4062`, §13.4.2). `Channel` is a receive that waits where it is written, which is a
+That is one gap rather than three, and it is the same gap each time: a wait that starts inside
+something a task's state does not hold. `async` on a signature is a call that may suspend, and
+phase 9B gave a task's state the frames that makes it legal (§13.5.1); before that, `await` in a
+called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
 call; `Stream` is the same wait over a sequence; an `Actor` is a task whose body waits for the
 next message inside a loop, and a loop's position is not in a task's state either (`YEV4061`),
 so the loop a mailbox needs cannot suspend. `sleep` and `withTimeout` are that wait once more: a
@@ -376,8 +376,9 @@ position yet, and the shapes below are what the rest of the phase will make true
 The evaluator this build has runs a task body by recursing: a statement that calls a function
 calls it in Rust, and the frames that leads to are Rust frames. A task's state is a statement
 list and an index (§13.4.2), so a task can be kept and resumed between statements and nowhere
-else. Two rules are already that shape seen from outside: `await` in a called function is refused
-(`YEV4062`), and a loop in a task body has no checkpoint (`YEV4061`).
+else. That shape showed from outside as two rules: `await` in a called function was refused
+(`YEV4062`, retired by §13.5.1), and a loop in a task body has no checkpoint (`YEV4061`), which
+is still true until §13.5.3.
 
 Phase 9B replaces it with a frame stack the interpreter owns. A task's state becomes:
 

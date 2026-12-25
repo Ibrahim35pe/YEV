@@ -522,8 +522,8 @@ subset, and what it builds is: the queue,
 `spawn<T>(f: () -> T) -> Task<T>` with `join` answering the value the body returned; `cancel`,
 which skips a task that has not started, and `YEV4064` when a cancelled task is joined;
 statement-level `await`, which suspends a task body and lets the queue carry on, with its
-refusals for a bigger statement (`YEV4061`), a called function (`YEV4062`), a `defer` block
-(`YEV4063`) and the program's own statements (`YEV4058`); a cancel checkpoint, so a running
+refusals for a bigger statement (`YEV4061`), a called function (`YEV4062`, retired by phase 9B),
+a `defer` block (`YEV4063`) and the program's own statements (`YEV4058`); a cancel checkpoint, so a running
 task stops between its statements and a stopped task answers nothing (`YEV4064`); the diagnostic
 for a queue whose tasks wait for one another (`YEV4060`); a failure inside a task naming that
 task and its parent; and the boundary rule, which keeps a `File` from crossing into or out of a

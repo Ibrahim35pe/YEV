@@ -1,0 +1,14 @@
+// A function that waits may suspend whether or not its declaration says `async`, and the program
+// cannot keep a frame: the call is refused where the program makes it, not inside the function
+// (part 13 §13.5.1).
+async fn load() -> Int64 {
+    return 5;
+}
+
+fn middle() -> Int64 {
+    let v = load();
+    return v + 1;
+}
+
+let n = middle();
+print(n);

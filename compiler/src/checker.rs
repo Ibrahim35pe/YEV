@@ -1652,9 +1652,11 @@ impl Checker {
                         *span,
                     ));
                 }
-                // An `async` function may be called only from a function that may suspend
-                // itself: the caller has to be able to keep a frame (part 13 §13.5).
-                if self.asynchronous.contains(callee.as_str()) {
+                // A function that may suspend may be called only from a function that may
+                // suspend itself: the caller has to be able to keep a frame
+                // (part 13 §13.5). The keyword is not the test, because a body that waits
+                // makes its function one of these whether or not the declaration says so.
+                if self.may_suspend.contains(callee.as_str()) {
                     let caller = self.function.clone();
                     let caller_suspends = caller
                         .as_ref()
@@ -1668,7 +1670,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3141",
                             format!(
-                                "`{callee}` is `async`, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one"
+                                "`{callee}` may suspend, and {written} cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one"
                             ),
                             *span,
                         ));

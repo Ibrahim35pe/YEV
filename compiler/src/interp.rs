@@ -2239,7 +2239,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                             Phase::Runtime,
                             "YEV4069",
                             format!(
-                                "`{called}` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression"
+                                "`{called}` may suspend, and a call that may suspend is a statement of the frame it is written in: a task suspends between those statements, and a block, a branch or a `defer` has no position in the frame"
                             ),
                             call_span,
                         ));
