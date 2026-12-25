@@ -341,12 +341,13 @@ impl Checker {
                 let iterated = self.check_expr(iterable, None)?;
                 let element = match &iterated {
                     Type::List(element) => (**element).clone(),
+                    Type::Array(element, _) => (**element).clone(),
                     Type::Range => Type::Int(crate::types::Width::W64),
                     other => {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3035",
-                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>` and a `Range`"),
+                            format!("`{other}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range`"),
                             iterable.span(),
                         ));
                     }
@@ -750,10 +751,11 @@ impl Checker {
                 return self.require(inner, expected, *span);
             }
             Expr::List(items, span) => {
-                // A list takes its element type from the context, or from its first
-                // value when the context does not say.
+                // A bracket literal is a `List<T>` unless the context wants an
+                // `Array<T, N>`, and then its length has to be the array's.
                 let wanted = match expected {
                     Some(Type::List(element)) => Some((**element).clone()),
+                    Some(Type::Array(element, _)) => Some((**element).clone()),
                     _ => None,
                 };
                 let element = match (&wanted, items.first()) {
@@ -766,7 +768,24 @@ impl Checker {
                 for item in items {
                     self.check_expr(item, Some(&element))?;
                 }
-                return self.require(Type::List(Box::new(element)), expected, *span);
+                let found = match expected {
+                    Some(Type::Array(_, length)) => {
+                        if items.len() != *length {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3051",
+                                format!(
+                                    "this array holds {length} values, and this gives {}",
+                                    items.len()
+                                ),
+                                *span,
+                            ));
+                        }
+                        Type::Array(Box::new(element), *length)
+                    }
+                    _ => Type::List(Box::new(element)),
+                };
+                return self.require(found, expected, *span);
             }
             _ => {}
         }
@@ -931,6 +950,39 @@ impl Checker {
                 }
                 let _ = span;
                 Ok(Type::Tuple(found))
+            }
+            Expr::Index { value, index, span } => {
+                let collection = self.check_expr(value, None)?;
+                self.check_expr(index, Some(&Type::Int(crate::types::Width::W64)))?;
+                match &collection {
+                    Type::List(element) => Ok((**element).clone()),
+                    Type::Array(element, length) => {
+                        // A position written as a number is checked here; one that is
+                        // computed is checked when the program runs.
+                        if let Some(at) = constant_position(index) {
+                            if at >= *length {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3049",
+                                    format!(
+                                        "`{collection}` has {length} values, and this reads position {at}"
+                                    ),
+                                    index.span(),
+                                ));
+                            }
+                        }
+                        Ok((**element).clone())
+                    }
+                    other => {
+                        let _ = span;
+                        Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3053",
+                            format!("`{other}` cannot be read by position"),
+                            index.span(),
+                        ))
+                    }
+                }
             }
             Expr::Element {
                 value,
@@ -1146,11 +1198,13 @@ impl Checker {
             }
             LEN => {
                 let found = self.check_expr(&args[0].value, None)?;
-                if !matches!(found, Type::List(_)) {
+                if !matches!(found, Type::List(_) | Type::Array(_, _)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3040",
-                        format!("`len` counts the values in a `List`, and `{found}` is not one"),
+                        format!(
+                            "`len` counts the values in a `List` or an `Array`, and `{found}` is not one"
+                        ),
                         span,
                     ));
                 }
@@ -1294,11 +1348,28 @@ impl Checker {
                 let error = self.resolve_type(&syntax.args[1])?;
                 Type::Result(Box::new(ok), Box::new(error))
             }
-            "List" => {
+            // `Vector<T>` and `List<T>` are one type with two spellings, the way
+            // `?T` and `Option<T>` are (part 07 §7.2).
+            "List" | "Vector" => {
                 if syntax.args.len() != 1 {
-                    return Err(type_arguments("List", 1, syntax));
+                    return Err(type_arguments(syntax.name.as_str(), 1, syntax));
                 }
                 Type::List(Box::new(self.resolve_type(&syntax.args[0])?))
+            }
+            "Array" => {
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("Array", 1, syntax));
+                }
+                let Some(length) = syntax.length else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3052",
+                        "`Array` needs a length: write `Array<T, N>` with a whole number of values"
+                            .to_string(),
+                        syntax.name_span,
+                    ));
+                };
+                Type::Array(Box::new(self.resolve_type(&syntax.args[0])?), length)
             }
             "Range" => Type::Range,
             "Decimal" => {
@@ -1328,7 +1399,11 @@ impl Checker {
                 }
             },
         };
-        if !syntax.args.is_empty() && !matches!(syntax.name.as_str(), "Option" | "Result" | "List")
+        if !syntax.args.is_empty()
+            && !matches!(
+                syntax.name.as_str(),
+                "Option" | "Result" | "List" | "Vector" | "Array"
+            )
         {
             return Err(type_arguments(&syntax.name, 0, syntax));
         }
@@ -1395,6 +1470,15 @@ fn contains_break(statements: &[Stmt]) -> bool {
         Stmt::Block { stmts, .. } => contains_break(stmts),
         _ => false,
     })
+}
+
+/// A position written as a whole number, so the checker can compare it with a fixed
+/// array's length.
+fn constant_position(expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::Int(value, _) => usize::try_from(*value).ok(),
+        _ => None,
+    }
 }
 
 /// Whether an expression is a number written without a type.

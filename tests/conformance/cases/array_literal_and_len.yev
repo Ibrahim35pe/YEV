@@ -1,0 +1,13 @@
+// An `Array<T, N>` is a fixed number of values of one type: the bracket literal
+// takes its type and its length from the context.
+let fixed: Array<Int64, 3> = [10, 20, 30];
+print(len(fixed));
+print(fixed[0]);
+print(fixed[2]);
+
+for (value in fixed) {
+    print(value);
+}
+
+let same: Array<Int64, 3> = [10, 20, 30];
+print(fixed == same);

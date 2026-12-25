@@ -30,10 +30,19 @@ interfaces.
   `(Int64, String)`, built `(1, "one")`, and read by position with `.0`, `.1`. Because
   `0.1` is a float literal, a second position needs a grouping: `(pair.0).1`.
 - `Array<T, N>`: a fixed-length array, when the length is known at compile time.
-- `List<T>` and `Vector<T>`: collections whose size can change.
+  `N` is a whole number written in the type and is at least one. The array is built by
+  a bracket literal that the context types as an array, and the literal gives exactly
+  `N` values.
+- `List<T>` and `Vector<T>`: collections whose size can change. This compiler has one
+  such type and two spellings for it, the way `?T` and `Option<T>` are one type with
+  two spellings: `Vector<T>` in a type is `List<T>`.
 - `Map<K, V>` and `Set<T>`: maps and sets built on equality and hashing.
 - `Slice<T>` and `Span<T>`: a safe view of part of the data without owning it.
 - `Range<T>`: numeric and iterable ranges.
+- `value[i]` reads a `List<T>`, a `Vector<T>` or an `Array<T, N>` by position. A
+  position written as a number in the source is checked when the program is compiled
+  against an array's length; a position computed while the program runs is checked
+  then (`YEV4026`).
 - Function types: a function type includes its inputs, its output and its effects,
   such as `async` and `throws`.
 
@@ -140,7 +149,8 @@ a whole number the context does not type and `Float64` the type of a number with
 fractional part; `some`, `none`, `ok` and `err`; the fallback `??`; the narrowing that
 `if (x != none)` performs in the branch it guards; the two conversions of §7.6, `as`
 and `as?`; and, from §7.2, `List<T>` and `Range`, which Phase 3 built, and `Tuple`,
-which Phase 4 built, together with the `struct`, `record` and `enum` of part
+`Array<T, N>` and the `Vector<T>` spelling of `List<T>`, which Phase 4 built, with the
+position read `value[i]`, together with the `struct`, `record` and `enum` of part
 [09](09-object-model.md) §9.1 and the `match` of §7.5.
 
 An enum case's fields are named, as a struct's are: `Circle(radius: Int64)`, built as
@@ -151,8 +161,7 @@ the declaration, not of the construction.
 What does not exist, and is not claimed here: `Decimal`, which is refused as a type
 with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
 `Bytes` and `Buffer`; the composite types of §7.2 that neither phase built, which
-are `Array<T, N>`, `Vector<T>`, `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>` and
-function types; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
+are `Map<K, V>`, `Set<T>`, `Slice<T>`, `Span<T>` and function types; generics and constraints (§7.4); `sealed` hierarchies, which §7.5
 names beside `enum`; dimension, currency and identifier types (YEV-TYPE-11); and the
 advanced type engine of §7.7. The collection types are Phase 4's, because a map and a
 set are built on equality and hashing and the protocols that state it; `sealed` is

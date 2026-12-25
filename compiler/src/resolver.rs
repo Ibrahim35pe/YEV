@@ -442,6 +442,10 @@ impl Resolver {
                 }
             }
             Expr::Field { value, .. } | Expr::Element { value, .. } => self.check_expr(value)?,
+            Expr::Index { value, index, .. } => {
+                self.check_expr(value)?;
+                self.check_expr(index)?;
+            }
             Expr::Cast { value, .. } => self.check_expr(value)?,
             Expr::Fallback {
                 value, fallback, ..

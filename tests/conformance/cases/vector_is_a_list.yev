@@ -1,0 +1,5 @@
+// `Vector<T>` and `List<T>` are one type with two spellings.
+let growable: Vector<Int64> = [4, 5];
+let also: List<Int64> = growable;
+print(len(growable));
+print(also[1]);

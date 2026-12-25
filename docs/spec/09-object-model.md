@@ -37,8 +37,9 @@ reading silently would type the program one way and run it another:
 - the builtin functions `print`, `some`, `ok`, `err`, `range` and `len`, which a
   function, a type or a case may not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
-  `Range` and the numeric types of part 07 §7.1, which a declared type or case may
-  not be named after.
+  `Array`, `Range` and the numeric types of part 07 §7.1, which a function, a type or
+  a case may not be named after either: `fn Int64` is refused for the same reason
+  `struct Int64` is.
 
 The collision is refused where the declaration is read, which removes the whole class
 rather than settling one order of preference.

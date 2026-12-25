@@ -1,0 +1,3 @@
+// A position written as a number is checked when the program is compiled.
+let fixed: Array<Int64, 2> = [1, 2];
+print(fixed[2]);

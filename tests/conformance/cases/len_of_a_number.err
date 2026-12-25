@@ -1,4 +1,4 @@
 code: YEV3040
 line: 2
 column: 7
-message: `len` counts the values in a `List`, and `Int64` is not one
+message: `len` counts the values in a `List` or an `Array`, and `Int64` is not one

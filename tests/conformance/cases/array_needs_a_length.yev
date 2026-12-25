@@ -1,0 +1,3 @@
+// `Array` names its length.
+let fixed: Array<Int64> = [1];
+print(len(fixed));

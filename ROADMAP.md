@@ -265,12 +265,16 @@ rejected. A program with `inline` and the same program without it produce identi
 output. A closure captures a value under the ownership rule and the test proves the
 rule is enforced.
 
-**State.** In progress. Landed so far: `Tuple` in the language and in the type
-system, with `.0` reads, equality and a diagnostic for a position the tuple does not
-have (`YEV3049`); and part 07 §7.9, which states what equality, ordering and hashing
-mean for every type before the containers rest on them (YEV-TYPE-13 to YEV-TYPE-15).
-Still to come: `Array`, `Vector`, `Map`, `Set`, `Slice`, `Span`, function types, the
-`Iterable`/`Iterator` protocols and generator chains, then the function surface.
+**State.** In progress. Landed so far: part 07 §7.9, which states what equality,
+ordering and hashing mean for every type before the containers rest on them
+(YEV-TYPE-13 to YEV-TYPE-15); `Tuple` in the language and in the type system, with
+`.0` reads; `Array<T, N>` with a length the compiler knows, a bracket literal typed by
+its context, a length that has to match, and position reads checked when the program
+is compiled (`YEV3049`); `Vector<T>` as the second spelling of `List<T>`; and
+`value[i]` over a list, a vector and an array, with a computed position checked when
+the program runs (`YEV4026`). Still to come: `Map`, `Set`, `Slice`, `Span`, function
+types, the `Iterable`/`Iterator` protocols and generator chains, then the function
+surface.
 
 **Depends on.** Phase 3.
 

@@ -1,0 +1,3 @@
+// The literal that builds an array gives exactly as many values as it holds.
+let fixed: Array<Int64, 3> = [1, 2];
+print(len(fixed));

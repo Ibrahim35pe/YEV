@@ -1,0 +1,4 @@
+// A computed position is checked when the program runs.
+let items: List<Int64> = [1, 2];
+var at = 5;
+print(items[at]);

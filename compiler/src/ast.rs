@@ -155,6 +155,8 @@ pub struct TypeSyntax {
     /// The element types when the type is a tuple, written `(A, B)`. A tuple has no
     /// name, so `name` is empty in that case.
     pub tuple: Option<Vec<TypeSyntax>>,
+    /// The length of an `Array<T, N>`, which is a number rather than a type.
+    pub length: Option<usize>,
     /// Whether the type was written with `?` in front of it.
     pub optional: bool,
     /// The whole type.
@@ -389,6 +391,15 @@ pub enum Expr {
     List(Vec<Expr>, Span),
     /// `(a, b)`, a grouping of values of fixed types (part 07 §7.2).
     Tuple(Vec<Expr>, Span),
+    /// `value[i]`: one element of an array, a list or a vector, by position.
+    Index {
+        /// The collection being read.
+        value: Box<Expr>,
+        /// Which element, counted from zero.
+        index: Box<Expr>,
+        /// The whole expression.
+        span: Span,
+    },
     /// `value.0`: one element of a tuple, by position.
     Element {
         /// The tuple being read.
@@ -492,6 +503,7 @@ impl Expr {
             | Expr::Cast { span, .. }
             | Expr::Fallback { span, .. }
             | Expr::Field { span, .. }
+            | Expr::Index { span, .. }
             | Expr::Element { span, .. } => *span,
         }
     }

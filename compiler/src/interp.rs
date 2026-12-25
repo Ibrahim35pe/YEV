@@ -227,7 +227,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             }
                         }
                     }
-                    Value::List(items) => {
+                    Value::Array(items) | Value::List(items) => {
                         for value in items {
                             match self.walk_once(body, item, value)? {
                                 Flow::Break => break,
@@ -241,7 +241,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                             Phase::Runtime,
                             "YEV4022",
                             format!(
-                                "`{}` is not something a `for` loop can walk: it walks a `List<T>` and a `Range`",
+                                "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range`",
                                 other.type_name()
                             ),
                             iterable.span(),
@@ -412,6 +412,36 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
                 Ok(Value::Tuple(values))
             }
+            Expr::Index { value, index, span } => {
+                let collection = self.eval(value)?;
+                let position = expect_int(self.eval(index)?, index.span())?;
+                let (length, what) = match &collection {
+                    Value::List(items) => (items.len(), "this list"),
+                    Value::Array(items) => (items.len(), "this array"),
+                    other => {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4027",
+                            format!("`{}` cannot be read by position", other.type_name()),
+                            *span,
+                        ))
+                    }
+                };
+                let at = usize::try_from(position).ok().filter(|at| *at < length);
+                let Some(at) = at else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4026",
+                        format!("{what} has {length} values, and this reads position {position}"),
+                        *span,
+                    ));
+                };
+                Ok(match collection {
+                    Value::List(items) => items[at].clone(),
+                    Value::Array(items) => items[at].clone(),
+                    _ => unreachable!("only a list and an array reach here"),
+                })
+            }
             Expr::Element {
                 value,
                 index,
@@ -506,12 +536,14 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             }
             LEN => {
                 return match args.into_iter().next().expect("one argument") {
-                    Value::List(items) => Ok(Value::Int(items.len() as i128)),
+                    Value::List(items) | Value::Array(items) => {
+                        Ok(Value::Int(items.len() as i128))
+                    }
                     other => Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4023",
                         format!(
-                            "`len` counts the values in a `List`, and `{}` is not one",
+                            "`len` counts the values in a `List` or an `Array`, and `{}` is not one",
                             other.type_name()
                         ),
                         span,
@@ -888,6 +920,13 @@ fn values_equal(lhs: &Value, rhs: &Value) -> bool {
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right.iter())
+                    .all(|(a, b)| values_equal(a, b))
+        }
         (Value::Tuple(left), Value::Tuple(right)) => {
             left.len() == right.len()
                 && left

@@ -85,6 +85,7 @@ fields           = field { "," field } ;
 field            = identifier ":" type ;
 
 type        = type-name [ "<" type { "," type } ">" ]
+            | "Array" "<" type "," int-literal ">"
             | "(" type { "," type } ")"
             | "?" type ;
 
@@ -143,7 +144,8 @@ primary           = int-literal
                   | identifier
                   | "(" expression ")"
                   | "(" expression "," expression { "," expression } ")"
-                  | primary "." ( identifier | int-literal ) ;
+                  | primary "." ( identifier | int-literal )
+                  | primary "[" expression "]" ;
 list-literal      = "[" [ expression { "," expression } ] "]" ;
 ```
 

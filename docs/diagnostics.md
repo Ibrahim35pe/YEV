@@ -136,12 +136,12 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3032` | field `<name>` appears twice in `<type>` | One field list names a field twice: in a struct, in a record, or in an enum case. |
 | `YEV3033` | `break` and `continue` leave a loop, and this is not inside one | Part 10 §10.3. The interpreter refuses it as well (`YEV4019`). |
 | `YEV3034` | `<name>` is bound twice in one pattern | `when Both(value, value)` would bind one name to two fields. |
-| `YEV3035` | `<type>` is not something a `for` loop can walk: it walks a `List<T>` and a `Range` | Part 10 §10.3. |
+| `YEV3035` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range` | Part 10 §10.3. |
 | `YEV3036` | this arm can never run: an earlier arm already matches every value it could | Part 10 YEV-FLOW-03: an arm after a wildcard, or a case an unguarded arm has already matched. |
 | `YEV3037` | `<name>` is not a case of `<type>` | The pattern names a case the matched enum does not declare. |
 | `YEV3038` | case `<name>` carries `<n>` fields, and this pattern names `<m>` | A pattern names one binding per field the case carries. |
 | `YEV3039` | this `match` does not cover `<type>`: it has no arm for `<cases>` | Part 10 YEV-FLOW-01. A guarded arm covers nothing, because its guard may fail. |
-| `YEV3040` | `len` counts the values in a `List`, and `<type>` is not one | A range is not a list: `len(range(0, 3))` is refused. |
+| `YEV3040` | `len` counts the values in a `List` or an `Array`, and `<type>` is not one | A range is not a list: `len(range(0, 3))` is refused. |
 | `YEV3041` | `<name>` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: <enum> = ...` | Two enums may declare the same case name; the context or an annotation settles which one is meant. |
 | `YEV3042` | `<type>` has a field `<name>`, and this does not fill it | A construction by field name fills every field. |
 | `YEV3043` | `<name>` is a builtin, so it cannot also name a function, a type or a case | Part 09 §9.1. `print`, `some`, `ok`, `err`, `range` and `len` are the builtins, and one name cannot be both in the same call. |
@@ -150,7 +150,10 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3046` | `<type>` has no field `<name>` | The field does not exist, in a construction or in a read. |
 | `YEV3047` | case `<name>` is matched twice in this `match`; only a guard tells the two arms apart | **A warning, not an error** (part 10 YEV-FLOW-03). The program is accepted and runs. The pair that warns is a guarded arm followed by an unguarded one for the same case: two guarded arms for one case leave the case uncovered, which is `YEV3039`. |
 | `YEV3048` | `<type>` is given the field `<name>` more than once | A construction by field name names each field once. The declaration-side duplicate is `YEV3032`. |
-| `YEV3049` | `<type>` has `<n>` values, and this reads position `<i>` | A tuple is read by position, and the position has to exist. |
+| `YEV3049` | `<type>` has `<n>` values, and this reads position `<i>` | A tuple, or an array whose length is known, read at a position it does not have. The array's position is a number in the source, so the checker compares it with the length. |
+| `YEV3051` | this array holds `<n>` values, and this gives `<m>` | An `Array<T, N>` is built by a literal of exactly `N` values. |
+| `YEV3052` | `Array` needs a length: write `Array<T, N>` with a whole number of values | Part 07 §7.2. |
+| `YEV3053` | `<type>` cannot be read by position | Only a `List<T>`, a `Vector<T>` or an `Array<T, N>` is indexed. |
 
 ## Runtime (YEV4xxx)
 
@@ -176,9 +179,10 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4019` | `break` and `continue` leave a loop, and this is not inside one | The checker refuses it (`YEV3033`); the interpreter refuses it as well rather than trusting that the checker ran. |
 | `YEV4020` | `<type>` has no field `<name>` | The checker refuses it (`YEV3046`); the interpreter refuses it as well. |
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
-| `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
-| `YEV4023` | `len` counts the values in a `List`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
-| `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers. |
+| `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
+| `YEV4023` | `len` counts the values in a `List` or an `Array`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
+| `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
+| `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |
 | `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because
@@ -201,6 +205,7 @@ messages, and no message may carry a set of codes that is not exactly one row he
 | a `for` loop over a value it cannot walk | `YEV3035`, `YEV4022` | The checker refuses it; the interpreter refuses it too. |
 | `len` of a value that is not a list | `YEV3040`, `YEV4023` | The checker refuses it; the interpreter refuses it too. |
 | a field that the value does not have | `YEV3046`, `YEV4020` | The checker refuses it; the interpreter refuses it too. |
+| a value that cannot be read by position | `YEV3053`, `YEV4027` | The checker refuses it; the interpreter refuses it too. |
 
 Two codes are two spellings of one condition without sharing a message, so they are
 not rows above: `YEV3006` (a call to a known function with the wrong number of

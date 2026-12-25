@@ -592,6 +592,7 @@ impl Parser {
                 name_span: start.merge(close.span),
                 args: Vec::new(),
                 tuple: Some(elements),
+                length: None,
                 optional,
                 span: start.merge(close.span),
             });
@@ -612,9 +613,50 @@ impl Parser {
             }
         };
         let mut args = Vec::new();
+        let mut length = None;
         let mut span = start.merge(name_span);
         if self.eat(&TokenKind::Lt).is_some() {
             loop {
+                // `Array<T, N>` names its length with a number, not a type.
+                if name == "Array" && !args.is_empty() {
+                    let token = self.peek().clone();
+                    let wanted = usize::try_from(match token.kind {
+                        TokenKind::Int(value) => value,
+                        _ => i128::from(-1),
+                    })
+                    .ok();
+                    match wanted {
+                        Some(found) => {
+                            self.advance();
+                            if found == 0 {
+                                return Err(Diagnostic::new(
+                                    Phase::Parse,
+                                    "YEV2005",
+                                    format!(
+                                        "expected {}, found {}",
+                                        "a length of at least one for `Array<T, N>`",
+                                        token.kind.describe()
+                                    ),
+                                    token.span,
+                                ));
+                            }
+                            length = Some(found);
+                        }
+                        None => {
+                            return Err(Diagnostic::new(
+                                Phase::Parse,
+                                "YEV2005",
+                                format!(
+                                    "expected {}, found {}",
+                                    "a length after the comma in `Array<T, N>`",
+                                    token.kind.describe()
+                                ),
+                                token.span,
+                            ));
+                        }
+                    }
+                    break;
+                }
                 args.push(self.type_syntax()?);
                 if self.eat(&TokenKind::Comma).is_none() {
                     break;
@@ -628,6 +670,7 @@ impl Parser {
             name_span,
             args,
             tuple: None,
+            length,
             optional,
             span,
         })
@@ -695,6 +738,18 @@ impl Parser {
                     value: Box::new(expr),
                     name,
                     name_span,
+                    span,
+                };
+                continue;
+            }
+            if self.check(&TokenKind::LBracket) {
+                self.advance();
+                let index = self.expression()?;
+                let close = self.expect(&TokenKind::RBracket, "`]` to close the position")?;
+                let span = expr.span().merge(close.span);
+                expr = Expr::Index {
+                    value: Box::new(expr),
+                    index: Box::new(index),
                     span,
                 };
                 continue;

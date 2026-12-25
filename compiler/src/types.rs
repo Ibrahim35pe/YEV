@@ -65,6 +65,8 @@ pub enum Type {
     Range,
     /// `(A, B)`: a fixed number of values of fixed types (part 07 §7.2).
     Tuple(Vec<Type>),
+    /// `Array<T, N>`: `N` values of one type, fixed when the program is compiled.
+    Array(Box<Type>, usize),
 }
 
 /// The range an integer type holds.
@@ -253,6 +255,7 @@ impl fmt::Display for Type {
             Type::Result(ok, err) => write!(f, "Result<{ok}, {err}>"),
             Type::Enum(name) | Type::Struct(name) => f.write_str(name),
             Type::List(item) => write!(f, "List<{item}>"),
+            Type::Array(item, length) => write!(f, "Array<{item}, {length}>"),
             Type::Range => f.write_str("Range"),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();

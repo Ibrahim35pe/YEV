@@ -49,6 +49,8 @@ pub enum Value {
     List(Vec<Value>),
     /// A tuple: values of fixed types, in a fixed order (part 07 §7.2).
     Tuple(Vec<Value>),
+    /// An `Array<T, N>`: a fixed number of values of one type (part 07 §7.2).
+    Array(Vec<Value>),
     /// The numbers from `from` up to `to`, produced one at a time.
     Range {
         /// The first number.
@@ -73,6 +75,7 @@ impl Value {
             Value::Struct { .. } => "a struct",
             Value::List(_) => "a List",
             Value::Tuple(_) => "a tuple",
+            Value::Array(_) => "an array",
             Value::Range { .. } => "a Range",
         }
     }
@@ -117,6 +120,10 @@ impl Value {
             Value::Tuple(items) => {
                 let rendered: Vec<String> = items.iter().map(Value::to_display_string).collect();
                 format!("({})", rendered.join(", "))
+            }
+            Value::Array(items) => {
+                let rendered: Vec<String> = items.iter().map(Value::to_display_string).collect();
+                format!("[{}]", rendered.join(", "))
             }
             Value::Range { from, to } => format!("{from}..{to}"),
         }

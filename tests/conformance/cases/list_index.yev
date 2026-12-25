@@ -1,0 +1,5 @@
+// A list is read by position, and a position computed at run time is checked then.
+let items: List<Int64> = [1, 2, 3];
+print(items[1]);
+var last = 2;
+print(items[last]);
