@@ -76,8 +76,10 @@ bound once (`YEV3011`), a return statement, recursion, calls before declaration,
 call-depth limit of 200 frames reported as a runtime error, function values and function
 types (`(A, B) -> R`, with a function named by the program as the value, stored, passed,
 returned and called through whatever holds it), generic functions with `where` clauses
-(part 07 §7.4), and `extension` methods (part 09 §9.1). It does not implement closures,
-named or default arguments, overloading, generators or effects.
+(part 07 §7.4), `extension` methods (part 09 §9.1), anonymous functions that capture a
+copy (§8.5 below), and overloading told apart by how many arguments a call passes
+(§8.4). It does not implement named or default arguments, variadic parameters, operator
+overloading, generator functions with `yield`, the purity marker or effects.
 
 ### Closures and lambdas: the rule this bootstrap can carry
 

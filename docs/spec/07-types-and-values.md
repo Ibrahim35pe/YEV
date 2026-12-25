@@ -64,6 +64,12 @@ interfaces.
   types and not their names, so a call through a value takes positional arguments
   (`YEV2009`). The effects are not written yet, because `async` and `throws` do not
   exist.
+- A map literal `[key: value, ...]` keeps the keys in the order they were first written,
+  and a later key that equals an earlier one replaces that key's value in place: the
+  position is the first one, the value is the last one. The alternative, refusing a
+  duplicate key, would make `["a": 1, "a": 2]` an error where a program building a map
+  from computed entries wants the last word to win, so the rule is stated rather than
+  left to the reader.
 - Growing a list: `push(items, item)` takes a `List<T>` and a `T` and answers a new
   `List<T>`, the elements of `items` in their order followed by `item`. It is a value
   operation, not a mutation: a list is a value like a number, so two variables that hold

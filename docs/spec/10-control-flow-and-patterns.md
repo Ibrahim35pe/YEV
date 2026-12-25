@@ -96,6 +96,10 @@ list, which is the part of YEV-FLOW-05 that exists. A transformation chain is bu
 writes over a `List<T>` with `push` (part 07 §7.2), so a `map` runs its body once per
 element, immediately, in the order of the list, and answers a new list, and a chain of
 two of them builds the intermediate list. Nothing in the bootstrap claims otherwise, and
-the lazy forms arrive with `Iterator<T>` in the phase that builds borrows. `guard`
-and `defer` are Phase 4's and are not built either. A `for` loop over a type that implements no `Iterable` is
-refused (`YEV3035`).
+the lazy forms arrive with `Iterator<T>` in the phase that builds borrows. `guard` and `defer` are built (§10.1): a guard's `else` has to leave the function, and a
+scope runs what it deferred as it exits. A `defer` block reads its names when the scope
+exits, so it sees the scope's last values, while an anonymous function captures its names
+as copies when it is written (part 08 §8.5). The two are different on purpose: a `defer` is
+the last thing the scope runs, and a closure is a value created at the line that writes it. A `for` loop over a type that implements no
+`Iterable` is refused (`YEV3035`), and a `for` over a type parameter whose clause grants
+no `Iterable<T>` is refused by `YEV3087`.

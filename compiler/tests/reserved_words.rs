@@ -74,9 +74,16 @@ fn a_reserved_word_cannot_be_a_name() {
         let source = Source::new("reserved.yev", format!("let {word} = 1;"));
         let error =
             yev::lexer::tokenize(&source).expect_err(&format!("`{word}` was accepted as a name"));
+        // `sealed` has a message of its own, because it moves to the phase that brings
+        // modules rather than waiting for a later build of this one (part 09 YEV-OBJ-14).
+        let wanted = if word == "sealed" {
+            "YEV1025"
+        } else {
+            "YEV1010"
+        };
         assert_eq!(
-            error.code, "YEV1010",
-            "`{word}` is rejected with {} instead of YEV1010",
+            error.code, wanted,
+            "`{word}` is rejected with {} instead of {wanted}",
             error.code
         );
         assert!(

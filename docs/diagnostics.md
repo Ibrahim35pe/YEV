@@ -199,6 +199,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3091` | `<name>` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration | Part 08 §8.4: a name is a value only when it holds one function. |
 | `YEV3092` | the `else` of a `guard` has to leave the function, with `return`, `break` or `continue` | Part 10 §10.1: a guard whose `else` falls through would let the rest of the body run on a condition that did not hold. |
 | `YEV3093` | cannot assign to `<name>` inside an anonymous function: it is captured as a copy, so the assignment would be lost | Part 08 §8.5: a capture is a copy taken where the anonymous function is written, so a write to it inside the body reaches nothing. |
+| `YEV1025` | `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time | Part 09 YEV-OBJ-14 with the phase plan: `sealed` moves to the phase that brings modules rather than being accepted as a keyword that changes nothing. |
 
 ## Runtime (YEV4xxx)
 
