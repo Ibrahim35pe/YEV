@@ -17,7 +17,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | done |
 | 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 | 2 | done |
 | 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | complete; the review round that closed it is in `docs/reviews/`; `Iterator<T>` and the lazy chains moved to Phase 5, `sealed` to the module phase |
-| 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
+| 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | complete; the record is part 11 §11.5 and `docs/reviews/phase-5-complete-evidence.md`; borrows carry one lifetime, so a reference with a named lifetime, an owning container and an owning parameter moved to later phases |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | |
@@ -314,8 +314,10 @@ nothing.
 
 **Goal.** The ownership model is enforced by the compiler.
 
-**Specification implemented.** Part [11](docs/spec/11-memory-and-ownership.md) in
-full.
+**Specification implemented.** Part [11](docs/spec/11-memory-and-ownership.md) §11.5,
+which is the honest record of what this build enforces: part 11 in full describes a
+language with references that carry lifetimes, and this phase builds the part of it
+that a copy-semantics bootstrap can carry.
 
 **Work.** Move and copy semantics with `Copyable`; shared and exclusive borrows; the
 borrow checker; lifetime inference with annotations only where inference fails;
@@ -328,6 +330,25 @@ diagnostic names the move. A program with two simultaneous exclusive borrows is
 rejected. Every `unsafe` block in the repository's own sources has a justification
 that a test checks exists. A resource released by RAII is proven released by a test
 that counts open handles.
+
+**State.** Complete for the subset part 11 §11.5 records. Landed: `File` as the first
+type that is not `Copyable`, with RAII release that flushes and a test that counts the
+handles a run leaves open; the move rule with a diagnostic naming the new owner
+(`YEV3099`), a dead name keyed by its binding rather than its spelling, and a move into
+a loop body refused (`YEV3100`); borrows as call arguments with the one lifetime this
+bootstrap has — `&h` and `&mut h`, a borrow written on a parameter and nowhere else
+(`YEV3102`), one exclusive borrow of a handle and no other borrow of it (`YEV3103`),
+shared borrows beside each other; and `unsafe` reserved but unused, with the
+justification rule held over the compiler's own Rust by
+`compiler/tests/unsafe_justification.rs`.
+
+What moved, and why: a reference with a named lifetime, a borrow that outlives its
+call, a resource in a parameter, a return, a container or a capture, and a container
+that owns its elements all need a second lifetime or an owning container, and none can
+be built on copies. Part 11 §11.5 names each where it refuses it. The borrow checker
+here is the call-shaped part of it, not the whole one, and the leak, use-after-release
+and uninitialised-access analysis are the run-time refusals (`YEV4038`) and the
+compiler's own checks, not a static analysis pass.
 
 **Depends on.** Phase 4.
 

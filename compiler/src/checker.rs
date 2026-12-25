@@ -1419,8 +1419,17 @@ impl Checker {
             } => {
                 // A borrow lends a handle: it does not move it, and it does not copy it
                 // (part 11 §11.5).
-                let lent = self.check_expr(value, Some(&Type::File))?;
-                let _ = span;
+                let lent = self.check_expr(value, None)?;
+                if lent != Type::File {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3101",
+                        format!(
+                            "`{lent}` is not something a borrow lends: every other value is a copy, and borrowing a copy changes nothing, so `&` is written before a resource"
+                        ),
+                        *span,
+                    ));
+                }
                 return Ok(Type::Ref(Box::new(lent), *mutable));
             }
             Expr::Call {
@@ -1430,7 +1439,6 @@ impl Checker {
                 // not taken beside another borrow of the same handle; two shared borrows
                 // promise nothing and are allowed (part 11 §11.5).
                 let mut exclusive: Option<&str> = None;
-                let mut shared = 0usize;
                 for argument in args {
                     if let Expr::Borrow {
                         mutable,
@@ -1441,13 +1449,14 @@ impl Checker {
                         if let Expr::Var { name, .. } = &**lent {
                             if *mutable {
                                 exclusive = Some(name.as_str());
-                            } else {
-                                shared += 1;
                             }
                         }
                     }
                 }
                 if let Some(name) = exclusive {
+                    // Only borrows of that same handle count: an exclusive borrow of one
+                    // handle beside a shared borrow of another is two promises about two
+                    // values, and they do not meet (part 11 §11.5).
                     let times = args
                         .iter()
                         .filter(|argument| {
@@ -1458,7 +1467,7 @@ impl Checker {
                             )
                         })
                         .count();
-                    if times > 1 || shared > 0 {
+                    if times > 1 {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3103",

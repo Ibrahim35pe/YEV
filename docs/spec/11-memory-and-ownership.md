@@ -68,8 +68,8 @@ copy is not a move, and a name keeps its value after another name is bound to it
 
 **What is not, and what a move means.** A resource is not `Copyable`. A handle a program
 opens has one owner; binding it to a second name moves it, the first name is dead, and
-using the first name afterwards is refused where it is used, naming the line the move
-happened on. That is the first rule this phase builds, because it is the one a program
+using the first name afterwards is refused where it is used, naming the name that holds
+the handle now. That is the first rule this phase builds, because it is the one a program
 meets first and the one a resource cannot do without.
 
 **What arrives in this phase, in order.** A resource with RAII release, so a scope that
@@ -138,8 +138,10 @@ is the one that answers the question. A name that was moved can be bound again,
 return type, a field, a container, a tuple or a closure's capture: a parameter would
 have to own what it is given and give it back, a container would have to own what it
 holds and release it with its own last owner, and a capture is a copy. Those are the
-places `YEV3095` and `YEV3096` keep refusing, and the phase that builds borrows and the
-collections that own their elements is where they open.
+places `YEV3095` and `YEV3096` keep refusing. A borrow is built, but it is a call
+argument with the one lifetime this bootstrap has, so it does not reach them either: the
+phase that gives a reference a lifetime of its own, and the phase that builds
+collections which own their elements, are where they open.
 
 **A move goes into a scope that outlives the one it leaves, or into one that ends with
 it.** A move into an inner block is sound, because the block ends before the scope that
