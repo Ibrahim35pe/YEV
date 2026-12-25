@@ -116,4 +116,4 @@ holds itself to.
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
-| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | Part 10 §10.4; Phase 4, because a protocol needs traits |
+| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | Part 10 §10.3 states `Iterable<T>` and why `Iterator<T>` waits for borrows; the cases arrive with the build |

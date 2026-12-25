@@ -42,6 +42,26 @@ protocols.
 **YEV-FLOW-05.** The standard library MUST support lazy sequences and generators,
 so that transformation chains do not create unnecessary intermediate collections.
 
+### The protocols as this bootstrap carries them
+
+`Iterable<T>` is a trait with one type parameter and one method, `fn items(value: Self)
+-> List<T>`, which answers the value's elements in their order. A type implements it for
+one element type, `extension Numbers: Iterable<Int64>`, and a generic function that needs
+the elements asks for it in a clause, `where C: Iterable<Int64>`. The collection types
+the language builds implement it for their own element type: `List<T>` and its second
+spelling `Vector<T>`, `Array<T, N>` and `Set<T>` for `T`, `Range` for `Int64`, and
+`Map<K, V>` for `K`, because a map is iterated over its keys. `for (item in value)` walks
+a value whose type implements `Iterable<T>` and walks it through that method, so a type a
+program declares is iterated the way a list is, and a `for` over a type that implements
+no `Iterable` is refused with the type and the trait named.
+
+`Iterator<T>` is stated and not built: a cursor that answers `next` has to advance, and
+advancing means a receiver a method can change. This bootstrap has no borrow, so a method
+receives its receiver by value; a `next` written against it would advance a copy and
+answer the same element forever, which is a lie about the name rather than an iterator.
+`Iterator<T>` therefore arrives with the phase that builds references, and `Iterable<T>`
+carries iteration until then.
+
 ## 10.4 The implemented subset
 
 The bootstrap compiler implements `if`, `else if` and `else`, `while`, `loop`,
@@ -57,7 +77,7 @@ that contains no `break` returns, and the return analysis treats it that way
 (`YEV3024` is not raised). A `while` is treated as able to fall through, because its
 condition is checked before its first turn.
 
-What does not exist, and is not claimed here: the `Iterable` and `Iterator`
-protocols of YEV-FLOW-04, which need traits and therefore Phase 4; generators and
-transformation chains, the rest of YEV-FLOW-05; and `guard` and `defer`, which are
-Phase 4's. A `for` loop over anything but a list or a range is refused (`YEV3035`).
+What does not exist, and is not claimed here: `Iterator<T>`, for the reason §10.3
+states; generators and transformation chains, the rest of YEV-FLOW-05; and `guard` and
+`defer`, which are Phase 4's. A `for` loop over a type that implements no `Iterable` is
+refused (`YEV3035`).
