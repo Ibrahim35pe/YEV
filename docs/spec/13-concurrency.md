@@ -117,20 +117,21 @@ resumed, and nothing about the order depends on the machine. The queue is theref
 first out, and a suspended task goes to its tail, so the order after a suspension is fixed by
 the program.
 
-The state a suspended task keeps is five things: the statements left in its body, the index of
-the one that runs next, the scope it has bound, the blocks its own scope deferred, and the task
-that spawned it. The last one is what a diagnostic uses to name the task tree, which
-YEV-CONC-05 asks for: a run that cannot finish names the tasks left and the task each was
-spawned by.
+The state a suspended task keeps is a stack of frames and the task that spawned it. A frame is
+the statements of a function's body, the index of the one that runs next, the scope it has
+bound, and the blocks that scope deferred (§13.5.1); the task that spawned it is what a
+diagnostic uses to name the task tree, which YEV-CONC-05 asks for: a run that cannot finish
+names the tasks left and the task each was spawned by.
 
-Because the state is a statement list and an index, a task suspends only between the top-level
-statements of its own body. `await` is refused anywhere else, each with its own code:
+A task suspends only between the top-level statements of the frame that is running, which is the
+body of the task or the body of a function it called. `await` is refused anywhere else, each
+with its own code:
 
 | Where `await` is written | Code | Why it cannot suspend there |
 | --- | --- | --- |
 | outside a task body | `YEV4058` | the program's own statements are not a task, so there is no queue to wait in |
 | inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
-| in a function the task body called | `YEV4062` | the call's frame is not in the task's state |
+| in a called function, but not as a whole statement of it | `YEV4061` | the position of the statement around it is not in the frame |
 | in a `defer` block of the task body | `YEV4063` | the deferred blocks run when the body ends, and the queue holds a task's remaining statements, not what it deferred |
 | of a value that is not a `Task` | `YEV3135`, and `YEV4059` where the program runs | `await` waits for the value `spawn` answered |
 
@@ -361,9 +362,11 @@ way a panic does.
 ## 13.5 The resumable interpreter (Phase 9B)
 
 Phase 9B is the phase that makes a task suspend inside a call and inside a loop. This section is
-its design rather than a description of a build: `async`, `Actor`, `Channel`, `Stream`, `sleep`
-and `withTimeout` do not exist yet (§13.4.9), and the shapes below are what the phase will make
-true.
+its design, and §13.5.1 and §13.5.2 are built: a task's state is a stack of frames, a call to a
+function that may suspend pushes one, and `await` written as a whole statement of a called
+function suspends the task and resumes it there. The rest is not built: `async`, `Actor`,
+`Channel`, `Stream`, `sleep` and `withTimeout` do not exist (§13.4.9), a loop in a frame has no
+position yet, and the shapes below are what the rest of the phase will make true.
 
 ### 13.5.1 The shape the evaluator takes
 

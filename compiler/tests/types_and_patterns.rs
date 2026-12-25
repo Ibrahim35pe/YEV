@@ -29,6 +29,7 @@ fn run_unchecked(text: &str) -> Result<String, Diagnostic> {
         method_calls: HashMap::new(),
         dictionaries: HashMap::new(),
         canonical_types: HashMap::new(),
+        may_suspend: std::collections::HashSet::new(),
     };
     let mut output = Vec::new();
     yev::interp::run(&program, &checked, &source, &mut output)?;

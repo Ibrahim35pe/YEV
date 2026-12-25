@@ -200,14 +200,9 @@ struct PendingTask<'p> {
     id: u64,
     /// The task that spawned this one, so a diagnostic can name the tree (part 13 §13.4).
     parent: Option<u64>,
-    /// The statements the body runs.
-    body: TaskBody<'p>,
-    /// The names the task has bound so far.
-    scope: HashMap<String, Value>,
-    /// The blocks the task's own scope deferred, which run as it finishes (part 10 §10.1).
-    deferred: Vec<Vec<Stmt>>,
-    /// The statement that runs next.
-    next: usize,
+    /// The frames still to run, innermost last: one for the body, and one for each call
+    /// that may suspend and has not returned (part 13 §13.5.1).
+    frames: Vec<Frame<'p>>,
     /// Whether the task has run a statement.
     started: bool,
     /// The task this one is waiting for, when `await` suspended it there. It stays set
@@ -216,11 +211,46 @@ struct PendingTask<'p> {
     blocked_on: Option<u64>,
 }
 
-/// What a task body is: the statements of a function declared with `fn`, or the body of a
-/// closure, which carries the names it captured (part 13 §13.4).
-enum TaskBody<'p> {
-    Decl(&'p [Stmt]),
+/// The statements a frame runs (part 13 §13.5.1).
+enum Statements<'p> {
+    /// A declared function's body, which the program owns for as long as it runs.
+    Declared(&'p [Stmt]),
+    /// A closure's body, which the frame keeps alive because the value that carried it was
+    /// a copy (part 08 §8.5).
     Closure(std::rc::Rc<crate::ast::Lambda>),
+}
+
+impl Statements<'_> {
+    /// The statements themselves.
+    fn as_slice(&self) -> &[Stmt] {
+        match self {
+            Statements::Declared(statements) => statements,
+            Statements::Closure(lambda) => &lambda.body,
+        }
+    }
+}
+
+/// One frame of a task's stack: the body of a function a call pushed, or the task's own
+/// body, with where it is and what it has bound (part 13 §13.5.1). A frame is kept while
+/// the frame above it runs and while the task is off the queue, which is what lets a call
+/// suspend rather than run to its end.
+struct Frame<'p> {
+    /// The function this frame runs, for the `ensures` it carries; `None` when the frame
+    /// is a task body written as a closure.
+    declaration: Option<&'p FnDecl>,
+    /// The statements the frame runs: a declared function's body, which the program owns,
+    /// or a closure's, which the frame keeps alive.
+    statements: Statements<'p>,
+    /// The statement that runs next.
+    next: usize,
+    /// The names the frame has bound, while the frame is not the one running.
+    scope: Option<HashMap<String, Value>>,
+    /// The blocks the frame's own scope deferred, while the frame is not the one running
+    /// (part 10 §10.1).
+    deferred: Option<Vec<Vec<Stmt>>>,
+    /// The name this frame's value lands in, in the frame below, when the call was a
+    /// binding; `None` when the call's value is discarded.
+    sink: Option<String>,
 }
 
 struct Interpreter<'p, 'o, 'c, 's> {
@@ -388,10 +418,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
-                    body: TaskBody::Closure(body),
-                    scope: captured,
-                    deferred: Vec::new(),
-                    next: 0,
+                    frames: vec![Frame {
+                        declaration: None,
+                        statements: Statements::Closure(body),
+                        next: 0,
+                        scope: Some(captured),
+                        deferred: Some(Vec::new()),
+                        sink: None,
+                    }],
                     started: false,
                     blocked_on: None,
                 });
@@ -415,13 +449,22 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 };
                 self.next_task += 1;
                 self.record_spawn();
+                let declaration = self
+                    .functions
+                    .get(name.as_str())
+                    .and_then(|set| set.iter().find(|declaration| declaration.params.is_empty()))
+                    .copied();
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
-                    body: TaskBody::Decl(statements),
-                    scope: HashMap::new(),
-                    deferred: Vec::new(),
-                    next: 0,
+                    frames: vec![Frame {
+                        declaration,
+                        statements: Statements::Declared(statements),
+                        next: 0,
+                        scope: Some(HashMap::new()),
+                        deferred: Some(Vec::new()),
+                        sink: None,
+                    }],
                     started: false,
                     blocked_on: None,
                 });
@@ -471,8 +514,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         }
     }
 
-    /// Run a task's statements until it finishes or suspends, and record that it finished
-    /// when it does.
+    /// Run a task's frames until it finishes or suspends, and record that it finished when
+    /// it does. The innermost frame is the one running, and a call that may suspend pushes a
+    /// frame rather than running to its end, so a task can suspend inside a call
+    /// (part 13 §13.5.1).
     fn run_task(&mut self, mut task: PendingTask<'p>) -> Result<(), Diagnostic> {
         if self.cancelled.contains(&task.id) && !task.started {
             // A task cancelled before the queue reached it never runs (part 13 §13.4).
@@ -486,38 +531,25 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         let outer_frames = std::mem::take(&mut self.frames);
         self.current_task = Some(task.id);
         self.task_scope_base = Some(self.scopes.len());
-        self.scopes.push(task.scope);
-        self.deferred.push(task.deferred);
-        let owned_body = match &task.body {
-            TaskBody::Closure(lambda) => Some(std::rc::Rc::clone(lambda)),
-            TaskBody::Decl(_) => None,
-        };
-        let statements: &[Stmt] = match (&owned_body, &task.body) {
-            (Some(lambda), _) => &lambda.body,
-            (None, TaskBody::Decl(statements)) => statements,
-            (None, TaskBody::Closure(_)) => unreachable!("the closure was taken above"),
-        };
         let mut result = Ok(());
-        let mut answer = None;
         let mut stopped = false;
+        let mut answer: Option<Value> = None;
+        let mut ended = false;
+        let mut current = task.frames.pop().expect("a frame");
+        self.scopes.push(current.scope.take().unwrap_or_default());
+        self.deferred
+            .push(current.deferred.take().unwrap_or_default());
         loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
-            // This is checked before the body is asked whether it has statements left, so an
-            // `await` written as a task body's last statement still waits: the body is done
-            // and the task is not.
+            // This is checked before the frame is asked whether it has statements left, so an
+            // `await` written as a frame's last statement still waits: the frame is done and
+            // the task is not.
             if let Some(awaited) = task.blocked_on {
                 if self.finished.contains(&awaited) {
                     task.blocked_on = None;
                 } else {
-                    task.scope = self.scopes.pop().expect("the task's scope");
-                    task.deferred = self.deferred.pop().unwrap_or_default();
-                    self.current_task = outer;
-                    self.task_scope_base = None;
-                    self.task_statement = outer_statement;
-                    self.frames = outer_frames;
-                    self.tasks.push_back(task);
-                    return Ok(());
+                    return self.leave_task(task, current, outer, outer_statement, outer_frames);
                 }
             }
             // A task asked to stop stops here, between two of its statements: a statement
@@ -526,13 +558,82 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 stopped = true;
                 break;
             }
-            if task.next >= statements.len() {
-                break;
+            if current.next >= current.statements.as_slice().len() {
+                // The frame ends: its own defers run, and the value it answered lands in the
+                // frame below, which carries on from the statement after the call
+                // (part 13 §13.5.1).
+                current.scope = Some(self.scopes.pop().unwrap_or_default());
+                current.deferred = Some(self.deferred.pop().unwrap_or_default());
+                let value = answer.take().unwrap_or(Value::Unit);
+                if let Err(error) = self.end_frame(&current, &value) {
+                    result = Err(error);
+                    break;
+                }
+                if task.frames.is_empty() {
+                    answer = Some(value);
+                    ended = true;
+                    break;
+                }
+                let mut caller = task.frames.pop().expect("a frame");
+                self.scopes.push(caller.scope.take().unwrap_or_default());
+                self.deferred
+                    .push(caller.deferred.take().unwrap_or_default());
+                if let Some(sink) = &current.sink {
+                    self.scopes
+                        .last_mut()
+                        .expect("the caller's scope")
+                        .insert(sink.clone(), value);
+                }
+                self.frames.pop();
+                current = caller;
+                continue;
             }
             task.started = true;
-            let statement = &statements[task.next];
+            let statement = &current.statements.as_slice()[current.next];
             self.task_statement = Some(statement.span());
             self.queue_steps += 1;
+            // A call that may suspend is a statement of its own, and it pushes a frame: the
+            // call does not run to its end here, and the task can be kept and resumed with
+            // both frames on its stack (part 13 §13.5.1).
+            let push = match self.suspending_call(statement) {
+                Ok(push) => push,
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            };
+            if let Some((declaration, arguments, sink, call_span)) = push {
+                current.next += 1;
+                let mut scope = HashMap::new();
+                for (param, value) in declaration.params.iter().zip(arguments) {
+                    scope.insert(param.name.clone(), value);
+                }
+                current.scope = Some(self.scopes.pop().unwrap_or_default());
+                current.deferred = Some(self.deferred.pop().unwrap_or_default());
+                task.frames.push(current);
+                self.scopes.push(scope);
+                self.deferred.push(Vec::new());
+                self.frames.push((declaration.name.clone(), call_span));
+                current = Frame {
+                    declaration: Some(declaration),
+                    statements: Statements::Declared(&declaration.body),
+                    next: 0,
+                    scope: None,
+                    deferred: None,
+                    sink,
+                };
+                // `requires` is checked when the function is called, with its parameters
+                // bound and before its body runs (part 12 §12.8).
+                if let Err(error) = self.check_clauses(
+                    &declaration.requires,
+                    "YEV4047",
+                    "a precondition did not hold",
+                ) {
+                    result = Err(error);
+                    break;
+                }
+                continue;
+            }
             let flow = match self.exec_stmt(statement) {
                 Ok(flow) => flow,
                 Err(error) => {
@@ -540,16 +641,16 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     break;
                 }
             };
-            task.next += 1;
+            current.next += 1;
             match flow {
                 Flow::Normal => {}
-                // `return` ends the body where it stands, exactly as it does when the same
+                // `return` ends the frame where it stands, exactly as it does when the same
                 // function is called rather than spawned: the statements after it do not
-                // run, and the value it answers becomes the task's result (part 08 §8.5,
+                // run, and the value it answers is the frame's value (part 08 §8.5,
                 // part 13 §13.4.3).
                 Flow::Return(value) => {
                     answer = Some(value);
-                    break;
+                    current.next = current.statements.as_slice().len();
                 }
                 // The checker refuses these outside a loop, so reaching one here means the
                 // interpreter was asked to run an unchecked program.
@@ -565,33 +666,21 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 }
             }
             // `await` asked the queue to carry on while another task has not finished: the
-            // statements after this one and the scope they run in go back on the queue, and
-            // this task resumes there (part 13 §13.4).
+            // frames and the scopes they run in go back on the queue, and this task resumes
+            // there (part 13 §13.4).
             if let Some(awaited) = self.awaiting.take() {
                 if !self.finished.contains(&awaited) {
                     task.blocked_on = Some(awaited);
-                    task.scope = self.scopes.pop().expect("the task's scope");
-                    task.deferred = self.deferred.pop().unwrap_or_default();
-                    self.current_task = outer;
-                    self.task_scope_base = None;
-                    self.task_statement = outer_statement;
-                    self.frames = outer_frames;
-                    self.tasks.push_back(task);
-                    return Ok(());
+                    return self.leave_task(task, current, outer, outer_statement, outer_frames);
                 }
             }
         }
-        task.scope = self.scopes.pop().expect("the task's scope");
-        task.deferred = self.deferred.pop().unwrap_or_default();
-        // The blocks the task deferred run as its body ends, the last one first, the way a
-        // block's own deferred blocks run when it exits (part 10 §10.1). They run while the
-        // task is still the task that is running, so an `await` written in one is refused as
-        // a call inside a bigger statement rather than as a call outside a task body.
-        for body in task.deferred.into_iter().rev() {
-            self.in_deferred_block = true;
-            let outcome = self.exec_block(&body);
-            self.in_deferred_block = false;
-            if let Err(error) = outcome {
+        if !ended {
+            current.scope = Some(self.scopes.pop().unwrap_or_default());
+            current.deferred = Some(self.deferred.pop().unwrap_or_default());
+            // The blocks the frame deferred run as the task ends, the last one first, the
+            // way a block's own deferred blocks run when it exits (part 10 §10.1).
+            if let Err(error) = self.end_frame(&current, &answer.clone().unwrap_or(Value::Unit)) {
                 if result.is_ok() {
                     result = Err(error);
                 }
@@ -639,6 +728,101 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         }
         self.retire(task.id);
         Ok(())
+    }
+
+    /// Put a task back on the queue with its frames kept, and hand the interpreter back to
+    /// whatever was running when the queue reached it (part 13 §13.4.2, §13.5.1).
+    fn leave_task(
+        &mut self,
+        mut task: PendingTask<'p>,
+        mut current: Frame<'p>,
+        outer: Option<u64>,
+        outer_statement: Option<Span>,
+        outer_frames: Vec<(String, Span)>,
+    ) -> Result<(), Diagnostic> {
+        current.scope = Some(self.scopes.pop().unwrap_or_default());
+        current.deferred = Some(self.deferred.pop().unwrap_or_default());
+        task.frames.push(current);
+        self.current_task = outer;
+        self.task_scope_base = None;
+        self.task_statement = outer_statement;
+        self.frames = outer_frames;
+        self.tasks.push_back(task);
+        Ok(())
+    }
+
+    /// End a frame: run the blocks it deferred, check the `ensures` its declaration carries,
+    /// and answer the value it returned (part 10 §10.1, part 12 §12.8).
+    fn end_frame(&mut self, frame: &Frame<'p>, value: &Value) -> Result<(), Diagnostic> {
+        let deferred = frame.deferred.clone().unwrap_or_default();
+        for body in deferred.into_iter().rev() {
+            self.in_deferred_block = true;
+            let outcome = self.exec_block(&body);
+            self.in_deferred_block = false;
+            outcome?;
+        }
+        // `ensures` is checked when the frame returns, with `result` standing for what it
+        // returns, exactly as it is for a call that does not suspend (part 12 §12.8).
+        if let Some(declaration) = frame.declaration {
+            if !declaration.ensures.is_empty() {
+                self.enter_scope(
+                    [("result".to_string(), value.clone())]
+                        .into_iter()
+                        .collect(),
+                );
+                let checked = self.check_clauses(
+                    &declaration.ensures,
+                    "YEV4048",
+                    "a postcondition did not hold",
+                );
+                self.leave_scope();
+                checked?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A statement that is a call to a function that may suspend, with its arguments
+    /// evaluated: the frame it pushes runs that function's body, and the name the value
+    /// lands in is the binding the call is written on (part 13 §13.5.1).
+    #[allow(clippy::type_complexity)]
+    fn suspending_call(
+        &mut self,
+        statement: &Stmt,
+    ) -> Result<Option<(&'p FnDecl, Vec<Value>, Option<String>, Span)>, Diagnostic> {
+        let (name, arguments, sink) = match statement {
+            Stmt::Expr(Expr::Call { callee, args, .. }) => (callee.as_str(), args, None),
+            Stmt::Let {
+                name,
+                value: Expr::Call { callee, args, .. },
+                ..
+            } => (callee.as_str(), args, Some(name.clone())),
+            Stmt::Assign {
+                name,
+                value: Expr::Call { callee, args, .. },
+                ..
+            } => (callee.as_str(), args, Some(name.clone())),
+            _ => return Ok(None),
+        };
+        if !self.checked.may_suspend.contains(name) {
+            return Ok(None);
+        }
+        let declaration = self
+            .functions
+            .get(name)
+            .and_then(|set| {
+                set.iter()
+                    .find(|declaration| declaration.params.len() == arguments.len())
+            })
+            .copied();
+        let Some(declaration) = declaration else {
+            return Ok(None);
+        };
+        let mut values = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            values.push(self.eval(&argument.value)?);
+        }
+        Ok(Some((declaration, values, sink, statement.span())))
     }
 
     /// Run the queued tasks until none is left, in the order they were spawned, and refuse
@@ -2043,17 +2227,6 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 };
-                if self.current_task.is_some() && !self.frames.is_empty() {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4062",
-                        format!(
-                            "`await` is written in `{}`, which a task body called: a task suspends between the statements of its own body",
-                            self.frames.last().expect("a call in progress").0
-                        ),
-                        span,
-                    ));
-                }
                 if self.current_task.is_some() && self.in_deferred_block {
                     return Err(Diagnostic::new(
                         Phase::Runtime,

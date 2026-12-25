@@ -570,8 +570,12 @@ through a `Channel` and neither reads the other's turn out of order. An `Actor` 
 message sent to it from two tasks and its state changes once per message. `sleep` suspends the
 task and not the queue.
 
-**State.** Not started, and its design is written before its code (part 13 §13.5). It sits here
-because the waits cannot be built honestly until the evaluator can be resumed: this build evaluates a task body by recursing into calls, and a frame
+**State.** Started. Built: a task's state is a stack of frames, a call to a function that may
+suspend pushes one instead of running to its end, and `await` written as a whole statement of a
+called function suspends the task and resumes it in that frame; a call that may suspend written
+inside a bigger expression is refused (`YEV4062`). Not built: `async` on a signature, loops with
+a position, `Channel`, `Actor`, `Stream`, `sleep` and `withTimeout`. It sits here because the
+waits cannot be built honestly until the evaluator can be resumed: this build evaluates a task body by recursing into calls, and a frame
 on that stack cannot be kept and resumed, which is why `await` inside a called function is
 refused (`YEV4062`) and a loop in a task body has no checkpoint (`YEV4061`). A `Channel` whose
 `receive` did not wait, or an `Actor` whose loop could not suspend, would compile, pass a test

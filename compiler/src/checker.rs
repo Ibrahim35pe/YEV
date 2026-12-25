@@ -153,6 +153,10 @@ pub struct Checked {
     /// call on a `T` inside the body reaches the method of the type the call named
     /// (part 07 §7.4 YEV-TYPE-18). Empty for a call that passes none.
     pub dictionaries: HashMap<usize, Vec<(String, String)>>,
+    /// The functions whose body may suspend: a wait is a statement of the function, or a
+    /// call to a function that may suspend is one. The interpreter pushes a frame for a
+    /// call to one of these instead of running it to its end (part 13 §13.5.1).
+    pub may_suspend: std::collections::HashSet<String>,
     /// The type each name an `extension` writes stands for, by the name as written:
     /// `Int` and `Int64` are one type, and a method is registered under the one name
     /// every call site reaches it by.
@@ -216,6 +220,7 @@ pub fn check_in(
         method_calls: checker.method_calls,
         dictionaries: checker.dictionaries,
         canonical_types: checker.canonical_types,
+        may_suspend: checker.may_suspend,
     })
 }
 
@@ -360,6 +365,11 @@ struct Checker {
     /// path, keyed by where the statement starts. The exhaustiveness check is what
     /// knows it, and the return analysis reads it instead of guessing from the arms.
     matches_that_leave: HashMap<usize, bool>,
+    /// The functions whose body may suspend (part 13 §13.5.1).
+    may_suspend: std::collections::HashSet<String>,
+    /// Where the call that is a whole statement starts, while that statement is checked: a
+    /// call to a function that may suspend is allowed there and nowhere else.
+    statement_call: Option<usize>,
 }
 
 /// The module a declaration belongs to, given the name the merged program knows it by.
@@ -400,12 +410,18 @@ impl Checker {
             loop_depth: 0,
             arithmetic: HashMap::new(),
             matches_that_leave: HashMap::new(),
+            may_suspend: std::collections::HashSet::new(),
+            statement_call: None,
         }
     }
 
     // ------------------------------------------------------------- the program
 
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
+        // Which functions may suspend is worked out before any body is checked, because a
+        // call to one of them pushes a frame and the interpreter needs the whole answer
+        // rather than what has been checked so far (part 13 §13.5.1).
+        self.may_suspend = may_suspend_set(program);
         // Every type is registered by name first, so a field can name a type the
         // file declares after it.
         for declaration in program.enums() {
@@ -888,7 +904,13 @@ impl Checker {
                     Some(syntax) => Some(self.resolve_binding_type(syntax)?),
                     None => None,
                 };
-                let found = self.check_expr(value, expected.as_ref())?;
+                let outer = self.statement_call;
+                if let Expr::Call { span, .. } = value {
+                    self.statement_call = Some(span.start);
+                }
+                let checked = self.check_expr(value, expected.as_ref());
+                self.statement_call = outer;
+                let found = checked?;
                 if let Type::Ref(_, _) = found {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -956,7 +978,13 @@ impl Checker {
                 }
             }
             Stmt::Expr(expr) => {
-                self.check_expr(expr, None)?;
+                let outer = self.statement_call;
+                if let Expr::Call { span, .. } = expr {
+                    self.statement_call = Some(span.start);
+                }
+                let checked = self.check_expr(expr, None);
+                self.statement_call = outer;
+                checked?;
                 Ok(())
             }
             Stmt::If {
@@ -1603,6 +1631,21 @@ impl Checker {
             Expr::Call {
                 callee, args, span, ..
             } => {
+                // A call that may suspend pushes a frame, and the frame below resumes at the
+                // statement after it: the call is a statement of its own and cannot be part
+                // of a bigger expression (part 13 §13.5.2).
+                if self.may_suspend.contains(callee.as_str())
+                    && self.statement_call != Some(span.start)
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3140",
+                        format!(
+                            "`{callee}` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression"
+                        ),
+                        *span,
+                    ));
+                }
                 // An exclusive borrow promises that nothing else is reading, so it is
                 // not taken beside another borrow of the same handle; two shared borrows
                 // promise nothing and are allowed (part 11 §11.5).
@@ -3833,6 +3876,51 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
             Box::new(substitute(output, bindings)),
         ),
         other => other.clone(),
+    }
+}
+
+/// The functions whose body may suspend: one whose body statement is a wait, or one whose
+/// body statement calls a function that may suspend, worked out to a fixed point over the
+/// call graph so the answer belongs to the declaration and not to a call site
+/// (part 13 §13.5.1). A wait written anywhere but as a whole statement is refused where it
+/// is written, so only a whole statement can make a body suspend.
+fn may_suspend_set(program: &Program) -> std::collections::HashSet<String> {
+    let mut calls: Vec<(String, Vec<String>)> = Vec::new();
+    let mut suspends: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for declaration in program.functions() {
+        let mut callees: Vec<String> = Vec::new();
+        for statement in &declaration.body {
+            let called = match statement {
+                Stmt::Expr(Expr::Call { callee, .. }) => Some(callee),
+                Stmt::Let { value, .. } | Stmt::Assign { value, .. } => match value {
+                    Expr::Call { callee, .. } => Some(callee),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match called {
+                Some(callee) if callee == AWAIT => {
+                    suspends.insert(declaration.name.clone());
+                }
+                Some(callee) => callees.push(callee.clone()),
+                None => {}
+            }
+        }
+        calls.push((declaration.name.clone(), callees));
+    }
+    loop {
+        let before = suspends.len();
+        for (name, callees) in &calls {
+            if suspends.contains(name) {
+                continue;
+            }
+            if callees.iter().any(|callee| suspends.contains(callee)) {
+                suspends.insert(name.clone());
+            }
+        }
+        if suspends.len() == before {
+            return suspends;
+        }
     }
 }
 
