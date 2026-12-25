@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `bdd74a4d4abaab21887e1b5788976abd14283894`, the tree of the commit the rows were generated at
+command printed. Generated at tree `ab7781777b55984e424053eb3f1c5095a8e8b2ec`, the tree of the commit the rows were generated at
 in the builder's own repository; the commit pushed for that tree has a different sha and the same
 tree, because a push rewrites commits and a tree sha names the same content whatever it rewrites
 them to. A row is regenerated with every commit that touches a test target, because a row that
@@ -13,7 +13,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 391 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `391` |
+| The conformance suite holds 394 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `394` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -25,6 +25,7 @@ no longer reproduces is worse than no row.
 | A task answers the value its body returns, and `join` answers it | `./target/debug/yev run tests/conformance/cases/a_task_answers_the_value_its_body_returns.yev` | `42` |
 | A `return` in a task body ends it where it stands | `./target/debug/yev run tests/conformance/cases/a_return_ends_a_task_body.yev` | `early start / other` |
 | A `return` before an `await` ends the task body, so the `await` never runs | `./target/debug/yev run tests/conformance/cases/a_return_before_an_await_ends_the_body.yev` | `start / other` |
+| A function declared `async` suspends where it awaits, and the queue carries on | `./target/debug/yev run tests/conformance/cases/an_async_function_suspends_where_it_awaits.yev` | `other / load start / load end / 7 / done` |
 | A function a task body calls may `await`, and the caller carries on after it | `./target/debug/yev run tests/conformance/cases/await_inside_a_called_function.yev` | `helper start / other / helper end / after` |
 | A task does not finish before the child it spawned | `./target/debug/yev run tests/conformance/cases/a_parent_does_not_finish_before_the_child_it_spawned.yev` | `parent body ends / child / watcher saw the parent finish / done` |
 | `await` waits for a `Task` | `./target/debug/yev run tests/conformance/cases/await_needs_a_task.yev` | "error[YEV3135]: `await` waits for a `Task`, and `Int64` is not one" |
@@ -38,8 +39,8 @@ no longer reproduces is worse than no row.
 | `await` inside a `defer` block names the block it is written in | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4063]: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers (in task 1, spawned by the program)" |
 | A queue whose tasks all wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_queue_where_every_task_waits_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
-| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
-| The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.01s` |
+| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
+| The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
 | A group counts the members that have not finished | `./target/debug/yev run tests/conformance/cases/a_group_counts_its_live_members.yev` | `0 / 2 / one / two / 0 / done` |
 | A cancelled group drained by `join_group` leaves no live member | `./target/debug/yev run tests/conformance/cases/a_cancelled_group_leaves_no_live_member.yev` | `1 / other / 0 / done` |
 | A cancelled group takes a member and stops it at once | `./target/debug/yev run tests/conformance/cases/a_cancelled_group_takes_a_member_and_stops_it.yev` | `1 / 0 / done` |
@@ -55,11 +56,13 @@ no longer reproduces is worse than no row.
 | `spawn_in` needs a function that takes nothing | `./target/debug/yev run tests/conformance/cases/spawn_in_needs_a_function_that_takes_nothing.yev` | "error[YEV3139]: `spawn_in` takes a function that takes nothing, and `Int64` is not one" |
 | A group whose members wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_group_whose_members_wait_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A call that may suspend is a statement of its own | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_is_a_statement_of_its_own.yev` | "error[YEV3140]: `helper` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression" |
+| The program cannot call an `async` function | `./target/debug/yev run tests/conformance/cases/an_async_call_in_a_function_that_cannot_suspend_is_refused.yev` | "error[YEV3141]: `load` is `async`, and the program itself cannot suspend: a call to a function that may suspend pushes a frame, and only a task body or a function that may suspend can keep one" |
+| A call that may suspend inside a block is refused at the call | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_inside_a_block_is_refused.yev` | "error[YEV4069]: `helper` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression (in task 2, spawned by the program)" |
 | A child that awaits its parent cannot finish | `./target/debug/yev run tests/conformance/cases/a_child_that_awaits_its_parent_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 2 (spawned by task 1), task 1 (spawned by the program) are waiting for one another, and nothing is left to run" |
-| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.14s` |
+| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.13s` |
 | An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A handle is not the `err` half of a `Result` | `./target/debug/yev run tests/conformance/cases/err_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A `Result` holding a handle is not a task's result | `./target/debug/yev run tests/conformance/cases/a_file_inside_a_result_does_not_cross_into_a_task.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
-| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
+| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
