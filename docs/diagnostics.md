@@ -240,6 +240,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. |
 | `YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. |
 | `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
+| `YEV4042` | this program ran `<n>` statements without finishing: a loop that never ends is stopped here, not left to run | Part 17 §17.4: the bootstrap's bound on a run, so a loop that does not end is reported instead of hanging the run. |
 | `YEV4023` | `len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |

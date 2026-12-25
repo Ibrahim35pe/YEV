@@ -1,0 +1,7 @@
+// A loop that does not end is stopped with a diagnostic instead of being left to run
+// (part 17 §17.4).
+var i = 0;
+while (true) {
+    i = i + 1;
+}
+print(i);

@@ -31,6 +31,12 @@ struct OpenFile {
     span: Span,
 }
 
+/// How many statements a program may run before the interpreter stops it. A program
+/// that runs this long is a loop that does not end, and stopping it with an error is
+/// better than letting it run: the conformance suite runs the cases it is given, and a
+/// case that loops would hang the suite instead of failing it.
+pub const MAX_STEPS: u64 = 2_000_000;
+
 /// How deep calls may nest before the interpreter stops with an error, so a
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
 pub const MAX_CALL_DEPTH: usize = 200;
@@ -94,6 +100,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             files: Vec::new(),
             owned: vec![Vec::new()],
             release_error: None,
+            steps: 0,
             out,
             depth: 0,
             structs: program
@@ -160,6 +167,9 @@ struct Interpreter<'p, 'o, 'c> {
     /// A release that failed, reported when the program stops: a flush that cannot
     /// write is not something the program's own statements can answer.
     release_error: Option<Diagnostic>,
+    /// How many statements and loop turns have run, so a loop that never ends is
+    /// stopped rather than left to run (part 17).
+    steps: u64,
     out: &'o mut dyn Write,
     depth: usize,
     /// The structs and enum cases the program declares, so a construction can build
@@ -328,7 +338,24 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         flow
     }
 
+    /// Count one step of the program, and stop it when the budget is spent.
+    fn tick(&mut self, span: Span) -> Result<(), Diagnostic> {
+        self.steps += 1;
+        if self.steps > MAX_STEPS {
+            return Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4042",
+                format!(
+                    "this program ran {MAX_STEPS} statements without finishing: a loop that never ends is stopped here, not left to run"
+                ),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     fn exec_stmt(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
+        self.tick(statement.span())?;
         match statement {
             Stmt::Let { name, value, .. } => {
                 let value = self.eval(value)?;
@@ -381,6 +408,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             Stmt::While { cond, body, .. } => {
                 let cond_span = cond.span();
                 loop {
+                    self.tick(cond_span)?;
                     let condition = self.eval(cond)?;
                     if !expect_bool(condition, cond_span, "a `while` condition")? {
                         return Ok(Flow::Normal);
@@ -517,6 +545,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 Ok(Flow::Normal)
             }
             Stmt::Loop { body, .. } => loop {
+                self.tick(body.first().map(Stmt::span).unwrap_or(statement.span()))?;
                 match self.exec_block(body)? {
                     Flow::Break => return Ok(Flow::Normal),
                     Flow::Continue | Flow::Normal => {}
