@@ -1,0 +1,17 @@
+// A task's child runs after the task that spawned it has ended, because a parent is named and
+// not waited for: the phase's first acceptance item stays open until a parent waits for its
+// children (part 13 §13.4.7).
+fn child() -> Unit {
+    print("child 1");
+    print("child 2");
+    print("child 3");
+}
+
+fn parent() -> Unit {
+    let h = spawn(child);
+    print("parent ends");
+}
+
+let p = spawn(parent);
+join(p);
+print("done");

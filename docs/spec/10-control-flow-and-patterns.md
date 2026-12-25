@@ -9,6 +9,9 @@ and `when` for matching, `for`, `while` and `loop` for repetition, `break` and
 `continue` with an optional label, `guard` for early exit, `defer` for resource
 cleanup, and `try` and `catch` for thrown errors.
 
+A `defer` runs its block when the enclosing scope exits, and two blocks one scope deferred run
+last in, first out: the block written last runs first.
+
 ## 10.2 Exhaustive matching
 
 **YEV-FLOW-01.** The compiler MUST verify that a match covers every case of an

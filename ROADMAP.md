@@ -523,7 +523,10 @@ for a queue whose tasks wait for one another (`YEV4060`); a failure inside a tas
 task and its parent; and the boundary rule, which keeps a `File` from crossing into or out of a
 task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
 `actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `TaskGroup`,
-`Channel` and `Stream`.
+`Channel` and `Stream`. Of the four acceptance items the first is open: every task is named
+after a parent, but a parent does not wait for the children it spawned, so a child outlives the
+scope that made it and there is no parent scope to reject a task against (part 13 §13.4.7).
+The third is about a group's direct members, because cancelling a group is not transitive.
 
 **Depends on.** Phase 8.
 
