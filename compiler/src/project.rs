@@ -465,8 +465,11 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
                 None => std::fs::read_to_string(&file.path).map_err(|error| {
                     ProjectError::without_source(Diagnostic::new(
                         Phase::Parse,
-                        "YEV2016",
-                        format!("cannot read `{}`: {error}", file.path.display()),
+                        "YEV2047",
+                        format!(
+                            "the module `{}` could not be read: {error}",
+                            file.path.display()
+                        ),
                         Span::new(0, 0),
                     ))
                 })?,

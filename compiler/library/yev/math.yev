@@ -1,0 +1,60 @@
+// `yev.math`: the arithmetic every program needs (part 20 §20.4).
+//
+// One function per type rather than one over both, because a type parameter has no
+// arithmetic of its own until `where` grants it (part 07 §7.4). Each states what it costs:
+// every function here is a comparison and an answer, and none of them can fail.
+
+/// The value of `value` without its sign. Cost: one comparison.
+pub fn absInt(value: Int64) -> Int64 {
+    if (value < 0) {
+        return -value;
+    }
+    return value;
+}
+
+/// The value of `value` without its sign. Cost: one comparison.
+pub fn absFloat(value: Float64) -> Float64 {
+    if (value < 0.0) {
+        return -value;
+    }
+    return value;
+}
+
+/// The smaller of two integers. Cost: one comparison.
+pub fn minInt(left: Int64, right: Int64) -> Int64 {
+    if (left < right) {
+        return left;
+    }
+    return right;
+}
+
+/// The larger of two integers. Cost: one comparison.
+pub fn maxInt(left: Int64, right: Int64) -> Int64 {
+    if (left > right) {
+        return left;
+    }
+    return right;
+}
+
+/// `value` held between `low` and `high`. Cost: two comparisons. It does not fail when
+/// `low` is greater than `high`; it answers `low`, because the first comparison decides.
+pub fn clampInt(value: Int64, low: Int64, high: Int64) -> Int64 {
+    if (value < low) {
+        return low;
+    }
+    if (value > high) {
+        return high;
+    }
+    return value;
+}
+
+/// `-1`, `0` or `1` according to the sign of `value`. Cost: two comparisons.
+pub fn signInt(value: Int64) -> Int64 {
+    if (value < 0) {
+        return -1;
+    }
+    if (value > 0) {
+        return 1;
+    }
+    return 0;
+}

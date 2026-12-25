@@ -965,3 +965,20 @@ fn an_entrys_own_private_extension_is_reachable_where_it_is_declared() {
     assert_eq!(String::from_utf8(output).unwrap(), "6\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_project_reads_the_math_library() {
+    let directory = project_directory(
+        "yev-project-library-math",
+        &[(
+            "main.yev",
+            "import yev.math.{absInt, absFloat, minInt, maxInt, clampInt, signInt};\nprint(absInt(-4));\nprint(absFloat(-2.5));\nprint(minInt(3, 5));\nprint(maxInt(3, 5));\nprint(clampInt(9, 1, 7));\nprint(signInt(-3));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "4\n2.5\n3\n5\n7\n-1\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

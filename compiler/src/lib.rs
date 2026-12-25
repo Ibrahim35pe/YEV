@@ -44,10 +44,13 @@ pub use source::{read as read_source, Source};
 /// Each entry is a module name and its text, and the build reads one the same way it
 /// reads a module of the project: a library function is YEV code, not a second kind of
 /// thing that only the compiler can see.
-pub const LIBRARY: &[(&str, &str)] = &[(
-    "yev.collections",
-    include_str!("../library/yev/collections.yev"),
-)];
+pub const LIBRARY: &[(&str, &str)] = &[
+    (
+        "yev.collections",
+        include_str!("../library/yev/collections.yev"),
+    ),
+    ("yev.math", include_str!("../library/yev/math.yev")),
+];
 
 /// The text of a standard library module, when the build carries one by that name.
 pub fn library_module(name: &str) -> Option<&'static str> {

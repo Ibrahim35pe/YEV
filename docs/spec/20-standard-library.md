@@ -197,12 +197,14 @@ What the build carries today:
 | Module | Functions | What they are written on |
 | --- | --- | --- |
 | `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum` | `len`, `push` and indexing, which are built into the language |
+| `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
 
 Two limits are the language's, not the library's, and each is written where it bites: a
 generic `contains` waits for `where` to grant a type parameter equality (part 07 §7.4), so
-it takes a list of integers; and a function that returns a value the caller may not have
-(`first`, `last`) returns `?T`, which `print` does not write, so a program writes `?? 0` or
-checks it first.
+it takes a list of integers, and `yev.math` has one function per type (`absInt`,
+`absFloat`) for the same reason; and a function that returns a value the caller may not
+have (`first`, `last`) returns `?T`, which `print` does not write, so a program writes
+`?? 0` or checks it first.
 
 Everything else in this part is not built: `yev.text`, `yev.math`, `yev.time`, `yev.io`
 beyond the file handles of part 11, `yev.net`, `yev.json`, `yev.data`, `yev.crypto`,
