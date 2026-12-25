@@ -1,0 +1,5 @@
+// A literal takes the type of the number beside it, on either side.
+let small: Int8 = 5;
+print(small + 1, 1 + small);
+let maybe: ?Int8 = some(4);
+print(maybe ?? 0);

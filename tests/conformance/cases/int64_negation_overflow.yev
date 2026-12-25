@@ -1,0 +1,3 @@
+// Negating the lowest Int64 leaves the type.
+let small: Int64 = -9223372036854775808;
+print(-small);

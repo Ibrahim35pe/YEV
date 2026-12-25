@@ -1,0 +1,5 @@
+// `?T` and `Option<T>` are the same type, written two ways.
+let short: ?Int64 = some(3);
+let long: Option<Int64> = short;
+fn first(value: ?Int64) -> Int64 { return value ?? 0; }
+print(first(long));

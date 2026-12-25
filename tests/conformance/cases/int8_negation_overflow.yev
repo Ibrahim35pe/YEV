@@ -1,0 +1,3 @@
+// Negating the lowest Int8 leaves the type: the width is enforced on the result.
+let small: Int8 = -128;
+print(-small);
