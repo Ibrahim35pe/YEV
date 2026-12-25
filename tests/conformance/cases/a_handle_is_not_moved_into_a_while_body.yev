@@ -1,0 +1,9 @@
+// A handle declared outside a loop cannot be moved into its body: the body's scope ends
+// with every turn, so the release would land on the first turn (part 11 §11.5).
+let handle = create("/tmp/yev-conformance-while-move.txt");
+var i = 0;
+while (i < 2) {
+    i = i + 1;
+    let moved = handle;
+    write_text(moved, "g");
+}

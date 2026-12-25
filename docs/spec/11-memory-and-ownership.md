@@ -141,6 +141,15 @@ holds and release it with its own last owner, and a capture is a copy. Those are
 places `YEV3095` and `YEV3096` keep refusing, and the phase that builds borrows and the
 collections that own their elements is where they open.
 
+**A move goes into a scope that outlives the one it leaves, or into one that ends with
+it.** A move into an inner block is sound, because the block ends before the scope that
+opened the handle. A move into a loop body is not: that body's scope ends with every
+turn, so the first turn would release a handle a name outside the loop still holds, and
+the second turn would use it. The checker refuses that move (`YEV3100`) and names both
+ways out: move the handle before the loop, or open it inside the body. A name bound
+again is a different binding when it is bound in a different scope, so an inner `let`
+with the same name neither revives the moved name nor hides the fact that it was moved.
+
 **The interpreter moves with the rule.** The scope that owns a handle is the scope the
 runtime releases it in, so a move transfers the handle between the runtime's per-scope
 lists: a checked program's release happens once, in the scope that ended up owning it.

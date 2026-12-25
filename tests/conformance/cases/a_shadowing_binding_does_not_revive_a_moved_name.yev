@@ -1,0 +1,8 @@
+// An inner `let` with the same name is a different binding: it does not give the moved
+// name a handle back (part 11 §11.5).
+let handle = create("/tmp/yev-conformance-shadow-one.txt");
+let moved = handle;
+{
+    let handle = create("/tmp/yev-conformance-shadow-two.txt");
+}
+write_text(handle, "x");

@@ -157,6 +157,15 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
     })
 }
 
+/// What a binding that holds a handle knows about it (part 11 §11.5).
+#[derive(Clone, Debug)]
+struct FileState {
+    /// How many loops enclosed the `let` that bound it.
+    loop_depth: usize,
+    /// The name the handle was moved into, when it has been moved.
+    moved_to: Option<String>,
+}
+
 /// A function's type: what it takes and what it returns.
 #[derive(Clone)]
 struct Signature {
@@ -255,10 +264,14 @@ struct Checker {
     returns: Option<Type>,
     /// The function being checked, for the diagnostic that names it.
     function: Option<String>,
-    /// The handles a program has moved, by the name that no longer has one, holding the
-    /// name that does: a resource has one owner, and a move is what changes it
-    /// (part 11 §11.5). A name is cleared from here when it is bound again.
-    moved: HashMap<String, String>,
+    /// What each binding that holds a handle knows: the loop it was declared inside, and
+    /// the name it was moved into. Keyed by the scope the name was bound in and the name,
+    /// so an inner `let` that shadows a name is a different binding and cannot clear what
+    /// the outer one records (part 11 §11.5).
+    file_state: HashMap<(usize, String), FileState>,
+    /// How many loops enclose the statement being checked. A move into a loop body from
+    /// outside it would release the handle when the turn ends, so it is refused.
+    loop_depth: usize,
     arithmetic: HashMap<(usize, usize), Type>,
     /// Whether the `match` at this source position leaves the function on every
     /// path, keyed by where the statement starts. The exhaustiveness check is what
@@ -288,7 +301,8 @@ impl Checker {
             scopes: vec![HashMap::new()],
             returns: None,
             function: None,
-            moved: HashMap::new(),
+            file_state: HashMap::new(),
+            loop_depth: 0,
             arithmetic: HashMap::new(),
             matches_that_leave: HashMap::new(),
         }
@@ -745,15 +759,17 @@ impl Checker {
                 };
                 let found = self.check_expr(value, expected.as_ref())?;
                 if found == Type::File {
-                    self.moved.remove(name);
-                    if let Expr::Var {
-                        name: source,
-                        span: source_span,
-                    } = value
-                    {
+                    let here = self.scopes.len().saturating_sub(1);
+                    self.file_state.insert(
+                        (here, name.clone()),
+                        FileState {
+                            loop_depth: self.loop_depth,
+                            moved_to: None,
+                        },
+                    );
+                    if let Expr::Var { name: source, .. } = value {
                         if self.lookup(source).is_some_and(|held| *held == Type::File) {
-                            self.moved.insert(source.clone(), name.clone());
-                            let _ = source_span;
+                            self.record_move(source, name, value.span())?;
                         }
                     }
                 }
@@ -774,9 +790,8 @@ impl Checker {
                         // (part 11 §11.5).
                         if found == Type::File {
                             if let Expr::Var { name: source, .. } = value {
-                                self.moved.insert(source.clone(), name.clone());
+                                self.record_move(source, name, value.span())?;
                             }
-                            self.moved.remove(name);
                             let here = self
                                 .scopes
                                 .last()
@@ -835,9 +850,11 @@ impl Checker {
             Stmt::While { cond, body, .. } => {
                 self.check_expr(cond, Some(&Type::Bool))?;
                 self.scopes.push(HashMap::new());
+                self.loop_depth += 1;
                 for statement in body {
                     self.check_stmt(statement)?;
                 }
+                self.loop_depth -= 1;
                 self.scopes.pop();
                 Ok(())
             }
@@ -901,9 +918,11 @@ impl Checker {
                                         let element = (**element).clone();
                                         self.scopes
                                             .push([(item.clone(), element)].into_iter().collect());
+                                        self.loop_depth += 1;
                                         for statement in body {
                                             self.check_stmt(statement)?;
                                         }
+                                        self.loop_depth -= 1;
                                         self.scopes.pop();
                                         return Ok(());
                                     }
@@ -921,9 +940,11 @@ impl Checker {
                 let _ = span;
                 self.scopes
                     .push([(item.clone(), element)].into_iter().collect());
+                self.loop_depth += 1;
                 for statement in body {
                     self.check_stmt(statement)?;
                 }
+                self.loop_depth -= 1;
                 self.scopes.pop();
                 Ok(())
             }
@@ -966,9 +987,11 @@ impl Checker {
             }
             Stmt::Loop { body, .. } => {
                 self.scopes.push(HashMap::new());
+                self.loop_depth += 1;
                 for statement in body {
                     self.check_stmt(statement)?;
                 }
+                self.loop_depth -= 1;
                 self.scopes.pop();
                 Ok(())
             }
@@ -1884,7 +1907,7 @@ impl Checker {
                     // A handle has one owner, and a move is what changes it: the name
                     // it left is dead until it is bound again (part 11 §11.5).
                     if *found == Type::File {
-                        if let Some(owner) = self.moved.get(name) {
+                        if let Some(owner) = self.moved_owner(name) {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
                                 "YEV3099",
@@ -2735,6 +2758,54 @@ impl Checker {
 
     fn lookup(&self, name: &str) -> Option<&Type> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    /// The scope a name is bound in, innermost first: the binding a use of the name
+    /// reaches.
+    fn binding_scope(&self, name: &str) -> Option<usize> {
+        self.scopes
+            .iter()
+            .rposition(|scope| scope.contains_key(name))
+    }
+
+    /// The name a handle was moved into, when the binding a use reaches has been moved.
+    fn moved_owner(&self, name: &str) -> Option<String> {
+        let scope = self.binding_scope(name)?;
+        self.file_state
+            .get(&(scope, name.to_string()))
+            .and_then(|state| state.moved_to.clone())
+    }
+
+    /// Record that `source` moved its handle into `target`, refusing a move into a loop
+    /// body from outside it: that body ends with every turn, so the handle would be
+    /// released while a name outside still held it (part 11 §11.5).
+    fn record_move(&mut self, source: &str, target: &str, span: Span) -> Result<(), Diagnostic> {
+        let source_scope = self.binding_scope(source).unwrap_or(0);
+        let state = self
+            .file_state
+            .get(&(source_scope, source.to_string()))
+            .cloned()
+            .unwrap_or(FileState {
+                loop_depth: 0,
+                moved_to: None,
+            });
+        if self.loop_depth > state.loop_depth {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3100",
+                format!(
+                    "`{source}` is declared outside the loop, and a move into the loop's body would release the handle when the turn ends: move it before the loop, or open it inside the body"
+                ),
+                span,
+            ));
+        }
+        let here = self.scopes.len().saturating_sub(1);
+        self.file_state
+            .entry((source_scope, source.to_string()))
+            .or_insert(state)
+            .moved_to = Some(target.to_string());
+        let _ = here;
+        Ok(())
     }
 
     /// The type a literal suffix names.
