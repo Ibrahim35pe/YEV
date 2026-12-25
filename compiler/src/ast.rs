@@ -48,6 +48,8 @@ pub struct FnDecl {
     pub name_span: Span,
     /// The declared parameters, in order.
     pub params: Vec<Param>,
+    /// The type the function returns, or `Unit` when the declaration states none.
+    pub return_type: Option<TypeSyntax>,
     /// The body, run in a fresh scope.
     pub body: Vec<Stmt>,
     /// The whole declaration.
@@ -60,6 +62,27 @@ pub struct Param {
     /// The parameter's name.
     pub name: String,
     /// Where it appears in the declaration.
+    pub span: Span,
+    /// The type the parameter takes. A parameter states its type: a type is not
+    /// inferred across the interface of a function (part 07 YEV-TYPE-09).
+    pub annotation: Option<TypeSyntax>,
+}
+
+/// A type as it is written in the source.
+///
+/// The checker turns this into a [`crate::types::Type`], and reports the names it
+/// does not know against the span kept here.
+#[derive(Clone, Debug)]
+pub struct TypeSyntax {
+    /// The type's name, such as `Int32` or `Option`.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// The arguments between `<` and `>`, in order.
+    pub args: Vec<TypeSyntax>,
+    /// Whether the type was written with `?` in front of it.
+    pub optional: bool,
+    /// The whole type.
     pub span: Span,
 }
 
@@ -89,6 +112,8 @@ pub enum Stmt {
         name: String,
         /// Where the name appears.
         name_span: Span,
+        /// The type the name is declared to hold, if the program states one.
+        annotation: Option<TypeSyntax>,
         /// The value it is bound to.
         value: Expr,
         /// The whole statement.
@@ -197,6 +222,28 @@ pub enum Expr {
     Str(String, Span),
     /// `true` or `false`.
     Bool(bool, Span),
+    /// `none`, the absent value of an optional type.
+    None(Span),
+    /// `value as Type`, or `value as? Type` for the fallible form.
+    Cast {
+        /// The value being converted.
+        value: Box<Expr>,
+        /// Whether the conversion is the fallible form, `as?`.
+        fallible: bool,
+        /// The type the program asks for.
+        target: TypeSyntax,
+        /// The whole expression.
+        span: Span,
+    },
+    /// `value ?? fallback`: the value inside an optional, or the fallback.
+    Fallback {
+        /// The optional (or result) being unwrapped.
+        value: Box<Expr>,
+        /// What to use when it is absent.
+        fallback: Box<Expr>,
+        /// The whole expression.
+        span: Span,
+    },
     /// A variable reference.
     Var {
         /// The variable's name.
@@ -246,9 +293,14 @@ impl Expr {
             | Expr::FloatTyped { span, .. }
             | Expr::Float(_, span)
             | Expr::Str(_, span)
-            | Expr::Bool(_, span) => *span,
+            | Expr::Bool(_, span)
+            | Expr::None(span) => *span,
             Expr::Var { span, .. } => *span,
-            Expr::Unary { span, .. } | Expr::Binary { span, .. } | Expr::Call { span, .. } => *span,
+            Expr::Unary { span, .. }
+            | Expr::Binary { span, .. }
+            | Expr::Call { span, .. }
+            | Expr::Cast { span, .. }
+            | Expr::Fallback { span, .. } => *span,
         }
     }
 }

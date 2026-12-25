@@ -8,9 +8,10 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Program, Stmt, UnOp};
+use crate::checker::{Checked, ERR, OK, PRINT, SOME};
 use crate::diagnostic::{Diagnostic, Phase};
-use crate::resolver::PRINT;
 use crate::span::Span;
+use crate::types::Type;
 use crate::value::Value;
 
 /// How deep calls may nest before the interpreter stops with an error, so a
@@ -18,7 +19,7 @@ use crate::value::Value;
 pub const MAX_CALL_DEPTH: usize = 200;
 
 /// Run a checked program, writing everything `print` produces to `out`.
-pub fn run(program: &Program, out: &mut dyn Write) -> Result<(), Diagnostic> {
+pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<(), Diagnostic> {
     let mut interpreter = Interpreter {
         functions: program
             .functions()
@@ -27,6 +28,7 @@ pub fn run(program: &Program, out: &mut dyn Write) -> Result<(), Diagnostic> {
         scopes: vec![HashMap::new()],
         out,
         depth: 0,
+        checked,
     };
     interpreter.run_program(program)
 }
@@ -37,14 +39,17 @@ enum Flow {
     Return(Value),
 }
 
-struct Interpreter<'p, 'o> {
+struct Interpreter<'p, 'o, 'c> {
     functions: HashMap<&'p str, &'p FnDecl>,
     scopes: Vec<HashMap<String, Value>>,
     out: &'o mut dyn Write,
     depth: usize,
+    /// What the checker learned: the type of each arithmetic expression, so a
+    /// fixed width is enforced here as well as when the program is compiled.
+    checked: &'c Checked,
 }
 
-impl<'p, 'o> Interpreter<'p, 'o> {
+impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     fn run_program(&mut self, program: &'p Program) -> Result<(), Diagnostic> {
         for statement in program.statements() {
             match self.exec_stmt(statement)? {
@@ -114,7 +119,14 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             } => {
                 let cond_span = cond.span();
                 let condition = self.eval(cond)?;
-                if expect_bool(condition, cond_span, "an `if` condition")? {
+                let taken = expect_bool(condition, cond_span, "an `if` condition")?;
+                // The checker narrows `x != none` to the value inside in the branch
+                // it guards; the branch runs with that binding, so the two agree.
+                let narrowed = self.narrowed(cond, taken);
+                if let Some((name, value)) = narrowed.clone() {
+                    self.scopes.push([(name, value)].into_iter().collect());
+                }
+                let result = if taken {
                     self.exec_block(then_branch)
                 } else {
                     match else_branch {
@@ -122,7 +134,11 @@ impl<'p, 'o> Interpreter<'p, 'o> {
                         Some(ElseBranch::If(nested)) => self.exec_stmt(nested),
                         None => Ok(Flow::Normal),
                     }
+                };
+                if narrowed.is_some() {
+                    self.scopes.pop();
                 }
+                result
             }
             Stmt::While { cond, body, .. } => {
                 let cond_span = cond.span();
@@ -139,7 +155,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             Stmt::Return { value, .. } => {
                 let value = match value {
                     Some(expr) => self.eval(expr)?,
-                    None => Value::Null,
+                    None => Value::Unit,
                 };
                 Ok(Flow::Return(value))
             }
@@ -149,10 +165,11 @@ impl<'p, 'o> Interpreter<'p, 'o> {
 
     fn eval(&mut self, expr: &'p Expr) -> Result<Value, Diagnostic> {
         match expr {
-            // The checker refuses a literal that does not fit 64 bits, so
-            // this conversion cannot lose a value that reaches the interpreter.
-            Expr::Int(value, _) => Ok(Value::Int(*value as i64)),
-            Expr::IntTyped { value, .. } => Ok(Value::Int(*value as i64)),
+            // The checker refuses a literal that does not fit its type, so this
+            // value reaches the interpreter unchanged.
+            Expr::Int(value, _) => Ok(Value::Int(*value)),
+            Expr::IntTyped { value, .. } => Ok(Value::Int(*value)),
+            Expr::None(_) => Ok(Value::None),
             Expr::FloatTyped { value, .. } => Ok(Value::Float(*value)),
             Expr::Float(value, _) => Ok(Value::Float(*value)),
             Expr::Str(value, _) => Ok(Value::Str(value.clone())),
@@ -169,7 +186,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
                         _ => None,
                     };
                     if let Some(value) = literal {
-                        if let Ok(negated) = i64::try_from(-value) {
+                        if let Some(negated) = value.checked_neg() {
                             return Ok(Value::Int(negated));
                         }
                     }
@@ -219,8 +236,27 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             Expr::Binary { op, lhs, rhs, span } => {
                 let left = self.eval(lhs)?;
                 let right = self.eval(rhs)?;
-                apply_binary(*op, left, right, *span)
+                let value = apply_binary(*op, left, right, *span)?;
+                self.enforce_width(*span, value)
             }
+            Expr::Cast {
+                value,
+                fallible,
+                target,
+                span,
+            } => {
+                let value = self.eval(value)?;
+                let found = crate::types::numeric_from_name(&target.name)
+                    .expect("the checker accepts only a numeric type here");
+                convert(value, &found, *fallible, *span)
+            }
+            Expr::Fallback {
+                value, fallback, ..
+            } => match self.eval(value)? {
+                Value::Some(inner) | Value::Ok(inner) => Ok(*inner),
+                Value::None | Value::Err(_) => self.eval(fallback),
+                other => Ok(other),
+            },
             Expr::Call {
                 callee, args, span, ..
             } => {
@@ -234,6 +270,24 @@ impl<'p, 'o> Interpreter<'p, 'o> {
     }
 
     fn call(&mut self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, Diagnostic> {
+        match name {
+            SOME => {
+                return Ok(Value::Some(Box::new(
+                    args.into_iter().next().expect("one argument"),
+                )))
+            }
+            OK => {
+                return Ok(Value::Ok(Box::new(
+                    args.into_iter().next().expect("one argument"),
+                )))
+            }
+            ERR => {
+                return Ok(Value::Err(Box::new(
+                    args.into_iter().next().expect("one argument"),
+                )))
+            }
+            _ => {}
+        }
         if name == PRINT {
             let rendered: Vec<String> = args.iter().map(Value::to_display_string).collect();
             let line = format!("{}\n", rendered.join(" "));
@@ -245,7 +299,7 @@ impl<'p, 'o> Interpreter<'p, 'o> {
                     span,
                 )
             })?;
-            return Ok(Value::Null);
+            return Ok(Value::Unit);
         }
         let declaration: &'p FnDecl = *self.functions.get(name).ok_or_else(|| {
             Diagnostic::new(
@@ -276,9 +330,64 @@ impl<'p, 'o> Interpreter<'p, 'o> {
         self.scopes.pop();
         self.depth -= 1;
         match result? {
-            Flow::Normal => Ok(Value::Null),
+            Flow::Normal => Ok(Value::Unit),
             Flow::Return(value) => Ok(value),
         }
+    }
+
+    /// The binding an `if` condition proves in the branch it guards: `x != none`
+    /// proves `x` is present where the branch runs, and `x == none` proves it in
+    /// the other branch.
+    fn narrowed(&self, cond: &Expr, taken: bool) -> Option<(String, Value)> {
+        let Expr::Binary { op, lhs, rhs, .. } = cond else {
+            return None;
+        };
+        let (name, narrows_when_taken) = match (op, &**lhs, &**rhs) {
+            (BinOp::NotEq, Expr::Var { name, .. }, Expr::None(_)) => (name, true),
+            (BinOp::NotEq, Expr::None(_), Expr::Var { name, .. }) => (name, true),
+            (BinOp::Eq, Expr::Var { name, .. }, Expr::None(_)) => (name, false),
+            (BinOp::Eq, Expr::None(_), Expr::Var { name, .. }) => (name, false),
+            _ => return None,
+        };
+        if narrows_when_taken != taken {
+            return None;
+        }
+        let value = self.scopes.iter().rev().find_map(|scope| scope.get(name))?;
+        let inner = match value {
+            Value::Some(inner) | Value::Ok(inner) => (**inner).clone(),
+            _ => return None,
+        };
+        Some((name.clone(), inner))
+    }
+
+    /// Keep an arithmetic result inside the width its type names.
+    ///
+    /// The checker records the type of every arithmetic expression; this is what
+    /// makes `Int8` mean eight bits when the program runs, and not only when it is
+    /// compiled.
+    fn enforce_width(&self, span: Span, value: Value) -> Result<Value, Diagnostic> {
+        let Some(found) = self.checked.arithmetic.get(&(span.start, span.end)) else {
+            return Ok(value);
+        };
+        match (&value, found) {
+            (Value::Int(number), found) if found.is_integer() => {
+                let bounds = found.integer_bounds().expect("an integer type has bounds");
+                let fits = *number >= bounds.min && (*number < 0 || *number as u128 <= bounds.max);
+                if !fits {
+                    let range = format!("{} to {}", bounds.min, bounds.max);
+                    return Err(out_of_range(&number.to_string(), found, &range, span));
+                }
+            }
+            (Value::Float(number), found) if found.is_float() => {
+                let bound = found.float_bound().expect("a float type has a bound");
+                if number.abs() > bound {
+                    let range = format!("-{bound:e} to {bound:e}");
+                    return Err(out_of_range(&number.to_string(), found, &range, span));
+                }
+            }
+            _ => {}
+        }
+        Ok(value)
     }
 
     fn lookup(&self, name: &str, span: Span) -> Result<Value, Diagnostic> {
@@ -435,7 +544,7 @@ fn compare(
     rhs: &Value,
     span: Span,
     symbol: &str,
-    ints: impl Fn(i64, i64) -> bool,
+    ints: impl Fn(i128, i128) -> bool,
     floats: impl Fn(f64, f64) -> bool,
 ) -> Result<Value, Diagnostic> {
     match (lhs, rhs) {
@@ -450,7 +559,11 @@ fn compare(
 
 fn values_equal(lhs: &Value, rhs: &Value) -> bool {
     match (lhs, rhs) {
-        (Value::Null, Value::Null) => true,
+        (Value::Unit, Value::Unit) => true,
+        (Value::None, Value::None) => true,
+        (Value::Some(left), Value::Some(right)) => values_equal(left, right),
+        (Value::Ok(left), Value::Ok(right)) => values_equal(left, right),
+        (Value::Err(left), Value::Err(right)) => values_equal(left, right),
         (Value::Bool(left), Value::Bool(right)) => left == right,
         (Value::Str(left), Value::Str(right)) => left == right,
         (Value::Int(left), Value::Int(right)) => left == right,
@@ -486,6 +599,113 @@ fn overflow(symbol: &str, span: Span) -> Diagnostic {
 
 fn division_by_zero(span: Span) -> Diagnostic {
     Diagnostic::new(Phase::Runtime, "YEV4016", "division by zero", span)
+}
+
+/// A conversion, `value as Type` or `value as? Type`.
+///
+/// Between whole numbers the conversion never fails: the value is reduced modulo
+/// the target's width and read in its sign. Between a number with a fractional
+/// part and a type that cannot hold it, `as` refuses the value and `as?` gives
+/// `none` (part 07 §7.6).
+fn convert(value: Value, target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic> {
+    if target.is_integer() {
+        let bounds = target.integer_bounds().expect("an integer type has bounds");
+        let integer = match value {
+            Value::Int(number) => number,
+            Value::Float(number) => {
+                if !number.is_finite() {
+                    return refuse(target, fallible, span);
+                }
+                number.trunc() as i128
+            }
+            other => unreachable!(
+                "the checker accepts only a numeric conversion, not {}",
+                other.type_name()
+            ),
+        };
+        let fits = integer >= bounds.min && (integer < 0 || integer as u128 <= bounds.max);
+        if fallible {
+            return Ok(if fits {
+                Value::Some(Box::new(Value::Int(integer)))
+            } else {
+                Value::None
+            });
+        }
+        if fits {
+            return Ok(Value::Int(integer));
+        }
+        return Ok(Value::Int(wrap(integer, target)));
+    }
+    let bound = target.float_bound().expect("a float type has a bound");
+    let number = match value {
+        Value::Int(number) => number as f64,
+        Value::Float(number) => number,
+        other => unreachable!(
+            "the checker accepts only a numeric conversion, not {}",
+            other.type_name()
+        ),
+    };
+    let fits = number.is_finite() && number.abs() <= bound;
+    if fallible {
+        return Ok(if fits {
+            Value::Some(Box::new(Value::Float(number)))
+        } else {
+            Value::None
+        });
+    }
+    if !fits {
+        return refuse(target, fallible, span);
+    }
+    Ok(Value::Float(number))
+}
+
+/// A value the target cannot hold: `none` for the fallible conversion, and a
+/// diagnostic for the plain one.
+fn refuse(target: &Type, fallible: bool, span: Span) -> Result<Value, Diagnostic> {
+    if fallible {
+        return Ok(Value::None);
+    }
+    let bounds = target
+        .integer_bounds()
+        .map(|bounds| format!("{} to {}", bounds.min, bounds.max))
+        .unwrap_or_else(|| {
+            let bound = target.float_bound().expect("a float type has a bound");
+            format!("-{bound:e} to {bound:e}")
+        });
+    Err(out_of_range("value", target, &bounds, span))
+}
+
+/// A value outside the range of the type it is being put into.
+fn out_of_range(value: &str, target: &Type, range: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Runtime,
+        "YEV4017",
+        format!("the value `{value}` is outside the range of `{target}`, which holds {range}"),
+        span,
+    )
+}
+
+/// A whole number reduced modulo the target's width, read in the target's sign.
+fn wrap(integer: i128, target: &Type) -> i128 {
+    let width = match target {
+        Type::Int(width) | Type::UInt(width) => *width,
+        _ => return integer,
+    };
+    let bits = width.bits();
+    if bits >= 128 {
+        return integer;
+    }
+    let mask: u128 = (1u128 << bits) - 1;
+    let raw = (integer as u128) & mask;
+    if matches!(target, Type::UInt(_)) {
+        return raw as i128;
+    }
+    let sign = 1u128 << (bits - 1);
+    if raw & sign != 0 {
+        (raw as i128) - (1i128 << bits)
+    } else {
+        raw as i128
+    }
 }
 
 #[cfg(test)]
@@ -526,7 +746,7 @@ mod tests {
     #[test]
     fn float_division_keeps_the_fraction() {
         assert_eq!(output("print(7.0 / 2.0);"), "3.5\n");
-        assert_eq!(output("print(7 / 2.0);"), "3.5\n");
+        assert_eq!(output("print(1.0 / 4.0);"), "0.25\n");
     }
 
     #[test]
@@ -549,12 +769,12 @@ mod tests {
             output("print(1 < 2, 2 <= 2, 3 > 4, 4 >= 4);"),
             "true true false true\n"
         );
-        assert_eq!(output("print(1 < 2.5);"), "true\n");
+        assert_eq!(output("print(1.0 < 2.5);"), "true\n");
     }
 
     #[test]
-    fn equality_compares_across_numeric_types() {
-        assert_eq!(output("print(1 == 1.0, 1 != 2);"), "true true\n");
+    fn equality_compares_values_of_one_type() {
+        assert_eq!(output("print(1 == 1, 1 != 2);"), "true true\n");
         assert_eq!(
             output("print(\"a\" == \"a\", \"a\" == \"b\");"),
             "true false\n"
@@ -566,7 +786,7 @@ mod tests {
     fn logical_operators_short_circuit() {
         let program = "\
 var hits = 0;
-fn bump() { hits = hits + 1; return true; }
+fn bump() -> Bool { hits = hits + 1; return true; }
 print(false && bump());
 print(hits);
 print(true || bump());
@@ -584,7 +804,7 @@ print(hits);
     #[test]
     fn if_else_chain_selects_one_branch() {
         let program = "\
-fn describe(n) {
+fn describe(n: Int64) -> String {
     if (n < 0) { return \"negative\"; }
     else if (n == 0) { return \"zero\"; }
     else { return \"positive\"; }
@@ -611,7 +831,7 @@ print(total);
     #[test]
     fn recursion_returns_the_right_answer() {
         let program = "\
-fn fib(n) {
+fn fib(n: Int64) -> Int64 {
     if (n < 2) { return n; }
     return fib(n - 1) + fib(n - 2);
 }
@@ -621,14 +841,14 @@ print(fib(10));
     }
 
     #[test]
-    fn a_function_that_falls_off_its_end_returns_null() {
-        let program = "fn noop() { let x = 1; }\nprint(noop());\n";
-        assert_eq!(output(program), "null\n");
+    fn a_function_that_returns_nothing_is_called_for_its_effect() {
+        let program = "fn noop() { let x = 1; }\nnoop();\nprint(\"done\");\n";
+        assert_eq!(output(program), "done\n");
     }
 
     #[test]
-    fn a_bare_return_returns_null() {
-        assert_eq!(output("fn f() { return; }\nprint(f());"), "null\n");
+    fn a_bare_return_returns_unit() {
+        assert_eq!(output("fn f() { return; }\nf();\nprint(1);"), "1\n");
     }
 
     #[test]
@@ -647,7 +867,7 @@ print(fib(10));
     fn a_function_can_update_a_global() {
         let program = "\
 var calls = 0;
-fn tick() { calls = calls + 1; return calls; }
+fn tick() -> Int64 { calls = calls + 1; return calls; }
 tick();
 tick();
 print(calls);
@@ -658,7 +878,7 @@ print(calls);
     #[test]
     fn nested_calls_evaluate_inside_out() {
         let program = "\
-fn double(n) { return n * 2; }
+fn double(n: Int64) -> Int64 { return n * 2; }
 print(double(double(3)));
 ";
         assert_eq!(output(program), "12\n");
@@ -677,54 +897,78 @@ print(double(double(3)));
     }
 
     #[test]
-    fn integer_overflow_is_a_runtime_error() {
-        let error = runtime_error("print(9223372036854775807 + 1);");
-        assert!(error.message.contains("integer overflow"));
-    }
-
-    #[test]
-    fn adding_a_string_to_a_number_is_a_type_error() {
-        let error = runtime_error("print(\"a\" + 1);");
+    fn a_value_outside_its_types_width_is_a_runtime_error() {
+        let error = runtime_error("let small: Int8 = 127;\nprint(small + 1);\n");
         assert!(
-            error.message.contains("cannot apply `+` to string and int"),
+            error.message.contains("outside the range of `Int8`"),
             "unexpected message: {}",
             error.message
         );
     }
 
     #[test]
-    fn remainder_on_floats_is_rejected() {
-        let error = runtime_error("print(5.5 % 2.0);");
-        assert!(error.message.contains("`%` works on integers only"));
-    }
-
-    #[test]
-    fn a_condition_must_be_a_bool() {
-        let error = runtime_error("if (1) { print(1); }");
+    fn an_unsigned_type_does_not_go_below_zero() {
+        let error = runtime_error("let count: UInt8 = 0;\nprint(count - 1);\n");
         assert!(
-            error
-                .message
-                .contains("an `if` condition must be a bool, found int"),
+            error.message.contains("outside the range of `UInt8`"),
             "unexpected message: {}",
             error.message
         );
     }
 
     #[test]
-    fn comparing_strings_with_less_than_is_a_type_error() {
-        let error = runtime_error("print(\"a\" < \"b\");");
-        assert!(error
-            .message
-            .contains("cannot apply `<` to string and string"));
+    fn a_128_bit_addition_holds_its_value() {
+        assert_eq!(
+            output("let big: Int128 = 170141183460469231731687303715884105726;\nprint(big + 1);\n"),
+            "170141183460469231731687303715884105727\n"
+        );
     }
 
     #[test]
     fn runaway_recursion_hits_the_depth_limit() {
-        let error = runtime_error("fn f(n) { return f(n + 1); }\nprint(f(0));");
+        let error = runtime_error("fn f(n: Int64) -> Int64 { return f(n + 1); }\nprint(f(0));");
         assert!(
             error.message.contains("maximum call depth"),
             "unexpected message: {}",
             error.message
         );
+    }
+
+    #[test]
+    fn an_optional_holds_a_value_or_none() {
+        let program = "\
+let present: ?Int64 = some(7);
+let absent: ?Int64 = none;
+print(present ?? 0, absent ?? 0);
+";
+        assert_eq!(output(program), "7 0\n");
+    }
+
+    #[test]
+    fn a_result_carries_its_failure() {
+        let program = "\
+let ok_value: Result<Int64, String> = ok(3);
+let failed: Result<Int64, String> = err(\"no\");
+print(ok_value ?? 0, failed ?? 0);
+";
+        assert_eq!(output(program), "3 0\n");
+    }
+
+    #[test]
+    fn a_checked_optional_is_used_as_its_inner_type() {
+        let program = "\
+let maybe: ?Int64 = some(4);
+if (maybe != none) {
+    print(maybe + 1);
+}
+";
+        assert_eq!(output(program), "5\n");
+    }
+
+    #[test]
+    fn a_conversion_between_numbers_is_written_out() {
+        assert_eq!(output("print(300 as UInt8);"), "44\n");
+        assert_eq!(output("print((200 as UInt8) as? UInt8 ?? 0);"), "200\n");
+        assert_eq!(output("print((300 as? UInt8) ?? 9);"), "9\n");
     }
 }

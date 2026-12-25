@@ -13,9 +13,9 @@ Phase 0 is done. The plan starts at Phase 1.
 | Phase | Goal | Specification | Depends on | State |
 | --- | --- | --- | --- | --- |
 | 0 | Foundation: a compiler that really runs programs | none (before the specification existed) | — | done |
-| 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | **next** |
-| 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | |
-| 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) | 2 | |
+| 1 | Specification baseline and the conformance harness | [06](docs/spec/06-lexical-structure.md), [26](docs/spec/26-governance-and-versioning.md) | 0 | done |
+| 2 | The type system core | [07](docs/spec/07-types-and-values.md), [12](docs/spec/12-errors-and-contracts.md) §12.2 | 1 | done |
+| 3 | Data types and pattern matching | [07](docs/spec/07-types-and-values.md) §7.2, §7.5, [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) | 2 | **next** |
 | 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.2–§9.3 | 3 | |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | |
@@ -162,6 +162,32 @@ and the conformance suite holds a negative case for each diagnostic. No implicit
 text-to-number conversion exists, and a test proves it. Q-01 is closed and its rule
 is already enforced (`YEV3010`, `YEV3011`); Q-03, the meaning of `null`, is settled by
 this phase's type system and recorded in part 07 §7.8 and part 12 §12.7.
+
+**State.** Implemented. The compiler type-checks a program before it runs, in
+`compiler/src/checker.rs`, with the types in `compiler/src/types.rs`. What it holds:
+`Bool`, `String`, `Unit`, the ten integer types of part 07 §7.1 with their fixed
+widths, `Float16`, `Float32` and `Float64`, `?T` (written `Option<T>` in a type) and
+`Result<T, E>`; a type on a declaration, on a parameter and on a result; inference from
+the initializer and the context, with `Int64` the type of a whole number the context
+does not type and `Float64` the type of a number with a fractional part; `some`,
+`none`, `ok` and `err`; the fallback `??`; the narrowing `if (x != none)` performs; and
+the two conversions of part 07 §7.6, `as` and `as?`. A type error names both types
+(`YEV3016`), and each diagnostic this phase adds has a conformance case that provokes
+it. The interpreter holds every whole number in 128 bits, and it enforces a narrower
+type's range while the program runs (`YEV4017`), so the width is real and not a comment.
+
+The migration the phase names is done: the six examples state their parameter and
+result types, and the two that mixed types (`fizzbuzz`, `temperature`) now say what
+they mean. The limits of part 06 §6.1 lifted from 64 bits to 128: `UInt64`'s highest
+value and `Int128`'s highest are writable, `YEV3014` is retired, and the two bounds
+that remain unwritable are `Int128`'s lowest and `UInt128`'s highest, both refused by
+the lexer's 128-bit magnitude rule (`YEV1021`).
+
+Not built in this phase, and recorded in part 07 §7.8: `Decimal` (refused with
+`YEV3026`), `Char`, `StringView`, `Byte`, `Bytes`, `Buffer`, the composite types of
+§7.2, generics, sum types with `match`, and the advanced type engine of §7.7. Q-03 is
+closed: there is no `null`, absence is `none`, and part 07 §7.3, part 12 §12.7 and
+`docs/spec/OPEN-QUESTIONS.md` record it.
 
 **Depends on.** Phase 1.
 

@@ -109,44 +109,61 @@ The full grammar in EBNF, and the operator precedence table, are in
 
 ### 3.4 Values and types
 
-Phase 0 is **dynamically typed**: a value carries its type, and the interpreter
-checks types as it runs. There are five types:
+YEV is **statically typed**: a program is type-checked before it runs, and a value in a
+place that wants another type is a compile error that names both types (`YEV3016`).
+Part [07](docs/spec/07-types-and-values.md) is the normative text; this is the summary.
 
 | Type | Meaning |
 | --- | --- |
-| `int` | a signed 64-bit integer |
-| `float` | a signed 64-bit float |
-| `string` | UTF-8 text |
-| `bool` | `true` or `false` |
-| `null` | the result of a bare `return;` or of a function that falls off its end |
+| `Bool` | `true` or `false` |
+| `Int8`, `Int16`, `Int32`, `Int64`, `Int128` | signed integers of a fixed width |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64`, `UInt128` | unsigned integers of a fixed width |
+| `Float16`, `Float32`, `Float64` | numbers with a fractional part |
+| `String` | UTF-8 text |
+| `Unit` | no useful value: what a function that returns nothing returns |
+| `?T`, `Option<T>` | a value that may be absent |
+| `Result<T, E>` | a value or a failure |
+
+A whole number the context does not type takes `Int64`; a number with a fractional part
+takes `Float64`. A conversion between numbers is written `x as T`, and its fallible
+form is `x as? T`, which gives `?T`. There is no `null`: absence is `none` of an
+optional type, and a `?T` is used as a `T` only after a check (`if (x != none)`) or
+with a fallback (`x ?? 0`).
+
+What this implementation does not have yet, and does not claim, is listed in part 07
+§7.8.
 
 ### 3.5 Operators
 
 | Operator | Operands | Result |
 | --- | --- | --- |
-| `+` | `int` `int`, `float` with `int` or `float`, `string` `string` | the sum, or string concatenation |
-| `-` `*` | numbers | the difference or product |
-| `/` | numbers | the quotient; integer division truncates towards zero; division by zero is an error |
-| `%` | `int` `int` | the remainder; `%` on floats is an error |
-| `==` `!=` | any | equality; `int` and `float` compare by numeric value, different types are unequal |
-| `<` `<=` `>` `>=` | numbers | a `bool`; comparing strings or bools is an error |
-| `&&` `\|\|` | `bool` `bool` | a `bool`, evaluated short-circuit |
-| `!` | `bool` | the negation |
-| unary `-` | number | the negation |
+| `+` | two numbers of one type, or `String` `String` | the sum, or string concatenation |
+| `-` `*` `/` | two numbers of one type | the difference, product or quotient; whole-number division truncates towards zero; division by zero is an error |
+| `%` | two whole numbers of one type | the remainder; `%` on a number with a fractional part is an error |
+| `==` `!=` | two values of one type | equality; two different types are a compile error |
+| `<` `<=` `>` `>=` | two numbers of one type | a `Bool` |
+| `&&` `\|\|` | `Bool` `Bool` | a `Bool`, evaluated short-circuit |
+| `!` | `Bool` | the negation |
+| unary `-` | a signed number | the negation |
+| `??` | an optional or a `Result`, and a fallback | the value inside, or the fallback |
+| `as` `as?` | a number and a numeric type | the converted value, or `?T` for `as?` |
 
-Integer arithmetic is **checked**: overflow is an error, never a silent wrap.
+Two different numeric types are never mixed implicitly: `1 + 1.0` is refused, and a
+program that means it writes `1 as Float64 + 1.0`. Integer arithmetic is **checked**
+against the width of its type: a result outside that range stops the program with
+`YEV4017`, never a silent wrap.
 
 ### 3.6 Statements
 
 | Form | Meaning |
 | --- | --- |
-| `let name = expr;` | declare a name in the current scope; it cannot be assigned to afterwards |
-| `var name = expr;` | declare a variable in the current scope; it can be assigned to afterwards |
+| `let name: T = expr;` | declare a name in the current scope with a type; it cannot be assigned to afterwards |
+| `var name: T = expr;` | declare a variable in the current scope with a type; it can be assigned to afterwards |
 | `const name = literal;` | bind a name to one literal value; it cannot be assigned to, and the initializer must be a literal |
 | `name = expr;` | assign to an existing variable in the nearest scope that has it |
 | `if (cond) { .. } else if (cond) { .. } else { .. }` | conditional execution; `cond` must be a `bool` |
 | `while (cond) { .. }` | repetition; `cond` must be a `bool` |
-| `return expr;` / `return;` | leave the enclosing function with a value, or with `null` |
+| `return expr;` / `return;` | leave the enclosing function with a value, or with `Unit` |
 | `{ .. }` | a block, which introduces a scope |
 | `expr;` | evaluate an expression for its effect |
 
@@ -156,8 +173,10 @@ valid YEV.
 ### 3.7 Functions
 
 A function is declared once, with a name, a fixed number of parameters, and a
-body. Parameters are passed by value. A function that returns without a value, or
-falls off the end of its body, returns `null`. Recursion is allowed.
+body: `fn twice(n: Int32) -> Int32 { return n * 2; }`. Every parameter states its
+type, and the result type is written after `->`; a function with no `->` returns
+`Unit`. Parameters are passed by value. A function that returns without a value, or
+falls off the end of its body, returns `Unit`. Recursion is allowed.
 
 Call depth is limited to **200 frames**. Deeper recursion is reported as a
 runtime error rather than crashing the compiler.
@@ -175,7 +194,11 @@ nearest scope that already declares the name.
 
 `print(...)` writes its arguments to standard output, converted to text and
 separated by a single space, followed by a newline. It accepts any number of
-arguments, including none. It is the only builtin in Phase 0.
+arguments, including none, and each argument must be a `Bool`, a number or a
+`String`.
+
+`some(value)` builds a `?T`, `ok(value)` and `err(value)` build the two halves of a
+`Result`, and `none` is the absent value of an optional type.
 
 ### 3.10 Errors
 
