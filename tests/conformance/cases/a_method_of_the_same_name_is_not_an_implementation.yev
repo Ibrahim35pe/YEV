@@ -1,0 +1,17 @@
+// A type satisfies a trait through a declared implementation, never through a
+// method that happens to share a name (YEV-OBJ-10).
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+struct P { x: Int64 }
+
+extension P {
+    fn show(value: P) -> String { return "p"; }
+}
+
+fn render<T>(value: T) -> String where T: Show {
+    return value.show();
+}
+
+print(render(P(x: 1)));

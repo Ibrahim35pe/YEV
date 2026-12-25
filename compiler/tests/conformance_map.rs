@@ -43,9 +43,15 @@ fn rules_in(relative: &str, prefix: &str) -> BTreeSet<String> {
     let mut rest = text.as_str();
     while let Some(start) = rest.find(&format!("**{prefix}")) {
         let after = &rest[start + 2..];
-        let Some(end) = after.find(".**") else { break };
-        rules.insert(after[..end].to_string());
-        rest = &after[end..];
+        // A rule is written `**YEV-OBJ-09.**` or `**YEV-OBJ-09 (what a trait
+        // declares).**`: the identifier runs up to the first character that cannot
+        // be part of one.
+        let id: String = after
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+            .collect();
+        rules.insert(id);
+        rest = &after[1..];
     }
     rules
 }
@@ -58,6 +64,16 @@ fn rules_in_part_06() -> BTreeSet<String> {
 /// The rules part 07 states, in the order it states them.
 fn rules_in_part_07() -> BTreeSet<String> {
     rules_in("docs/spec/07-types-and-values.md", "YEV-TYPE-")
+}
+
+/// The rules part 08 states, in the order it states them.
+fn rules_in_part_08() -> BTreeSet<String> {
+    rules_in("docs/spec/08-functions-and-expressions.md", "YEV-FN-")
+}
+
+/// The rules part 09 states, in the order it states them.
+fn rules_in_part_09() -> BTreeSet<String> {
+    rules_in("docs/spec/09-object-model.md", "YEV-OBJ-")
 }
 
 /// The rules part 10 states, in the order it states them.
@@ -99,6 +115,24 @@ fn rules_without_cases_in_part_10() -> BTreeSet<String> {
     rules_without_cases(
         "## The rules of part 10 that no program can yet exercise",
         "YEV-FLOW-",
+    )
+}
+
+/// The rules of part 08 the map puts in its table of rules no program can yet
+/// exercise.
+fn rules_without_cases_in_part_08() -> BTreeSet<String> {
+    rules_without_cases(
+        "## The rules of part 08 that no program can yet exercise",
+        "YEV-FN-",
+    )
+}
+
+/// The rules of part 09 the map puts in its table of rules no program can yet
+/// exercise.
+fn rules_without_cases_in_part_09() -> BTreeSet<String> {
+    rules_without_cases(
+        "## The rules of part 09 that no program can yet exercise",
+        "YEV-OBJ-",
     )
 }
 
@@ -148,7 +182,9 @@ fn rows() -> Vec<Row> {
         let line = line.trim();
         if !(line.starts_with("| YEV-LEX-")
             || line.starts_with("| YEV-TYPE-")
-            || line.starts_with("| YEV-FLOW-"))
+            || line.starts_with("| YEV-FLOW-")
+            || line.starts_with("| YEV-FN-")
+            || line.starts_with("| YEV-OBJ-"))
         {
             continue;
         }
@@ -289,6 +325,70 @@ fn the_map_names_every_rule_of_part_10() {
     assert!(
         extra.is_empty(),
         "map rows for rules part 10 no longer states: {extra:?}"
+    );
+}
+
+/// The claim the map makes for one part: every rule it states has a row with both
+/// sides named, and every rule in the gap table is one the part still states and no
+/// row covers.
+fn the_map_covers(
+    part: &str,
+    prefix: &str,
+    stated: BTreeSet<String>,
+    without_cases: BTreeSet<String>,
+) {
+    assert!(
+        !stated.is_empty(),
+        "{part} states no rules the map could name"
+    );
+    let mapped: BTreeSet<String> = rows()
+        .iter()
+        .map(|row| row.rule.clone())
+        .filter(|rule| rule.starts_with(prefix))
+        .collect();
+    let mut missing: Vec<&String> = stated
+        .difference(&mapped)
+        .filter(|rule| !without_cases.contains(*rule))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "rules of {part} with no map row and no stated gap: {missing:?}"
+    );
+    for rule in &without_cases {
+        assert!(
+            stated.contains(rule),
+            "the gap table names {rule}, which {part} does not state"
+        );
+        assert!(
+            !mapped.contains(rule),
+            "{rule} is in both the map and the gap table"
+        );
+    }
+    let extra: Vec<&String> = mapped.difference(&stated).collect();
+    assert!(
+        extra.is_empty(),
+        "map rows for rules {part} no longer states: {extra:?}"
+    );
+}
+
+#[test]
+fn the_map_names_every_rule_of_part_08() {
+    the_map_covers(
+        "part 08",
+        "YEV-FN-",
+        rules_in_part_08(),
+        rules_without_cases_in_part_08(),
+    );
+}
+
+#[test]
+fn the_map_names_every_rule_of_part_09() {
+    the_map_covers(
+        "part 09",
+        "YEV-OBJ-",
+        rules_in_part_09(),
+        rules_without_cases_in_part_09(),
     );
 }
 

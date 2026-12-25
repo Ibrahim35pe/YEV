@@ -50,8 +50,9 @@ arguments, and the diagnostic names that fix (`YEV3011`).
 - **Generator functions:** functions that produce successive values through
   `yield` within an `Iterator` or `Stream`.
 
-**YEV-FN-02.** An optimisation hint MUST NOT change a program's meaning. A program
-with and without `inline` or `tailrec` MUST behave identically.
+**YEV-FN-05.** An optimisation hint MUST NOT change a program's meaning. A program
+with and without `inline` or `tailrec` MUST behave identically, and a hint is written
+only before a `fn` declaration.
 
 ## 8.3 The call operator and return types
 

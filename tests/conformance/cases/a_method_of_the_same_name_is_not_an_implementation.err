@@ -1,0 +1,4 @@
+code: YEV3080
+line: 17
+column: 7
+message: `P` does not satisfy `Show`, and `render` needs it for `T`

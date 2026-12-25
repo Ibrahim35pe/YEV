@@ -1,0 +1,8 @@
+// A parameter is bound once by the call: a function that changes it declares a
+// `var` of its own (YEV-FN-02).
+fn total(count: Int64) -> Int64 {
+    var running = count;
+    running = running + 1;
+    return running;
+}
+print(total(41));

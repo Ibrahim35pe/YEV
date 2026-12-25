@@ -136,6 +136,12 @@ invalid state. Validation belongs in the initialiser, not in the caller.
 
 ## 9.4 The implemented subset
 
-The bootstrap compiler implements none of this part: a program is functions,
-variables and control flow. Data structures arrive with Phase 3 in
-[../ROADMAP.md](../../ROADMAP.md), and the rest of the object model with Phase 4.
+The bootstrap compiler implements the `struct`, `record` and `enum` forms of the table
+in §9.1, a `trait` declaration and an `extension` implementation, with the refusals
+§9.1 lists (YEV-OBJ-09 to YEV-OBJ-13). `class`, `interface`, `actor` and `union` do not
+exist, so the rules of §9.2 and §9.3 are stated and not built: `union` waits for the
+safety controls YEV-OBJ-01 requires, and a class waits for the inheritance and
+visibility rules that give it its meaning. `sealed` is refused with `YEV1025` rather
+than accepted as a keyword that would change nothing (YEV-OBJ-14), and a trait method
+with a body waits for the function surface. Which rule each case proves is recorded in
+[`conformance/README.md`](conformance/README.md).

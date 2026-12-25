@@ -1,0 +1,4 @@
+// A position written as a number is checked when the program is compiled, and a
+// negative one is not a position at all.
+let fixed: Array<Int64, 2> = [1, 2];
+print(fixed[-1]);

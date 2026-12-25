@@ -1717,10 +1717,21 @@ impl Checker {
                 match &collection {
                     Type::List(element) => Ok((**element).clone()),
                     Type::Array(element, length) => {
-                        // A position written as a number is checked here; one that is
-                        // computed is checked when the program runs.
+                        // A position written as a number is checked here, whether it is
+                        // too large or negative; one that is computed is checked when the
+                        // program runs, because its value is not known before then.
                         if let Some(at) = constant_position(index) {
-                            if at >= *length {
+                            if at < 0 {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3094",
+                                    format!(
+                                        "`{collection}` has {length} values, and {at} is not a position: a position starts at 0"
+                                    ),
+                                    index.span(),
+                                ));
+                            }
+                            if at as u128 >= *length as u128 {
                                 return Err(Diagnostic::new(
                                     Phase::Resolve,
                                     "YEV3049",
@@ -2812,9 +2823,17 @@ fn contains_break(statements: &[Stmt]) -> bool {
 
 /// A position written as a whole number, so the checker can compare it with a fixed
 /// array's length.
-fn constant_position(expr: &Expr) -> Option<usize> {
+fn constant_position(expr: &Expr) -> Option<i128> {
     match expr {
-        Expr::Int(value, _) => usize::try_from(*value).ok(),
+        Expr::Int(value, _) => Some(*value),
+        Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+            ..
+        } => match &**operand {
+            Expr::Int(value, _) => Some(-*value),
+            _ => None,
+        },
         _ => None,
     }
 }

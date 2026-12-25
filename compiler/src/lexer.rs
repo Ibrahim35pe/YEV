@@ -16,11 +16,19 @@ pub fn tokenize(source: &Source) -> Result<Vec<Token>, Diagnostic> {
 struct Lexer<'a> {
     source: &'a Source,
     pos: usize,
+    /// Whether the token just emitted was `.`. After a `.`, a number is a tuple
+    /// position, never a fraction: `t.0.1` is two positions, not a position and a
+    /// float (part 07 §7.2).
+    after_dot: bool,
 }
 
 impl<'a> Lexer<'a> {
     fn new(source: &'a Source) -> Self {
-        Self { source, pos: 0 }
+        Self {
+            source,
+            pos: 0,
+            after_dot: false,
+        }
     }
 
     fn run(mut self) -> Result<Vec<Token>, Diagnostic> {
@@ -43,6 +51,7 @@ impl<'a> Lexer<'a> {
             } else {
                 self.operator()?
             };
+            self.after_dot = matches!(kind, TokenKind::Dot);
             tokens.push(Token::new(kind, Span::new(start, self.pos)));
         }
     }
@@ -92,6 +101,7 @@ impl<'a> Lexer<'a> {
 
     fn number(&mut self) -> Result<TokenKind, Diagnostic> {
         let start = self.pos;
+        let positional = self.after_dot;
         if self.peek() == Some('0') {
             if let Some(radix) = self.peek_at(1).and_then(base_radix) {
                 return self.based_number(start, radix);
@@ -115,7 +125,10 @@ impl<'a> Lexer<'a> {
             self.advance();
         }
         let mut is_float = false;
-        if self.peek() == Some('.') && self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit()) {
+        if !positional
+            && self.peek() == Some('.')
+            && self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit())
+        {
             is_float = true;
             self.advance();
             let mut previous_was_digit = false;
@@ -137,7 +150,10 @@ impl<'a> Lexer<'a> {
                 self.advance();
             }
         }
-        if self.peek() == Some('.') && !self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit()) {
+        if !positional
+            && self.peek() == Some('.')
+            && !self.peek_at(1).is_some_and(|ch| ch.is_ascii_digit())
+        {
             return Err(Diagnostic::new(
                 Phase::Lex,
                 "YEV1002",

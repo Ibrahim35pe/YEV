@@ -37,26 +37,23 @@ impl Parser {
             // with them and without them (part 08 §8.4).
             let mut hints = Vec::new();
             while let TokenKind::Ident(name) = &self.peek().kind {
-                if !matches!(name.as_str(), "inline" | "noinline" | "tailrec")
-                    || !matches!(
-                        self.tokens.get(self.pos + 1).map(|token| &token.kind),
-                        Some(TokenKind::Fn) | Some(TokenKind::Ident(_))
-                    )
-                {
+                if !matches!(name.as_str(), "inline" | "noinline" | "tailrec") {
                     break;
                 }
                 let hint = name.clone();
+                let span = self.peek().span;
                 self.advance();
-                hints.push(hint);
-            }
-            if !hints.is_empty() && !self.check(&TokenKind::Fn) {
-                let token = self.peek().clone();
-                return Err(Diagnostic::new(
-                    Phase::Parse,
-                    "YEV2014",
-                    "a hint such as `inline` is written before a `fn` declaration".to_string(),
-                    token.span,
-                ));
+                hints.push(hint.clone());
+                if !self.check(&TokenKind::Fn) {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2014",
+                        format!(
+                            "`{hint}` is a hint, and a hint is written before a `fn` declaration"
+                        ),
+                        span,
+                    ));
+                }
             }
             if self.check(&TokenKind::Fn) {
                 let mut declaration = self.fn_decl()?;

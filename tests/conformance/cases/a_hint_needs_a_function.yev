@@ -1,0 +1,3 @@
+// `inline`, `noinline` and `tailrec` are written before a `fn` declaration.
+inline let answer = 42;
+print(answer);

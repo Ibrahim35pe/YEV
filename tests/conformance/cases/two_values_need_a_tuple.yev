@@ -1,0 +1,5 @@
+// A function returns one value: two values are returned as a tuple.
+fn pair() -> (Int64, Int64) {
+    return 1, 2;
+}
+print(pair().0);

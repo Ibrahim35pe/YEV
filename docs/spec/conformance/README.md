@@ -3,7 +3,9 @@
 The conformance suite in `tests/conformance/cases/` is the contract a second
 implementation would be checked against. This file is the index that keeps the
 contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3,
-every rule of part [07](../07-types-and-values.md), and every rule of part
+every rule of part [07](../07-types-and-values.md), of part
+[08](../08-functions-and-expressions.md) and of part
+[09](../09-object-model.md), and every rule of part
 [10](../10-control-flow-and-patterns.md) §10.2 and §10.3 names, on this page, at
 least one positive check (something that must be accepted and produce a stated
 result) and at least one negative check (something that must be rejected in a stated
@@ -66,10 +68,10 @@ beside. Saying so is part of keeping it honest:
   a `List`, proven by a loop that leaves a range of a hundred million numbers after
   three turns. Part 10 §10.4 records the gap.
 
-A case may also exist for behaviour outside parts 06 and 07, such as recursion. Those
-cases answer to other parts of the specification and are not listed in either table
-here: the part-06 table above and the part-07 table below are the contract this page
-holds itself to.
+A case may also exist for behaviour the numbered rules do not name, such as a tuple
+position, an array's length or recursion. Those cases answer to the prose of the part
+that describes them, and they are not listed in a table here: the tables below are the
+contract this page holds itself to.
 
 ## The rules of part 07, and their checks
 
@@ -92,6 +94,25 @@ holds itself to.
 | YEV-TYPE-19 | A generic body is checked once, against the parameter | case: generic_identity | case: generic_body_is_rigid |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
 
+## The rules of part 08, and their checks
+
+| Rule | Requirement | Positive check | Negative check |
+| --- | --- | --- | --- |
+| YEV-FN-01 | A function that returns a value declares or infers its return type | case: function_types | case: missing_return |
+| YEV-FN-02 | A parameter is bound once by the call and is not assigned to | case: a_parameter_change_declares_a_var | case: parameter_is_bound_once |
+| YEV-FN-03 | A function returns one value: `Unit`, a value, a tuple, a `Result` or an `Option` | case: tuple_literal_and_elements | case: two_values_need_a_tuple |
+| YEV-FN-05 | An optimisation hint does not change what a program does, and is written only before a `fn` | case: a_hint_does_not_change_what_a_program_does | case: a_hint_needs_a_function |
+
+## The rules of part 09, and their checks
+
+| Rule | Requirement | Positive check | Negative check |
+| --- | --- | --- | --- |
+| YEV-OBJ-09 | A `trait` declares methods, each with a name, a receiver and a signature, and no storage | case: trait_method_call | case: method_without_a_receiver |
+| YEV-OBJ-10 | A type satisfies a trait only through a declared implementation | case: trait_method_call | case: a_method_of_the_same_name_is_not_an_implementation |
+| YEV-OBJ-11 | `extension Type { ... }` adds inherent methods, called on a value of the type | case: method_call | case: method_receiver_type_mismatch |
+| YEV-OBJ-12 | A call resolves to the type's own method, then a trait's, and two traits with one name is refused | case: inherent_method_wins_over_a_trait_method, case: an_implementation_written_after_the_call_site_counts | case: two_traits_with_one_method_name, case: method_on_a_value_that_has_no_method |
+| YEV-OBJ-13 | An implementation is checked where it is written | case: an_implementation_written_after_the_call_site_counts | case: trait_method_missing, case: trait_method_wrong_signature, case: duplicate_trait_implementation, case: duplicate_method |
+
 ## The rules of part 10, and their checks
 
 | Rule | Requirement | Positive checks | Negative checks |
@@ -100,6 +121,7 @@ holds itself to.
 | YEV-FLOW-02 | Matching supports conditions, guards and value extraction | case: match_guard, case: destructuring_a_case_field, case: match_binding_and_wildcard | case: match_pattern_arity, case: match_unknown_case |
 | YEV-FLOW-03 | Unreachable branches are rejected, and duplicate patterns warn | case: match_duplicate_pattern | case: match_unreachable_arm |
 | YEV-FLOW-05 | Lazy sequences, so a transformation chain builds no intermediate collection | case: range_is_lazy | test: a_range_is_not_a_list |
+| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | case: a_generic_trait_is_implemented_for_one_element_type, case: a_map_is_walked_over_its_keys, case: a_collection_answers_the_iterable_protocol, case: a_collection_satisfies_an_iterable_clause, case: a_declared_type_is_walked_through_its_items | case: a_clause_names_the_traits_argument, case: an_implementation_of_a_generic_trait_writes_the_element_type, case: a_clause_for_another_element_type_is_refused, case: a_parameter_without_the_iterable_clause_is_not_walkable |
 
 ## The rules of part 07 that no program can yet exercise
 
@@ -112,8 +134,30 @@ holds itself to.
 | YEV-TYPE-21 | The interpreter needs no type at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-22 | A diagnostic names a type parameter beside its function | Part 07 §7.4; the build follows the text |
 
-## The rules of part 10 that no program can yet exercise
+## The rules of part 08 that no program can yet exercise
 
 | Rule | Requirement | Where the gap is recorded |
 | --- | --- | --- |
-| YEV-FLOW-04 | Every iterable type implements the `Iterable` and `Iterator` protocols | case: a_generic_trait_is_implemented_for_one_element_type, case: a_map_is_walked_over_its_keys, case: a_collection_answers_the_iterable_protocol, case: a_collection_satisfies_an_iterable_clause, case: a_declared_type_is_walked_through_its_items | case: a_clause_names_the_traits_argument, case: an_implementation_of_a_generic_trait_writes_the_element_type, case: a_clause_for_another_element_type_is_refused, case: a_parameter_without_the_iterable_clause_is_not_walkable |
+| YEV-FN-04 | Operator overloading is constrained so that it cannot change the meaning of a fundamental operator | Part 08 §8.5; `ROADMAP.md` defers it by name to a later phase, because it needs the type engine's §7.7 |
+
+## The rules of part 09 that no program can yet exercise
+
+| Rule | Requirement | Where the gap is recorded |
+| --- | --- | --- |
+| YEV-OBJ-01 | `union` requires explicit safety controls | Part 09 §9.1; `ROADMAP.md` defers it by name |
+| YEV-OBJ-02 | Class inheritance is single, and behaviour is composed with traits | Part 09 §9.4; no class exists yet |
+| YEV-OBJ-03 | Composition is the default pattern for new behaviour | Part 09 §9.4; no class exists yet |
+| YEV-OBJ-04 | A class may be `final`, `abstract` or `sealed` | Part 09 §9.4; `sealed` is refused with `YEV1025` (case: sealed_needs_the_module_system), and the other two wait for a class |
+| YEV-OBJ-05 | Visibility is explicit, and fields are private by default | Part 09 §9.4; one file is one unit, so there is nothing to hide from |
+| YEV-OBJ-06 | Constructors, initialisers and destructors, limited under RAII | Part 09 §9.4; the RAII work is Phase 5 of `ROADMAP.md` |
+| YEV-OBJ-07 | Annotations and attributes describe declarations | Part 09 §9.4; `ROADMAP.md` defers it by name |
+| YEV-OBJ-08 | A type that validates its data is not constructible in an invalid state | Part 09 §9.4; validation needs an initialiser, which YEV-OBJ-06 brings |
+| YEV-OBJ-14 | A `sealed` trait is implemented only in the unit that declares it | Part 09 §9.1; `sealed` is refused with `YEV1025` (case: sealed_needs_the_module_system), because one file is one unit and no case could tell sealed from unsealed |
+
+## The rules of part 10 that no program can yet exercise
+
+No rule of part 10 is in this position: YEV-FLOW-04, the last one that was, has checks
+in the table above.
+
+| Rule | Requirement | Where the gap is recorded |
+| --- | --- | --- |
