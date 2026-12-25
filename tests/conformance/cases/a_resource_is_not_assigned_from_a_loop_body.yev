@@ -1,0 +1,9 @@
+// A handle opened in a loop body belongs to that turn of the loop, so assigning it to
+// a name outside the loop is the same escape (part 11 §11.5).
+var outer = create("/tmp/yev-conformance-loop.txt");
+var i = 0;
+while (i < 3) {
+    outer = create("/tmp/yev-conformance-loop-body.txt");
+    i = i + 1;
+}
+print(i);

@@ -749,7 +749,29 @@ impl Checker {
                 let expected = self.lookup(name).cloned();
                 match expected {
                     Some(expected) => {
-                        self.check_expr(value, Some(&expected))?;
+                        let found = self.check_expr(value, Some(&expected))?;
+                        // A handle assigned to a name is a second owner unless the name
+                        // is the binding in this very scope and the value is a handle
+                        // opened here: anything else would leave the scope that owns it
+                        // (part 11 §11.5).
+                        if found == Type::File {
+                            let here = self
+                                .scopes
+                                .last()
+                                .is_some_and(|scope| scope.contains_key(name));
+                            let opens = matches!(
+                                value,
+                                Expr::Call { callee, .. } if callee == OPEN || callee == CREATE
+                            );
+                            if !(here && opens) {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3096",
+                                    "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                                    value.span(),
+                                ));
+                            }
+                        }
                         Ok(())
                     }
                     // The resolver reports a name that is not declared; a program
@@ -1241,7 +1263,7 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
-"a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+"a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
                         lambda.span,
                     ));
                 }
@@ -1421,7 +1443,7 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
-                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
                         *span,
                     ));
                 }
@@ -1757,7 +1779,7 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3096",
-                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
                         *span,
                     ));
                 }
@@ -2663,7 +2685,7 @@ impl Checker {
             return Err(Diagnostic::new(
                 Phase::Resolve,
                 "YEV3096",
-                "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function".to_string(),
                 span,
             ));
         }

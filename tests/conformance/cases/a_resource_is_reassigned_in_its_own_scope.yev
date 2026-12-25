@@ -1,0 +1,9 @@
+// A binding may hold a handle opened again in the same scope: both handles belong to
+// that scope and both are released when it ends (part 11 §11.5).
+{
+    var out = create("/tmp/yev-conformance-first.txt");
+    out = create("/tmp/yev-conformance-second.txt");
+    write_text(out, "the second handle wrote this");
+}
+let input = open("/tmp/yev-conformance-second.txt");
+print(read_text(input));

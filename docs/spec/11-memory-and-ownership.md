@@ -106,7 +106,11 @@ here can see, so this increment refuses the escape instead of pretending to chec
 - a resource type written anywhere but on a `let` or a `var` binding is refused
   (`YEV3095`): a parameter, a return type, a field, an element type, a type argument;
 - a resource value placed in a container, in a tuple, in a struct, in a closure's
-  capture, or passed as an argument is refused (`YEV3096`).
+  capture, passed as an argument, returned, or assigned to a name is refused
+  (`YEV3096`). A binding that holds a handle may hold a handle opened again in the same
+  scope, `out = create(path)`, because both handles belong to that scope and both are
+  released with it; any other assignment would give a handle a second owner, or carry
+  it out of the scope that owns it.
 
 Both say one thing, that a resource stays where it was opened, and the move rule
 replaces them with the rule that says where it may go. Nothing else about the resource
