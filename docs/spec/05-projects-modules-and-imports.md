@@ -92,3 +92,51 @@ allowed under a non-cyclic order.
 `alias` or a qualified name.
 **YEV-FILE-10.** Ordinary imports MUST NOT be implemented as dynamic loading at
 run time. Dynamic loading belongs to authorised plugin interfaces.
+
+## 5.6 What Phase 7 builds
+
+A project is a directory with a `yev.toml` in it. The bootstrap reads exactly two
+keys and refuses every other key rather than accepting a file it only half understands:
+`name`, the package's name, and `entry`, the source file the build starts from. A key
+this compiler does not use is a promise nobody keeps, so an unknown key is a diagnostic
+and not a warning.
+
+**A module is one file.** Its name is its path under `src/`, with the separators
+written as dots: `src/domain/User.yev` is the module `domain.User`. That is the mapping
+YEV-FILE-06 needs in a compiler that compiles one module at a time, and it is the whole
+of it: there is no second way to name a module, so a name always resolves to one file.
+
+**What a module exports is what says `pub`.** `pub fn`, `pub struct`, `pub enum`,
+`pub trait` and `pub extension` are reachable from another module; everything else is
+private to its own. `internal` and `protected` are refused with a diagnostic naming the
+phase that brings them, because a visibility level with nothing to hide from would be a
+word that changes nothing (YEV-FILE-08 states the full set; this phase carries the two
+that mean something when the unit of compilation is a file).
+
+**An import names what it brings in.** Three forms, and no fourth:
+
+- `import domain.User;` brings the module, whose public declarations are then written
+  `User.Point` and `User.describe`;
+- `import domain.User.{Point, describe};` brings those names into this module, and a
+  name that arrives twice is refused (YEV-FILE-09) rather than resolved by order;
+- `import domain.User as U;` brings the module under another name.
+
+A wildcard import does not exist here. YEV-FILE-04 says it must not be the default and
+must warn about collisions; a bootstrap that has no wildcard has nothing to warn about,
+and adding one to satisfy a sentence about warnings would be the wrong trade.
+
+**A cycle between modules is refused** (YEV-FILE-07), with the cycle named, because a
+compiler that read the files in whatever order it found them would answer differently
+from one that read them in another.
+
+**`sealed` becomes real here.** A `sealed trait` may be implemented only in the module
+that declares it, and an implementation anywhere else is refused (YEV-OBJ-14). Until
+this phase one file was one unit, so `sealed` was refused outright with `YEV1025`; with
+modules there is a unit to compare against, so the keyword does what it says and
+`YEV1025` is retired.
+
+**What this phase does not claim.** No `yev.lock`, no package registry, no version
+solving, no `.yepkg`, no workspace, no conditional platform imports, and no
+reproducible-build claim. Each is a promise that a command in this repository would have
+to prove, and none of them has one yet: what the build does is resolve the modules of one
+project and report what it read.
