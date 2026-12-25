@@ -81,8 +81,15 @@ fn same_written(
         return false;
     }
     // A name the trait binds, `Self` or one of its own type parameters, stands for
-    // what the implementation wrote in its place (part 10 §10.3).
+    // what the implementation wrote in its place (part 10 §10.3). `Self` on the
+    // implementation's side stands for the implementing type too: writing `Self` where
+    // the trait wrote `Self` is the same signature (part 09 YEV-OBJ-09).
     if let Some(bound) = bindings.get(&declared.name) {
+        let written = if written.name == "Self" {
+            bindings.get("Self").unwrap_or(written)
+        } else {
+            written
+        };
         return same_written(bound, written, &std::collections::HashMap::new());
     }
     if declared.name != written.name {
@@ -493,7 +500,10 @@ impl Resolver {
                             })
                             .map(|syntax| syntax.name.clone())
                             .unwrap_or_else(|| "a composite type".to_string());
-                        if written != declaration.type_name {
+                        // The receiver is the type the extension adds to, and `Self`
+                        // names that type in an implementation as it does in a trait
+                        // (part 09 YEV-OBJ-09).
+                        if written != declaration.type_name && written != "Self" {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,
                                 "YEV3062",

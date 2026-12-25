@@ -525,6 +525,9 @@ impl Checker {
                 optional: false,
                 span: declaration.type_span,
             })?;
+            // `Self` in a method's own signature is the type the extension adds to
+            // (part 09 YEV-OBJ-09).
+            self.self_type = Some(extended.clone());
             let mut params = Vec::new();
             for param in &method.params {
                 let syntax = param
@@ -537,6 +540,7 @@ impl Checker {
                 Some(syntax) => self.resolve_type(syntax)?,
                 None => Type::Unit,
             };
+            self.self_type = None;
             self.canonical_types
                 .insert(type_name.to_string(), extended.to_string());
             match &declaration.trait_name {

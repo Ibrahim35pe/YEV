@@ -1,0 +1,10 @@
+// `Self` names the implementing type in an implementation as it does in the trait, so
+// writing it is the same signature the trait declares (part 09 YEV-OBJ-09).
+trait Show {
+    fn show(value: Self) -> String;
+}
+struct Numbers { a: Int64 }
+extension Numbers: Show {
+    fn show(value: Self) -> String { return "numbers"; }
+}
+print(Numbers(1).show());
