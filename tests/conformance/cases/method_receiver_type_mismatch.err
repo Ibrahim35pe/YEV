@@ -1,0 +1,4 @@
+code: YEV3062
+line: 3
+column: 16
+message: the first parameter of `doubled` on `Int64` is the value the method is called on, so it is `Int64`, and this one is `String`

@@ -1,0 +1,25 @@
+// A method is called on the value it extends, and its first parameter is that value.
+extension Int64 {
+    fn doubled(value: Int64) -> Int64 {
+        return value * 2;
+    }
+    fn plus(value: Int64, other: Int64) -> Int64 {
+        return value + other;
+    }
+}
+
+struct Point {
+    x: Int64,
+    y: Int64
+}
+
+extension Point {
+    fn sum(point: Point) -> Int64 {
+        return point.x + point.y;
+    }
+}
+
+print((5).doubled());
+print((7).plus(3));
+let p = Point(x: 2, y: 40);
+print(p.sum());

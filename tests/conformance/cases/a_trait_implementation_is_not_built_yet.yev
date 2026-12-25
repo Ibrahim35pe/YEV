@@ -1,0 +1,4 @@
+// An `extension` today adds methods to a type; the trait form arrives with `trait`.
+trait Show {
+    fn show(value: Self) -> String
+}

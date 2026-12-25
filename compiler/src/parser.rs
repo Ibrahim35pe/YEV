@@ -7,8 +7,8 @@
 use std::mem::discriminant;
 
 use crate::ast::{
-    Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, FieldDecl, FnDecl, Item, MatchArm,
-    Param, Pattern, Program, Stmt, StructDecl, TypeSyntax, UnOp,
+    Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
+    Item, MatchArm, Param, Pattern, Program, Stmt, StructDecl, TypeSyntax, UnOp,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -37,6 +37,8 @@ impl Parser {
                 items.push(Item::Enum(self.enum_decl()?));
             } else if self.check(&TokenKind::Struct) || self.check(&TokenKind::Record) {
                 items.push(Item::Struct(self.struct_decl()?));
+            } else if self.check(&TokenKind::Extension) {
+                items.push(Item::Extension(self.extension_decl()?));
             } else if self.eat(&TokenKind::Semi).is_some() {
                 // A stray `;` at the top level is harmless.
             } else {
@@ -161,6 +163,59 @@ impl Parser {
     }
 
     // ------------------------------------------------------------ statements
+
+    /// `extension Type { fn name(receiver: Type, ...) -> T { ... } }`: methods on a
+    /// type (part 09 §9.1, YEV-OBJ-11).
+    fn extension_decl(&mut self) -> Result<ExtensionDecl, Diagnostic> {
+        let keyword = self.expect(&TokenKind::Extension, "`extension`")?;
+        let token = self.peek().clone();
+        let (type_name, type_span) = match token.kind {
+            TokenKind::Ident(name) => {
+                self.advance();
+                (name, token.span)
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2010",
+                    "an `extension` names the type it adds methods to, such as `extension Int64`"
+                        .to_string(),
+                    token.span,
+                ));
+            }
+        };
+        if self.check(&TokenKind::Colon) {
+            return Err(Diagnostic::new(
+                Phase::Parse,
+                "YEV2011",
+                "a trait implementation is not built yet: an `extension` today adds methods to a type, and the trait form arrives with `trait`"
+                    .to_string(),
+                self.peek().span,
+            ));
+        }
+        self.expect(&TokenKind::LBrace, "`{` to open the extension")?;
+        let mut methods = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if !self.check(&TokenKind::Fn) {
+                let token = self.peek().clone();
+                return Err(Diagnostic::new(
+                    Phase::Parse,
+                    "YEV2012",
+                    "an `extension` holds `fn` declarations, and this is something else"
+                        .to_string(),
+                    token.span,
+                ));
+            }
+            methods.push(self.fn_decl()?);
+        }
+        let close = self.expect(&TokenKind::RBrace, "`}` to close the extension")?;
+        Ok(ExtensionDecl {
+            type_name,
+            type_span,
+            methods,
+            span: keyword.span.merge(close.span),
+        })
+    }
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {

@@ -274,12 +274,20 @@ is compiled (`YEV3049`); `Vector<T>` as the second spelling of `List<T>`; `value
 an array, with a computed position checked when the program runs (`YEV4026`); and
 `Map<K, V>` and `Set<T>`, built on a hash that agrees with equality, with `get`,
 `has`, `keys`, `values`, `len`, a `for` loop over a set, and the key rule of
-YEV-TYPE-15 enforced before the program runs (`YEV3054`); and function types,
+YEV-TYPE-15 enforced before the program runs (`YEV3054`); function types,
 `(A, B) -> R`, with a function named by the program as their value, so a function is
-stored, passed, returned and called through the variable that holds it. Still to come:
-`sealed`, the `Iterable`/`Iterator` protocols and generator chains, then the function
-surface. `Slice<T>` and `Span<T>` are Phase 5's: they are views with lifetimes, and a
-type whose meaning changes when borrow checking arrives must not be built first.
+stored, passed, returned and called through the value that holds it, wherever that
+value is held; and `extension` with inherent methods, so a type declares the methods a
+value of it answers to, resolved against the type of the value the dot is written on
+(`YEV3060` to `YEV3064`). Still to come: `trait` with explicit implementation and the
+resolution rules of part 09 §9.1 YEV-OBJ-09 to YEV-OBJ-13, the `Iterable`/`Iterator`
+protocols and generator chains, then the function surface. `Slice<T>` and `Span<T>` are
+Phase 5's: they are views with lifetimes, and a type whose meaning changes when borrow
+checking arrives must not be built first. `sealed` (YEV-OBJ-14) has moved out of this
+phase to the one that brings modules: a single-file compiler has no case that tells a
+sealed trait from an unsealed one, so the compiler refuses `sealed` with a diagnostic
+that says it needs the module system rather than accept a keyword that changes
+nothing.
 
 **Depends on.** Phase 3.
 

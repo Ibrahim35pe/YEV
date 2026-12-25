@@ -1,0 +1,7 @@
+// One type declares one method of a name.
+extension Int64 {
+    fn doubled(value: Int64) -> Int64 { return value * 2; }
+    fn doubled(value: Int64) -> Int64 { return value * 3; }
+}
+
+print(1);

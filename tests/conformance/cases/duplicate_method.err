@@ -1,0 +1,4 @@
+code: YEV3063
+line: 4
+column: 8
+message: method `doubled` on `Int64` is declared more than once

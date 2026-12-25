@@ -1,0 +1,6 @@
+// A method call checks its argument types.
+extension Int64 {
+    fn plus(value: Int64, other: Int64) -> Int64 { return value + other; }
+}
+
+print((5).plus("a"));

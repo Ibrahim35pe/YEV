@@ -191,6 +191,88 @@ impl Resolver {
                         }
                     }
                 }
+                Item::Extension(declaration) => {
+                    // The type it adds to has to be a type the language has.
+                    if !self.types.contains(&declaration.type_name)
+                        && !is_builtin_type_name(&declaration.type_name)
+                    {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3060",
+                            format!(
+                                "`extension` adds methods to a type, and `{}` is not one",
+                                declaration.type_name
+                            ),
+                            declaration.type_span,
+                        ));
+                    }
+                    for method in &declaration.methods {
+                        self.reject_builtin(&method.name, method.name_span)?;
+                        let Some(receiver) = method.params.first() else {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3061",
+                                format!(
+                                    "`{}` needs a receiver: its first parameter is the value the method is called on, of type `{}`",
+                                    method.name, declaration.type_name
+                                ),
+                                method.name_span,
+                            ));
+                        };
+                        let written = receiver
+                            .annotation
+                            .as_ref()
+                            .filter(|syntax| {
+                                syntax.args.is_empty()
+                                    && syntax.tuple.is_none()
+                                    && syntax.output.is_none()
+                                    && !syntax.optional
+                            })
+                            .map(|syntax| syntax.name.clone())
+                            .unwrap_or_else(|| "a composite type".to_string());
+                        if written != declaration.type_name {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3062",
+                                format!(
+                                    "the first parameter of `{}` on `{}` is the value the method is called on, so it is `{}`, and this one is `{written}`",
+                                    method.name, declaration.type_name, declaration.type_name
+                                ),
+                                receiver.span,
+                            ));
+                        }
+                        let mut seen = HashSet::new();
+                        for param in &method.params {
+                            if !seen.insert(param.name.as_str()) {
+                                return Err(Diagnostic::new(
+                                    Phase::Resolve,
+                                    "YEV3002",
+                                    format!(
+                                        "parameter `{}` appears twice in `{}`",
+                                        param.name, method.name
+                                    ),
+                                    param.span,
+                                ));
+                            }
+                        }
+                        let mangled = format!("{}.{}", declaration.type_name, method.name);
+                        if self
+                            .functions
+                            .insert(mangled, method.params.len())
+                            .is_some()
+                        {
+                            return Err(Diagnostic::new(
+                                Phase::Resolve,
+                                "YEV3063",
+                                format!(
+                                    "method `{}` on `{}` is declared more than once",
+                                    method.name, declaration.type_name
+                                ),
+                                method.name_span,
+                            ));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -210,6 +292,19 @@ impl Resolver {
                     .collect(),
             );
             for statement in &function.body {
+                self.check_stmt(statement)?;
+            }
+            self.scopes.pop();
+        }
+        for (_, _, method) in program.methods() {
+            self.scopes.push(
+                method
+                    .params
+                    .iter()
+                    .map(|param| (param.name.clone(), Binding::Param))
+                    .collect(),
+            );
+            for statement in &method.body {
                 self.check_stmt(statement)?;
             }
             self.scopes.pop();

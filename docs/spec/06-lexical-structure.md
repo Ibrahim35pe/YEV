@@ -108,7 +108,7 @@ grouped the way the source document groups it.
 | Group | Reserved words |
 | --- | --- |
 | Definitions and modules | `module`, `package`, `import`, `export`, `pub`, `internal`, `protected`, `private`, `as`, `from` |
-| Types | `type`, `struct`, `class`, `interface`, `trait`, `enum`, `record`, `union`, `alias`, `where`, `extends`, `implements` |
+| Types | `type`, `struct`, `class`, `interface`, `trait`, `extension`, `enum`, `record`, `union`, `alias`, `where`, `extends`, `implements` |
 | Functions | `fn`, `init`, `operator`, `async`, `await`, `throws`, `try`, `catch`, `finally`, `throw`, `return`, `yield` |
 | Values | `let`, `var`, `const`, `static`, `lazy`, `final`, `override`, `abstract`, `sealed`, `readonly` |
 | Control | `if`, `else`, `match`, `when`, `for`, `in`, `while`, `loop`, `break`, `continue`, `guard`, `defer` |

@@ -103,6 +103,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2007` | expected a type name, found `<token>` | Part 07: a declaration, a parameter, a result or a conversion names a type, and a type begins with a name. |
 | `YEV2008` | expected a pattern, found `<token>` | A `when` takes a pattern: a case with its bindings, a name, or `_`. |
 | `YEV2009` | a call through a value takes its arguments in order: a function type has no parameter names to fill | A call whose callee is a field, a position or a parenthesised expression is a call through a function value, and a function type names its parameters' types, not their names. |
+| `YEV2010` | an `extension` names the type it adds methods to, such as `extension Int64` | Part 09 §9.1 YEV-OBJ-11: the type comes before the block, and it is a name. |
+| `YEV2011` | a trait implementation is not built yet: an `extension` today adds methods to a type, and the trait form arrives with `trait` | Part 09 §9.1 YEV-OBJ-10 is stated and not built: `extension Type: Trait` is refused until `trait` exists, rather than accepted as a no-op. |
+| `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
 
 ## Static checks (YEV3xxx)
 
@@ -161,6 +164,11 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3057` | `<type>` cannot be compared: a value that holds a function has no equality | Part 07 §7.9: a function has no equality, so `==` and `!=` are refused instead of answering `false`. A struct, an enum, a tuple, a list or an optional that holds a function is refused the same way, because comparing it compares its parts. |
 | `YEV3058` | this call is on `<type>`, and only a function can be called | A call whose callee is a field, a position or a parenthesised expression: the expression's type says whether it is a function. |
 | `YEV3059` | this call takes `<n>` but `<m>` were given | The same check as `YEV3007`, for a call whose callee is not a name, which cannot name the function's arity. |
+| `YEV3060` | `extension` adds methods to a type, and `<name>` is not one | Part 09 §9.1: the type has to be a builtin type, a struct, a record or an enum the file declares. |
+| `YEV3061` | `<method>` needs a receiver: its first parameter is the value the method is called on, of type `<type>` | YEV-OBJ-11: the receiver is the first parameter, so a method with no parameters has nothing to be called on. |
+| `YEV3062` | the first parameter of `<method>` on `<type>` is the value the method is called on, so it is `<type>`, and this one is `<other>` | YEV-OBJ-11: a method of `Int64` takes an `Int64` first, so the dot has a value of the type it extends. |
+| `YEV3063` | method `<method>` on `<type>` is declared more than once | YEV-OBJ-13: one type declares one method of a name, so a call has one answer. |
+| `YEV3064` | `<type>` has no method `<name>` | YEV-OBJ-12: a method call resolves against the type of the value it is written on, and a type with no candidate is refused before the program runs. |
 
 ## Runtime (YEV4xxx)
 

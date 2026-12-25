@@ -1,0 +1,6 @@
+// A method's first parameter is the value the method is called on.
+extension Int64 {
+    fn answer() -> Int64 { return 42; }
+}
+
+print(1);

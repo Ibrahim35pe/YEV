@@ -70,13 +70,14 @@ literal's own base, and a literal that names a base has no fractional part.
 ```ebnf
 program     = { item } EOF ;
 
-item        = function | type-declaration | statement ;
+item        = function | type-declaration | extension-decl | statement ;
 
 function    = "fn" identifier "(" [ parameters ] ")" [ "->" type ] block ;
 parameters  = parameter { "," parameter } ;
 parameter   = identifier ":" type ;
 
 type-declaration = enum-declaration | struct-declaration ;
+extension-decl   = type-name "{" { function } "}" ;
 (* a `record` is the same shape as a `struct` *)
 enum-declaration = "enum" identifier "{" [ case { "," case } ] "}" ;
 case             = identifier [ "(" [ fields ] ")" ] ;

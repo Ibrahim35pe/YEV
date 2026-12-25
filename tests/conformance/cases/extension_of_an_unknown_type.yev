@@ -1,0 +1,6 @@
+// An `extension` adds methods to a type the language has.
+extension Nope {
+    fn doubled(value: Nope) -> Int64 { return 0; }
+}
+
+print(1);

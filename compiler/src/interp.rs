@@ -25,6 +25,10 @@ pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<
             .functions()
             .map(|function| (function.name.as_str(), function))
             .collect(),
+        mangled: program
+            .methods()
+            .map(|(type_name, _, method)| (format!("{type_name}.{}", method.name), method))
+            .collect(),
         scopes: vec![HashMap::new()],
         out,
         depth: 0,
@@ -75,6 +79,9 @@ enum Flow {
 
 struct Interpreter<'p, 'o, 'c> {
     functions: HashMap<&'p str, &'p FnDecl>,
+    /// The methods each type declares, under the name the parser gives them,
+    /// `<Type>.<method>`, which no program can write.
+    mangled: HashMap<String, &'p FnDecl>,
     scopes: Vec<HashMap<String, Value>>,
     out: &'o mut dyn Write,
     depth: usize,
@@ -543,6 +550,18 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 self.call(callee, values, *span)
             }
             Expr::CallValue { callee, args, span } => {
+                // A method call: the checker recorded which method the dot reaches,
+                // because a value carries no type at run time.
+                if let Some(method) = self.checked.method_calls.get(&span.start).cloned() {
+                    let Expr::Field { value: base, .. } = &**callee else {
+                        unreachable!("the checker records a method call only for a field")
+                    };
+                    let mut values = vec![self.eval(base)?];
+                    for arg in args {
+                        values.push(self.eval(&arg.value)?);
+                    }
+                    return self.call(&method, values, *span);
+                }
                 let target = self.eval(callee)?;
                 let Value::Function(name) = target else {
                     return Err(Diagnostic::new(
@@ -727,14 +746,18 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             })?;
             return Ok(Value::Unit);
         }
-        let declaration: &'p FnDecl = *self.functions.get(name).ok_or_else(|| {
-            Diagnostic::new(
-                Phase::Runtime,
-                "YEV4004",
-                format!("unknown function `{name}`"),
-                span,
-            )
-        })?;
+        let declaration: &'p FnDecl =
+            match self.functions.get(name).or_else(|| self.mangled.get(name)) {
+                Some(declaration) => declaration,
+                None => {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4004",
+                        format!("unknown function `{name}`"),
+                        span,
+                    ));
+                }
+            };
         if self.depth >= MAX_CALL_DEPTH {
             return Err(Diagnostic::new(Phase::Runtime, "YEV4005",
                 format!(

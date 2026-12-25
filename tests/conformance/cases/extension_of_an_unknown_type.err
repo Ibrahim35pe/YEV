@@ -1,0 +1,4 @@
+code: YEV3060
+line: 2
+column: 11
+message: `extension` adds methods to a type, and `Nope` is not one

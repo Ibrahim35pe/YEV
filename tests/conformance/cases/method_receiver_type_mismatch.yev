@@ -1,0 +1,6 @@
+// The first parameter of a method is the value the method is called on.
+extension Int64 {
+    fn doubled(value: String) -> Int64 { return 0; }
+}
+
+print(1);

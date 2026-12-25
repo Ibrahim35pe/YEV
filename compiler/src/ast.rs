@@ -21,6 +21,22 @@ impl Program {
         })
     }
 
+    /// Every method the file declares, with the type it adds to and where the
+    /// method's name appears.
+    pub fn methods(&self) -> impl Iterator<Item = (&str, &ExtensionDecl, &FnDecl)> {
+        self.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Extension(decl) => Some(decl),
+                _ => None,
+            })
+            .flat_map(|decl| {
+                decl.methods
+                    .iter()
+                    .map(move |method| (decl.type_name.as_str(), decl, method))
+            })
+    }
+
     /// Every top-level statement, in source order.
     pub fn statements(&self) -> impl Iterator<Item = &Stmt> {
         self.items.iter().filter_map(|item| match item {
@@ -55,8 +71,28 @@ pub enum Item {
     Enum(EnumDecl),
     /// A `struct` or a `record` declaration.
     Struct(StructDecl),
+    /// An `extension` declaration: methods on a type, from part 09 §9.1.
+    Extension(ExtensionDecl),
     /// A statement that runs when the program starts.
     Stmt(Stmt),
+}
+
+/// `extension Type { fn name(receiver: Type, ...) -> T { ... } }`: methods a type
+/// declares for itself (part 09 §9.1, YEV-OBJ-11).
+///
+/// The parser lowers each method to a function named `<Type>.<method>`, which no
+/// program can write, so the rest of the compiler sees ordinary functions and only
+/// the call site needs to know that a dot on a value can reach one.
+#[derive(Clone, Debug)]
+pub struct ExtensionDecl {
+    /// The type the extension adds to, as written.
+    pub type_name: String,
+    /// Where the type name appears.
+    pub type_span: Span,
+    /// The methods it declares, lowered to functions.
+    pub methods: Vec<FnDecl>,
+    /// The whole declaration.
+    pub span: Span,
 }
 
 /// `enum Name { Case(field: T), Other }`: a closed set of cases that may carry data

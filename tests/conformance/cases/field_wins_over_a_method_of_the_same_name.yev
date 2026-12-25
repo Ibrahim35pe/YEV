@@ -1,0 +1,17 @@
+// A field the struct has is read first, so a field that holds a function is called.
+fn double(value: Int64) -> Int64 {
+    return value * 2;
+}
+
+struct Holder {
+    f: (Int64) -> Int64
+}
+
+extension Holder {
+    fn f(holder: Holder) -> Int64 {
+        return 100;
+    }
+}
+
+let h = Holder(f: double);
+print(h.f(3));

@@ -705,9 +705,29 @@ fn unterminated_multiline(start: usize, end: usize) -> Diagnostic {
 /// compiling one day.
 pub fn reserved_words() -> Vec<&'static str> {
     let mut words: Vec<&'static str> = vec![
-        "let", "var", "const", "fn", "return", "if", "else", "while", "true", "false", "as",
-        "none", "enum", "struct", "record", "match", "when", "for", "in", "loop", "break",
+        "let",
+        "var",
+        "const",
+        "fn",
+        "return",
+        "if",
+        "else",
+        "while",
+        "true",
+        "false",
+        "as",
+        "none",
+        "enum",
+        "struct",
+        "record",
+        "match",
+        "when",
+        "for",
+        "in",
+        "loop",
+        "break",
         "continue",
+        "extension",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();

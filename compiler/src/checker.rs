@@ -73,6 +73,10 @@ pub struct Checked {
     pub case_patterns: HashMap<usize, String>,
     /// What each bracket literal builds, keyed by where the literal starts.
     pub literal_kinds: HashMap<usize, Literal>,
+    /// The method each method call reaches, keyed by where the call starts: the
+    /// interpreter cannot tell a field from a method, because a value carries no
+    /// type at run time.
+    pub method_calls: HashMap<usize, String>,
 }
 
 /// What a bracket literal builds, which the checker decides and the interpreter needs:
@@ -116,6 +120,7 @@ pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
         warnings: checker.warnings,
         case_patterns: checker.case_patterns,
         literal_kinds: checker.literal_kinds,
+        method_calls: checker.method_calls,
     })
 }
 
@@ -151,6 +156,10 @@ struct Checker {
     case_patterns: HashMap<usize, String>,
     /// What each bracket literal builds.
     literal_kinds: HashMap<usize, Literal>,
+    /// The methods each type declares, by the type's name as it is written.
+    methods: HashMap<String, HashMap<String, Signature>>,
+    /// The method each method call reaches, keyed by where the call starts.
+    method_calls: HashMap<usize, String>,
     /// Each scope maps a name to its type. Narrowed bindings live in their own
     /// scope, so leaving the branch restores the optional type.
     scopes: Vec<HashMap<String, Type>>,
@@ -174,6 +183,8 @@ impl Checker {
             warnings: Vec::new(),
             case_patterns: HashMap::new(),
             literal_kinds: HashMap::new(),
+            methods: HashMap::new(),
+            method_calls: HashMap::new(),
             scopes: vec![HashMap::new()],
             returns: None,
             function: None,
@@ -234,6 +245,35 @@ impl Checker {
                 .insert(function.name.clone(), Signature { params, result });
         }
 
+        for (type_name, declaration, method) in program.methods() {
+            let extended = self.resolve_type(&crate::ast::TypeSyntax {
+                name: type_name.to_string(),
+                name_span: declaration.type_span,
+                args: Vec::new(),
+                tuple: None,
+                length: None,
+                output: None,
+                optional: false,
+                span: declaration.type_span,
+            })?;
+            let mut params = Vec::new();
+            for param in &method.params {
+                let syntax = param
+                    .annotation
+                    .as_ref()
+                    .expect("the parser asks for a type");
+                params.push(self.resolve_type(syntax)?);
+            }
+            let result = match &method.return_type {
+                Some(syntax) => self.resolve_type(syntax)?,
+                None => Type::Unit,
+            };
+            self.methods
+                .entry(extended.to_string())
+                .or_default()
+                .insert(method.name.clone(), Signature { params, result });
+        }
+
         for statement in program.statements() {
             self.check_stmt(statement)?;
         }
@@ -267,6 +307,43 @@ impl Checker {
                         function.name, signature.result
                     ),
                     function.name_span,
+                ));
+            }
+            self.returns = None;
+            self.function = None;
+            self.scopes.pop();
+        }
+
+        for (type_name, _, method) in program.methods() {
+            let signature = self
+                .methods
+                .get(type_name)
+                .and_then(|methods| methods.get(&method.name))
+                .expect("every method has a signature")
+                .clone();
+            let scope: HashMap<String, Type> = method
+                .params
+                .iter()
+                .map(|param| param.name.clone())
+                .zip(signature.params.iter().cloned())
+                .collect();
+            self.scopes.push(scope);
+            self.returns = Some(signature.result.clone());
+            self.function = Some(format!("{type_name}.{}", method.name));
+            for statement in &method.body {
+                self.check_stmt(statement)?;
+            }
+            if signature.result != Type::Unit
+                && !always_returns(&method.body, &self.matches_that_leave)
+            {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3024",
+                    format!(
+                        "`{}` declares `-> {}` but can reach its end without a `return`",
+                        method.name, signature.result
+                    ),
+                    method.name_span,
                 ));
             }
             self.returns = None;
@@ -1348,6 +1425,59 @@ impl Checker {
         span: Span,
         expected: Option<&Type>,
     ) -> Result<Type, Diagnostic> {
+        // `value.method(...)`: a method the value's type declares. A field the
+        // struct has is read first, so a field that holds a function keeps working.
+        if let Expr::Field {
+            value: base,
+            name,
+            name_span,
+            ..
+        } = callee
+        {
+            let base_type = self.check_expr(base, None)?;
+            let has_field = match &base_type {
+                Type::Struct(struct_name) => self
+                    .structs
+                    .get(struct_name)
+                    .is_some_and(|fields| fields.iter().any(|(field, _)| field == name)),
+                _ => false,
+            };
+            if !has_field {
+                let method = self
+                    .methods
+                    .get(&base_type.to_string())
+                    .and_then(|methods| methods.get(name))
+                    .cloned();
+                let Some(signature) = method else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3064",
+                        format!("`{base_type}` has no method `{name}`"),
+                        *name_span,
+                    ));
+                };
+                let rest: Vec<Type> = signature.params.iter().skip(1).cloned().collect();
+                if rest.len() != args.len() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3059",
+                        format!(
+                            "this call takes {} but {} {} given",
+                            rest.len(),
+                            args.len(),
+                            if args.len() == 1 { "was" } else { "were" }
+                        ),
+                        span,
+                    ));
+                }
+                for (argument, wanted) in args.iter().zip(rest.iter()) {
+                    self.check_expr(&argument.value, Some(wanted))?;
+                }
+                self.method_calls
+                    .insert(span.start, format!("{base_type}.{name}"));
+                return self.require(signature.result.clone(), expected, span);
+            }
+        }
         let found = self.check_expr(callee, None)?;
         let Type::Function(inputs, output) = found else {
             return Err(Diagnostic::new(
