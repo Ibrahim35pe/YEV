@@ -68,6 +68,10 @@ pub enum Value {
         /// The values it captured, by name.
         captured: HashMap<String, Value>,
     },
+    /// A handle the program opened, by the runtime's own number for it (part 11
+    /// §11.5). The value holds the number and nothing else: the file itself is the
+    /// runtime's, and the scope that opened it releases it.
+    File(u64),
     /// The numbers from `from` up to `to`, produced one at a time.
     Range {
         /// The first number.
@@ -97,6 +101,7 @@ impl Value {
             Value::Set(_) => "a set",
             Value::Function(_) | Value::Closure { .. } => "a function",
             Value::Range { .. } => "a Range",
+            Value::File(_) => "File",
         }
     }
 
@@ -165,6 +170,9 @@ impl Value {
                 format!("{{{}}}", rendered.join(", "))
             }
             Value::Range { from, to } => format!("{from}..{to}"),
+            // A resource is not printable (part 11 §11.5), so this shape is written
+            // only when the interpreter is asked for one directly.
+            Value::File(handle) => format!("File({handle})"),
         }
     }
 
@@ -379,6 +387,8 @@ pub fn hash_value(value: &Value) -> u64 {
         Value::Closure { .. } => mix(&mut hash, b"closure"),
         // Neither is a key, for the same reason a float is not.
         Value::Map(_) | Value::Set(_) => mix(&mut hash, b"container"),
+        // A resource has no equality (part 11 §11.5), so it is not a key either.
+        Value::File(handle) => mix(&mut hash, &handle.to_le_bytes()),
     }
     hash
 }
@@ -386,6 +396,9 @@ pub fn hash_value(value: &Value) -> u64 {
 /// Whether two values are equal, by the structural rule of part 07 YEV-TYPE-13.
 pub fn values_equal(lhs: &Value, rhs: &Value) -> bool {
     match (lhs, rhs) {
+        // A resource has no equality (part 11 §11.5): the checker refuses the
+        // comparison, so this arm answers only when it is asked directly.
+        (Value::File(left), Value::File(right)) => left == right,
         (Value::Unit, Value::Unit) => true,
         (Value::None, Value::None) => true,
         (Value::Some(left), Value::Some(right)) => values_equal(left, right),

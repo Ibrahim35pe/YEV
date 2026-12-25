@@ -5,16 +5,31 @@
 //! native backend are later phases (see `ROADMAP.md`).
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ERR, GET, HAS, KEYS, LEN, OK, PRINT, PUSH, RANGE, SOME, SUBSEQUENCE, VALUES,
+    Checked, CREATE, ERR, GET, HAS, KEYS, LEN, OK, OPEN, PRINT, PUSH, RANGE, READ_TEXT, SOME,
+    SUBSEQUENCE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::types::Type;
 use crate::value::Value;
+
+/// A file a program opened, held by the runtime until the scope that opened it ends
+/// (part 11 §11.5). The program holds a number; the file itself is here.
+struct OpenFile {
+    /// The path the program wrote, for the messages that name it.
+    path: String,
+    /// The reading side, when the file was opened with `open`.
+    reader: Option<BufReader<std::fs::File>>,
+    /// The writing side, when it was opened with `create`. Buffered, so the flush at
+    /// release is what puts the text in the file.
+    writer: Option<BufWriter<std::fs::File>>,
+    /// Where the program opened it, for a release that fails.
+    span: Span,
+}
 
 /// How deep calls may nest before the interpreter stops with an error, so a
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
@@ -22,71 +37,100 @@ pub const MAX_CALL_DEPTH: usize = 200;
 
 /// Run a checked program, writing everything `print` produces to `out`.
 pub fn run(program: &Program, checked: &Checked, out: &mut dyn Write) -> Result<(), Diagnostic> {
-    let mut interpreter = Interpreter {
-        functions: program.functions().fold(
-            HashMap::new(),
-            |mut sets: HashMap<&str, Vec<&FnDecl>>, function| {
-                sets.entry(function.name.as_str())
-                    .or_default()
-                    .push(function);
-                sets
-            },
-        ),
-        mangled: program
-            .methods()
-            .map(|(type_name, declaration, method)| {
-                // A method is registered under the type its written name stands for,
-                // which is the name a call site records (part 07 §7.4 YEV-TYPE-18).
-                let type_name = checked
-                    .canonical_types
-                    .get(type_name)
-                    .map(String::as_str)
-                    .unwrap_or(type_name);
-                let name = match &declaration.trait_name {
-                    Some((trait_name, _)) => format!("{type_name}.{trait_name}.{}", method.name),
-                    None => format!("{type_name}.{}", method.name),
-                };
-                (name, method)
-            })
-            .collect(),
-        scopes: vec![HashMap::new()],
-        out,
-        depth: 0,
-        structs: program
-            .structs()
-            .map(|declaration| {
-                (
-                    declaration.name.as_str(),
-                    declaration
-                        .fields
-                        .iter()
-                        .map(|field| field.name.as_str())
-                        .collect(),
-                )
-            })
-            .collect(),
-        cases: program
-            .enums()
-            .flat_map(|declaration| {
-                declaration.cases.iter().map(move |case| {
+    let mut interpreter = Interpreter::new(program, checked, out);
+    interpreter.run_program(program)
+}
+
+/// Run a checked program and answer how many files it left open. A scope that ends
+/// releases what it opened (part 11 §11.5), so a program that opens a file in a scope
+/// answers zero; the count is the runtime's own, and `compiler/tests/resources.rs`
+/// holds it to that.
+pub fn run_counting_handles(
+    program: &Program,
+    checked: &Checked,
+    out: &mut dyn Write,
+) -> Result<usize, Diagnostic> {
+    let mut interpreter = Interpreter::new(program, checked, out);
+    interpreter.run_program(program)?;
+    Ok(interpreter
+        .files
+        .iter()
+        .filter(|file| file.is_some())
+        .count())
+}
+
+impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
+    fn new(program: &'p Program, checked: &'c Checked, out: &'o mut dyn Write) -> Self {
+        Interpreter {
+            functions: program.functions().fold(
+                HashMap::new(),
+                |mut sets: HashMap<&str, Vec<&FnDecl>>, function| {
+                    sets.entry(function.name.as_str())
+                        .or_default()
+                        .push(function);
+                    sets
+                },
+            ),
+            mangled: program
+                .methods()
+                .map(|(type_name, declaration, method)| {
+                    // A method is registered under the type its written name stands for,
+                    // which is the name a call site records (part 07 §7.4 YEV-TYPE-18).
+                    let type_name = checked
+                        .canonical_types
+                        .get(type_name)
+                        .map(String::as_str)
+                        .unwrap_or(type_name);
+                    let name = match &declaration.trait_name {
+                        Some((trait_name, _)) => {
+                            format!("{type_name}.{trait_name}.{}", method.name)
+                        }
+                        None => format!("{type_name}.{}", method.name),
+                    };
+                    (name, method)
+                })
+                .collect(),
+            scopes: vec![HashMap::new()],
+            files: Vec::new(),
+            owned: vec![Vec::new()],
+            release_error: None,
+            out,
+            depth: 0,
+            structs: program
+                .structs()
+                .map(|declaration| {
                     (
-                        case.name.as_str(),
-                        (
-                            declaration.name.clone(),
-                            case.fields
-                                .iter()
-                                .map(|field| field.name.as_str())
-                                .collect(),
-                        ),
+                        declaration.name.as_str(),
+                        declaration
+                            .fields
+                            .iter()
+                            .map(|field| field.name.as_str())
+                            .collect(),
                     )
                 })
-            })
-            .collect(),
-        checked,
-        dicts: Vec::new(),
-        deferred: vec![Vec::new()],
-    };
-    interpreter.run_program(program)
+                .collect(),
+            cases: program
+                .enums()
+                .flat_map(|declaration| {
+                    declaration.cases.iter().map(move |case| {
+                        (
+                            case.name.as_str(),
+                            (
+                                declaration.name.clone(),
+                                case.fields
+                                    .iter()
+                                    .map(|field| field.name.as_str())
+                                    .collect(),
+                            ),
+                        )
+                    })
+                })
+                .collect(),
+            checked,
+            dicts: Vec::new(),
+            deferred: vec![Vec::new()],
+        }
+    }
 }
 
 /// What a statement did: carry on, or leave the current function.
@@ -107,6 +151,15 @@ struct Interpreter<'p, 'o, 'c> {
     /// `<Type>.<method>`, which no program can write.
     mangled: HashMap<String, &'p FnDecl>,
     scopes: Vec<HashMap<String, Value>>,
+    /// The files a program has opened, by the number its value holds. An entry is
+    /// `None` once the scope that opened it has released it.
+    files: Vec<Option<OpenFile>>,
+    /// The handle numbers each scope opened and still owns, innermost last: the end of
+    /// the scope releases them (part 11 §11.5).
+    owned: Vec<Vec<u64>>,
+    /// A release that failed, reported when the program stops: a flush that cannot
+    /// write is not something the program's own statements can answer.
+    release_error: Option<Diagnostic>,
     out: &'o mut dyn Write,
     depth: usize,
     /// The structs and enum cases the program declares, so a construction can build
@@ -151,6 +204,10 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
             }
         }
+        self.leave_scope();
+        if let Some(error) = self.release_error.take() {
+            return Err(error);
+        }
         self.out.flush().map_err(|error| {
             Diagnostic::new(
                 Phase::Runtime,
@@ -172,10 +229,82 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
     }
 
     fn exec_block(&mut self, statements: &[Stmt]) -> Result<Flow, Diagnostic> {
-        self.scopes.push(HashMap::new());
+        self.enter_scope(HashMap::new());
         let result = self.exec_scoped(statements);
-        self.scopes.pop();
+        self.leave_scope();
         result
+    }
+
+    /// Enter a scope. Every scope is entered here and left through `leave_scope`, so a
+    /// scope's handles and its names are always in step (part 11 §11.5).
+    fn enter_scope(&mut self, scope: HashMap<String, Value>) {
+        self.scopes.push(scope);
+        self.owned.push(Vec::new());
+    }
+
+    /// Leave a scope, releasing the files it opened. A release that fails is kept and
+    /// reported when the program stops.
+    fn leave_scope(&mut self) {
+        let handles = self.owned.pop().unwrap_or_default();
+        self.scopes.pop();
+        for handle in handles {
+            self.release(handle);
+        }
+    }
+
+    /// Release one handle: flush a writer, and drop the file.
+    fn release(&mut self, handle: u64) {
+        let Some(slot) = self.files.get_mut(handle as usize) else {
+            return;
+        };
+        let Some(mut file) = slot.take() else {
+            return;
+        };
+        if let Some(writer) = file.writer.as_mut() {
+            if let Err(error) = writer.flush() {
+                if self.release_error.is_none() {
+                    self.release_error = Some(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4035",
+                        format!("cannot write to `{}`: {error}", file.path),
+                        file.span,
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Keep a file the program opened and give the program its number.
+    fn open_file(&mut self, file: OpenFile) -> u64 {
+        let handle = self.files.len() as u64;
+        self.files.push(Some(file));
+        if let Some(scope) = self.owned.last_mut() {
+            scope.push(handle);
+        }
+        handle
+    }
+
+    /// The file a value names, when it names one that is still open.
+    fn open_handle(&self, value: &Value, span: Span) -> Result<(u64, &OpenFile), Diagnostic> {
+        let Value::File(handle) = value else {
+            return Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4041",
+                format!("expected a `File`, found {}", value.type_name()),
+                span,
+            ));
+        };
+        match self.files.get(*handle as usize).and_then(Option::as_ref) {
+            Some(file) => Ok((*handle, file)),
+            // The checker keeps a resource inside the scope that opened it, so a
+            // released handle cannot be reached by a checked program.
+            None => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4038",
+                "this file has been released: the scope that opened it has ended".to_string(),
+                span,
+            )),
+        }
     }
 
     /// Run statements in the scope that is already pushed, and run what that scope
@@ -233,7 +362,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 // it guards; the branch runs with that binding, so the two agree.
                 let narrowed = self.narrowed(cond, taken);
                 if let Some((name, value)) = narrowed.clone() {
-                    self.scopes.push([(name, value)].into_iter().collect());
+                    self.enter_scope([(name, value)].into_iter().collect());
                 }
                 let result = if taken {
                     self.exec_block(then_branch)
@@ -245,7 +374,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     }
                 };
                 if narrowed.is_some() {
-                    self.scopes.pop();
+                    self.leave_scope();
                 }
                 result
             }
@@ -403,14 +532,14 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     else {
                         continue;
                     };
-                    self.scopes.push(scope);
+                    self.enter_scope(scope);
                     let taken = match &arm.guard {
                         Some(guard) => {
                             let guard_span = guard.span();
                             let condition = self.eval(guard)?;
                             let held = expect_bool(condition, guard_span, "a match guard")?;
                             if !held {
-                                self.scopes.pop();
+                                self.leave_scope();
                                 continue;
                             }
                             true
@@ -419,7 +548,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                     };
                     if taken {
                         let flow = self.exec_block(&arm.body);
-                        self.scopes.pop();
+                        self.leave_scope();
                         return flow;
                     }
                 }
@@ -788,11 +917,11 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         for (parameter, value) in params.iter().zip(args) {
             scope.insert(parameter.clone(), value);
         }
-        self.scopes.push(scope);
+        self.enter_scope(scope);
         self.depth += 1;
         if self.depth > MAX_CALL_DEPTH {
             self.depth -= 1;
-            self.scopes.pop();
+            self.leave_scope();
             return Err(Diagnostic::new(
                 Phase::Runtime,
                 "YEV4005",
@@ -805,7 +934,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
         }
         let outcome = self.exec_block(&body.body);
         self.depth -= 1;
-        self.scopes.pop();
+        self.leave_scope();
         match outcome? {
             Flow::Return(value) => Ok(value),
             Flow::Normal => Ok(Value::Unit),
@@ -1020,6 +1149,113 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 }
                 return Ok(Value::List(items[from as usize..to as usize].to_vec()));
             }
+            OPEN => {
+                let path = expect_text(args.into_iter().next().expect("one argument"), span)?;
+                let file = std::fs::File::open(&path).map_err(|error| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4034",
+                        format!("cannot open `{path}`: {error}"),
+                        span,
+                    )
+                })?;
+                let handle = self.open_file(OpenFile {
+                    path,
+                    reader: Some(BufReader::new(file)),
+                    writer: None,
+                    span,
+                });
+                return Ok(Value::File(handle));
+            }
+            CREATE => {
+                let path = expect_text(args.into_iter().next().expect("one argument"), span)?;
+                let file = std::fs::File::create(&path).map_err(|error| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4034",
+                        format!("cannot open `{path}`: {error}"),
+                        span,
+                    )
+                })?;
+                let handle = self.open_file(OpenFile {
+                    path,
+                    reader: None,
+                    writer: Some(BufWriter::new(file)),
+                    span,
+                });
+                return Ok(Value::File(handle));
+            }
+            READ_TEXT => {
+                let value = args.into_iter().next().expect("one argument");
+                let (handle, path) = {
+                    let (handle, file) = self.open_handle(&value, span)?;
+                    (handle, file.path.clone())
+                };
+                let Some(file) = self.files.get_mut(handle as usize).and_then(Option::as_mut)
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4038",
+                        "this file has been released: the scope that opened it has ended"
+                            .to_string(),
+                        span,
+                    ));
+                };
+                let Some(reader) = file.reader.as_mut() else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4036",
+                        format!("`{path}` was opened for writing, and this reads it"),
+                        span,
+                    ));
+                };
+                let mut text = String::new();
+                reader.read_to_string(&mut text).map_err(|error| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4037",
+                        format!("cannot read `{path}`: {error}"),
+                        span,
+                    )
+                })?;
+                return Ok(Value::Str(text));
+            }
+            WRITE_TEXT => {
+                let mut values = args.into_iter();
+                let value = values.next().expect("two arguments");
+                let text = expect_text(values.next().expect("two arguments"), span)?;
+                let (handle, path) = {
+                    let (handle, file) = self.open_handle(&value, span)?;
+                    (handle, file.path.clone())
+                };
+                let Some(file) = self.files.get_mut(handle as usize).and_then(Option::as_mut)
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4038",
+                        "this file has been released: the scope that opened it has ended"
+                            .to_string(),
+                        span,
+                    ));
+                };
+                let Some(writer) = file.writer.as_mut() else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4039",
+                        format!("`{path}` was opened for reading, and this writes to it"),
+                        span,
+                    ));
+                };
+                writer.write_all(text.as_bytes()).map_err(|error| {
+                    Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4035",
+                        format!("cannot write to `{path}`: {error}"),
+                        span,
+                    )
+                })?;
+                return Ok(Value::Unit);
+            }
             PUSH => {
                 // A new list, with the item after the elements of the old one: the old
                 // one is untouched, because a list is a value (part 07 §7.2).
@@ -1120,7 +1356,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
             ));
         }
         self.depth += 1;
-        self.scopes.push(
+        self.enter_scope(
             declaration
                 .params
                 .iter()
@@ -1129,7 +1365,7 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
                 .collect(),
         );
         let result = self.exec_scoped(&declaration.body);
-        self.scopes.pop();
+        self.leave_scope();
         self.depth -= 1;
         match result? {
             Flow::Normal => Ok(Value::Unit),
@@ -1147,10 +1383,9 @@ impl<'p, 'o, 'c> Interpreter<'p, 'o, 'c> {
 
     /// Run one turn of a `for` loop's body, with the item bound to one value.
     fn walk_once(&mut self, body: &[Stmt], item: &str, value: Value) -> Result<Flow, Diagnostic> {
-        self.scopes
-            .push([(item.to_string(), value)].into_iter().collect());
+        self.enter_scope([(item.to_string(), value)].into_iter().collect());
         let flow = self.exec_block(body);
-        self.scopes.pop();
+        self.leave_scope();
         flow
     }
 
@@ -1291,6 +1526,18 @@ fn expect_int(value: Value, span: Span) -> Result<i128, Diagnostic> {
             Phase::Runtime,
             "YEV4024",
             format!("expected a whole number, found {}", other.type_name()),
+            span,
+        )),
+    }
+}
+
+fn expect_text(value: Value, span: Span) -> Result<String, Diagnostic> {
+    match value {
+        Value::Str(text) => Ok(text),
+        other => Err(Diagnostic::new(
+            Phase::Runtime,
+            "YEV4040",
+            format!("expected a `String`, found {}", other.type_name()),
             span,
         )),
     }

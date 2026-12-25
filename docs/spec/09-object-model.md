@@ -45,12 +45,12 @@ declaration may take one of them (`YEV3043`), because a compiler that picked one
 reading silently would type the program one way and run it another:
 
 - the builtin functions `print`, `some`, `ok`, `err`, `range`, `len`, `get`, `has`,
-  `keys`, `values` and `subsequence`, which a
-  function, a type or a case may not be named after;
+  `keys`, `values`, `subsequence`, `push`, `open`, `create`, `read_text` and
+  `write_text`, which a function, a type or a case may not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
-  `Array`, `Range` and the numeric types of part 07 §7.1, which a function, a type or
-  a case may not be named after either: `fn Int64` is refused for the same reason
-  `struct Int64` is.
+  `Array`, `Range`, `File` and the numeric types of part 07 §7.1, which a function, a
+  type or a case may not be named after either: `fn Int64` is refused for the same
+  reason `struct Int64` is.
 
 The collision is refused where the declaration is read, which removes the whole class
 rather than settling one order of preference.

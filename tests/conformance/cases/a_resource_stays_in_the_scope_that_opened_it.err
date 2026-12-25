@@ -1,0 +1,4 @@
+code: YEV3095
+line: 3
+column: 18
+message: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type

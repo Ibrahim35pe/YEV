@@ -49,6 +49,18 @@ pub const VALUES: &str = "values";
 /// The builtin that copies a range of a sequence: part 07 §7.2.
 pub const SUBSEQUENCE: &str = "subsequence";
 
+/// `open(path)`: a handle on a file, opened for reading (part 11 §11.5).
+pub const OPEN: &str = "open";
+
+/// `create(path)`: a handle on a file, opened for writing.
+pub const CREATE: &str = "create";
+
+/// `read_text(file)`: what is left in a file, from the handle's position.
+pub const READ_TEXT: &str = "read_text";
+
+/// `write_text(file, text)`: writes at the handle's position.
+pub const WRITE_TEXT: &str = "write_text";
+
 /// `push(items, item)`: a new list with `item` after the elements of `items`
 /// (part 07 §7.2). A value operation, not a mutation.
 pub const PUSH: &str = "push";
@@ -64,6 +76,8 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
+        OPEN | CREATE | READ_TEXT => Some(Some(1)),
+        WRITE_TEXT => Some(Some(2)),
         _ => None,
     }
 }
@@ -721,7 +735,7 @@ impl Checker {
                 ..
             } => {
                 let expected = match annotation {
-                    Some(syntax) => Some(self.resolve_type(syntax)?),
+                    Some(syntax) => Some(self.resolve_binding_type(syntax)?),
                     None => None,
                 };
                 let found = self.check_expr(value, expected.as_ref())?;
@@ -1216,6 +1230,21 @@ impl Checker {
             // An anonymous function's type is the function type of its signature, and
             // its body is checked with the parameter types bound (part 08 §8.5).
             Expr::Lambda(lambda) => {
+                // An anonymous function copies every name it can see (part 08 §8.5), so
+                // a resource in scope would be copied out of the scope that owns it.
+                if self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .any(|scope| scope.values().any(|found| *found == Type::File))
+                {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3096",
+"a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                        lambda.span,
+                    ));
+                }
                 let mut inputs = Vec::new();
                 let mut scope = HashMap::new();
                 for param in &lambda.params {
@@ -1388,6 +1417,14 @@ impl Checker {
                         return Err(cannot_infer("an empty list", *span));
                     }
                 };
+                if element == Type::File {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3096",
+                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                        *span,
+                    ));
+                }
                 for item in items {
                     self.check_expr(item, Some(&element))?;
                 }
@@ -1579,7 +1616,7 @@ impl Checker {
             // changes, and a function has no equality at all, so none is a key. A type
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
-            Type::Function(_, _) => false,
+            Type::Function(_, _) | Type::File => false,
             Type::Param(_) => false,
         }
     }
@@ -1603,6 +1640,14 @@ impl Checker {
                 span,
             ));
         }
+        if *found == Type::File {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3097",
+                "`File` cannot be compared: a resource has no equality".to_string(),
+                span,
+            ));
+        }
         Err(Diagnostic::new(
             Phase::Resolve,
             "YEV3057",
@@ -1615,7 +1660,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
-            Type::Function(_, _) => false,
+            Type::Function(_, _) | Type::File => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -1708,7 +1753,14 @@ impl Checker {
                         None => found.push(self.check_expr(item, None)?),
                     }
                 }
-                let _ = span;
+                if found.iter().any(|element| *element == Type::File) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3096",
+                        "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                        *span,
+                    ));
+                }
                 Ok(Type::Tuple(found))
             }
             Expr::Index { value, index, span } => {
@@ -2239,6 +2291,19 @@ impl Checker {
                 self.check_expr(&args[1].value, Some(&Type::Int(crate::types::Width::W64)))?;
                 self.require(Type::Range, expected, span)
             }
+            OPEN | CREATE => {
+                self.check_expr(&args[0].value, Some(&Type::String))?;
+                self.require(Type::File, expected, span)
+            }
+            READ_TEXT => {
+                self.check_expr(&args[0].value, Some(&Type::File))?;
+                self.require(Type::String, expected, span)
+            }
+            WRITE_TEXT => {
+                self.check_expr(&args[0].value, Some(&Type::File))?;
+                self.check_expr(&args[1].value, Some(&Type::String))?;
+                self.require(Type::Unit, expected, span)
+            }
             PUSH => {
                 // `push` answers a new list and changes neither: a list is a value.
                 let container = self.check_expr(&args[0].value, None)?;
@@ -2594,6 +2659,14 @@ impl Checker {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<Type, Diagnostic> {
+        if found == Type::File && expected.is_some_and(|wanted| *wanted != Type::File) {
+            return Err(Diagnostic::new(
+                Phase::Resolve,
+                "YEV3096",
+                "a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function".to_string(),
+                span,
+            ));
+        }
         match expected {
             Some(wanted) if *wanted != found => Err(mismatch(wanted, &found, span)),
             _ => Ok(found),
@@ -2610,7 +2683,17 @@ impl Checker {
     }
 
     /// Turn a written type into the type it names.
+    /// Resolve a type written on a `let` or a `var`: the one place a resource type may
+    /// be written (part 11 §11.5).
+    fn resolve_binding_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
+        self.resolve_type_with(syntax, true)
+    }
+
     fn resolve_type(&self, syntax: &TypeSyntax) -> Result<Type, Diagnostic> {
+        self.resolve_type_with(syntax, false)
+    }
+
+    fn resolve_type_with(&self, syntax: &TypeSyntax, allow_file: bool) -> Result<Type, Diagnostic> {
         // A function type has no name of its own: `(A, B) -> R` is written with its
         // inputs on the left and its output after the arrow.
         if let Some(output) = &syntax.output {
@@ -2697,6 +2780,20 @@ impl Checker {
                 Type::Set(Box::new(item))
             }
             "Range" => Type::Range,
+            "File" => {
+                // A resource stays in the scope that opened it, so its type is written
+                // on a binding and nowhere else: not on a parameter, a return type, a
+                // field, an element type or a type argument (part 11 §11.5).
+                if !allow_file {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3095",
+                        "a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type".to_string(),
+                        syntax.name_span,
+                    ));
+                }
+                Type::File
+            }
             "Decimal" => {
                 return Err(Diagnostic::new(
                     Phase::Resolve,

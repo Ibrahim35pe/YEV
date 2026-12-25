@@ -1,0 +1,4 @@
+code: YEV3097
+line: 3
+column: 7
+message: `File` cannot be compared: a resource has no equality

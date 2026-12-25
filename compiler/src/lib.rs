@@ -107,6 +107,30 @@ where
     execute(&compiled, out)
 }
 
+/// Run a program and answer how many files it left open: the interpreter's own count,
+/// for the test that a scope releases what it opened (part 11 §11.5).
+pub fn run_counting_handles<W>(source: &Source, out: &mut W) -> Result<usize, Diagnostic>
+where
+    W: Write + Send,
+{
+    let compiled = compile(source)?;
+    let program = &compiled.program;
+    let checked = &compiled.checked;
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("yev-interpreter".to_string())
+            .stack_size(INTERPRETER_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                interp::run_counting_handles(program, checked, out)
+            })
+            .expect("the interpreter thread starts");
+        match handle.join() {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
 /// Run a program that has already compiled, writing everything `print` produces
 /// to `out`.
 pub fn execute<W>(compiled: &Compiled, out: &mut W) -> Result<(), Diagnostic>

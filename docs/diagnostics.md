@@ -200,6 +200,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3092` | the `else` of a `guard` has to leave the function, with `return`, `break` or `continue` | Part 10 §10.1: a guard whose `else` falls through would let the rest of the body run on a condition that did not hold. |
 | `YEV3093` | cannot assign to `<name>` inside an anonymous function: it is captured as a copy, so the assignment would be lost | Part 08 §8.5: a capture is a copy taken where the anonymous function is written, so a write to it inside the body reaches nothing. |
 | `YEV3094` | `<type>` has `<n>` values, and `<i>` is not a position: a position starts at 0 | An array whose length is known, read at a negative position written as a number. The checker refuses it as it refuses a position past the end (`YEV3049`), because the position is in the source. |
+| `YEV3095` | a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type | Part 11 §11.5: a handle that left its scope before the move rule existed would be released while a name still held it. |
+| `YEV3096` | a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, stored in a container or a tuple, or captured by an anonymous function | Part 11 §11.5, the same rule from the value's side. An anonymous function copies every name it can see, so a resource in scope at the point one is written is refused too. |
+| `YEV3097` | `File` cannot be compared: a resource has no equality | Part 11 §11.5: a handle names an open file, and two handles are neither the same file nor a different one in any sense a program can use. |
 | `YEV1025` | `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time | Part 09 YEV-OBJ-14 with the phase plan: `sealed` moves to the phase that brings modules rather than being accepted as a keyword that changes nothing. |
 
 ## Runtime (YEV4xxx)
@@ -228,6 +231,14 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4021` | no arm of this `match` matched the value | The checker proves that a `match` covers every case, so a checked program cannot reach this; the interpreter refuses rather than trusting it. |
 | `YEV4022` | `<type>` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range` | The checker refuses it (`YEV3035`); the interpreter refuses it as well. |
 | `YEV4033` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. |
+| `YEV4034` | cannot open `<path>`: `<reason>` | Part 11 §11.5: `open` or `create` failed, and whether the file is there is not known before the program runs. |
+| `YEV4035` | cannot write to `<path>`: `<reason>` | Part 11 §11.5: a write, or the flush at release, failed. |
+| `YEV4036` | `<path>` was opened for writing, and this reads it | Part 11 §11.5: `open` reads and `create` writes, and a handle does one of the two. |
+| `YEV4037` | cannot read `<path>`: `<reason>` | Part 11 §11.5: the read failed after the file was opened. |
+| `YEV4038` | this file has been released: the scope that opened it has ended | Part 11 §11.5: the checker keeps a resource inside its scope, so this is the interpreter refusing an unchecked program. |
+| `YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. |
+| `YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. |
+| `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
 | `YEV4023` | `len` counts the values in a `List`, an `Array`, a `Map` or a `Set`, and `<type>` is not one | The checker refuses it (`YEV3040`); the interpreter refuses it as well. |
 | `YEV4024` | expected a whole number, found `<type>` | A range's two bounds are whole numbers, and a position is one. |
 | `YEV4026` | `<what>` has `<n>` values, and this reads position `<i>` | A computed position is checked when the program runs. |

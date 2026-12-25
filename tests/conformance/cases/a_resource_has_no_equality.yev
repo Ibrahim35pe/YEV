@@ -1,0 +1,3 @@
+// A resource has no equality: two handles are not the same file or a different one.
+let handle = open("/tmp/yev-conformance-resource.txt");
+print(handle == handle);

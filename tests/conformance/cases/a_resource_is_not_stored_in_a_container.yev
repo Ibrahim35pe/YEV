@@ -1,0 +1,4 @@
+// A resource stays in the scope that opened it, so it is not put in a list.
+let handle = create("/tmp/yev-conformance-resource-second.txt");
+let held = [handle];
+print(len(held));

@@ -77,6 +77,9 @@ pub enum Type {
     Set(Box<Type>),
     /// `(A, B) -> R`: a function from its inputs to its output (part 07 §7.2).
     Function(Vec<Type>, Box<Type>),
+    /// `File`: a handle the program opened, which the scope that opened it releases
+    /// (part 11 §11.5). The first type that is not `Copyable`.
+    File,
 }
 
 /// The range an integer type holds.
@@ -273,6 +276,7 @@ impl fmt::Display for Type {
                 write!(f, "({}) -> {output}", rendered.join(", "))
             }
             Type::Range => f.write_str("Range"),
+            Type::File => f.write_str("File"),
             Type::Param(name) => f.write_str(name),
             Type::Tuple(elements) => {
                 let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();

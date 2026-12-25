@@ -1,0 +1,8 @@
+// The scope that opens a file releases it, and the release flushes what was written,
+// so the next scope reads the text (part 11 §11.5).
+{
+    let out = create("/tmp/yev-conformance-resource.txt");
+    write_text(out, "written inside the scope");
+}
+let input = open("/tmp/yev-conformance-resource.txt");
+print(read_text(input));

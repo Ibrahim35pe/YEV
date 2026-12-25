@@ -1,0 +1,3 @@
+// A resource is not printable: `print` writes a number, a `Bool` or a `String`.
+let handle = open("/tmp/yev-conformance-resource.txt");
+print(handle);

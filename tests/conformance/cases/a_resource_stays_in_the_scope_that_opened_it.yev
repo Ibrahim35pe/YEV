@@ -1,0 +1,4 @@
+// A resource type is written on a `let` or a `var`, and nowhere else.
+let handle = open("/tmp/yev-conformance-resource.txt");
+fn takes(handle: File) -> Int64 { return 1; }
+print(takes(handle));
