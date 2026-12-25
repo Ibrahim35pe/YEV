@@ -1194,6 +1194,39 @@ fn the_narrow_floats_are_compared_and_ordered() {
 }
 
 #[test]
+fn a_message_names_another_modules_type_the_way_a_reader_writes_it() {
+    // The merged program names the type `domain::Point`, and no program writes that: a message
+    // says `domain.Point`, which is how the language qualifies a name (part 05 §5.4).
+    let directory = project_directory(
+        "yev-project-message-written-name",
+        &[
+            (
+                "main.yev",
+                "import domain.{Point, read};\nmatch read() {\n    when ok(value) { print(value); }\n    when err(reason) { print(\"bad\"); }\n}\n",
+            ),
+            (
+                "domain.yev",
+                "pub struct Point {\n    x: Int64,\n}\n\npub fn read() -> Result<Int64, Point> {\n    return ok(1);\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = yev::compile_project(&project).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV3037");
+    assert!(
+        diagnostic.message.contains("`Result<Int64, domain.Point>`"),
+        "message: {}",
+        diagnostic.message
+    );
+    assert!(
+        !diagnostic.message.contains("::"),
+        "the message keeps a name no program writes: {}",
+        diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_core_library() {
     // `identity` answers any type, and `Eq` is what a generic function asks a type for, so a
     // project can write one over any type the build answers for.

@@ -647,20 +647,20 @@ impl Checker {
             };
             self.self_type = None;
             self.canonical_types
-                .insert(type_name.to_string(), extended.to_string());
+                .insert(type_name.to_string(), extended.internal());
             match &declaration.trait_name {
                 Some((trait_name, _)) => {
                     self.implemented.insert(
-                        (extended.to_string(), trait_name.clone()),
+                        (extended.internal(), trait_name.clone()),
                         declaration
                             .trait_args
                             .iter()
                             .filter_map(|argument| self.resolve_type(argument).ok())
-                            .map(|argument| argument.to_string())
+                            .map(|argument| argument.internal())
                             .collect(),
                     );
                     self.trait_methods
-                        .entry(extended.to_string())
+                        .entry(extended.internal())
                         .or_default()
                         .entry(method.name.clone())
                         .or_default()
@@ -676,21 +676,18 @@ impl Checker {
                 }
                 None => {
                     self.method_owner.insert(
-                        (extended.to_string(), method.name.clone()),
+                        (extended.internal(), method.name.clone()),
                         (declaration.module.clone(), declaration.public),
                     );
-                    self.methods
-                        .entry(extended.to_string())
-                        .or_default()
-                        .insert(
-                            method.name.clone(),
-                            Signature {
-                                params,
-                                result,
-                                type_params: Vec::new(),
-                                where_clauses: Vec::new(),
-                            },
-                        );
+                    self.methods.entry(extended.internal()).or_default().insert(
+                        method.name.clone(),
+                        Signature {
+                            params,
+                            result,
+                            type_params: Vec::new(),
+                            where_clauses: Vec::new(),
+                        },
+                    );
                 }
             }
         }
@@ -1020,7 +1017,7 @@ impl Checker {
                         }
                     },
                     other => {
-                        if let Some(methods) = self.trait_methods.get(&other.to_string()) {
+                        if let Some(methods) = self.trait_methods.get(&other.internal()) {
                             if let Some(list) = methods.get("items") {
                                 if let Some((_, signature)) =
                                     list.iter().find(|(declared, _)| declared == "Iterable")
@@ -2401,9 +2398,8 @@ impl Checker {
                     ),
                     _ => None,
                 };
-                if let Some((owner, public)) = self
-                    .method_owner
-                    .get(&(base_type.to_string(), name.clone()))
+                if let Some((owner, public)) =
+                    self.method_owner.get(&(base_type.internal(), name.clone()))
                 {
                     if !public && *owner != self.current_module {
                         return Err(Diagnostic::new(
@@ -2418,12 +2414,12 @@ impl Checker {
                 }
                 let inherent = self
                     .methods
-                    .get(&base_type.to_string())
+                    .get(&base_type.internal())
                     .and_then(|methods| methods.get(name))
                     .cloned();
                 let from_trait = self
                     .trait_methods
-                    .get(&base_type.to_string())
+                    .get(&base_type.internal())
                     .and_then(|methods| methods.get(name))
                     .cloned();
                 let resolved = match (inherent, from_trait) {
@@ -2454,10 +2450,7 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3064",
-                        format!(
-                            "`{}` has no method `{name}`",
-                            crate::link::written_name(&base_type.to_string())
-                        ),
+                        format!("`{base_type}` has no method `{name}`"),
                         *name_span,
                     ));
                 };
@@ -2952,15 +2945,15 @@ impl Checker {
                             let builtin_satisfies = trait_name == "Iterable"
                                 && wanted.len() == 1
                                 && builtin_iterable(&found).is_some_and(|element| {
-                                    element.to_string() == wanted[0].to_string()
+                                    element.internal() == wanted[0].internal()
                                 });
                             if builtin_satisfies {
-                                dictionary.push((parameter.clone(), found.to_string()));
+                                dictionary.push((parameter.clone(), found.internal()));
                                 continue;
                             }
                             let implements = self
                                 .implemented
-                                .get(&(found.to_string(), trait_name.clone()));
+                                .get(&(found.internal(), trait_name.clone()));
                             if !satisfied(implements) {
                                 return Err(Diagnostic::new(
                                     Phase::Resolve,
@@ -2971,7 +2964,7 @@ impl Checker {
                                     span,
                                 ));
                             }
-                            dictionary.push((parameter.clone(), found.to_string()));
+                            dictionary.push((parameter.clone(), found.internal()));
                         }
                         None => {}
                     }

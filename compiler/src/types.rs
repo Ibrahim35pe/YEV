@@ -258,37 +258,82 @@ pub fn numeric_from_name(name: &str) -> Option<Type> {
     Some(type_)
 }
 
-impl fmt::Display for Type {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Type {
+    /// The name the compiler resolves a type by.
+    ///
+    /// A declaration of another module carries that module in front of its name in the merged
+    /// program, and the maps that identify a type key on this name (`implemented`,
+    /// `trait_methods`, `methods`, `method_owner`, `canonical_types`, and the dictionaries a
+    /// call passes). A message says what the reader wrote instead, which is `Display`.
+    pub fn internal(&self) -> String {
+        self.render(true)
+    }
+
+    fn render(&self, qualified: bool) -> String {
         match self {
-            Type::Bool => f.write_str("Bool"),
-            Type::Int(width) => write!(f, "Int{}", width.bits()),
-            Type::UInt(width) => write!(f, "UInt{}", width.bits()),
-            Type::Float(width) => write!(f, "Float{}", width.bits()),
-            Type::String => f.write_str("String"),
-            Type::Unit => f.write_str("Unit"),
-            Type::Option(inner) => write!(f, "?{inner}"),
-            Type::Result(ok, err) => write!(f, "Result<{ok}, {err}>"),
-            Type::Enum(name) | Type::Struct(name) => f.write_str(name),
-            Type::List(item) => write!(f, "List<{item}>"),
-            Type::Array(item, length) => write!(f, "Array<{item}, {length}>"),
-            Type::Map(key, value) => write!(f, "Map<{key}, {value}>"),
-            Type::Set(item) => write!(f, "Set<{item}>"),
+            Type::Bool => "Bool".to_string(),
+            Type::Int(width) => format!("Int{}", width.bits()),
+            Type::UInt(width) => format!("UInt{}", width.bits()),
+            Type::Float(width) => format!("Float{}", width.bits()),
+            Type::String => "String".to_string(),
+            Type::Unit => "Unit".to_string(),
+            Type::Option(inner) => format!("?{}", inner.render(qualified)),
+            Type::Result(ok, err) => {
+                format!(
+                    "Result<{}, {}>",
+                    ok.render(qualified),
+                    err.render(qualified)
+                )
+            }
+            // A type of another module is `module::Name` in the merged program, and a program
+            // qualifies a name with a dot (part 05 §5.4): no program writes `::`, so a message
+            // never does either.
+            Type::Enum(name) | Type::Struct(name) => {
+                if qualified {
+                    name.clone()
+                } else {
+                    name.replace("::", ".")
+                }
+            }
+            Type::List(item) => format!("List<{}>", item.render(qualified)),
+            Type::Array(item, length) => format!("Array<{}, {}>", item.render(qualified), length),
+            Type::Map(key, value) => {
+                format!(
+                    "Map<{}, {}>",
+                    key.render(qualified),
+                    value.render(qualified)
+                )
+            }
+            Type::Set(item) => format!("Set<{}>", item.render(qualified)),
             Type::Function(inputs, output) => {
-                let rendered: Vec<String> = inputs.iter().map(Type::to_string).collect();
-                write!(f, "({}) -> {output}", rendered.join(", "))
+                let rendered: Vec<String> =
+                    inputs.iter().map(|input| input.render(qualified)).collect();
+                format!("({}) -> {}", rendered.join(", "), output.render(qualified))
             }
-            Type::Range => f.write_str("Range"),
-            Type::File => f.write_str("File"),
+            Type::Range => "Range".to_string(),
+            Type::File => "File".to_string(),
             Type::Ref(inner, mutable) => {
-                write!(f, "&{}{inner}", if *mutable { "mut " } else { "" })
+                format!(
+                    "&{}{}",
+                    if *mutable { "mut " } else { "" },
+                    inner.render(qualified)
+                )
             }
-            Type::Param(name) => f.write_str(name),
+            Type::Param(name) => name.clone(),
             Type::Tuple(elements) => {
-                let rendered: Vec<String> = elements.iter().map(Type::to_string).collect();
-                write!(f, "({})", rendered.join(", "))
+                let rendered: Vec<String> = elements
+                    .iter()
+                    .map(|element| element.render(qualified))
+                    .collect();
+                format!("({})", rendered.join(", "))
             }
         }
+    }
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.render(false))
     }
 }
 
