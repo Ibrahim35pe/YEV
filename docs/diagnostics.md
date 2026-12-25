@@ -63,7 +63,6 @@ as an undocumented code.
 | `YEV1012` | `<char>` is not a valid digit in a `<base>` literal | `0b102`, `0o9`, `0x1G`. |
 | `YEV1013` | `<prefix>` must be followed by at least one `<base>` digit | `0x` with nothing after it. |
 | `YEV1014` | a base-`<n>` literal has no fractional part: write a decimal number instead | `0x1.5`. |
-| `YEV1015` | the value `<value>` does not fit in `<type>`, which holds `<min>` to `<max>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. |
 | `YEV1016` | `<name>` is not a numeric type name: a literal suffix must name a numeric type from part 07 | The list is part 07 §7.1. |
 | `YEV1017` | `<type>` cannot fix the type of a whole number: name an integer type, or write the literal with a fractional part | A whole-number literal cannot be a `Float32`. |
 | `YEV1022` | `<type>` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal | A literal with a fractional part cannot be an `Int8`. |
@@ -79,6 +78,9 @@ Retired codes, none of which is reused:
 - `YEV1004` is retired: it said an integer literal does not fit in 64 bits. Integer literals are
   now held in 128 bits so that the lowest 64-bit value can be written with a minus
   sign, and the range check happens where the sign is known: `YEV3014`.
+- `YEV1015` is retired: the lexer raised it for a value outside its suffix type, but
+the lexer cannot see the sign of a literal, so it refused `-128#Int8`. The check
+moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
   code, so `YEV3014` reports both.
@@ -111,6 +113,7 @@ Retired codes, none of which is reused:
 | `YEV3011` | cannot assign to `<name>`: a parameter is bound once by the call; declare a `var` of your own to change it | Part 08 §8.1. A parameter is bound once, so it gets its own code and its own message. |
 | `YEV3012` | cannot assign to `<name>`: it was declared with `const`, which binds a name to one value | Part 06 YEV-LEX-10. |
 | `YEV3013` | `<name>` is a `const`, so its value has to be a literal: a value computed when the program is compiled arrives with the type system | The constant-expression evaluator is part of Phase 2. |
+| `YEV3015` | the value `<value>` does not fit in `<type>`, which holds `<range>` | Part 06 YEV-LEX-07: a suffix fixes the type, so the value has to fit it. Raised by the checker, because the sign of a literal is a separate token and only the checker knows whether the value being typed is the literal or its negation: `-128#Int8` fits, `128#Int8` does not. |
 | `YEV3014` | the literal `<value>` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system | Part 06 §6.1. The literal is held in 128 bits so that `-9223372036854775808` can be written; a value outside the 64-bit range is refused here, even when the type its suffix names would hold it. |
 
 ## Runtime (YEV4xxx)

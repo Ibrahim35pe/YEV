@@ -152,6 +152,8 @@ impl<'p, 'o> Interpreter<'p, 'o> {
             // The checker refuses a literal that does not fit 64 bits, so
             // this conversion cannot lose a value that reaches the interpreter.
             Expr::Int(value, _) => Ok(Value::Int(*value as i64)),
+            Expr::IntTyped { value, .. } => Ok(Value::Int(*value as i64)),
+            Expr::FloatTyped { value, .. } => Ok(Value::Float(*value)),
             Expr::Float(value, _) => Ok(Value::Float(*value)),
             Expr::Str(value, _) => Ok(Value::Str(value.clone())),
             Expr::Bool(value, _) => Ok(Value::Bool(*value)),
@@ -161,7 +163,12 @@ impl<'p, 'o> Interpreter<'p, 'o> {
                 // writable, so the minus is applied to the literal before the value
                 // is narrowed to 64 bits.
                 if *op == UnOp::Neg {
-                    if let Expr::Int(value, _) = **operand {
+                    let literal = match **operand {
+                        Expr::Int(value, _) => Some(value),
+                        Expr::IntTyped { value, .. } => Some(value),
+                        _ => None,
+                    };
+                    if let Some(value) = literal {
                         if let Ok(negated) = i64::try_from(-value) {
                             return Ok(Value::Int(negated));
                         }

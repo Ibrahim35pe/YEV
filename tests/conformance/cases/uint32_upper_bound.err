@@ -1,0 +1,4 @@
+code: YEV3015
+line: 1
+column: 7
+message: the value `4294967296` does not fit in `UInt32`, which holds 0 to 4294967295

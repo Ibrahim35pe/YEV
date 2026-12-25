@@ -1,4 +1,4 @@
-code: YEV1015
+code: YEV3015
 line: 1
-column: 11
-message: the value `1e39` does not fit in `Float16`, which holds -65504 to 65504
+column: 7
+message: the value `1000000000000000000000000000000000000000` does not fit in `Float16`, which holds -6.5504e4 to 6.5504e4

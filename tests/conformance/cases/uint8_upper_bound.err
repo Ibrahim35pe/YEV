@@ -1,0 +1,4 @@
+code: YEV3015
+line: 1
+column: 7
+message: the value `256` does not fit in `UInt8`, which holds 0 to 255

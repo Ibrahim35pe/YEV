@@ -39,11 +39,9 @@ claim otherwise.
 
 ## 26.5 The language version this repository builds
 
-The bootstrap compiler reports one version string and its command line answers
-`--version` with it. The specification requires three separate identities to be
-reported: the language version, the compiler version and the language edition the
-compiler implements.
-
-Closing that gap is part of Phase 1 in [../ROADMAP.md](../../ROADMAP.md): the version
-policy becomes concrete, the command line reports the three identities separately,
-and a test pins the output.
+The bootstrap compiler's command line answers `--version` with four separate
+identities: the language version, the compiler version, the language edition the
+compiler implements, and the release channel of the build (§26.2). The policy behind
+them is [`docs/VERSION.md`](../../VERSION.md), a test in `compiler/tests/cli.rs` pins
+the exact output, and the channel is the one the bootstrap compiler belongs to
+(`nightly`) rather than a choice a user makes.

@@ -1,0 +1,4 @@
+code: YEV3015
+line: 1
+column: 7
+message: the value `128` does not fit in `Int8`, which holds -128 to 127

@@ -360,6 +360,16 @@ impl Parser {
         let token = self.peek().clone();
         let expr = match token.kind {
             TokenKind::Int(value) => Expr::Int(value, token.span),
+            TokenKind::IntTyped(value, type_name) => Expr::IntTyped {
+                value,
+                type_name,
+                span: token.span,
+            },
+            TokenKind::FloatTyped(value, type_name) => Expr::FloatTyped {
+                value,
+                type_name,
+                span: token.span,
+            },
             TokenKind::Float(value) => Expr::Float(value, token.span),
             TokenKind::Str(ref value) => Expr::Str(value.clone(), token.span),
             TokenKind::True => Expr::Bool(true, token.span),

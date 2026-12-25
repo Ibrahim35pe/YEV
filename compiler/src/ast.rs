@@ -173,6 +173,24 @@ pub enum Expr {
     /// An integer literal, held in 128 bits so the lowest 64-bit value can be
     /// written with a minus sign in front of it.
     Int(i128, Span),
+    /// An integer literal whose suffix names its type, with that type's name.
+    IntTyped {
+        /// The value.
+        value: i128,
+        /// The type the suffix names.
+        type_name: &'static str,
+        /// Where the literal appears.
+        span: Span,
+    },
+    /// A literal with a fractional part whose suffix names its type.
+    FloatTyped {
+        /// The value.
+        value: f64,
+        /// The type the suffix names.
+        type_name: &'static str,
+        /// Where the literal appears.
+        span: Span,
+    },
     /// A floating point literal.
     Float(f64, Span),
     /// A string literal.
@@ -224,6 +242,8 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Expr::Int(_, span)
+            | Expr::IntTyped { span, .. }
+            | Expr::FloatTyped { span, .. }
             | Expr::Float(_, span)
             | Expr::Str(_, span)
             | Expr::Bool(_, span) => *span,

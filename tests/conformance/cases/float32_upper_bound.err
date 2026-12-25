@@ -1,0 +1,4 @@
+code: YEV3015
+line: 1
+column: 7
+message: the value `340282350000000000000000000000000000000` does not fit in `Float32`, which holds -3.4028234663852886e38 to 3.4028234663852886e38

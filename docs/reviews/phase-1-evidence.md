@@ -1,26 +1,26 @@
 # Phase 1 evidence: the specification baseline and the conformance harness
 
-This is the fifth resubmission of Phase 1. The first review
+This is the sixth resubmission of Phase 1. The first review
 ([`phase-1.md`](phase-1.md)) failed commit `02f9515` with ten defects; the second
 ([`phase-1-round2.md`](phase-1-round2.md)) failed `70d879c` with seven; the third
 ([`phase-1-round3.md`](phase-1-round3.md)) failed `0ed9f57` with six; the fourth
 ([`phase-1-round4.md`](phase-1-round4.md)) failed `fd6cb85` with one; the fifth
-failed `61223e0` with two, and its findings came in the review message rather than as
-a file, so there is no fifth verdict document to commit. The four verdict files that
-exist are committed unchanged. Everything below describes the commit that
+([`phase-1-round5.md`](phase-1-round5.md)) failed `61223e0` with two; the sixth
+([`phase-1-round6.md`](phase-1-round6.md)) failed `32de8ae` with four. All six verdict
+files are in `docs/reviews/` and were written by the reviewer, unchanged. Everything below describes the commit that
 adds this file, and every command in it was run on that commit before it was pushed.
 
 ## The requirements, and the command that proves each
 
 | Requirement | Command | What it shows |
 | --- | --- | --- |
-| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 63 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
+| The conformance suite exists, runs under `cargo test`, and every case passes. | `cargo test --test conformance` | 2 tests: one runs all 74 programs and compares each with its `<name>.out` or `<name>.err`, the other fails when an expectation has no case. |
 | Every rule in part 06 §6.1–§6.3 has a positive and a negative check, and a test fails if a rule has none. | `cargo test --test conformance_map` | 3 tests over [`docs/spec/conformance/README.md`](../spec/conformance/README.md): every rule has a row and no row names a rule part 06 does not state; every named case exists and sits on the side its own expectation belongs to; every named test exists. No row uses a "none" escape. |
 | The reserved-word list is enforced, and it is the specification's list. | `cargo test --test reserved_words` | 2 tests: the compiler's reserved words equal the §6.2 table read from part 06 itself, both directions; every reserved-for-later word is rejected as a name with `YEV1010`. |
 | `yev --version` reports the language version, the compiler version, the edition and the channel, and a test pins the exact output. | `cargo test --test cli version_and_help_are_available` | The test compares the whole of stdout with `language 0.1`, `compiler <crate version>`, `edition 2026`, `channel nightly`, character for character. [`docs/VERSION.md`](../VERSION.md) says what each identity and each channel promises. |
 | Continuous integration runs the conformance suite as its own step. | `.github/workflows/ci.yml:38`, `Run the conformance suite` | A red suite is a red step, not a generic test failure. |
 | Diagnostics are data: every code documented, none stale, one code per condition, and every stated exception listed. | `cargo test --test diagnostics_doc` | 6 tests: every code the compiler raises is documented; no documented code is stale (retired codes are marked as retired); every code keeps its phase's prefix; one code never carries two messages, read occurrence by occurrence; one message never carries a set of codes other than exactly one group in the document's table of code pairs, read from the table's Codes column; and a test of the detector itself, so the check cannot stop noticing. |
-| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 63 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
+| The lexical surface of part 06 is implemented. | `cargo test --test conformance` | 74 cases cover comments, keywords, every literal form including exponents, multi-line text, the escapes, Unicode names and case sensitivity. |
 | `let` immutable, `var` mutable, a parameter bound once, `const` bound to a literal. | `cargo test --test conformance` | `let_reassignment` → `YEV3010`; `var_reassignment` runs; `parameter_is_bound_once` → `YEV3011`; `const_binding` runs; `const_reassignment` → `YEV3012`; `const_not_a_literal` → `YEV3013`. |
 | The 64-bit integer range is exact, including its lowest value, and every bound that is not writable is named. | `cargo test --test conformance` | `integer_bounds` prints `9223372036854775807` and `-9223372036854775808`; `int64_minimum` prints the lowest value with a suffix and without one; `literal_suffixes` writes `Int8`'s lowest value and `UInt8`'s highest. Four bounds are refused, each with its own case: `UInt64`'s highest and `Int128`'s highest with `YEV3014` (`wide_integer_suffix`, `int128_maximum`), `Int128`'s lowest and `UInt128`'s highest with `YEV1021` (`int128_minimum`, `uint128_maximum`); `integer_too_large`, `int128_below_int64` and `uint128_above_int64` pin the two ranges themselves. Part 06 §6.1 lists the same four bounds in a table. |
 | The decisions that block the lexical freeze are answered and written into part 06. | part 06 §6.1–§6.3, [`OPEN-QUESTIONS.md`](../spec/OPEN-QUESTIONS.md) | Q-12 closed (English keywords, names in any language); Q-05 open, with the conservative reading written into §6.1 and pinned by `arabic_identifiers` and `emoji_is_not_a_letter`. |
@@ -37,7 +37,7 @@ $ cargo test
 | # | Defect | Fix |
 | --- | --- | --- |
 | 1 | Part 06 §6.1 used `0b1010#Byte` as an example two sentences before forbidding it. | The example is `0b1010#UInt8`. A case, `byte_is_not_numeric`, pins that `1#Byte` is `YEV1016`. |
-| 2 | The spec, the evidence and the commit message claimed `1e39#Float32` was rejected, but YEV had no exponent form. | The exponent form is implemented, not dropped: `1e3`, `1E3`, `1.5e2`, `2e-2`, with `YEV1023` for an exponent with no digits, and the exponent makes the literal a float so an integer suffix is `YEV1022`. Part 06 §6.1 and `docs/grammar.md` state the form. Cases: `exponent_forms`, `exponent_does_not_fit` (`1e39#Float16` → `YEV1015`), `exponent_too_large` (`1e400` → `YEV1003`), `bad_exponent`. |
+| 2 | The spec, the evidence and the commit message claimed `1e39#Float32` was rejected, but YEV had no exponent form. | The exponent form is implemented, not dropped: `1e3`, `1E3`, `1.5e2`, `2e-2`, with `YEV1023` for an exponent with no digits, and the exponent makes the literal a float so an integer suffix is `YEV1022`. Part 06 §6.1 and `docs/grammar.md` state the form. Cases: `exponent_forms`, `exponent_does_not_fit` (`1e39#Float16` → `YEV3015`), `exponent_too_large` (`1e400` → `YEV1003`), `bad_exponent`. |
 | 3 | `-9223372036854775808#Int64` was rejected, so the lowest 64-bit value was unwritable. | Integer literals are held in 128 bits, so the literal `9223372036854775808` exists and the minus applies to it; a literal whose value falls outside −9223372036854775808 to 9223372036854775807 is refused (`YEV3014`), and the interpreter folds a negated literal before narrowing. `integer_bounds` now writes both bounds directly instead of `-…807 - 1`, and `int64_minimum` proves it with and without a suffix. |
 | 4 | The range message printed a base-prefixed literal's raw digits. | The message prints the literal as written: `0x100#UInt8` reports "the value `0x100` does not fit in `UInt8`…". Case: `based_literal_suffix_does_not_fit`. |
 | 5 | Part 06 §6.4's keyword row omitted `const`. | The row lists `let`, `var`, `const`, `fn`, `return`, `if`, `else`, `while`, `true`, `false`. |
@@ -77,6 +77,15 @@ and the document test refuses a retired code that is not marked.
 Every sentence in this file that claims completeness was then checked against the
 binary, one at a time, by writing the value it names into a program and running it.
 
+## The four defects round six found, and what changed
+
+| # | Defect | Change |
+| --- | --- | --- |
+| 1 | The `Float32` range message stated a bound the compiler refused: `3.4028235e38#Float32` was rejected with a message naming 3.4028235e38 as the maximum. | The message states the bound the compiler accepts, 3.4028234663852886e38, and that literal is accepted while `3.4028235e38` is refused. Cases: `literal_suffixes` (accepts the exact bound) and `float32_upper_bound` (refuses one digit above it). |
+| 2 | This file claimed there was no fifth verdict and that four verdict files existed. | Six verdict files exist; the paragraph names all six and says the reviewer wrote them. |
+| 3 | `docs/VERSION.md` and part 26 said three identities; `--version` prints four. | Both say four, and part 26 §26.5 describes the four, the policy document and the test that pins the output. |
+| 4 | **A compiler bug:** `128#Int8` ran, because the lexer checked the magnitude of a suffixed literal and could not see the sign, leaving every upper bound unguarded. | The range check moved out of the lexer and into the checker, which sees the sign: a literal's suffix type travels in the token and the AST, and the checker refuses a value outside the type's range with `YEV3015`, allowing `-128#Int8` and refusing `128#Int8`. `YEV1015` is retired. Both ends of every numeric type now have a case: `int8_upper_bound`, `int8_lower_bound`, `int16_upper_bound`, `int16_lower_bound`, `int32_upper_bound`, `int32_lower_bound`, `uint8_upper_bound`, `uint16_upper_bound`, `uint32_upper_bound`, `float16_upper_bound`, `float32_upper_bound`, and `literal_suffixes` for the values that must be accepted. |
+
 ## What this phase deliberately does not build
 
 | Not built | Why, and where it is recorded |
@@ -97,7 +106,7 @@ cargo test                       # 127 tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 cargo run -- --version           # four identities
-ls tests/conformance/cases | wc -l   # 126 files: 63 programs and 63 expectations
+ls tests/conformance/cases | wc -l   # 148 files: 74 programs and 74 expectations
 bash tools/run-examples.sh       # 6 examples
 ```
 

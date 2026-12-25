@@ -12,8 +12,12 @@ pub enum TokenKind {
     /// before the minus applies. The value a program can use is still 64 bits, and
     /// the checker refuses a literal that does not fit it (`YEV3014`).
     Int(i128),
+    /// An integer literal whose suffix fixes its type, with the type's name.
+    IntTyped(i128, &'static str),
     /// A floating point literal such as `3.5`.
     Float(f64),
+    /// A literal with a fractional part whose suffix fixes its type.
+    FloatTyped(f64, &'static str),
     /// A string literal, with escapes already resolved.
     Str(String),
     /// A name: a variable, function or parameter.
@@ -113,8 +117,10 @@ impl TokenKind {
     /// `` `;` `` or `` identifier `total` ``.
     pub fn describe(&self) -> String {
         match self {
-            TokenKind::Int(value) => format!("integer `{value}`"),
-            TokenKind::Float(value) => format!("number `{value}`"),
+            TokenKind::Int(value) | TokenKind::IntTyped(value, _) => format!("integer `{value}`"),
+            TokenKind::Float(value) | TokenKind::FloatTyped(value, _) => {
+                format!("number `{value}`")
+            }
             TokenKind::Str(_) => "string literal".to_string(),
             TokenKind::Ident(name) => format!("identifier `{name}`"),
             TokenKind::Eof => "end of file".to_string(),
@@ -156,9 +162,12 @@ impl TokenKind {
             TokenKind::AndAnd => "&&",
             TokenKind::OrOr => "||",
             TokenKind::Bang => "!",
-            TokenKind::Int(_) | TokenKind::Float(_) | TokenKind::Str(_) | TokenKind::Ident(_) => {
-                "literal"
-            }
+            TokenKind::Int(_)
+            | TokenKind::IntTyped(..)
+            | TokenKind::Float(_)
+            | TokenKind::FloatTyped(..)
+            | TokenKind::Str(_)
+            | TokenKind::Ident(_) => "literal",
             TokenKind::Eof => "end of file",
         }
     }

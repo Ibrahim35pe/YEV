@@ -265,6 +265,21 @@ impl Resolver {
                     ));
                 }
             }
+            Expr::IntTyped {
+                value,
+                type_name,
+                span,
+            } => {
+                if *value > i64::MAX as i128 {
+                    return Err(outside_the_64_bit_range(*value, *span));
+                }
+                check_integer_type(*value, type_name, false, *span)?;
+            }
+            Expr::FloatTyped {
+                value,
+                type_name,
+                span,
+            } => check_float_type(*value, type_name, *span)?,
             Expr::Float(_, _) | Expr::Str(_, _) | Expr::Bool(_, _) => {}
             Expr::Var { name, span } => {
                 if !self.is_defined(name) {
@@ -277,20 +292,28 @@ impl Resolver {
                 }
             }
             Expr::Unary { op, operand, .. } => {
-                // The minus is what makes the lowest 64-bit value fit.
-                if let (UnOp::Neg, Expr::Int(value, span)) = (op, &**operand) {
-                    if *value > i64::MAX as i128 + 1 {
-                        return Err(Diagnostic::new(
-                            Phase::Resolve,
-                            "YEV3014",
-                            format!(
-                            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
-                            ),
-                            *span,
-                        ));
+                // A minus in front of a literal is part of the value: `-128#Int8` is
+                // the lowest `Int8` and has to fit, while `128#Int8` does not.
+                match (op, &**operand) {
+                    (UnOp::Neg, Expr::Int(value, span)) => {
+                        if *value > i64::MAX as i128 + 1 {
+                            return Err(outside_the_64_bit_range(*value, *span));
+                        }
                     }
-                } else {
-                    self.check_expr(operand)?;
+                    (
+                        UnOp::Neg,
+                        Expr::IntTyped {
+                            value,
+                            type_name,
+                            span,
+                        },
+                    ) => {
+                        if *value > i64::MAX as i128 + 1 {
+                            return Err(outside_the_64_bit_range(*value, *span));
+                        }
+                        check_integer_type(*value, type_name, true, *span)?;
+                    }
+                    _ => self.check_expr(operand)?,
                 }
             }
             Expr::Binary { lhs, rhs, .. } => {
@@ -401,7 +424,77 @@ fn were(count: usize) -> &'static str {
 fn is_literal(expr: &Expr) -> bool {
     matches!(
         expr,
-        Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Bool(..)
+        Expr::Int(..)
+            | Expr::IntTyped { .. }
+            | Expr::Float(..)
+            | Expr::FloatTyped { .. }
+            | Expr::Str(..)
+            | Expr::Bool(..)
+    )
+}
+
+/// The diagnostic for a literal outside the range this compiler's integers hold.
+fn outside_the_64_bit_range(value: i128, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Resolve,
+        "YEV3014",
+        format!(
+            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
+        ),
+        span,
+    )
+}
+
+/// Check that a whole number fits the type its suffix names.
+///
+/// The lexer cannot do this: the sign is a separate token, so only the checker
+/// knows whether the value being typed is the literal or its negation. `-128#Int8`
+/// fits; `128#Int8` does not.
+fn check_integer_type(
+    value: i128,
+    type_name: &str,
+    negated: bool,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    let numeric =
+        crate::lexer::numeric_suffix(type_name).expect("the lexer checked the suffix name");
+    let crate::lexer::NumericKind::Integer { min, max, .. } = numeric.kind else {
+        return Ok(());
+    };
+    let signed = if negated { -value } else { value };
+    if signed < min || signed > max {
+        let range = format!("{min} to {max}");
+        return Err(does_not_fit(signed, type_name, &range, span));
+    }
+    Ok(())
+}
+
+/// Check that a literal with a fractional part fits the type its suffix names.
+fn check_float_type(value: f64, type_name: &str, span: Span) -> Result<(), Diagnostic> {
+    let numeric =
+        crate::lexer::numeric_suffix(type_name).expect("the lexer checked the suffix name");
+    let crate::lexer::NumericKind::Float { max, .. } = numeric.kind else {
+        return Ok(());
+    };
+    if value.abs() > max {
+        let range = format!("-{max:e} to {max:e}");
+        return Err(does_not_fit(value, type_name, &range, span));
+    }
+    Ok(())
+}
+
+/// One message for one condition: a value outside the range of the type it names.
+fn does_not_fit<T: std::fmt::Display>(
+    value: T,
+    type_name: &str,
+    range: &str,
+    span: Span,
+) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Resolve,
+        "YEV3015",
+        format!("the value `{value}` does not fit in `{type_name}`, which holds {range}"),
+        span,
     )
 }
 

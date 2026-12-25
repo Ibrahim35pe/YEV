@@ -203,11 +203,30 @@ impl<'a> Lexer<'a> {
                         span,
                     )
                 })?;
-            check_float_fits(suffix, value, &text, span)?;
-            Ok(TokenKind::Float(value))
+            match suffix {
+                Some((name, suffix_span)) => {
+                    let numeric =
+                        numeric_suffix(name).expect("the suffix name was already checked");
+                    if !matches!(numeric.kind, NumericKind::Float { .. }) {
+                        return Err(Diagnostic::new(
+                            Phase::Lex,
+                            "YEV1022",
+                            format!(
+                                "`{name}` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal"
+                            ),
+                            suffix_span,
+                        ));
+                    }
+                    Ok(TokenKind::FloatTyped(value, name))
+                }
+                None => Ok(TokenKind::Float(value)),
+            }
         } else {
             let value = check_integer_fits(suffix, &text, 10, &text, span)?;
-            Ok(TokenKind::Int(value))
+            match suffix {
+                Some((name, _)) => Ok(TokenKind::IntTyped(value, name)),
+                None => Ok(TokenKind::Int(value)),
+            }
         }
     }
 
@@ -275,7 +294,10 @@ impl<'a> Lexer<'a> {
         let shown = format!("{prefix}{digits}");
         let suffix = self.literal_suffix()?;
         let value = check_integer_fits(suffix, &digits, radix, &shown, span)?;
-        Ok(TokenKind::Int(value))
+        match suffix {
+            Some((name, _)) => Ok(TokenKind::IntTyped(value, name)),
+            None => Ok(TokenKind::Int(value)),
+        }
     }
 
     fn identifier(&mut self) -> Result<TokenKind, Diagnostic> {
@@ -555,15 +577,15 @@ fn abbreviate(text: &str) -> String {
 }
 
 /// A numeric type a literal suffix may name (part 07 §7.1), with what it holds.
-struct NumericType {
+pub struct NumericType {
     /// The name as written in part 07.
-    name: &'static str,
+    pub name: &'static str,
     /// The kind of number, and the range the type holds.
-    kind: NumericKind,
+    pub kind: NumericKind,
 }
 
 /// The kind of number a type holds, and its range.
-enum NumericKind {
+pub enum NumericKind {
     /// An integer type: its range, and the largest magnitude the type holds
     /// (which differs from both bounds for a signed type, because the literal's
     /// sign is a separate token).
@@ -581,7 +603,7 @@ enum NumericKind {
 ///
 /// `Byte`, `Bytes` and `Buffer` are not here: §7.1 classes them as raw data, not
 /// as numbers, so a number cannot be given their type by a suffix.
-fn numeric_suffix(name: &str) -> Option<NumericType> {
+pub fn numeric_suffix(name: &str) -> Option<NumericType> {
     let integer = |name, min: i128, max: i128, magnitude: i128| {
         Some(NumericType {
             name,
@@ -629,12 +651,12 @@ fn numeric_suffix(name: &str) -> Option<NumericType> {
     }
 }
 
-/// Check that a whole-number literal, with its optional suffix, is one this
-/// compiler can hold and that its type can hold it.
+/// Check that a whole-number literal is one this compiler can hold, and that its
+/// suffix names an integer type.
 ///
-/// The value is returned in 128 bits so that `-9223372036854775808` can be written:
-/// the checker refuses a literal above the largest 64-bit integer unless a minus
-/// sign is in front of it.
+/// Whether the value fits the type is the checker's question, not the lexer's: the
+/// sign of a literal is a separate token, and a range check here cannot see it.
+/// The checker does that with the sign in view.
 fn check_integer_fits(
     suffix: Option<(&'static str, Span)>,
     digits: &str,
@@ -657,12 +679,7 @@ fn check_integer_fits(
         return Ok(value);
     };
     let numeric = numeric_suffix(name).expect("the suffix name was already checked");
-    let NumericKind::Integer {
-        min,
-        max,
-        magnitude,
-    } = numeric.kind
-    else {
+    if !matches!(numeric.kind, NumericKind::Integer { .. }) {
         return Err(Diagnostic::new(
             Phase::Lex,
             "YEV1017",
@@ -671,60 +688,8 @@ fn check_integer_fits(
             ),
             suffix_span,
         ));
-    };
-    // The literal has no sign yet: the minus is a separate token. So a signed
-    // type has to accept the magnitude of its lowest value, or `-128#Int8` and
-    // `-9223372036854775808#Int64` could never be written.
-    if value > magnitude {
-        let range = format!("{min} to {max}");
-        return Err(Diagnostic::new(
-            Phase::Lex,
-            "YEV1015",
-            format!(
-                "the value `{}` does not fit in `{name}`, which holds {range}",
-                abbreviate(shown)
-            ),
-            suffix_span,
-        ));
     }
     Ok(value)
-}
-
-/// Check that a literal with a fractional part, with its optional suffix, is one
-/// this compiler can hold and that its type can hold it.
-fn check_float_fits(
-    suffix: Option<(&'static str, Span)>,
-    value: f64,
-    text: &str,
-    span: Span,
-) -> Result<(), Diagnostic> {
-    let Some((name, suffix_span)) = suffix else {
-        return Ok(());
-    };
-    let numeric = numeric_suffix(name).expect("the suffix name was already checked");
-    let NumericKind::Float { max, range } = numeric.kind else {
-        return Err(Diagnostic::new(
-            Phase::Lex,
-            "YEV1022",
-            format!(
-                "`{name}` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal"
-            ),
-            suffix_span,
-        ));
-    };
-    if value.abs() > max {
-        return Err(Diagnostic::new(
-            Phase::Lex,
-            "YEV1015",
-            format!(
-                "the value `{}` does not fit in `{name}`, which holds {range}",
-                abbreviate(text)
-            ),
-            suffix_span,
-        ));
-    }
-    let _ = span;
-    Ok(())
 }
 
 /// The diagnostic for a multi-line text literal that is never closed.

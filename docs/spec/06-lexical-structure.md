@@ -37,13 +37,18 @@ recorded here and pinned by conformance cases:
   A suffix MUST name a numeric type from part [07](07-types-and-values.md) §7.1.
   `Byte`, `Bytes` and `Buffer` are not numeric types there: they are raw data, so
   a number cannot take their type by a suffix (`YEV1016`).
-  The value MUST fit the type it names (`YEV1015`). For a whole number the check is
-  on the magnitude, because the sign is a separate token and a suffix cannot see
-  it: `-128#Int8` is the lowest `Int8` and has to be writable, and whether the
-  signed value is in range is the type checker's question (Phase 2). For a number
-  with a fractional part the check is on the absolute value against the type's
-  range: `70000.0#Float16` is rejected because binary16 holds up to 65504, and
-  `1e39#Float32` because binary32 holds about 3.4e38.
+  The value MUST fit the type it names (`YEV3015`). The check happens in the
+  checker, not in the lexer, because the sign of a literal is a separate token:
+  `-128#Int8` is the lowest `Int8` and fits, while `128#Int8` does not, and only the
+  checker knows which of the two it is looking at. Both ends of every type are
+  therefore guarded, and each has a case: `int8_upper_bound`, `int8_lower_bound`,
+  `int16_upper_bound`, `int16_lower_bound`, `int32_upper_bound`, `int32_lower_bound`,
+  `uint8_upper_bound`, `uint16_upper_bound`, `uint32_upper_bound`,
+  `float16_upper_bound`, `float32_upper_bound`, and `literal_suffixes` for the values
+  that must be accepted. For a number with a fractional part the check is on the
+  absolute value against the type's range: `70000.0#Float16` is refused because
+  binary16 holds up to 65504, and `1e39#Float32` because binary32 holds up to
+  3.4028234663852886e38, which is the bound the message states.
   A decimal literal MAY also carry an exponent: `1e3`, `1E3`, `1.5e2`, `2e-2`. The
   exponent is written `e` or `E`, may be signed, and needs at least one digit
   (`YEV1023`). A number written with an exponent is a number with a fractional part
@@ -157,7 +162,7 @@ false claims about what works.
 | Integer literals | Decimal, `0b`, `0o`, `0x`, `_` between digits, `#Type` suffixes checked against the type's range, must fit a signed 64-bit integer | The same, and the suffix selects a runtime type in Phase 2 |
 | Float literals | Digits, `.`, digits, an optional exponent, `_` between digits, `#Type` suffixes checked against the type's range, must be finite | The same, and the suffix selects a runtime type in Phase 2 |
 | String literals | Double-quoted, `"""` multi-line, escapes `\n \t \r \0 \\ \"` | The same, plus controlled interpolation |
-| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range; an integer literal is held in 128 bits so the lowest 64-bit value can be written; a value outside the 64-bit range is refused (`YEV3014`) and a magnitude beyond a signed 128-bit integer is refused (`YEV1021`), which leaves four bounds of the wider types unwritable (see §6.1) | The same, with 128-bit literals and a suffix that selects the run-time type |
+| Literal suffixes | `#Type` on a whole number or a number with a fractional part, checked for the type's range at both ends (`YEV3015`); an integer literal is held in 128 bits so the lowest 64-bit value can be written; a value outside the 64-bit range is refused (`YEV3014`) and a magnitude beyond a signed 128-bit integer is refused (`YEV1021`), which leaves four bounds of the wider types unwritable (see §6.1) | The same, with 128-bit literals and a suffix that selects the run-time type |
 | `const` | A name bound to a literal, which cannot be assigned to (`YEV3012`, `YEV3013`) | A value computed when the program is compiled |
 | Reassignment | `let` is immutable (`YEV3010`), `var` is mutable, a parameter is bound once (`YEV3011`) | The same |
 

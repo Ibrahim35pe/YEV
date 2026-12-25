@@ -1,6 +1,6 @@
 # Version policy
 
-`yev --version` reports three separate identities, because they are three separate
+`yev --version` reports four separate identities, because they are four separate
 things and one may change without the others (part
 [26](spec/26-governance-and-versioning.md) YEV-GOV-02):
 
@@ -43,4 +43,4 @@ library, are part of the release work in Phase 13.
 
 A test pins the exact output of `--version`
 (`compiler/tests/cli.rs`, `version_and_help_are_available`), so a change to any of
-the three identities is a visible, deliberate change.
+the four identities is a visible, deliberate change.
