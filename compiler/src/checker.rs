@@ -247,6 +247,12 @@ struct Checker {
     literal_kinds: HashMap<usize, Literal>,
     /// The methods each type declares, by the type's name as it is written.
     methods: HashMap<String, HashMap<String, Signature>>,
+    /// The module that declared each method, and whether its extension says `pub`
+    /// (part 05 §5.6): a method of a private extension is reachable only where it is
+    /// declared.
+    method_owner: HashMap<(String, String), (String, bool)>,
+    /// The module whose declarations are being checked.
+    current_module: String,
     /// The trait methods each type implements, by type, then by method: the trait that
     /// declares it and its signature. More than one entry is the ambiguity the
     /// resolver refuses at the implementation and the checker refuses at the call.
@@ -297,6 +303,14 @@ struct Checker {
     matches_that_leave: HashMap<usize, bool>,
 }
 
+/// The module a declaration belongs to, given the name the merged program knows it by.
+fn module_of(name: &str) -> &str {
+    match name.rsplit_once("::") {
+        Some((module, _)) => module,
+        None => "",
+    }
+}
+
 impl Checker {
     fn new() -> Self {
         Self {
@@ -307,6 +321,8 @@ impl Checker {
             case_patterns: HashMap::new(),
             literal_kinds: HashMap::new(),
             methods: HashMap::new(),
+            method_owner: HashMap::new(),
+            current_module: String::new(),
             type_params: Vec::new(),
             trait_methods: HashMap::new(),
             method_calls: HashMap::new(),
@@ -629,6 +645,10 @@ impl Checker {
                         ));
                 }
                 None => {
+                    self.method_owner.insert(
+                        (extended.to_string(), method.name.clone()),
+                        (declaration.module.clone(), declaration.public),
+                    );
                     self.methods
                         .entry(extended.to_string())
                         .or_default()
@@ -646,10 +666,12 @@ impl Checker {
         }
 
         for statement in program.statements() {
+            self.current_module.clear();
             self.check_stmt(statement)?;
         }
 
         for function in program.functions() {
+            self.current_module = module_of(&function.name).to_string();
             // The declaration's own signature, chosen from its overload set by the
             // number of parameters it declares (part 08 §8.4).
             let signature = self
@@ -1209,8 +1231,13 @@ impl Checker {
                         Phase::Resolve,
                         "YEV3039",
                         format!(
-                            "this `match` does not cover `{name}`: it has no arm for {}",
-                            missing.join(", ")
+                            "this `match` does not cover `{}`: it has no arm for {}",
+                            crate::link::written_name(name),
+                            missing
+                                .iter()
+                                .map(|case| crate::link::written_name(case).to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         ),
                         span,
                     ));
@@ -1275,8 +1302,9 @@ impl Checker {
                 Phase::Resolve,
                 "YEV3041",
                 format!(
-                    "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: {} = ...`",
-                    owners[0]
+                    "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                    crate::link::written_name(owners[0].as_str()),
+                    name
                 ),
                 span,
             )),
@@ -1728,8 +1756,9 @@ impl Checker {
                     Phase::Resolve,
                     "YEV3041",
                     format!(
-                        "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write it, as in `let x: {} = ...`",
-                        candidates[0].0
+                        "`{name}` is a case of more than one enum, so the type it builds has to come from somewhere: write the type, as in `let x: {} = {};`",
+                        crate::link::written_name(candidates[0].0.as_str()),
+                        name
                     ),
                     span,
                 ));
@@ -2336,6 +2365,21 @@ impl Checker {
                     ),
                     _ => None,
                 };
+                if let Some((owner, public)) = self
+                    .method_owner
+                    .get(&(base_type.to_string(), name.clone()))
+                {
+                    if !public && *owner != self.current_module {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3126",
+                            format!(
+                                "`{name}` is a method of an extension declared in `{owner}`, and that extension does not say `pub`"
+                            ),
+                            *name_span,
+                        ));
+                    }
+                }
                 let inherent = self
                     .methods
                     .get(&base_type.to_string())

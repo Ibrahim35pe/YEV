@@ -355,7 +355,130 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
             ));
         }
     }
+    // A `pub` declaration may name only types that are reachable, so a type that does not
+    // say `pub` cannot appear in a public signature (part 05 §5.6 YEV-FILE-08).
+    for module in ordered {
+        let Some(env) = link.env(&module.name) else {
+            continue;
+        };
+        for item in &module.program.items {
+            let public = match item {
+                Item::Fn(declaration) => declaration.public,
+                Item::Struct(declaration) => declaration.public,
+                Item::Enum(declaration) => declaration.public,
+                Item::Trait(declaration) => declaration.public,
+                Item::Extension(declaration) => declaration.public,
+                Item::Import(_) | Item::Stmt(_) => false,
+            };
+            if !public {
+                continue;
+            }
+            let (declaration_name, written_types) = public_signature(item);
+            for (name, span) in written_types {
+                let Some(internal) = env.resolve(&name) else {
+                    continue;
+                };
+                let Some(declared) = link.decls.get(internal) else {
+                    continue;
+                };
+                if declared.case_decl || declared.public {
+                    continue;
+                }
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3127",
+                    format!(
+                        "`{declaration_name}` says `pub` and its signature names `{name}`, which does not say `pub`: what a module exports is what says `pub`, and a public signature is part of what it exports"
+                    ),
+                    span,
+                ));
+            }
+        }
+    }
     Ok(link)
+}
+
+/// The types a declaration writes in its signature, and the name the declaration is known
+/// by, for the rule that a `pub` signature names only reachable types.
+fn public_signature(item: &Item) -> (String, Vec<(String, Span)>) {
+    let mut types = Vec::new();
+    match item {
+        Item::Fn(declaration) => {
+            for param in &declaration.params {
+                if let Some(annotation) = &param.annotation {
+                    collect_types(annotation, &mut types);
+                }
+            }
+            if let Some(result) = &declaration.return_type {
+                collect_types(result, &mut types);
+            }
+            for clause in &declaration.where_clauses {
+                for argument in &clause.trait_args {
+                    collect_types(argument, &mut types);
+                }
+            }
+            (declaration.name.clone(), types)
+        }
+        Item::Struct(declaration) => {
+            for field in &declaration.fields {
+                collect_types(&field.annotation, &mut types);
+            }
+            (declaration.name.clone(), types)
+        }
+        Item::Enum(declaration) => {
+            for case in &declaration.cases {
+                for field in &case.fields {
+                    collect_types(&field.annotation, &mut types);
+                }
+            }
+            (declaration.name.clone(), types)
+        }
+        Item::Trait(declaration) => {
+            for method in &declaration.methods {
+                for param in &method.params {
+                    if let Some(annotation) = &param.annotation {
+                        collect_types(annotation, &mut types);
+                    }
+                }
+                if let Some(result) = &method.return_type {
+                    collect_types(result, &mut types);
+                }
+            }
+            (declaration.name.clone(), types)
+        }
+        Item::Extension(declaration) => {
+            for method in &declaration.methods {
+                for param in &method.params {
+                    if let Some(annotation) = &param.annotation {
+                        collect_types(annotation, &mut types);
+                    }
+                }
+                if let Some(result) = &method.return_type {
+                    collect_types(result, &mut types);
+                }
+            }
+            (declaration.type_name.clone(), types)
+        }
+        Item::Import(_) | Item::Stmt(_) => (String::new(), types),
+    }
+}
+
+/// Every type name written in a type, with where it is written.
+fn collect_types(ty: &crate::ast::TypeSyntax, types: &mut Vec<(String, Span)>) {
+    if !ty.name.is_empty() {
+        types.push((ty.name.clone(), ty.name_span));
+    }
+    for argument in &ty.args {
+        collect_types(argument, types);
+    }
+    if let Some(tuple) = &ty.tuple {
+        for element in tuple {
+            collect_types(element, types);
+        }
+    }
+    if let Some(output) = &ty.output {
+        collect_types(output, types);
+    }
 }
 
 fn last_part(module: &str) -> &str {
@@ -464,6 +587,7 @@ impl Rewriter<'_> {
                 // The type the extension adds to, and the trait it implements, are names
                 // like any other; the methods are functions named after the type, so their
                 // names carry the type's rewritten name too.
+                declaration.module = self.env.module.clone();
                 let written = declaration.type_name.clone();
                 let internal = self.type_name(&written, declaration.type_span)?;
                 declaration.type_name = internal.clone();

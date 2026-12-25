@@ -799,3 +799,91 @@ fn a_case_imported_from_another_module_is_a_pattern_and_not_a_binding() {
     assert_eq!(String::from_utf8(output).unwrap(), "2\n1\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_private_extension_is_not_reachable_from_another_module() {
+    let directory = project_directory(
+        "yev-project-private-extension",
+        &[
+            ("main.yev", "let n = 3;\nprint(n.twice());\n"),
+            (
+                "domain/Util.yev",
+                "extension Int64 {\n    fn twice(value: Int64) -> Int64 {\n        return value * 2;\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let diagnostic = yev::compile_project(&project).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV3126");
+    assert!(
+        diagnostic.message.contains("`domain.Util`"),
+        "message: {}",
+        diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_pub_extension_is_reachable_from_another_module() {
+    let directory = project_directory(
+        "yev-project-pub-extension",
+        &[
+            ("main.yev", "let n = 3;\nprint(n.twice());\n"),
+            (
+                "domain/Util.yev",
+                "pub extension Int64 {\n    fn twice(value: Int64) -> Int64 {\n        return value * 2;\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "6\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_public_function_may_not_name_a_private_type() {
+    let directory = project_directory(
+        "yev-project-private-signature",
+        &[
+            ("main.yev", "import domain.Util.{make};\nprint(1);\n"),
+            (
+                "domain/Util.yev",
+                "struct Wrap { n: Int64 }\npub fn make() -> Wrap {\n    return Wrap(1);\n}\n",
+            ),
+        ],
+    );
+    let failure = read_project(&directory).expect_err("a refusal");
+    assert_eq!(failure.diagnostic.code, "YEV3127");
+    assert!(
+        failure.diagnostic.message.contains("`Wrap`"),
+        "message: {}",
+        failure.diagnostic.message
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_public_function_may_name_a_public_type() {
+    let directory = project_directory(
+        "yev-project-public-signature",
+        &[
+            (
+                "main.yev",
+                "import domain.Util.{make, Wrap};\nprint(make().n);\n",
+            ),
+            (
+                "domain/Util.yev",
+                "pub struct Wrap { n: Int64 }\npub fn make() -> Wrap {\n    return Wrap(1);\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "1\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

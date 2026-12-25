@@ -432,14 +432,13 @@ file and line.
 
 Landed after that: resolution through an `import` in its three forms, each module's
 declarations given a name of their own, `pub` enforced so another module reaches only what
-says `pub` (`YEV3122`), and `sealed` a keyword that refuses an implementation outside the
+says `pub` (`YEV3122`), a method of a private extension refused from another module
+(`YEV3126`), a `pub` signature that names a type which does not say `pub` refused at the
+declaration (`YEV3127`), and `sealed` a keyword that refuses an implementation outside the
 module that declares the trait (`YEV3123`, YEV-OBJ-14).
 
-What this phase does not claim yet: a private extension's methods stay in their module
-(method resolution reaches the function the parser lowered them to, and that path does not
-know which module wrote the extension), a `pub` declaration naming only reachable types in
-its signature, aliases as bindings, re-export, platform-conditional imports, `yev.lock`,
-the package commands
+What this phase does not claim yet: aliases as bindings, re-export, platform-conditional
+imports, `yev.lock`, the package commands
 (`yev new`, `yev build`, `yev add`, `yev update`, `yev lock`, `yev clean`), a package
 registry, signing, and SBOM generation. Each is a promise a command in this repository
 would have to prove, and none of them has one.

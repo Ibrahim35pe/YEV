@@ -59,3 +59,10 @@ command printed.
 | A name the other module does not declare is refused | `cargo test --test link a_name_a_module_does_not_declare_is_refused` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s` |
 | An imported name the module also declares points at the import | `cargo test --test link an_imported_name_the_module_also_declares_points_at_the_import` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s` |
 | A file on its own cannot import | `./target/debug/yev check tests/conformance/cases/a_file_on_its_own_cannot_import.yev` | "error[YEV3125]: `import domain.User` names another module, and a file on its own has no other file: a project is built with `yev run <dir>`" |
+| The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
+| Every example runs | `bash tools/run-examples.sh` | `6 examples passed.` |
+| The conformance suite holds 327 case programs | `ls tests/conformance/cases/*.yev | wc -l` | `327` |
+| A private extension's method is refused from another module | `cargo test --test project a_private_extension_is_not_reachable_from_another_module` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out` |
+| A `pub` extension's method is reachable from another module | `cargo test --test project a_pub_extension_is_reachable_from_another_module` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out` |
+| A public function may not name a private type | `cargo test --test project a_public_function_may_not_name_a_private_type` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out` |
+| A public function may name a public type | `cargo test --test project a_public_function_may_name_a_public_type` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out` |

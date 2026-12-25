@@ -170,6 +170,9 @@ pub struct ExtensionDecl {
     pub trait_args: Vec<TypeSyntax>,
     /// The methods it declares, lowered to functions.
     pub methods: Vec<FnDecl>,
+    /// The module the declaration was written in, which the linker fills in: a method of a
+    /// private extension is reachable only where it is declared (part 05 §5.6).
+    pub module: String,
     /// The whole declaration.
     pub span: Span,
 }

@@ -525,6 +525,7 @@ impl Parser {
             trait_name,
             trait_args,
             methods,
+            module: String::new(),
             span: keyword.span.merge(close.span),
         })
     }
