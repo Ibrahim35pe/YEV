@@ -2,10 +2,12 @@
 
 The conformance suite in `tests/conformance/cases/` is the contract a second
 implementation would be checked against. This file is the index that keeps the
-contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3
-names, on this page, at least one positive check (something that must be accepted
-and produce a stated result) and at least one negative check (something that must be
-rejected in a stated way).
+contract honest: every rule in part [06](../06-lexical-structure.md) §6.1 to §6.3 and
+every rule of part [07](../07-types-and-values.md) names, on this page, at least one
+positive check (something that must be accepted and produce a stated result) and at
+least one negative check (something that must be rejected in a stated way). A rule of
+part 07 that no program can yet exercise is listed in the table at the end of this
+page, with the place its gap is recorded.
 
 A check is one of two things:
 
@@ -59,3 +61,25 @@ beside. Saying so is part of keeping it honest:
 A case may also exist for behaviour outside part 06, such as arithmetic or
 recursion. Those cases are not listed here: they answer to other parts of the
 specification, and this table is only the part-06 contract.
+
+## The rules of part 07, and their checks
+
+| Rule | Requirement | Positive checks | Negative checks |
+| --- | --- | --- | --- |
+| YEV-TYPE-02 | `Int` and `UInt` are the platform's own width, and a whole number without a type takes it | case: typed_declarations | case: integer_too_large |
+| YEV-TYPE-03 | `null` is the default value of no type | case: optional_type_syntax | case: none_needs_a_type |
+| YEV-TYPE-04 | `?T` and `Option<T>` say a value may be absent; `Result<T, E>` says a value or a failure | case: result_construction | case: print_an_optional |
+| YEV-TYPE-05 | A `?T` is not used as a `T` without a check or a fallback | case: optional_narrowing | case: print_an_optional |
+| YEV-TYPE-08 | A conversion that can lose data is explicit, and a fallible one exists | case: convert_a_whole_number | case: convert_a_fraction_out_of_range |
+| YEV-TYPE-09 | A type may be inferred from the initializer, and never across an interface | case: typed_declarations | case: type_mismatch |
+| YEV-TYPE-10 | Equality between incompatible types is not allowed without a comparison protocol | case: null_and_equality | case: equality_across_types |
+
+## The rules of part 07 that no program can yet exercise
+
+| Rule | Requirement | Where the gap is recorded |
+| --- | --- | --- |
+| YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
+| YEV-TYPE-06 | Sum types with data-carrying cases, and `match` | Part 07 §7.8; Phase 3 |
+| YEV-TYPE-07 | An analyser verifies a `match` is exhaustive | Part 07 §7.8; Phase 3 |
+| YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
+| YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |

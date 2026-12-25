@@ -81,14 +81,15 @@ conversion that can fail MUST be available as `tryConvert`.
 YEV spells the two conversions `as` and `as?`. `as?` is the fallible form this rule
 requires:
 
-- `value as T` converts a number to another numeric type. Between whole numbers it
-  never fails: the value is reduced modulo the target's width and read in the target's
-  sign, so `300 as UInt8` is `44`. From a number with a fractional part to a whole
-  number it truncates towards zero. To a type that cannot hold the value it is refused
-  while the program runs, with `YEV4017`.
-- `value as? T` gives `?T`: `some(value)` when the value fits the target, `none` when
-  it does not. It never refuses, so a program that would rather handle the absence
-  says so by writing `as?`.
+- `value as T` never produces a value nobody asked for. A whole number converted to a
+  whole type is reduced modulo the target's width and read in its sign, which is a
+  total rule: `300 as UInt8` is `44`. A number with a fractional part converted to a
+  whole type truncates towards zero, and is refused with `YEV4017` when the result does
+  not fit the target, because a wrapped fraction is a value nobody asked for. A
+  conversion to a float type rounds to the nearest value the type holds, and is
+  refused with `YEV4017` when the value is outside the type's range.
+- `value as? T` gives `?T`: `some(value)` where `as` gives a value, `none` where `as`
+  refuses.
 
 No conversion is implicit. `1 + 1.0` is refused, and a program that means it writes
 `1 as Float64 + 1.0`.
@@ -142,7 +143,14 @@ sum types and `match` (§7.5); dimension, currency and identifier types (YEV-TYP
 and the advanced type engine of §7.7. Those are Phases 3, 4, 10 and 17.
 
 The interpreter holds every whole number in a signed 128-bit integer, and it holds the
-type of every arithmetic expression, so a narrower type's range is enforced when the
-program runs: a result that leaves its type's range is refused with `YEV4017`. Two
-bounds of `UInt128` are therefore not reachable in this implementation, and §6.1 of
-part [06](06-lexical-structure.md) names them.
+type of every arithmetic expression, unary and binary, so a narrower type's range is
+enforced when the program runs: a result that leaves its type's range is refused with
+`YEV4017`, including the negation of a type's lowest value. Two bounds of `UInt128` are
+therefore not reachable in this implementation, and §6.1 of part
+[06](06-lexical-structure.md) names them.
+
+A float width is range-checked only. A `Float16` or `Float32` value is held in a
+64-bit float, so a value inside the type's range is accepted even when the type's
+significand cannot represent it exactly: `16777217.0` is a `Float32` here, and
+`float32_precision` pins that behaviour. Rounding a result to the type's precision
+arrives with the back end, and until then this part does not claim it.

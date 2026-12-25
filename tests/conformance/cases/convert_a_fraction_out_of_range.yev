@@ -1,0 +1,2 @@
+// A fraction converted to a whole type is refused when it does not fit.
+print(1e30 as Int64);

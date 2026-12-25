@@ -19,11 +19,25 @@
 | Q-03 is recorded as closed. | `sed -n '/## Q-03/,/## Q-04/p' docs/spec/OPEN-QUESTIONS.md` | the section says YEV has no `null`, and names the cases that pin it. |
 | The six examples run to their expected output. | `bash tools/run-examples.sh` | `6 examples passed.` |
 | The bound table in part 06 §6.1 holds against the case files. | `cargo test --test bound_table` | `test result: ok. 1 passed`. |
-| The requirement-to-case map of part 06 holds. | `cargo test --test conformance_map` | `test result: ok. 3 passed`. |
+| The requirement-to-case map of part 06 holds. | `cargo test --test conformance_map` | `test result: ok. 4 passed`. |
 | Documented diagnostic codes, checked against the compiler. | `cargo test --test diagnostics_doc` | `test result: ok. 6 passed`. |
+| Negating a type's lowest value, at each width. | `cargo run -- run tests/conformance/cases/int8_negation_overflow.yev` | `error[YEV4017]: the value `128` is outside the range of `Int8`, which holds -128 to 127` at 3:7. |
+| The same for `Int16`. | `cargo run -- run tests/conformance/cases/int16_negation_overflow.yev` | `error[YEV4017]: the value `32768` is outside the range of `Int16`, which holds -32768 to 32767` at 3:7. |
+| The same for `Int32`. | `cargo run -- run tests/conformance/cases/int32_negation_overflow.yev` | `error[YEV4017]: the value `2147483648` is outside the range of `Int32`, which holds -2147483648 to 2147483647` at 3:7. |
+| The same for `Int64`. | `cargo run -- run tests/conformance/cases/int64_negation_overflow.yev` | `error[YEV4017]: the value `9223372036854775808` is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807` at 3:7. |
+| Text has no ordering. | `cargo run -- run tests/conformance/cases/string_ordering.yev` | `error[YEV3020]: `<` cannot be applied to `String` and `String`` at 2:7. |
+| A whole number converted to a narrower whole type wraps. | `cargo run -- run tests/conformance/cases/convert_a_whole_number.yev` | prints `44`. |
+| A number with a fractional part converted to a whole type is refused when it does not fit. | `cargo run -- run tests/conformance/cases/convert_a_fraction_out_of_range.yev` | `error[YEV4017]: the value `1000000000000000000000000000000` is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807` at 2:7. |
+| A whole number converted to a float type that cannot hold it. | `cargo run -- run tests/conformance/cases/convert_to_a_float_out_of_range.yev` | `error[YEV4017]: the value `100000` is outside the range of `Float16`, which holds -6.5504e4 to 6.5504e4` at 2:7. |
+| The fallible conversion gives `none` instead of refusing. | `cargo run -- run tests/conformance/cases/convert_a_fraction_fallible.yev` | prints `0`, then `0`. |
+| A float width is range-checked only. | `cargo run -- run tests/conformance/cases/float32_precision.yev` | prints `16777217`. |
+| `?T` and `Option<T>` are both written in source. | `cargo run -- run tests/conformance/cases/optional_type_syntax.yev` | prints `3`. |
+| A literal takes the type of the number beside it, on either side. | `cargo run -- run tests/conformance/cases/literal_either_side.yev` | prints `6 6`, then `4`. |
+| Equality needs one type on both sides. | `cargo run -- run tests/conformance/cases/equality_across_types.yev` | `error[YEV3016]: expected `Int64`, found `String`` at 2:12. |
+| Every rule of part 07 has a row in the map, or a stated gap. | `cargo test --test conformance_map` | `test result: ok. 4 passed`. |
 | Formatting. | `cargo fmt --all --check` | exit 0. |
 | Linting. | `cargo clippy --all-targets -- -D warnings` | exit 0. |
-| The suite as CI runs it. | `cargo test` | `136 passed; 0 failed` across the test binaries. |
+| The suite as CI runs it. | `cargo test` | `137 passed; 0 failed` across the test binaries. |
 
 ## Not built in this phase
 

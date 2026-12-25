@@ -1,0 +1,2 @@
+// A whole number reduced to a narrower whole type wraps, and says so.
+print(300 as UInt8);
