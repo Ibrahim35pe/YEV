@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `cdc84a587a29bdf56e34e2600ba2a56174687954`, the tree of the commit the rows were generated at
+command printed. Generated at tree `d9594cd4ef570144dfa5eba2a7a6aff9460bddad`, the tree of the commit the rows were generated at
 (a push rewrites commits, and a tree sha names the same content whatever it rewrites them
 to); a row is regenerated with every commit that touches a test target, because a row that
 no longer reproduces is worse than no row.
@@ -12,11 +12,12 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 369 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `368` |
+| The conformance suite holds 370 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `369` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
 | An `await` written as a task body's last statement still waits | `./target/debug/yev run tests/conformance/cases/await_as_the_last_statement_still_waits.yev` | `waiter start / other / done` |
+| The blocks a stopped task deferred run last in, first out | `./target/debug/yev run tests/conformance/cases/the_defers_of_a_stopped_task_run_last_in_first_out.yev` | `victim start / other / kill / second defer / first defer / done` |
 | A cancelled task stops between its statements | `./target/debug/yev run tests/conformance/cases/a_cancelled_task_stops_between_its_statements.yev` | `victim start / other / kill / victim defer / done` |
 | A task's type names its result, on a binding and on a parameter | `./target/debug/yev run tests/conformance/cases/a_task_type_names_its_result.yev` | `7` |
 | A task opens and reads a file of its own | `./target/debug/yev run tests/conformance/cases/a_task_opens_its_own_file.yev` | `hello` |
@@ -35,5 +36,5 @@ no longer reproduces is worse than no row.
 | `await` inside a `defer` block names the block it is written in | `./target/debug/yev run tests/conformance/cases/await_inside_a_defer_block.yev` | "error[YEV4063]: `await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers (in task 1, spawned by the program)" |
 | A queue whose tasks all wait for one another cannot finish | `./target/debug/yev run tests/conformance/cases/a_queue_where_every_task_waits_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program), task 2 (spawned by the program) are waiting for one another, and nothing is left to run" |
 | A project awaits a task and the queue carries on | `cargo test --test project a_project_awaits_a_task_and_the_queue_carries_on` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s` |
-| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.01s` |
+| A project reads a task's result | `cargo test --test project a_project_reads_a_tasks_result` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 64 filtered out; finished in 0.00s` |
 | The reserved list matches part 06 §6.2 | `cargo test --test reserved_words the_reserved_list_matches_part_06_section_6_2` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
