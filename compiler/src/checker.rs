@@ -2091,7 +2091,8 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3091",
                             format!(
-                                "`{name}` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration"
+                                "`{}` is declared more than once, so it is not a value: a value has one type, and the name alone does not say which declaration",
+                                crate::link::written_name(name)
                             ),
                             *span,
                         ))
@@ -2117,7 +2118,7 @@ impl Checker {
                         None => Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3005",
-                            format!("undefined variable `{name}`"),
+                            format!("undefined variable `{}`", crate::link::written_name(name)),
                             *span,
                         )),
                     },
@@ -2692,7 +2693,8 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3090",
                             format!(
-                                "`{callee}` is declared more than once taking {} argument{}, and the set has no one answer",
+                                "`{}` is declared more than once taking {} argument{}, and the set has no one answer",
+                                crate::link::written_name(callee),
                                 args.len(),
                                 if args.len() == 1 { "" } else { "s" }
                             ),

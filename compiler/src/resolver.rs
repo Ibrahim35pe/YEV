@@ -197,7 +197,7 @@ impl Resolver {
                     "YEV3090",
                     format!(
                         "`{}` is declared more than once taking {} argument{}, and the set has no one answer",
-                        function.name,
+                        crate::link::written_name(&function.name),
                         function.params.len(),
                         if function.params.len() == 1 { "" } else { "s" }
                     ),
@@ -253,7 +253,10 @@ impl Resolver {
                 return Err(Diagnostic::new(
                     Phase::Resolve,
                     "YEV3071",
-                    format!("trait `{}` is declared more than once", declaration.name),
+                    format!(
+                        "trait `{}` is declared more than once",
+                        crate::link::written_name(&declaration.name)
+                    ),
                     declaration.name_span,
                 ));
             }
@@ -268,7 +271,10 @@ impl Resolver {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3030",
-                            format!("type `{}` is declared more than once", declaration.name),
+                            format!(
+                                "type `{}` is declared more than once",
+                                crate::link::written_name(&declaration.name)
+                            ),
                             declaration.name_span,
                         ));
                     }
@@ -313,7 +319,10 @@ impl Resolver {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3030",
-                            format!("type `{}` is declared more than once", declaration.name),
+                            format!(
+                                "type `{}` is declared more than once",
+                                crate::link::written_name(&declaration.name)
+                            ),
                             declaration.name_span,
                         ));
                     }

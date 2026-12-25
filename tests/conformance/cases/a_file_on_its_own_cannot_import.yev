@@ -1,0 +1,4 @@
+// Part 05 §5.6: a name from another module arrives in a project, and a file on its own
+// has no other file to resolve it against.
+import domain.User;
+print(1);

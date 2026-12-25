@@ -53,6 +53,18 @@ impl ModuleEnv {
     }
 }
 
+/// The name a reader wrote, given the name the merged program knows it by.
+///
+/// A module's declarations carry `<module>::` in front of them so two modules can declare
+/// one name, and no program can write that. A message that names a declaration says what
+/// the reader wrote, never the internal name.
+pub fn written_name(name: &str) -> &str {
+    match name.rsplit_once("::") {
+        Some((_, written)) => written,
+        None => name,
+    }
+}
+
 /// A declaration of any module, as the linker needs to know it.
 #[derive(Debug)]
 pub struct Decl {
@@ -379,9 +391,13 @@ impl Rewriter<'_> {
         program
             .items
             .retain(|item| !matches!(item, Item::Import(_)));
+        // The top level of a program is one scope, so a `let` there hides an import for
+        // the statements after it.
+        self.scopes.push(Vec::new());
         for item in &mut program.items {
             self.item(item)?;
         }
+        self.scopes.pop();
         Ok(())
     }
 
@@ -444,11 +460,7 @@ impl Rewriter<'_> {
                     self.function(method)?;
                 }
             }
-            Item::Stmt(statement) => {
-                self.scopes.push(Vec::new());
-                self.statement(statement)?;
-                self.scopes.pop();
-            }
+            Item::Stmt(statement) => self.statement(statement)?,
             Item::Import(_) => {}
         }
         Ok(())
@@ -788,7 +800,42 @@ impl Rewriter<'_> {
                 self.statements(&mut lambda.body)?;
                 self.scopes.pop();
             }
-            Expr::CallValue { callee, args, .. } => {
+            Expr::CallValue { callee, args, span } => {
+                // `User.id(3)` and `User.Wrap(4)`: a call through a qualified name is a
+                // plain call once the name is resolved, and the checker's call path is
+                // the one that knows a generic and a constructor.
+                if let Expr::Field {
+                    value,
+                    name,
+                    name_span,
+                    ..
+                } = callee.as_ref()
+                {
+                    if let Expr::Var {
+                        name: qualifier, ..
+                    } = value.as_ref()
+                    {
+                        if !self.bound(qualifier) {
+                            if let Some(prefix) = self.env.qualifier(qualifier) {
+                                let resolved = format!("{prefix}{name}");
+                                let written = format!("{qualifier}.{name}");
+                                self.visible(&resolved, &written, *name_span)?;
+                                let mut values = Vec::new();
+                                for arg in args {
+                                    self.expr(&mut arg.value)?;
+                                    values.push(arg.clone());
+                                }
+                                *expr = Expr::Call {
+                                    callee: resolved,
+                                    callee_span: *name_span,
+                                    args: values,
+                                    span: *span,
+                                };
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
                 self.expr(callee)?;
                 for arg in args {
                     self.expr(&mut arg.value)?;

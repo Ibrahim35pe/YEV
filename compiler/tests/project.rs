@@ -665,3 +665,46 @@ fn an_enum_in_a_module_declares_and_matches_its_cases() {
     assert_eq!(String::from_utf8(output).unwrap(), "1\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_qualified_name_reaches_a_generic_function_and_a_constructor() {
+    let directory = project_directory(
+        "yev-project-qualified-call",
+        &[
+            ("main.yev", "import domain.Util;\nprint(Util.id(3));\nprint(Util.Wrap(4).n);\n"),
+            (
+                "domain/Util.yev",
+                "pub struct Wrap { n: Int64 }\npub fn id<T>(value: T) -> T {\n    return value;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "3\n4\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_top_level_let_hides_an_import() {
+    let directory = project_directory(
+        "yev-project-top-level-shadow",
+        &[
+            (
+                "main.yev",
+                "import domain.Util.{X};\nlet X = 5;\nprint(X);\n",
+            ),
+            (
+                "domain/Util.yev",
+                "pub fn X() -> Int64 {\n    return 1;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "5\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

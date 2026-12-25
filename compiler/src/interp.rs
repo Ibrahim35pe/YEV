@@ -333,9 +333,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             let (line, _) = self.source.line_col(call_span.start);
             if many_files {
                 let file = self.source.name_at(call_span.start);
-                text.push_str(&format!(" (at `{name}`, line {line} in {file})"));
+                text.push_str(&format!(
+                    " (at `{}`, line {line} in {file})",
+                    crate::link::written_name(name)
+                ));
             } else {
-                text.push_str(&format!(" (at `{name}`, line {line})"));
+                text.push_str(&format!(
+                    " (at `{}`, line {line})",
+                    crate::link::written_name(name)
+                ));
             }
         }
         Diagnostic::new(Phase::Runtime, code, text, span)
@@ -1687,7 +1693,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         Err(Diagnostic::new(
             Phase::Runtime,
             "YEV4006",
-            format!("undefined variable `{name}`"),
+            format!("undefined variable `{}`", crate::link::written_name(name)),
             span,
         ))
     }
@@ -1702,7 +1708,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         Err(Diagnostic::new(
             Phase::Runtime,
             "YEV4007",
-            format!("undefined variable `{name}`"),
+            format!("undefined variable `{}`", crate::link::written_name(name)),
             span,
         ))
     }

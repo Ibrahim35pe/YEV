@@ -87,6 +87,19 @@ impl Compiled {
 pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     let tokens = lexer::tokenize(source)?;
     let program = parser::parse(tokens)?;
+    // A file on its own has no other file to import: a name from another module arrives
+    // in a project, where the build reads every module and resolves the import.
+    if let Some(import) = program.imports().next() {
+        return Err(Diagnostic::new(
+            Phase::Resolve,
+            "YEV3125",
+            format!(
+                "`import {}` names another module, and a file on its own has no other file: a project is built with `yev run <dir>`",
+                import.module
+            ),
+            import.span,
+        ));
+    }
     resolver::resolve(&program)?;
     let checked = checker::check(&program)?;
     Ok(Compiled {

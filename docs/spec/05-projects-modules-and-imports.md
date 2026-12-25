@@ -174,8 +174,8 @@ read every module under `src/`, and run the entry module's top-level statements 
 module's declarations in scope; a diagnostic in a module names that module's file and its
 own line, not the entry file's, and a panic's stack names the file of each call when the
 program is made of more than one. `yev run <file>` still reads one file, and a file
-that imports anything is refused there because there is no project to resolve the name
-in.
+that imports anything is refused there (`YEV3125`) because there is no project to resolve
+the name in.
 
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no

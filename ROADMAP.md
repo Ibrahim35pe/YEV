@@ -430,10 +430,15 @@ the manifest, read every module, and run the entry module's statements with ever
 module's declarations in scope, with a diagnostic in a module naming that module's own
 file and line.
 
-What this phase does not claim yet: resolution through an `import` (an import is refused
-with `YEV3110` until the build resolves names across files, and part 05 §5.6 says so),
-visibility enforcement (`pub` is parsed and nothing is hidden yet), `sealed`, aliases as
-bindings, re-export, platform-conditional imports, `yev.lock`, the package commands
+Landed after that: resolution through an `import` in its three forms, each module's
+declarations given a name of their own, `pub` enforced so another module reaches only what
+says `pub` (`YEV3122`), and `sealed` a keyword that refuses an implementation outside the
+module that declares the trait (`YEV3123`, YEV-OBJ-14).
+
+What this phase does not claim yet: aliases as bindings, re-export, platform-conditional
+imports, a case name declared in two modules (a case is written bare, so the checker would
+not know which enum it belongs to until it resolves a case against the type being
+matched), `yev.lock`, the package commands
 (`yev new`, `yev build`, `yev add`, `yev update`, `yev lock`, `yev clean`), a package
 registry, signing, and SBOM generation. Each is a promise a command in this repository
 would have to prove, and none of them has one.

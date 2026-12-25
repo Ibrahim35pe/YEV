@@ -1,0 +1,4 @@
+code: YEV3125
+line: 3
+column: 1
+message: `import domain.User` names another module, and a file on its own has no other file: a project is built with `yev run <dir>`
