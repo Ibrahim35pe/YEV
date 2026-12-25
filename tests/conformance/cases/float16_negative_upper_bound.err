@@ -1,0 +1,4 @@
+code: YEV3015
+line: 1
+column: 8
+message: the value `-65505` does not fit in `Float16`, which holds -6.5504e4 to 6.5504e4

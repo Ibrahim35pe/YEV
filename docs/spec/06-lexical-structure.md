@@ -48,7 +48,9 @@ recorded here and pinned by conformance cases:
   that must be accepted. For a number with a fractional part the check is on the
   absolute value against the type's range: `70000.0#Float16` is refused because
   binary16 holds up to 65504, and `1e39#Float32` because binary32 holds up to
-  3.4028234663852886e38, which is the bound the message states.
+  3.4028234663852886e38, which is the bound the message states. A negated literal is
+  checked against the same bound with its sign kept, so the message prints the value
+  the program wrote: `-65505.0#Float16` reports `-65505`.
   A decimal literal MAY also carry an exponent: `1e3`, `1E3`, `1.5e2`, `2e-2`. The
   exponent is written `e` or `E`, may be signed, and needs at least one digit
   (`YEV1023`). A number written with an exponent is a number with a fractional part
@@ -57,8 +59,7 @@ recorded here and pinned by conformance cases:
   written with a minus sign in front of it: `-9223372036854775808` is a literal, and
   `-9223372036854775808#Int64` is that literal with its type fixed.
 
-  The limits, stated once and completely, because they are the compiler's and not the
-  language's:
+  The limits, because they are the compiler's and not the language's:
 
   - **A literal's value has to lie within −9223372036854775808 to 9223372036854775807**,
     the range this compiler's integers hold, whatever type its suffix names. A value
@@ -67,8 +68,8 @@ recorded here and pinned by conformance cases:
   - **A literal's digits have to fit a signed 128-bit integer**, so a magnitude beyond
     170141183460469231731687303715884105727 is refused by the lexer with `YEV1021`.
 
-  Between them the two rules refuse exactly four bounds of the types in part
-  [07](07-types-and-values.md) §7.1, and no others:
+  Between them the two rules refuse four bounds of the types in part
+  [07](07-types-and-values.md) §7.1:
 
   | Bound | Value | Refused with |
   | --- | --- | --- |
@@ -77,13 +78,15 @@ recorded here and pinned by conformance cases:
   | `Int128`'s lowest | −170141183460469231731687303715884105728 | `YEV1021` |
   | `UInt128`'s highest | 340282366920938463463374607431768211455 | `YEV1021` |
 
-  Every other bound is writable: both bounds of `Int8`, `Int16`, `Int32`, `Int64`,
-  `UInt8`, `UInt16` and `UInt32`, `UInt64`'s values up to 9223372036854775807, the
-  bounds of `Float16` (±65504), `Float32` (±3.4e38) and the finite range of `Float64`
-  and `Decimal`. The conformance cases that pin all of this are `literal_suffixes`,
-  `integer_bounds`, `int64_minimum`, `integer_too_large`, `wide_integer_suffix`,
-  `int128_maximum`, `int128_below_int64`, `int128_minimum`, `uint128_above_int64` and
-  `uint128_maximum`.
+  The cases that pin this are `literal_suffixes` and `negative_bounds` for the values
+  that must be accepted, `integer_bounds` and `int64_minimum` for the 64-bit bounds,
+  `int8_upper_bound`, `int8_lower_bound`, `int16_upper_bound`, `int16_lower_bound`,
+  `int32_upper_bound`, `int32_lower_bound`, `uint8_upper_bound`, `uint16_upper_bound`
+  and `uint32_upper_bound` for the narrower types, `float16_upper_bound`,
+  `float16_negative_upper_bound`, `float32_upper_bound` and
+  `float32_negative_upper_bound` for the floats, and `integer_too_large`,
+  `wide_integer_suffix`, `int128_maximum`, `int128_below_int64`, `int128_minimum`,
+  `uint128_above_int64` and `uint128_maximum` for the limits above.
 
   Both limits lift with the 128-bit types in Phase 2.
 

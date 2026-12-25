@@ -1,0 +1,6 @@
+// The lowest value of each signed type, and the negative bounds of the floats.
+print(-128#Int8);
+print(-32768#Int16);
+print(-2147483648#Int32);
+print(-65504.0#Float16);
+print(-3.4e38#Float32);

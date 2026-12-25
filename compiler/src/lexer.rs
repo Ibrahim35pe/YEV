@@ -586,14 +586,9 @@ pub struct NumericType {
 
 /// The kind of number a type holds, and its range.
 pub enum NumericKind {
-    /// An integer type: its range, and the largest magnitude the type holds
-    /// (which differs from both bounds for a signed type, because the literal's
-    /// sign is a separate token).
-    Integer {
-        min: i128,
-        max: i128,
-        magnitude: i128,
-    },
+    /// An integer type and the range it holds. Nothing else is kept here: a second
+    /// copy of a bound is a copy that can drift from the check.
+    Integer { min: i128, max: i128 },
     /// A type for numbers with a fractional part: the largest magnitude it holds.
     /// The diagnostic builds its range from this, so there is no second copy of the
     /// bound to fall out of step with the check.
@@ -605,14 +600,10 @@ pub enum NumericKind {
 /// `Byte`, `Bytes` and `Buffer` are not here: §7.1 classes them as raw data, not
 /// as numbers, so a number cannot be given their type by a suffix.
 pub fn numeric_suffix(name: &str) -> Option<NumericType> {
-    let integer = |name, min: i128, max: i128, magnitude: i128| {
+    let integer = |name, min: i128, max: i128| {
         Some(NumericType {
             name,
-            kind: NumericKind::Integer {
-                min,
-                max,
-                magnitude,
-            },
+            kind: NumericKind::Integer { min, max },
         })
     };
     let float = |name, max: f64| {
@@ -622,16 +613,16 @@ pub fn numeric_suffix(name: &str) -> Option<NumericType> {
         })
     };
     match name {
-        "Int8" => integer("Int8", -128, 127, 128),
-        "Int16" => integer("Int16", -32_768, 32_767, 32_768),
-        "Int32" => integer("Int32", -2_147_483_648, 2_147_483_647, 2_147_483_648),
-        "Int64" | "Int" => integer("Int64", i64::MIN as i128, i64::MAX as i128, 1 << 63),
-        "Int128" => integer("Int128", i128::MIN, i128::MAX, i128::MAX),
-        "UInt8" => integer("UInt8", 0, 255, 255),
-        "UInt16" => integer("UInt16", 0, 65_535, 65_535),
-        "UInt32" => integer("UInt32", 0, 4_294_967_295, 4_294_967_295),
-        "UInt64" | "UInt" => integer("UInt64", 0, u64::MAX as i128, u64::MAX as i128),
-        "UInt128" => integer("UInt128", 0, i128::MAX, i128::MAX),
+        "Int8" => integer("Int8", -128, 127),
+        "Int16" => integer("Int16", -32_768, 32_767),
+        "Int32" => integer("Int32", -2_147_483_648, 2_147_483_647),
+        "Int64" | "Int" => integer("Int64", i64::MIN as i128, i64::MAX as i128),
+        "Int128" => integer("Int128", i128::MIN, i128::MAX),
+        "UInt8" => integer("UInt8", 0, 255),
+        "UInt16" => integer("UInt16", 0, 65_535),
+        "UInt32" => integer("UInt32", 0, 4_294_967_295),
+        "UInt64" | "UInt" => integer("UInt64", 0, u64::MAX as i128),
+        "UInt128" => integer("UInt128", 0, i128::MAX),
         "Float16" => float("Float16", 65_504.0),
         "Float32" => float("Float32", 3.402_823_466_385_288_6e38),
         "Float64" => float("Float64", f64::MAX),

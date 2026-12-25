@@ -255,14 +255,7 @@ impl Resolver {
         match expr {
             Expr::Int(value, span) => {
                 if *value > i64::MAX as i128 {
-                    return Err(Diagnostic::new(
-                        Phase::Resolve,
-                        "YEV3014",
-                        format!(
-                            "the literal `{value}` is outside the range this compiler holds, -9223372036854775808 to 9223372036854775807: a value that wide needs the 128-bit types, which arrive with the type system"
-                        ),
-                        *span,
-                    ));
+                    return Err(outside_the_64_bit_range(*value, *span));
                 }
             }
             Expr::IntTyped {
@@ -300,6 +293,14 @@ impl Resolver {
                             return Err(outside_the_64_bit_range(*value, *span));
                         }
                     }
+                    (
+                        UnOp::Neg,
+                        Expr::FloatTyped {
+                            value,
+                            type_name,
+                            span,
+                        },
+                    ) => check_float_type(-value, type_name, *span)?,
                     (
                         UnOp::Neg,
                         Expr::IntTyped {
