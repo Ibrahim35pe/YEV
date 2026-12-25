@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use yev::project::{
-    is_module_name, module_name, module_path, modules, parse_manifest, read_manifest, Manifest,
+    is_module_name, module_name, module_path, modules, parse_manifest, read_manifest, read_project,
+    Manifest,
 };
 use yev::Source;
 
@@ -257,5 +258,73 @@ fn a_symbolic_link_where_a_module_is_expected_is_refused() {
     let diagnostic = read_manifest(&directory).expect_err("a refusal");
     assert_eq!(diagnostic.code, "YEV2035");
     assert!(diagnostic.message.contains("main.yev"));
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_project_of_several_modules_runs_the_entry_and_sees_every_module() {
+    let directory = std::env::temp_dir().join("yev-project-run");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"demo\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    std::fs::write(
+        directory.join("src/main.yev"),
+        "print(helper(2));\nprint(\"done\");\n",
+    )
+    .expect("a file");
+    std::fs::write(
+        directory.join("src/domain/Util.yev"),
+        "pub fn helper(n: Int64) -> Int64 {\n    return n * 21;\n}\n",
+    )
+    .expect("a file");
+    let project = read_project(&directory).expect("a project");
+    assert_eq!(project.entry, "main");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "42\ndone\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn an_error_in_a_module_points_at_that_modules_file() {
+    let directory = std::env::temp_dir().join("yev-project-error");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"demo\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    std::fs::write(directory.join("src/main.yev"), "print(1);\n").expect("a file");
+    std::fs::write(
+        directory.join("src/domain/Bad.yev"),
+        "pub fn broken( -> Int64 {\n",
+    )
+    .expect("a file");
+    let failure = read_project(&directory).expect_err("a refusal");
+    let source = failure.source.expect("the text the error is in");
+    let rendered = failure.diagnostic.render(&source);
+    assert!(
+        rendered.contains("domain/Bad.yev:1:"),
+        "rendered: {rendered}"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_source_root_that_is_a_link_is_refused() {
+    let directory = std::env::temp_dir().join("yev-project-root-link");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("elsewhere")).expect("a directory");
+    std::fs::write(directory.join("elsewhere/m.yev"), "print(1);\n").expect("a file");
+    std::os::unix::fs::symlink(directory.join("elsewhere"), directory.join("src")).expect("a link");
+    let diagnostic = modules(&directory.join("src")).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2035");
+    assert!(diagnostic.message.contains("src"));
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }

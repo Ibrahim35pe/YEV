@@ -400,8 +400,8 @@ prove wait for the type engine's later phases. Part 12 §12.8 names each.
 **Goal.** Programs made of more than one file, and a way to share them.
 
 **Specification implemented.** Part [05](docs/spec/05-projects-modules-and-imports.md)
-in full; part [15](docs/spec/15-packages-and-supply-chain.md) §15.1 to §15.4; part
-[22](docs/spec/22-tooling.md) §22.1.
+§5.6, which is the honest record: the bootstrap builds one project of modules, and the
+rest of part 05 waits for the phases that bring packages, a lock file and a registry.
 
 **Work.** Modules with `pub`, `internal`, `protected` and `private`; the import forms
 of §5.4 including aliases, re-export and platform-conditional imports; `yev.toml` and
@@ -416,6 +416,27 @@ succeeds from the lock file, and the produced artefact is byte-identical to the
 networked build where the specification allows it. `yev add` followed by `yev build`
 works on a clean machine. A name conflict on import is reported, and the alias fixes
 it.
+
+**State.** In progress. Landed: `yev.toml` read for `name` and `entry` with every other
+key refused, the entry checked before anything is built from it, and a key written twice
+refused rather than the later line winning (`YEV2015` to `YEV2032`); the name-to-file
+mapping, one-to-one by construction, with a name that is not a chain of identifiers
+refused and a file whose own name holds a dot not a module at all; the module graph, with
+an import of a module the project does not hold refused (`YEV2033`) and a cycle refused
+with the chain named (`YEV2034`), in an order the names decide rather than the layout on
+disk; symbolic links refused rather than followed, in the source tree and for the entry
+(`YEV2035`); `pub` on a declaration; and `yev run <dir>` and `yev check <dir>`, which read
+the manifest, read every module, and run the entry module's statements with every
+module's declarations in scope, with a diagnostic in a module naming that module's own
+file and line.
+
+What this phase does not claim yet: resolution through an `import` (an import is refused
+with `YEV3110` until the build resolves names across files, and part 05 §5.6 says so),
+visibility enforcement (`pub` is parsed and nothing is hidden yet), `sealed`, aliases as
+bindings, re-export, platform-conditional imports, `yev.lock`, the package commands
+(`yev new`, `yev build`, `yev add`, `yev update`, `yev lock`, `yev clean`), a package
+registry, signing, and SBOM generation. Each is a promise a command in this repository
+would have to prove, and none of them has one.
 
 **Depends on.** Phase 6.
 

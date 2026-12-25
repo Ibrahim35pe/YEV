@@ -6,13 +6,29 @@ use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 
 /// One source file: its display name and its full text.
+///
+/// A program made of several files is one [`Source`] holding every file's text in turn,
+/// with a [`Region`] for each. A span is a byte offset into that text, so a diagnostic in
+/// a module of a project points at the module's own line and names the module's own file
+/// without any phase below having to know that a project has more than one file.
 #[derive(Clone, Debug)]
 pub struct Source {
-    /// How the file is named in diagnostics, usually the path given on the
-    /// command line.
+    /// How the file is named in diagnostics: the path given on the command line, or the
+    /// entry file when the source holds a whole project.
     pub name: String,
-    /// The complete text of the file.
+    /// The complete text of the file, or of every file of the project in turn.
     pub text: String,
+    /// Where each file's text begins, in order. Empty means the whole text is one file.
+    regions: Vec<Region>,
+}
+
+/// One file inside a [`Source`]: where its text begins, and what it is called.
+#[derive(Clone, Debug)]
+pub struct Region {
+    /// The byte offset its text begins at.
+    pub start: usize,
+    /// How it is named in diagnostics.
+    pub name: String,
 }
 
 impl Source {
@@ -21,7 +37,65 @@ impl Source {
         Self {
             name: name.into(),
             text: text.into(),
+            regions: Vec::new(),
         }
+    }
+
+    /// Build one source from several files, in order.
+    ///
+    /// Each file's text is copied in whole, and a newline is added when the file does not
+    /// end with one, so no token can run across the join. The name is the first file's.
+    pub fn merge(files: Vec<Source>) -> Self {
+        let mut text = String::new();
+        let mut regions = Vec::new();
+        let mut name = String::new();
+        for (index, file) in files.into_iter().enumerate() {
+            if index == 0 {
+                name = file.name.clone();
+            }
+            regions.push(Region {
+                start: text.len(),
+                name: file.name,
+            });
+            text.push_str(&file.text);
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+        }
+        Self {
+            name,
+            text,
+            regions,
+        }
+    }
+
+    /// The file an offset falls in: its name, the offset of its first byte, and the byte
+    /// offset just past its last one.
+    pub fn region_at(&self, offset: usize) -> Option<(&str, usize, usize)> {
+        let index = self
+            .regions
+            .iter()
+            .rposition(|region| region.start <= offset)?;
+        let start = self.regions[index].start;
+        let end = self
+            .regions
+            .get(index + 1)
+            .map(|next| next.start)
+            .unwrap_or(self.text.len());
+        Some((self.regions[index].name.as_str(), start, end))
+    }
+
+    /// How the file holding this offset is named.
+    pub fn name_at(&self, offset: usize) -> &str {
+        match self.region_at(offset) {
+            Some((name, _, _)) => name,
+            None => &self.name,
+        }
+    }
+
+    /// Every file this source holds, in order: where each begins, and what it is called.
+    pub fn regions(&self) -> &[Region] {
+        &self.regions
     }
 
     /// Build a source file for a path on disk.
@@ -29,6 +103,7 @@ impl Source {
         Self {
             name: path.display().to_string(),
             text: text.into(),
+            regions: Vec::new(),
         }
     }
 
@@ -36,12 +111,14 @@ impl Source {
     /// offset. Offsets past the end of the file are clamped to the end.
     pub fn line_col(&self, offset: usize) -> (usize, usize) {
         let offset = offset.min(self.text.len());
+        let from = match self.region_at(offset) {
+            Some((_, start, _)) => start,
+            None => 0,
+        };
+        let offset = offset.max(from);
         let mut line = 1;
         let mut column = 1;
-        for (index, ch) in self.text.char_indices() {
-            if index >= offset {
-                break;
-            }
+        for ch in self.text[from..offset].chars() {
             if ch == '\n' {
                 line += 1;
                 column = 1;
@@ -52,9 +129,24 @@ impl Source {
         (line, column)
     }
 
-    /// The text of a 1-based line, without its trailing newline.
+    /// The text of a 1-based line of a file, without its trailing newline.
     pub fn line_text(&self, line: usize) -> &str {
         self.text.lines().nth(line.saturating_sub(1)).unwrap_or("")
+    }
+
+    /// The text of a 1-based line of the file that begins at `from`, without its trailing
+    /// newline.
+    pub fn line_text_in(&self, from: usize, line: usize) -> &str {
+        let to = self
+            .regions
+            .iter()
+            .find(|region| region.start > from)
+            .map(|region| region.start)
+            .unwrap_or(self.text.len());
+        self.text[from..to]
+            .lines()
+            .nth(line.saturating_sub(1))
+            .unwrap_or("")
     }
 }
 

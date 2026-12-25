@@ -95,6 +95,22 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     })
 }
 
+/// Lex, parse and check a whole project, module by module (part 05 §5.6).
+///
+/// The modules are read in an order the names decide, merged into one program, and then
+/// checked the way a single file is: a module is a unit of compilation, and what runs is
+/// the entry module's statements with every module's declarations in scope.
+pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnostic> {
+    let program = project.program()?;
+    resolver::resolve(&program)?;
+    let checked = checker::check(&program)?;
+    Ok(Compiled {
+        program,
+        checked,
+        source: project.source.clone(),
+    })
+}
+
 /// The stack the interpreter runs on.
 ///
 /// The interpreter recurses once per nested expression and once per call, so its

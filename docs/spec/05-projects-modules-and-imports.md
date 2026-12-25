@@ -172,6 +172,12 @@ this phase one file was one unit, so `sealed` was refused outright with `YEV1025
 modules there is a unit to compare against, so the keyword does what it says and
 `YEV1025` is retired.
 
+**The build runs a project.** `yev run <dir>` and `yev check <dir>` read the manifest,
+read every module under `src/`, and run the entry module's top-level statements with every
+module's declarations in scope; a diagnostic in a module names that module's file and its
+own line, not the entry file's. `yev run <file>` still reads one file, and a file that
+imports anything is refused there.
+
 **What this phase does not claim.** No `yev.lock`, no package registry, no version
 solving, no `.yepkg`, no workspace, no conditional platform imports, and no
 reproducible-build claim. Each is a promise that a command in this repository would have

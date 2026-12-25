@@ -256,7 +256,7 @@ fn link_diagnostic(path: &Path, span: Span) -> Diagnostic {
         Phase::Parse,
         "YEV2035",
         format!(
-            "`{}` is a symbolic link, and a module is a file: a link can answer to a name outside the project, or to many names at once",
+            "`{}` is a symbolic link, and a project is read through its files: a link can name a file outside the project, or one file under many names",
             path.display()
         ),
         span,
@@ -310,6 +310,11 @@ pub fn module_path(root: &Path, name: &str) -> Option<PathBuf> {
 /// whose name holds a dot (`a/b.c.yev`) is not a module at all. A check for two files
 /// sharing a name would be a rule nothing could reach.
 pub fn modules(root: &Path) -> Result<Vec<Module>, Diagnostic> {
+    // The root is checked like every entry under it: a `src` that is a link to a
+    // directory elsewhere would read a project whose modules live outside it.
+    if is_symlink(root) {
+        return Err(link_diagnostic(root, Span::new(0, 0)));
+    }
     let mut found: Vec<Module> = Vec::new();
     walk(root, root, &mut found)?;
     found.sort_by(|left, right| left.name.cmp(&right.name));
@@ -372,4 +377,100 @@ fn walk(root: &Path, directory: &Path, found: &mut Vec<Module>) -> Result<(), Di
         found.push(Module { name, path });
     }
     Ok(())
+}
+
+/// A whole project, read: its manifest, every module's text, and the program they make.
+#[derive(Debug)]
+pub struct Project {
+    /// The package's name.
+    pub name: String,
+    /// The module the build starts from.
+    pub entry: String,
+    /// Every module's text in one source, each file with its own region.
+    pub source: Source,
+    /// The modules, each one after the modules it imports.
+    pub modules: Vec<crate::modules::ModuleSource>,
+}
+
+impl Project {
+    /// The program the modules make together.
+    pub fn program(&self) -> Result<crate::ast::Program, Diagnostic> {
+        let ordered: Vec<&crate::modules::ModuleSource> = self.modules.iter().collect();
+        crate::modules::merge(&ordered, &self.entry)
+    }
+}
+
+/// Why a project could not be read, and the text to point the error at when there is one.
+#[derive(Debug)]
+pub struct ProjectError {
+    /// What went wrong.
+    pub diagnostic: Box<Diagnostic>,
+    /// Every module's text, when the failure happened after the files were read, so the
+    /// error can be shown against the module it is in.
+    pub source: Option<Box<Source>>,
+}
+
+impl ProjectError {
+    fn without_source(diagnostic: Diagnostic) -> Self {
+        Self {
+            diagnostic: Box::new(diagnostic),
+            source: None,
+        }
+    }
+}
+
+/// Read a project from its directory: the manifest, the modules, and the program.
+pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
+    let manifest = read_manifest(directory).map_err(ProjectError::without_source)?;
+    let root = directory.join(SOURCE_ROOT);
+    let files = modules(&root).map_err(ProjectError::without_source)?;
+    let entry = module_name(&root, &directory.join(&manifest.entry)).ok_or_else(|| ProjectError::without_source({
+        Diagnostic::new(
+            Phase::Parse,
+            "YEV2030",
+            format!(
+                "`entry` is `{}`, and a module name is a chain of plain identifiers, as in `domain.User`",
+                manifest.entry
+            ),
+            Span::new(0, 0),
+        )
+    }))?;
+    if !files.iter().any(|file| file.name == entry) {
+        return Err(ProjectError::without_source(Diagnostic::new(
+            Phase::Parse,
+            "YEV2038",
+            format!(
+                "`entry` names `{}`, and it is not one of the project's modules",
+                manifest.entry
+            ),
+            Span::new(0, 0),
+        )));
+    }
+    let mut sources = Vec::new();
+    for file in &files {
+        sources.push(crate::source::read(&file.path).map_err(ProjectError::without_source)?);
+    }
+    let source = Source::merge(sources);
+    let parsed =
+        crate::modules::parse_modules(&source, &files).map_err(|diagnostic| ProjectError {
+            diagnostic: Box::new(diagnostic),
+            source: Some(Box::new(source.clone())),
+        })?;
+    let ordered = crate::modules::order(&parsed).map_err(|diagnostic| ProjectError {
+        diagnostic: Box::new(diagnostic),
+        source: Some(Box::new(source.clone())),
+    })?;
+    let modules: Vec<crate::modules::ModuleSource> = ordered
+        .into_iter()
+        .map(|module| crate::modules::ModuleSource {
+            name: module.name.clone(),
+            program: module.program.clone(),
+        })
+        .collect();
+    Ok(Project {
+        name: manifest.name,
+        entry,
+        source,
+        modules,
+    })
 }

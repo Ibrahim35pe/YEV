@@ -2,7 +2,9 @@
 //!
 //! ```text
 //! yev run <file>    compile and run a program
+//! yev run <dir>     compile and run a project: every module its `yev.toml` names
 //! yev check <file>  compile a program without running it
+//! yev check <dir>   compile a project without running it
 //! ```
 
 use std::io::{self, Write};
@@ -60,6 +62,9 @@ fn main() -> ExitCode {
 }
 
 fn execute(command: &str, path: &str) -> ExitCode {
+    if Path::new(path).is_dir() {
+        return execute_project(command, Path::new(path));
+    }
     let source = match read_source(path) {
         Ok(source) => source,
         Err(diagnostic) => {
@@ -101,6 +106,45 @@ fn execute(command: &str, path: &str) -> ExitCode {
     let flush = out.flush();
     if let Err(diagnostic) = result {
         report(&diagnostic, &source);
+        return ExitCode::from(EXIT_ERROR);
+    }
+    if let Err(error) = flush {
+        eprintln!("error: could not write program output: {error}");
+        return ExitCode::from(EXIT_ERROR);
+    }
+    ExitCode::from(EXIT_OK)
+}
+
+fn execute_project(command: &str, directory: &Path) -> ExitCode {
+    let project = match yev::project::read_project(directory) {
+        Ok(project) => project,
+        Err(failure) => {
+            match &failure.source {
+                Some(source) => report(&failure.diagnostic, source),
+                None => eprintln!(
+                    "error[{}]: {}",
+                    failure.diagnostic.code, failure.diagnostic.message
+                ),
+            }
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match yev::compile_project(&project) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            report(&diagnostic, &project.source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    report_warnings(compiled.warnings(), &project.source);
+    if command == "check" {
+        return ExitCode::from(EXIT_OK);
+    }
+    let mut out = io::stdout();
+    let result = run_compiled(&compiled, &mut out);
+    let flush = out.flush();
+    if let Err(diagnostic) = result {
+        report(&diagnostic, &project.source);
         return ExitCode::from(EXIT_ERROR);
     }
     if let Err(error) = flush {

@@ -119,3 +119,35 @@ fn an_import_of_a_module_the_project_does_not_hold_is_refused() {
     );
     assert!(diagnostic.message.contains("`main`"));
 }
+
+#[test]
+fn a_cycle_points_at_the_import_that_closed_it() {
+    // The chain is `a` -> `b` -> `a`, so the import that closed it is `b`'s `import a`,
+    // and the caret belongs there rather than on a first import that has nothing to do
+    // with the cycle.
+    let text = "// b\nimport a;\nprint(2);\n";
+    let modules = vec![
+        module("a", "import c;\nimport b;\nprint(1);\n"),
+        module("b", text),
+        module("c", "print(3);\n"),
+    ];
+    let diagnostic = order(&modules).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2034");
+    let expected = text.find("import a;").expect("the line");
+    assert_eq!(
+        diagnostic.span.start, expected,
+        "the caret lands on the import that closed the cycle"
+    );
+}
+
+#[test]
+fn two_sources_with_one_name_are_refused() {
+    let modules = vec![module("a", "print(1);\n"), module("a", "print(2);\n")];
+    let diagnostic = order(&modules).expect_err("a refusal");
+    assert_eq!(diagnostic.code, "YEV2037");
+    assert!(
+        diagnostic.message.contains("`a`"),
+        "message: {}",
+        diagnostic.message
+    );
+}

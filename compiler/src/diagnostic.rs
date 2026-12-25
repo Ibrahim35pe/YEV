@@ -74,12 +74,18 @@ impl Diagnostic {
     pub fn render_as(&self, severity: &str, source: &Source) -> String {
         let (mut line, mut column) = source.line_col(self.span.start);
         let (end_line, end_column) = source.line_col(self.span.end);
-        let mut line_text = source.line_text(line);
+        // The file the error is in, which for a project is the module's own file rather
+        // than the one the build started from.
+        let from = source
+            .region_at(self.span.start)
+            .map(|(_, start, _)| start)
+            .unwrap_or(0);
+        let mut line_text = source.line_text_in(from, line);
         if line_text.is_empty() && line > 1 {
-            while line > 1 && source.line_text(line).is_empty() {
+            while line > 1 && source.line_text_in(from, line).is_empty() {
                 line -= 1;
             }
-            line_text = source.line_text(line);
+            line_text = source.line_text_in(from, line);
             column = line_text.chars().count() + 1;
         }
         let gutter_width = line.to_string().len();

@@ -70,6 +70,7 @@ as an undocumented code.
 | `YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
 | `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
+| `YEV1025` | `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time | Part 09 YEV-OBJ-14 with the phase plan: `sealed` moves to the phase that brings modules rather than being accepted as a keyword that changes nothing. |
 
 Retired codes, none of which is reused:
 
@@ -125,14 +126,19 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2033` | `<module>` imports `<name>`, and no module of this project answers to that name | Part 05 §5.6: an import names a module of the project, and one that names nothing is refused before anything is resolved through it. |
 | `YEV2034` | a cycle between modules: `<chain>`; a compiler that read the files in whatever order it found them would answer differently from one that read them in another | Part 05 §5.6 YEV-FILE-07: a chain of imports that comes back to where it started is refused, with the chain named. |
 | `YEV2035` | `<path>` is a symbolic link, and a module is a file: a link can answer to a name outside the project, or to many names at once | Part 05 §5.6: the source tree and the entry are read as files, so a link is refused rather than followed; `src/a/loop -> src` would give one file a name for every turn of the loop. |
-| `YEV3110` | `import <module>` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored | Part 05 §5.6: an import that brought nothing would be a word that changes nothing, so it is refused until the build reads the modules of a project. |
 | `YEV2014` | a hint such as `inline` is written before a `fn` declaration | Part 08 §8.4: the hints are written before a `fn`, and one written before anything else names nothing. |
 | `YEV2012` | an `extension` holds `fn` declarations, and this is something else | An `extension` body is a list of methods and nothing else. |
+| `YEV2039` | `<name>` is declared in `<module>` and in `<module>`, and a project's modules are one namespace until each module has its own | Part 05 §5.6: two modules declaring one name is refused rather than one of them quietly winning, until each module has a namespace of its own. |
+| `YEV2040` | `<module>` has a statement at the top level, and only the entry module `<entry>` runs: a module is declarations | Part 05 §5.6: a module holds declarations, and the program is what the entry module runs. |
+| `YEV2041` | the entry module `<entry>` is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds. |
+| `YEV2037` | two sources answer to the module name `<name>`, and a name resolves to one file | Part 05 §5.6: a name resolves to one file, so two sources with one name are refused before an order is decided. |
+| `YEV2038` | `entry` names `<path>`, and it is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds, and an entry file that is not under the source root is not one of them. |
 
 ## Static checks (YEV3xxx)
 
 | Code | Message | Notes |
 | --- | --- | --- |
+| `YEV3110` | `import <module>` names another module, and this build reads one file: a name from another file arrives with the module system, so an import is refused rather than accepted and ignored | Part 05 §5.6: an import that brought nothing would be a word that changes nothing, so it is refused until the build reads the modules of a project. |
 | `YEV3002` | parameter `<name>` appears twice in `<function>` | |
 | `YEV3003` | cannot assign to `<name>`: no variable with that name is declared | |
 | `YEV3004` | `return` can only be used inside a function | |
@@ -234,7 +240,6 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3099` | `<name>` was moved into `<other>`, and a handle has one owner: read `<other>`, or bind `<name>` again with `create` or `open` | Part 11 §11.5: binding a handle to a second name moves it (YEV-MEM-02), so the name it left is dead. |
 | `YEV3098` | a call takes its arguments in order: named arguments are not implemented, so a name written here would be ignored | Part 08 §8.5: a name on an argument is a field name in a construction, and a call binds by position, so the name would change nothing and read as though it had. |
 | `YEV3097` | `File` cannot be compared: a resource has no equality | Part 11 §11.5: a handle names an open file, and two handles are neither the same file nor a different one in any sense a program can use. |
-| `YEV1025` | `sealed` needs the module system: a sealed trait is told from an unsealed one by what a module can see, and this compiler reads one file at a time | Part 09 YEV-OBJ-14 with the phase plan: `sealed` moves to the phase that brings modules rather than being accepted as a keyword that changes nothing. |
 
 ## Runtime (YEV4xxx)
 

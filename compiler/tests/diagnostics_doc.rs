@@ -308,3 +308,36 @@ fn one_message_gets_one_code_except_the_listed_groups() {
         unlisted.join("\n")
     );
 }
+
+/// The section a code is filed under must be the range its number belongs to.
+#[test]
+fn a_code_is_filed_under_the_section_of_its_own_range() {
+    let mut section: Option<(String, char)> = None;
+    let mut wrong = Vec::new();
+    for line in DOC.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            section = heading.split_once("(YEV").and_then(|(name, rest)| {
+                rest.chars().next().map(|digit| (name.to_string(), digit))
+            });
+            continue;
+        }
+        let Some((name, digit)) = &section else {
+            continue;
+        };
+        // Only the table rows are filings; a sentence may name a code from any range.
+        if !line.starts_with("| `YEV") {
+            continue;
+        }
+        // A row is filed for the code in its first cell; the note may name a code from
+        // any range.
+        let Some(code) = line.split('`').nth(1) else {
+            continue;
+        };
+        if code.chars().nth(3) != Some(*digit) {
+            wrong.push(format!(
+                "{code} is filed under `{name}`, which is the {digit}xxx section"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
