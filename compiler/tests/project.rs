@@ -772,3 +772,30 @@ fn two_modules_may_each_declare_a_case_with_one_name() {
     assert_eq!(String::from_utf8(output).unwrap(), "1\n4\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_case_imported_from_another_module_is_a_pattern_and_not_a_binding() {
+    // The enum is declared in one module, matched in a third, and both the enum and its
+    // cases arrive by a selective import: a name that is a case has to be a case in a
+    // pattern, or every arm matches everything.
+    let directory = project_directory(
+        "yev-project-imported-case",
+        &[
+            (
+                "main.yev",
+                "import domain.Color.{Color, Red, Blue};\nimport domain.Use.{f};\nprint(f(Blue));\nprint(f(Red));\n",
+            ),
+            ("domain/Color.yev", "pub enum Color { Red, Blue }\n"),
+            (
+                "domain/Use.yev",
+                "import domain.Color.{Color, Red, Blue};\npub fn f(c: Color) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "2\n1\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

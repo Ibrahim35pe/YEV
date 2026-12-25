@@ -74,6 +74,9 @@ pub struct Decl {
     pub public: bool,
     /// Whether it is a trait, which is what `sealed` applies to.
     pub trait_decl: bool,
+    /// Whether it is a case of an enum: a case is written bare, so a pattern decides
+    /// whether a name is one of these or a binding.
+    pub case_decl: bool,
     /// Whether the trait is sealed: implemented only in the module that declares it
     /// (part 09 YEV-OBJ-14).
     pub sealed: bool,
@@ -129,6 +132,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             public: declaration.public,
                             trait_decl: false,
                             sealed: false,
+                            case_decl: false,
                         },
                     );
                 }
@@ -142,6 +146,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             public: declaration.public,
                             trait_decl: false,
                             sealed: false,
+                            case_decl: false,
                         },
                     );
                 }
@@ -155,6 +160,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             public: declaration.public,
                             trait_decl: false,
                             sealed: false,
+                            case_decl: false,
                         },
                     );
                     // A case carries its module's name like every other declaration: a
@@ -170,6 +176,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                                 public: declaration.public,
                                 trait_decl: false,
                                 sealed: false,
+                                case_decl: true,
                             },
                         );
                     }
@@ -184,6 +191,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                             public: declaration.public,
                             trait_decl: true,
                             sealed: declaration.sealed,
+                            case_decl: false,
                         },
                     );
                 }
@@ -717,10 +725,17 @@ impl Rewriter<'_> {
             }
             Pattern::Binding { name, span } => {
                 // A bare name in a pattern is a case when it names one, and a binding
-                // otherwise; the parser cannot tell, so it is decided here where the
-                // module's cases are known.
-                if self.env.cases.contains_key(name.as_str()) {
-                    *name = self.name(name, *span)?;
+                // otherwise. It is resolved the way an expression name is, so a case that
+                // arrived by a selective import is a case here too, and a name that
+                // resolves to anything else stays a binding.
+                let resolved = self.name(name, *span)?;
+                let is_case = self
+                    .link
+                    .decls
+                    .get(&resolved)
+                    .is_some_and(|declared| declared.case_decl);
+                if is_case {
+                    *name = resolved;
                 } else {
                     self.bind(name);
                 }

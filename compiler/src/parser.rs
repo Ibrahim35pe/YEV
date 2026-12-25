@@ -112,6 +112,14 @@ impl Parser {
             if self.check(&TokenKind::Sealed) {
                 sealed_span = Some(self.peek().span);
                 self.advance();
+                if self.check(&TokenKind::Sealed) {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2046",
+                        "`sealed` is written before a `trait`, and this is not one".to_string(),
+                        self.peek().span,
+                    ));
+                }
             }
             let declaration = if self.check(&TokenKind::Fn) {
                 let mut declaration = self.fn_decl()?;

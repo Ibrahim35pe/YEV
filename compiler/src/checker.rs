@@ -2106,7 +2106,8 @@ impl Checker {
                                 Phase::Resolve,
                                 "YEV3079",
                                 format!(
-                                    "`{name}` has a type parameter, so it is not a value: its type comes from a call, and a value has one type"
+                                    "`{}` has a type parameter, so it is not a value: its type comes from a call, and a value has one type",
+                                    crate::link::written_name(name)
                                 ),
                                 *span,
                             ))
@@ -2373,7 +2374,10 @@ impl Checker {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3064",
-                        format!("`{base_type}` has no method `{name}`"),
+                        format!(
+                            "`{}` has no method `{name}`",
+                            crate::link::written_name(&base_type.to_string())
+                        ),
                         *name_span,
                     ));
                 };

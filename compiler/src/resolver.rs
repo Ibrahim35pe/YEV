@@ -1068,7 +1068,8 @@ impl Resolver {
                     Phase::Resolve,
                     "YEV3006",
                     format!(
-                        "function `{callee}` takes {} but {argc} {} given",
+                        "function `{}` takes {} but {argc} {} given",
+                        crate::link::written_name(callee),
                         arguments(arities[0]),
                         were(argc)
                     ),
