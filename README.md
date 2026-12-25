@@ -8,35 +8,24 @@ engines are designed for YEV, not borrowed from another language.
 
 ---
 
-## Status: Phase 0, the foundation
+## Status: phases 0 to 8 are built, phase 9 is in progress
 
-Phase 0 lays the ground the language will be built on:
+The compiler really runs programs, and each phase that is finished says so in the
+roadmap with the specification parts it implements and the tests that prove it:
 
-- a repository layout meant to still make sense in year three,
-- a specification of the principles, and a roadmap,
-- a **bootstrap compiler that really runs programs**: lexer, parser, AST,
-  static checks, and an interpreter,
-- six example programs and a test suite that runs them,
-- continuous integration that builds, lints, formats and tests every push.
+- phases 0 to 7 are done, and phase 8, the standard library core, was accepted at
+  `73f0e98`;
+- phase 9, concurrency, is in progress: a task queue with `spawn`, `join`,
+  `cancel` and statement-level `await` is built, and `Sendable`, task results and
+  the rest of part 13 are not;
+- the verdict for each phase is in [`docs/reviews/`](docs/reviews/), and the
+  evidence file beside it lists, row by row, the requirement, the exact command
+  that checks it and what the command printed.
 
-The first compiler is written in Rust. Every language starts that way: a
-compiler has to run on something before it can compile itself. The plan after
-Phase 0 is to rewrite the compiler in YEV, so that YEV compiles YEV. Writing the
-bootstrap in Rust does not make YEV depend on Rust: a YEV project is written in
-YEV from the first line to the last, and a developer never has to write another
-language inside it.
-
-The full language specification now exists: it is the merge of the two design
-documents written for YEV, and it lives in [`docs/spec/`](docs/spec/README.md), one
-part per topic, with the two Arabic originals kept beside it as the authority. The
-roadmap is derived from that specification, not from convenience, and every phase in
-it names the parts it implements and the tests that prove it is done. Where the
-specification and this compiler disagree, the disagreement is written down in
-[`docs/spec/OPEN-QUESTIONS.md`](docs/spec/OPEN-QUESTIONS.md) instead of being left
-implicit, and a phase closes it.
-
-Phase 0 therefore builds only the foundation any specification can sit on. What the
-compiler does today, exactly, is stated in [SPEC.md](SPEC.md).
+[`ROADMAP.md`](ROADMAP.md) names, for every phase, the specification parts it
+implements and the state it is in, and its table is the one place that says where
+the build actually is. What the compiler does today, exactly, is stated in
+[SPEC.md](SPEC.md).
 
 ## Quick start
 

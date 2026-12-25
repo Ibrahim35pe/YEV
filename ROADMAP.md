@@ -21,16 +21,16 @@ Phase 0 is done. The plan starts at Phase 1.
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | in progress; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`; the rest of part 20 is not |
-| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue is built (`spawn`, `join`, `Task`), suspension is not |
-| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | |
-| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | |
-| 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | |
-| 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | |
-| 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | |
-| 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | |
-| 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | |
-| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | |
-| 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | |
+| 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | in progress; the queue, cancellation and statement-level `await` are built, and part 13 §13.4 states the subset and what it refuses; `Sendable`, `Task<T>`, `TaskGroup`, `Channel`, `Stream`, `async` and `actor` are not built |
+| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
+| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
+| 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
+| 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | not started |
+| 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | not started |
+| 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | not started |
+| 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | not started |
+| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | not started |
+| 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | not started |
 
 The phases are ordered by dependency, not by ambition. Each one produces something
 that runs and is tested; none of them is a rewrite of the previous one.
