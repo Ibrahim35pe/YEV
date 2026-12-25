@@ -23,6 +23,7 @@ pub mod checker;
 pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
+pub mod link;
 pub mod modules;
 pub mod parser;
 pub mod project;
