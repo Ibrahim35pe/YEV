@@ -557,7 +557,10 @@ that need it.
 **Work.** A task state that holds a call's frames and a loop's position, so a task suspends
 where a call waits and where an iteration turns rather than only between the statements of its
 body; on that, `async` on a signature, `Actor` with its mailbox, `Channel` with a bounded
-capacity and a close, `Stream`, and `sleep` and `withTimeout`.
+capacity and a close, `Stream`, and `sleep` and `withTimeout`. The shape the evaluator takes is
+stated before any of it is built, in part 13 §13.5: a frame stack the interpreter owns, one frame
+per call that may suspend, the loops each frame is inside, and a wait written as a whole
+statement of the frame it appears in.
 
 **Acceptance.** A function declared `async` is called from a task body and the task suspends
 inside the call, proven by another task running while it waits. Two tasks exchange a value
@@ -565,8 +568,8 @@ through a `Channel` and neither reads the other's turn out of order. An `Actor` 
 message sent to it from two tasks and its state changes once per message. `sleep` suspends the
 task and not the queue.
 
-**State.** Not started. It sits here because the waits cannot be built honestly until the
-evaluator can be resumed: this build evaluates a task body by recursing into calls, and a frame
+**State.** Not started, and its design is written before its code (part 13 §13.5). It sits here
+because the waits cannot be built honestly until the evaluator can be resumed: this build evaluates a task body by recursing into calls, and a frame
 on that stack cannot be kept and resumed, which is why `await` inside a called function is
 refused (`YEV4062`) and a loop in a task body has no checkpoint (`YEV4061`). A `Channel` whose
 `receive` did not wait, or an `Actor` whose loop could not suspend, would compile, pass a test
@@ -650,7 +653,10 @@ supported target.
 
 ## Phase 13 — Self-hosting and the reproducible bootstrap
 
-**Goal.** The compiler is a YEV program that builds itself.
+**Goal.** The compiler is a YEV program that builds itself. This phase owns self-hosting: the
+compiler written in YEV, building itself, reaching a reproducible fixed point with Stage 0's
+identity recorded. Phase 19 is the one after it, and it owns something else: taking the host
+toolchain out of the path a YEV project needs.
 
 **Specification implemented.** Part [31](docs/spec/31-independence-and-native-toolchain.md)
 §31.8, Stage 1 to Stage 3.
@@ -668,6 +674,11 @@ identical result — and that check runs in continuous integration. The Stage 0 
 is recorded in the build record.
 
 **Depends on.** Phase 12.
+
+**State.** Not started. It owns Stages 1 to 3 of part 31 §31.8 and nothing beyond them: the YEV
+compiler built by Stage 0, the self build, and the reproducible rebuild in a clean environment.
+Whether a machine without the host toolchain can build YEV is Phase 19's acceptance, not this
+phase's.
 
 ---
 
@@ -793,31 +804,36 @@ and a documentation test checks that every named engine has a status.
 
 ---
 
-## Phase 19 — The bootstrap: YEV compiling YEV
+## Phase 19 — The host out of the path a project needs
 
-**Goal.** The compiler written in YEV, building YEV.
+**Goal.** A YEV project is built by YEV alone, on a machine that has no host toolchain, and the
+compiler that ships is the one Phase 13 built with itself.
 
-**Specification implemented.** Part [01](docs/spec/01-vision-and-scope.md) §1.1 and
-§1.2, and part [31](docs/spec/31-independence-and-native-toolchain.md) §31.8.
+**Specification implemented.** Part [01](docs/spec/01-vision-and-scope.md) §1.1, §1.2 and
+YEV-SCOPE-02, and part [31](docs/spec/31-independence-and-native-toolchain.md) §31.8's trust
+chain.
 
-**Work.** YEV is a language of its own, not a facade over another language: its
-grammar, compiler, core, type system, libraries, application engines, package manager
-and development tools are all its own, and the aim includes a back end of its own that
-produces machine code. A developer never writes another language inside a YEV project.
-The first compiler may be written in an existing language while the project is being
-founded, and then a YEV compiler is built with YEV itself. That is a bootstrap, and it
-does not mean the language depends on the host language. This phase writes that
-compiler, in YEV, and uses it to build YEV.
+**Work.** YEV is a language of its own, not a facade over another language, and YEV-SCOPE-02
+allows host code inside the bootstrap while refusing to let a project depend on it. Phase 13
+made the compiler a YEV program that builds itself. This phase takes the last host step out of
+the path a project walks: the compiler, the build tool and the package manager a project uses
+are the ones built by the YEV compiler, Stage 0 is kept only as the recorded identity and the
+trust chain is written down from it to the shipped artifact, and a clean machine with no host
+toolchain builds YEV from the repository and builds a project with it.
 
-**Acceptance.** The YEV-written compiler compiles the conformance suite and produces the
-same results the bootstrap compiler does; the build of YEV itself runs through the
-YEV-written compiler; the host language is used for nothing a YEV project needs; and the
-repository states which compiler built the artifact it ships.
+**Acceptance.** On a machine with no host toolchain installed, the repository builds the
+compiler and a project compiles and runs with it. The artifact the repository ships records the
+compiler that built it, and that compiler is a YEV compiler. Two builds from the same inputs on
+two such machines produce identical artifacts. The trust chain from Stage 0 to the shipped
+artifact is written in the repository, and a party outside the project repeats the build from
+the repository alone and records the result.
 
-**Depends on.** Phase 13, and on the language being complete enough to write a compiler
-in, which is what the phases before it establish.
+**Depends on.** Phase 13 for the self-hosted compiler, and on Phases 14 and 15 for the build
+tool and the runtime a project touches.
 
-**State.** Not started.
+**State.** Not started. What it does not repeat is Phase 13's work: the compiler building
+itself and the reproducible fixed point are that phase's acceptance, and this one starts from
+the compiler it produced.
 
 ---
 

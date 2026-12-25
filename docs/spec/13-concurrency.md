@@ -353,3 +353,79 @@ stops at its next statement (§13.4.5), a failure names the task that raised it 
 group of tasks exists (§13.4.7), and a parent does not finish before its children (§13.4.8); a
 failure in a task body is still not a result at all, and it ends the run with its diagnostic the
 way a panic does.
+
+## 13.5 The resumable interpreter (Phase 9B)
+
+Phase 9B is the phase that makes a task suspend inside a call and inside a loop. This section is
+its design rather than a description of a build: `async`, `Actor`, `Channel`, `Stream`, `sleep`
+and `withTimeout` do not exist yet (§13.4.9), and the shapes below are what the phase will make
+true.
+
+### 13.5.1 The shape the evaluator takes
+
+The evaluator this build has runs a task body by recursing: a statement that calls a function
+calls it in Rust, and the frames that leads to are Rust frames. A task's state is a statement
+list and an index (§13.4.2), so a task can be kept and resumed between statements and nowhere
+else. Two rules are already that shape seen from outside: `await` in a called function is refused
+(`YEV4062`), and a loop in a task body has no checkpoint (`YEV4061`).
+
+Phase 9B replaces it with a frame stack the interpreter owns. A task's state becomes:
+
+- a stack of frames, innermost last, where each frame is a function's name, the statements of
+  its body, the index of the statement that runs next, the scope it has bound, and the blocks it
+  deferred;
+- for each frame, the loops it is inside: the loop statement and its position, so an iteration
+  can be left and entered again;
+- the call site in the frame below that pushed each frame, which is where that frame resumes.
+
+A call to a function that may suspend pushes a frame rather than recursing. A function may
+suspend when its body contains a wait or calls a function that does; the checker works that out
+once, transitively, so it is a property of the declaration and not a guess at the call site.
+
+### 13.5.2 Where a wait may be written
+
+A wait is a call that gives the queue a turn: `await`, `sleep`, `receive` on a `Channel`, `send`
+on a full one, and the body of `withTimeout`. A wait is written as a whole statement of the frame
+it appears in, and the call that suspends is written as a whole statement of its caller, so the
+frame below resumes at the statement after the call. Anywhere else, inside a bigger expression,
+as a branch, or in a `defer` block, it is refused with the codes §13.4.2 already gives, now
+stated about a frame rather than about a task body.
+
+That is narrower than "suspend anywhere", and it is the honest boundary of this design: a value
+half-computed on an operand stack would have to be part of the frame, and the operand stack stays
+inside a statement. `let data = loadData();` suspends. `let n = loadData() + 1;` is refused, and
+says which part of it cannot wait.
+
+### 13.5.3 Loops
+
+A `while`, `loop` or `for` written at the top level of a frame's body records its position in
+that frame, so a wait inside the loop body is resumable: the frame keeps the loop statement, the
+iteration, and what a `for` needs to advance. A loop written inside a bigger statement keeps the
+rule it has today: a wait inside it is refused, because the position of the statement around it
+is not in the frame.
+
+### 13.5.4 What does not change
+
+The queue and its order, `join`, `cancel` and the checkpoint, the task tree a diagnostic names,
+the boundary rule, `TaskGroup`, and a parent that does not finish before its children are all as
+§13.4 states them. Three things follow from the frame stack and are worth saying:
+
+- `async` on a signature adds a property to a function, that it may suspend. It does not add a
+  second kind of task: an `async` call is a frame on the caller's task, not a new task on the
+  queue.
+- An `Actor` is a task whose body loops on `receive`. Its state is its frame's scope, and its
+  isolation is that nothing else can read that scope: a message is the only way in.
+- A `Channel` is a queue of values with a capacity and a close. `receive` on an empty one and
+  `send` on a full one are waits, which is why a channel needs the frame stack and not a builtin
+  that answers `none`.
+
+### 13.5.5 The order of the increments
+
+1. The frame stack, a function that may suspend, and `async` and `sleep` on top of it. The
+   acceptance is a task that suspends inside an `async` call while another task runs, and a
+   `sleep` that suspends the task and not the queue.
+2. Loops with a position, so a wait inside a loop body resumes.
+3. `Channel`: capacity, close, `send` and `receive` as waits.
+4. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
+   message.
+5. `Stream` and `withTimeout` on the same machinery.
