@@ -1,0 +1,2 @@
+// The fallback unwraps an optional, and a whole number is not one.
+print(1 ?? 2);

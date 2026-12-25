@@ -1,0 +1,4 @@
+code: YEV3024
+line: 2
+column: 4
+message: `f` declares `-> Int64` but can reach its end without a `return`

@@ -1,0 +1,3 @@
+// An unsigned type has no negative values to negate into.
+let count: UInt8 = 1;
+print(-count);

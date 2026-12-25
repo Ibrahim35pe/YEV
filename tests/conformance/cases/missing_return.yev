@@ -1,0 +1,5 @@
+// A function that promises a value returns one on every path.
+fn f() -> Int64 {
+    let x = 1;
+}
+print(f());

@@ -1,0 +1,5 @@
+// A function states what it takes and what it returns.
+fn twice(n: Int32) -> Int32 {
+    return n * 2;
+}
+print(twice(21));

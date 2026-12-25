@@ -1,0 +1,4 @@
+code: YEV3019
+line: 3
+column: 7
+message: `-` cannot be applied to `UInt8`
