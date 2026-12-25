@@ -3423,7 +3423,7 @@ impl Checker {
         if !syntax.args.is_empty()
             && !matches!(
                 syntax.name.as_str(),
-                "Option" | "Result" | "List" | "Vector" | "Array" | "Map" | "Set"
+                "Option" | "Result" | "List" | "Vector" | "Array" | "Map" | "Set" | "Task"
             )
         {
             return Err(type_arguments(&syntax.name, 0, syntax));

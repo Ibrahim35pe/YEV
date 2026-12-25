@@ -1,0 +1,12 @@
+// A task's type names the value its body answers, and it can be written on a binding or a
+// parameter (part 13 §13.4.3).
+fn work() -> Int64 {
+    return 7;
+}
+
+fn answer_of(handle: Task<Int64>) -> Int64 {
+    return join(handle);
+}
+
+let queued: Task<Int64> = spawn(work);
+print(answer_of(queued));

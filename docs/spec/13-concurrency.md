@@ -168,7 +168,11 @@ A task may open a file of its own: the handle is bound in the task's scope, and 
 and releases it there, which is the ordinary rule and not an exception.
 
 Everything else crosses: numbers, `Bool`, `String`, `Unit`, and the composite types built from
-them, because a value of those is copied and the copy belongs to whoever holds it. That is the
+them, because a value of those is copied and the copy belongs to whoever holds it.
+
+The check is written against `File` because `File` is the only resource this build has. When a
+second one arrives - a `Channel`, a socket - the rule is about resources, not about `File`, and
+the three refusals generalize with it rather than gaining a case of their own. That is the
 whole of `Sendable` this subset needs, and it is why the rule is written as what cannot cross
 rather than as a trait a type must implement: there is no way in this build to declare a type
 that holds a handle indirectly, because a `File` cannot be a field, an element or a type
@@ -187,7 +191,8 @@ nothing asks again between two of its statements; the checkpoint a running task 
 what the increment after this one adds.
 
 What remains unbuilt in this part: `async` and `actor` are still reserved words with no
-meaning (`YEV1010`), `task` is still reserved, `Sendable` is not checked at the boundary, a
-running task cannot be stopped, and a task's result and its error have no place to go, because
-`spawn` answers a `Task` and not a `Task<T>`. Those are what the next increments add, in that
-order, on the queue that is built.
+meaning (`YEV1010`), `task` is still reserved, `TaskGroup`, `Channel` and `Stream` do not
+exist, and a running task cannot be stopped at a checkpoint. A task's result has a place
+(§13.4.3) and the boundary rule is enforced (§13.4.4), and a failure in a task body is not a
+result at all: it ends the run with its diagnostic, the way a panic does. Those are what the
+next increments add, in that order, on the queue that is built.

@@ -512,17 +512,17 @@ checkpoints; the task-tree diagnostics.
 running child, proven by a test that counts live tasks. A race-detection run over the
 concurrency suite reports nothing.
 
-**State.** In progress. The design is recorded in part 13 §13.4, and three pieces are built:
-the queue, cancellation, and suspension. `spawn(f: () -> Unit) -> Task` puts a call on the
-queue, `join(task)` drains it until that task has finished, `cancel(task)` skips a task that
-has not started, `await(task)` in a task body suspends the task and lets the queue carry on,
-and a run drains what is left before it ends. A task body may be a function declared with `fn`
-or a closure. Suspension is a statement-level subset: `await` is refused inside a bigger
-statement (`YEV4061`), in a function a task body called (`YEV4062`) and outside a task body
-(`YEV4058`), and a queue whose tasks all wait for one another is refused (`YEV4060`). `async`
-and `actor` are still reserved words (`YEV1010`) because nothing gives them a meaning yet, and
-`Sendable`, `TaskGroup`, `Channel`, `Stream` and the task tree a diagnostic prints are still
-rules without code.
+**State.** In progress. Part 13 §13.4 states the subset, and what it builds is: the queue,
+`spawn<T>(f: () -> T) -> Task<T>` with `join` answering the value the body returned; `cancel`,
+which skips a task that has not started, and `YEV4064` when a cancelled task is joined;
+statement-level `await`, which suspends a task body and lets the queue carry on, with its
+refusals for a bigger statement (`YEV4061`), a called function (`YEV4062`), a `defer` block
+(`YEV4063`) and the program's own statements (`YEV4058`); the diagnostic for a queue whose
+tasks wait for one another (`YEV4060`); and the boundary rule, which keeps a `File` from
+crossing into or out of a task (`YEV3096`, `YEV3095`, `YEV4066`). Not built: `async` and
+`actor`, which are still reserved words with no meaning (`YEV1010`), `task`, `TaskGroup`,
+`Channel`, `Stream`, the task tree a diagnostic prints, and a checkpoint a running task stops
+at.
 
 **Depends on.** Phase 8.
 
