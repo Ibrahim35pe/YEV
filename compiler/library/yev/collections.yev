@@ -208,3 +208,23 @@ pub fn chunked<T>(items: List<T>, size: Int64) -> List<List<T>> {
     }
     return groups;
 }
+
+/// `items` folded with its own first value as the start: the answer for `[1, 2, 3]` with
+/// `add` is `add(add(1, 2), 3)`. Cost: one walk, and one call of `step` per value after the
+/// first.
+///
+/// An empty list has no first value, so it answers `none`. The answer is a `?T`, which this
+/// build reads with `??` and not with a `match`: there is no case to write for `some` or
+/// `none` yet (part 20 §20.18).
+pub fn reduce<T>(items: List<T>, step: (T, T) -> T) -> ?T {
+    if (len(items) == 0) {
+        return none;
+    }
+    var total = items[0];
+    var at = 1;
+    while (at < len(items)) {
+        total = step(total, items[at]);
+        at = at + 1;
+    }
+    return some(total);
+}

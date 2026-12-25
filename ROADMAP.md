@@ -479,16 +479,17 @@ production profile.
 **State.** In progress. Landed: `yev.core` (`identity`, and the traits `Eq` and `Ord` with
 an extension for each type the language already compares or orders), `yev.collections`
 (`count`, `contains`, `first`, `last`, `appended`, `sum`, `distinct`, `sorted`, `flatMap`,
-`zip`, `chunked`, and the generic `map`, `filter`, `any`, `all`, `fold`, which take a function
-value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
+`zip`, `chunked`, `reduce`, and the generic `map`, `filter`, `any`, `all`, `fold`, which take
+a function value), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
 `signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`, `split`,
-`join`), each
+`join`, `replace`), each
 written in YEV on what the language already has, with a project test per module; and the
 three text builtins those functions are written on, `text_length`, `text_slice` and
 `text_byte`, with their refusals. Not built: the rest of part 20 §20.1–§20.11, which the
-acceptance above still asks for; and `binarySearch`, `groupBy` and `reduce`, which need a list
-whose order the type records, a `Map` keyed by a type parameter, or an answer a program
-writes as `fold` and a check.
+acceptance above still asks for; and `binarySearch` and `groupBy`, which need a list whose
+order the type records or a `Map` keyed by a type parameter, and `parseInt`, `parseFloat` and
+the rounding functions, which need a way to read a `Result` or a conversion from a float to a
+whole number.
 
 **Depends on.** Phase 7.
 

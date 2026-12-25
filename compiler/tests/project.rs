@@ -972,7 +972,7 @@ fn a_project_reads_the_text_library() {
         "yev-project-library-text",
         &[(
             "main.yev",
-            "import yev.text.{length, contains, startsWith, endsWith, trim, split, join};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\nlet parts = split(\"a,b,c\", \",\");\nprint(len(parts));\nprint(parts[0]);\nprint(parts[2]);\nprint(join(parts, \"-\"));\nlet whole = split(\"abc\", \"\");\nprint(len(whole));\nprint(whole[0]);\nlet absent = split(\"abc\", \"z\");\nprint(len(absent));\nprint(join([], \",\"));\nprint(join([\"only\"], \",\"));\nlet wide = split(\"aébéc\", \"é\");\nprint(len(wide));\nprint(wide[1]);\n",
+            "import yev.text.{length, contains, startsWith, endsWith, trim, split, join, replace};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\nlet parts = split(\"a,b,c\", \",\");\nprint(len(parts));\nprint(parts[0]);\nprint(parts[2]);\nprint(join(parts, \"-\"));\nlet whole = split(\"abc\", \"\");\nprint(len(whole));\nprint(whole[0]);\nlet absent = split(\"abc\", \"z\");\nprint(len(absent));\nprint(join([], \",\"));\nprint(join([\"only\"], \",\"));\nlet wide = split(\"aébéc\", \"é\");\nprint(len(wide));\nprint(wide[1]);\nprint(replace(\"a-b-c\", \"-\", \"+\"));\nprint(replace(\"aébéc\", \"é\", \"e\"));\nprint(replace(\"abc\", \"z\", \"y\"));\nprint(replace(\"abc\", \"\", \"x\"));\nprint(length(replace(\"éé\", \"é\", \"ee\")));\n",
         )],
     );
     let project = read_project(&directory).expect("a project");
@@ -981,7 +981,7 @@ fn a_project_reads_the_text_library() {
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(
         String::from_utf8(output).unwrap(),
-        "3\ntrue\nfalse\ntrue\ntrue\ntrue\nyev\n2\n3\na\nc\na-b-c\n1\nabc\n1\n\nonly\n3\nb\n"
+        "3\ntrue\nfalse\ntrue\ntrue\ntrue\nyev\n2\n3\na\nc\na-b-c\n1\nabc\n1\n\nonly\n3\nb\na+b+c\naebec\nabc\nabc\n4\n"
     );
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
@@ -1153,6 +1153,43 @@ fn a_projects_own_type_answers_eq() {
     let mut output = Vec::new();
     yev::execute(&compiled, &mut output).expect("the project runs");
     assert_eq!(String::from_utf8(output).unwrap(), "true\nfalse\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_project_folds_a_list_with_its_own_first_value() {
+    // `reduce` answers a `?T`, and this build reads one with `??` rather than a `match`.
+    let directory = project_directory(
+        "yev-project-library-reduce",
+        &[(
+            "main.yev",
+            "import yev.collections.{reduce};\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nlet numbers: List<Int64> = [1, 2, 3];\nprint(reduce(numbers, add) ?? 0);\nlet empty: List<Int64> = [];\nprint(reduce(empty, add) ?? 0);\nprint(reduce(empty, add) ?? 99);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "6\n0\n99\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn the_narrow_floats_are_compared_and_ordered() {
+    // `Float16` and `Float32` are types with a width and the language gives them `==` and `<`,
+    // so `Eq` and `Ord` answer for them as they do for `Float64`.
+    let directory = project_directory(
+        "yev-project-library-narrow-floats",
+        &[(
+            "main.yev",
+            "import yev.collections.{contains, sorted};\nlet narrow: List<Float32> = [1.0];\nlet one: Float32 = 1.0;\nprint(contains(narrow, one));\nlet half: List<Float16> = [2.0, 1.0];\nlet ordered = sorted(half);\nprint(ordered[0]);\nprint(ordered[1]);\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "true\n1\n2\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
 

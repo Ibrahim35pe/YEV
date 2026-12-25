@@ -23,7 +23,7 @@ pub fn identity<T>(value: T) -> T {
 /// answers with an extension.
 ///
 /// This module writes the extension for every type the language gives a width or a value to:
-/// the ten integer types, `Float64`, `String` and `Bool`. `==` holds for more types than
+/// the ten integer types, the three float types, `String` and `Bool`. `==` holds for more types than
 /// that, because equality is structural (YEV-TYPE-13), and none of the rest satisfies `Eq`
 /// yet: an extension names one type and no type arguments, so `extension List<Int64>: Eq` is
 /// refused when it is read (`YEV2005`), which leaves a list, an option and a result without
@@ -101,6 +101,18 @@ pub extension Float64: Eq {
     }
 }
 
+pub extension Float32: Eq {
+    fn eq(value: Float32, other: Float32) -> Bool {
+        return value == other;
+    }
+}
+
+pub extension Float16: Eq {
+    fn eq(value: Float16, other: Float16) -> Bool {
+        return value == other;
+    }
+}
+
 pub extension String: Eq {
     fn eq(value: String, other: String) -> Bool {
         return value == other;
@@ -116,8 +128,8 @@ pub extension Bool: Eq {
 /// Ordering, as a trait a generic function can ask a type for: `where T: Ord`.
 ///
 /// Ordering is narrower than equality: two numbers of one type are ordered (part 07 §7.9,
-/// YEV-TYPE-14), and text is not, so this module answers it for the ten integer types and
-/// `Float64` and for nothing else. A type that is ordered is asked with `less`, and a
+/// YEV-TYPE-14), and text is not, so this module answers it for the ten integer types and the
+/// three float types and for nothing else. A type that is ordered is asked with `less`, and a
 /// function that sorts asks it once per pair it looks at.
 pub trait Ord {
     fn less(value: Self, other: Self) -> Bool;
@@ -185,6 +197,18 @@ pub extension UInt128: Ord {
 
 pub extension Float64: Ord {
     fn less(value: Float64, other: Float64) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Float32: Ord {
+    fn less(value: Float32, other: Float32) -> Bool {
+        return value < other;
+    }
+}
+
+pub extension Float16: Ord {
+    fn less(value: Float16, other: Float16) -> Bool {
         return value < other;
     }
 }

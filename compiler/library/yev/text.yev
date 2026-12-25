@@ -158,3 +158,31 @@ pub fn join(parts: List<String>, separator: String) -> String {
     }
     return joined;
 }
+
+/// `text` with every place `sought` appears written as `replacement`. Cost: one comparison
+/// per byte of `text`, and one copy of what is left.
+///
+/// A `sought` of nothing replaces nothing, so the answer is the text itself: a place of no
+/// bytes is at every position, and writing `replacement` at each of them is not what a caller
+/// means. §20.2 writes this signature as `replace(text, from, to)`, and `from` is a reserved
+/// word of the language (`YEV1010`), so the two parameters are named for what they are.
+pub fn replace(text: String, sought: String, replacement: String) -> String {
+    let soughtSize = text_length(sought);
+    if (soughtSize == 0) {
+        return text;
+    }
+    let size = text_length(text);
+    var written = "";
+    var at = 0;
+    var start = 0;
+    while (at + soughtSize <= size) {
+        if (matchesAt(text, sought, at)) {
+            written = written + text_slice(text, start, at) + replacement;
+            at = at + soughtSize;
+            start = at;
+        } else {
+            at = at + 1;
+        }
+    }
+    return written + text_slice(text, start, size);
+}
