@@ -1,0 +1,4 @@
+code: YEV4052
+line: 2
+column: 7
+message: `text_byte` reads a byte inside the text, which is 3 bytes long, and position 3 is not inside it

@@ -1,0 +1,4 @@
+// `text_byte` reads one byte as a number from 0 to 255 (part 09 §9.2).
+print(text_byte("A", 0));
+print(text_byte("é", 0));
+print(text_byte("é", 1));

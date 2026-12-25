@@ -20,6 +20,15 @@ point or grapheme. A program MUST NOT be able to index text without that unit
 being fixed by the interface it uses. See [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md),
 Q-04, for the default unit still to be decided.
 
+This build fixes the unit of a text operation at bytes, and writes it into the operation
+rather than into an index: `text_length` counts a text's bytes, `text_slice` answers the
+bytes between two positions, and `text_byte` answers one byte as a number from 0 to 255
+(part [09](09-object-model.md) §9.4). A `String` is UTF-8, because the source is
+(part [06](06-lexical-structure.md) YEV-LEX-01) and a text a program holds is text it can
+read, so a slice that would cut between the two bytes of one character is refused
+(`YEV4051`). Counting code points or graphemes is not built, and Q-04 stays open for the
+default unit of an interface that offers one.
+
 **YEV-TYPE-02.** `Int` and `UInt` MUST be documented as the platform ABI size
 wherever they are exposed, and fixed-size types MUST be preferred in public
 interfaces.

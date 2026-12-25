@@ -198,6 +198,20 @@ What the build carries today:
 | --- | --- | --- |
 | `yev.collections` | `count`, `contains`, `first`, `last`, `appended`, `sum` | `len`, `push` and indexing, which are built into the language |
 | `yev.math` | `absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`, `signInt` | comparison and negation, which the language has |
+| `yev.text` | `length`, `contains`, `startsWith`, `endsWith`, `trim` | `text_length`, `text_slice` and `text_byte`, which are built into the language |
+
+A name the project itself holds is the project's: the library fills a module name the
+project does not have, and never replaces a module it has. A project that writes
+`src/yev/math.yev` therefore runs its own `yev.math`, and an import of a name the project
+lacks still reaches the library.
+
+`yev.text` counts and cuts bytes, because that is what the language's text builtins do
+(part [09](09-object-model.md) §9.4): `length("é")` is 2, and `trim` removes the four
+one-byte spaces it names (space, tab, line feed, carriage return) and no other space in
+Unicode. `contains`, `startsWith` and `endsWith` compare bytes and answer a `Bool`; none of
+them fails. What §20.2 lists beyond these five (`replace`, `split`, `join`, `toUpper`,
+`toLower`, `normalize`, `parseInt`, `parseFloat`, `format`, `graphemes`) needs the
+character tables and the `Result` of YEV-STD-02, and is not built.
 
 Two limits are the language's, not the library's, and each is written where it bites: a
 generic `contains` waits for `where` to grant a type parameter equality (part 07 §7.4), so
@@ -206,7 +220,11 @@ it takes a list of integers, and `yev.math` has one function per type (`absInt`,
 have (`first`, `last`) returns `?T`, which `print` does not write, so a program writes
 `?? 0` or checks it first.
 
-Everything else in this part is not built: `yev.text`, `yev.math`, `yev.time`, `yev.io`
-beyond the file handles of part 11, `yev.net`, `yev.json`, `yev.data`, `yev.crypto`,
-`yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the rest. Each is a promise a
-command in this repository would have to prove, and none of them has one yet.
+Everything else in this part is not built: the rest of `yev.collections` (`map`,
+`filter`, `flatMap`, `reduce`, `fold`, `any`, `all`, `groupBy`, `sorted`, `distinct`, `zip`,
+`chunked`, `binarySearch`), the rest of `yev.math` (`floor`, `ceil`, `round`, `sqrt`,
+`pow`, the trigonometric functions, `random` and the rest), the rest of `yev.text`, and
+`yev.core`, `yev.time`, `yev.io` beyond the file handles of part 11, `yev.net`, `yev.json`,
+`yev.data`, `yev.crypto`, `yev.security`, `yev.concurrent`, `yev.storage`, `yev.db` and the
+rest. Each is a promise a command in this repository would have to prove, and none of them
+has one yet.

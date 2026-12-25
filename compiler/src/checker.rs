@@ -64,6 +64,15 @@ pub const CREATE: &str = "create";
 /// `read_text(file)`: what is left in a file, from the handle's position.
 pub const READ_TEXT: &str = "read_text";
 
+/// `text_length(text)`: how many bytes a text holds (part 20 §20.2).
+pub const TEXT_LENGTH: &str = "text_length";
+
+/// `text_slice(text, from, to)`: the bytes between two positions.
+pub const TEXT_SLICE: &str = "text_slice";
+
+/// `text_byte(text, position)`: the byte at a position, as a number from 0 to 255.
+pub const TEXT_BYTE: &str = "text_byte";
+
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
@@ -82,7 +91,9 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT | PANIC => Some(Some(1)),
+        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH => Some(Some(1)),
+        TEXT_SLICE => Some(Some(3)),
+        TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
         _ => None,
@@ -2620,6 +2631,53 @@ impl Checker {
             READ_TEXT => {
                 self.handle_argument(&args[0].value)?;
                 self.require(Type::String, expected, span)
+            }
+            TEXT_LENGTH => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::String) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3128",
+                        format!(
+                            "`text_length` counts the bytes of a `String`, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(Type::Int(crate::types::Width::W64), expected, span)
+            }
+            TEXT_SLICE => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::String) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3129",
+                        format!(
+                            "`text_slice` takes a `String` and two whole numbers, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                let index = Type::Int(crate::types::Width::W64);
+                self.check_expr(&args[1].value, Some(&index))?;
+                self.check_expr(&args[2].value, Some(&index))?;
+                self.require(Type::String, expected, span)
+            }
+            TEXT_BYTE => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::String) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3130",
+                        format!(
+                            "`text_byte` reads one byte of a `String`, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                let index = Type::Int(crate::types::Width::W64);
+                self.check_expr(&args[1].value, Some(&index))?;
+                self.require(Type::Int(crate::types::Width::W64), expected, span)
             }
             WRITE_TEXT => {
                 self.handle_argument(&args[0].value)?;

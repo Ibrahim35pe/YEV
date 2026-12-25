@@ -50,6 +50,7 @@ pub const LIBRARY: &[(&str, &str)] = &[
         include_str!("../library/yev/collections.yev"),
     ),
     ("yev.math", include_str!("../library/yev/math.yev")),
+    ("yev.text", include_str!("../library/yev/text.yev")),
 ];
 
 /// The text of a standard library module, when the build carries one by that name.

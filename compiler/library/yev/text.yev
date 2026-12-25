@@ -1,0 +1,88 @@
+// `yev.text`: what every program does with text (part 20 §20.2).
+//
+// Every function here is written on the three operations the language itself has on a
+// `String`: `text_length`, `text_slice` and `text_byte`. Those count and cut bytes, and
+// a `String` in YEV is UTF-8 (part 07 §7.1), so a function that needs characters has to
+// find their boundaries first, which is what `trim` does at its two ends.
+
+/// How many bytes `text` holds. Cost: one read.
+///
+/// It counts bytes, not characters: `length("é")` is 2, because `é` is two bytes in
+/// UTF-8. Counting characters needs the grapheme interface of part 20 §20.2, which is
+/// not built.
+pub fn length(text: String) -> Int64 {
+    return text_length(text);
+}
+
+/// Whether `wanted` appears in `text`. Cost: one comparison per byte of `text`.
+///
+/// An empty `wanted` is in every text, so it answers `true`, and a `wanted` longer than
+/// `text` answers `false`.
+pub fn contains(text: String, wanted: String) -> Bool {
+    let size = text_length(text);
+    let wantedSize = text_length(wanted);
+    if (wantedSize == 0) {
+        return true;
+    }
+    if (wantedSize > size) {
+        return false;
+    }
+    var position = 0;
+    while (position + wantedSize <= size) {
+        if (text_slice(text, position, position + wantedSize) == wanted) {
+            return true;
+        }
+        position = position + 1;
+    }
+    return false;
+}
+
+/// Whether `text` begins with `prefix`. Cost: one comparison of `prefix`'s length.
+///
+/// An empty `prefix` begins every text, so it answers `true`.
+pub fn startsWith(text: String, prefix: String) -> Bool {
+    let size = text_length(prefix);
+    if (size > text_length(text)) {
+        return false;
+    }
+    return text_slice(text, 0, size) == prefix;
+}
+
+/// Whether `text` ends with `suffix`. Cost: one comparison of `suffix`'s length.
+///
+/// An empty `suffix` ends every text, so it answers `true`.
+pub fn endsWith(text: String, suffix: String) -> Bool {
+    let size = text_length(suffix);
+    let total = text_length(text);
+    if (size > total) {
+        return false;
+    }
+    return text_slice(text, total - size, total) == suffix;
+}
+
+/// Whether `byte` is one of the four bytes `trim` removes: space, tab, line feed and
+/// carriage return. Cost: three comparisons.
+fn isSpace(byte: Int64) -> Bool {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13;
+}
+
+/// `text` without the spaces, tabs and line breaks at its two ends. Cost: one walk of
+/// the bytes it removes, and one copy of what is left.
+///
+/// It removes those four ASCII bytes and nothing else: a non-breaking space and every
+/// other space in Unicode stay, because a rule for those needs the character tables of
+/// part 20 §20.2, which are not built. A text that is all spaces becomes empty, and an
+/// empty text is already trimmed. It cuts only where a character begins, because the
+/// bytes it removes are one byte each.
+pub fn trim(text: String) -> String {
+    let size = text_length(text);
+    var start = 0;
+    while (start < size && isSpace(text_byte(text, start))) {
+        start = start + 1;
+    }
+    var end = size;
+    while (end > start && isSpace(text_byte(text, end - 1))) {
+        end = end - 1;
+    }
+    return text_slice(text, start, end);
+}

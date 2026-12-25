@@ -1,0 +1,4 @@
+// `text_slice` answers the bytes between two positions (part 09 §9.2).
+print(text_slice("yevlang", 0, 3));
+print(text_slice("yevlang", 3, 7));
+print(text_slice("yevlang", 4, 4));

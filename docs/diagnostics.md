@@ -143,6 +143,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3125` | `import <module>` names another module, and a file on its own has no other file: a project is built with `yev run <dir>` | Part 05 §5.6: an import resolves in a project, and a single file has no other file to resolve against. |
 | `YEV3126` | `<name>` is a method of an extension declared in `<module>`, and that extension does not say `pub` | Part 05 §5.6 YEV-FILE-08: a method of a private extension is reachable only where it is declared. |
 | `YEV3127` | `<name>` says `pub` and its signature names `<type>`, which does not say `pub`: what a module exports is what says `pub`, and a public signature is part of what it exports | Part 05 §5.6 YEV-FILE-08: a public signature names only reachable types, refused where it is written. |
+| `YEV3128` | `text_length` counts the bytes of a `String`, and `<type>` is not one | Part 09 §9.2: `text_length` counts the bytes of a text, so the checker refuses any other value before the program runs. |
+| `YEV3129` | `text_slice` takes a `String` and two whole numbers, and `<type>` is not one | Part 09 §9.2: a slice is cut from a `String`, so its first argument is one. |
+| `YEV3130` | `text_byte` reads one byte of a `String`, and `<type>` is not one | Part 09 §9.2: `text_byte` reads the byte of a text, so the checker refuses any other value before the program runs. |
 | `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
 | `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |
 | `YEV3119` | `<name>` arrives twice in `<module>`, and a name that arrives twice is refused rather than resolved by order | Part 05 §5.6 YEV-FILE-09: two imports bringing one name are refused. |
@@ -286,6 +289,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. |
 | `YEV4047` | a precondition did not hold: the condition this function declares was not met | Part 12 §12.8: a `requires` clause was false when the function was called. |
 | `YEV4048` | a postcondition did not hold: the condition this function declares was not met | Part 12 §12.8: an `ensures` clause was false when the function returned. |
+| `YEV4050` | `text_slice` takes a range inside the text, which is `<n>` bytes long, and `<from>` to `<to>` is not one | Part 09 §9.2: a slice's two positions are inside the text and in order, which a computed position is checked for when the program runs. |
+| `YEV4051` | `text_slice` cuts at `<from>` and `<to>`, and a cut inside a character is not a text | Part 09 §9.2: a `String` is UTF-8, so a cut between the two bytes of one character is refused rather than answered with half a character. |
+| `YEV4052` | `text_byte` reads a byte inside the text, which is `<n>` bytes long, and position `<i>` is not inside it | Part 09 §9.2: a byte is read by a position inside the text, which is checked when the program runs. |
 | `YEV4049` | a clause needs a `Bool`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4046` | `?` needs a `Result`, found `<type>` | Part 12 §12.8: the checker refuses this, so the interpreter reports it only for an unchecked program. |
 | `YEV4045` | an assertion needs a `Bool`, found `<type>` | Part 12 §12.8: `assert` takes a condition and a message, and the checker refuses anything else; this is the interpreter refusing an unchecked program. |

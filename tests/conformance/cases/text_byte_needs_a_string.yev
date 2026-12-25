@@ -1,0 +1,2 @@
+// `text_byte` reads one byte of a `String`.
+print(text_byte(1, 0));

@@ -967,6 +967,51 @@ fn an_entrys_own_private_extension_is_reachable_where_it_is_declared() {
 }
 
 #[test]
+fn a_project_reads_the_text_library() {
+    let directory = project_directory(
+        "yev-project-library-text",
+        &[(
+            "main.yev",
+            "import yev.text.{length, contains, startsWith, endsWith, trim};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\n",
+        )],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(
+        String::from_utf8(output).unwrap(),
+        "3\ntrue\nfalse\ntrue\ntrue\ntrue\nyev\n2\n"
+    );
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn a_projects_own_module_wins_over_a_library_module_of_that_name() {
+    // §20.18: the library fills a name the project lacks. A project that holds
+    // `yev.math` itself means its own, and the library still fills `yev.text`.
+    let directory = project_directory(
+        "yev-project-own-library-name",
+        &[
+            (
+                "main.yev",
+                "import yev.math.{absInt, onlyHere};\nimport yev.text.{length};\nprint(absInt(-4));\nprint(onlyHere());\nprint(length(\"yev\"));\n",
+            ),
+            (
+                "yev/math.yev",
+                "pub fn absInt(value: Int64) -> Int64 {\n    return 99;\n}\n\npub fn onlyHere() -> Int64 {\n    return 7;\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "99\n7\n3\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_project_reads_the_math_library() {
     let directory = project_directory(
         "yev-project-library-math",

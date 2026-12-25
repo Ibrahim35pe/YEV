@@ -1,0 +1,2 @@
+// `text_slice` takes a `String` and two whole numbers.
+print(text_slice(1, 0, 1));

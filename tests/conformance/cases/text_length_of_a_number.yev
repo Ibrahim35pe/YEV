@@ -1,0 +1,2 @@
+// `text_length` counts the bytes of a `String`.
+print(text_length(1));

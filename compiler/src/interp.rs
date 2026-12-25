@@ -10,7 +10,7 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
     Checked, ASSERT, CREATE, ERR, GET, HAS, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
-    READ_TEXT, SOME, SUBSEQUENCE, VALUES, WRITE_TEXT,
+    READ_TEXT, SOME, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -1471,6 +1471,56 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     )),
                 };
+            }
+            TEXT_LENGTH => {
+                let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
+                return Ok(Value::Int(text.len() as i128));
+            }
+            TEXT_SLICE => {
+                let mut values = args.into_iter();
+                let text = expect_text(values.next().expect("three arguments"), span)?;
+                let from = expect_int(values.next().expect("three arguments"), span)?;
+                let to = expect_int(values.next().expect("three arguments"), span)?;
+                let length = text.len() as i128;
+                if from < 0 || to < from || to > length {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4050",
+                        format!(
+                            "`text_slice` takes a range inside the text, which is {length} bytes long, and {from} to {to} is not one"
+                        ),
+                        span,
+                    ));
+                }
+                let (from, to) = (from as usize, to as usize);
+                if !text.is_char_boundary(from) || !text.is_char_boundary(to) {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4051",
+                        format!(
+                            "`text_slice` cuts at {from} and {to}, and a cut inside a character is not a text"
+                        ),
+                        span,
+                    ));
+                }
+                return Ok(Value::Str(text[from..to].to_string()));
+            }
+            TEXT_BYTE => {
+                let mut values = args.into_iter();
+                let text = expect_text(values.next().expect("two arguments"), span)?;
+                let position = expect_int(values.next().expect("two arguments"), span)?;
+                let length = text.len() as i128;
+                if position < 0 || position >= length {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4052",
+                        format!(
+                            "`text_byte` reads a byte inside the text, which is {length} bytes long, and position {position} is not inside it"
+                        ),
+                        span,
+                    ));
+                }
+                return Ok(Value::Int(text.as_bytes()[position as usize] as i128));
             }
             SOME => {
                 return Ok(Value::Some(Box::new(

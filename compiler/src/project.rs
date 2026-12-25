@@ -457,10 +457,21 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
     // import. The library is read the way a module of the project is, so a library
     // function is YEV code rather than a second kind of thing.
     let mut all: Vec<Module> = files.clone();
+    // A name the project itself holds belongs to the project's module, whatever the name
+    // is: the library fills a name the project lacks and never replaces one it has
+    // (part 20 §20.18). A project may therefore write `src/yev/math.yev` and mean its own.
+    let held: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+    let from_library = |name: &str| -> Option<&'static str> {
+        if held.iter().any(|module| module == name) {
+            None
+        } else {
+            crate::library_module(name)
+        }
+    };
     let (source, parsed) = loop {
         let mut sources = Vec::new();
         for file in &all {
-            let text = match crate::library_module(&file.name) {
+            let text = match from_library(&file.name) {
                 Some(text) => text.to_string(),
                 None => std::fs::read_to_string(&file.path).map_err(|error| {
                     ProjectError::without_source(Diagnostic::new(
@@ -475,7 +486,7 @@ pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
                 })?,
             };
             sources.push(Source::new(
-                if crate::library_module(&file.name).is_some() {
+                if from_library(&file.name).is_some() {
                     format!("<{}>", file.name)
                 } else {
                     file.path.display().to_string()

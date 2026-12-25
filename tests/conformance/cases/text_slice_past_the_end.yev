@@ -1,0 +1,2 @@
+// A slice ends inside the text it cuts (part 09 §9.2).
+print(text_slice("abc", 0, 4));

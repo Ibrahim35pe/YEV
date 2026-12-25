@@ -45,8 +45,9 @@ declaration may take one of them (`YEV3043`), because a compiler that picked one
 reading silently would type the program one way and run it another:
 
 - the builtin functions `print`, `some`, `ok`, `err`, `range`, `len`, `get`, `has`,
-  `keys`, `values`, `subsequence`, `push`, `open`, `create`, `read_text` and
-  `write_text`, which a function, a type or a case may not be named after;
+  `keys`, `values`, `subsequence`, `push`, `text_length`, `text_slice`, `text_byte`,
+  `open`, `create`, `read_text` and `write_text`, which a function, a type or a case may
+  not be named after;
 - the builtin type names `Bool`, `String`, `Unit`, `Option`, `Result`, `List`,
   `Array`, `Range`, `File` and the numeric types of part 07 §7.1, which a function, a
   type or a case may not be named after either: `fn Int64` is refused for the same
@@ -141,7 +142,18 @@ in §9.1, a `trait` declaration and an `extension` implementation, with the refu
 §9.1 lists (YEV-OBJ-09 to YEV-OBJ-13). `class`, `interface`, `actor` and `union` do not
 exist, so the rules of §9.2 and §9.3 are stated and not built: `union` waits for the
 safety controls YEV-OBJ-01 requires, and a class waits for the inheritance and
-visibility rules that give it its meaning. `sealed` is refused with `YEV1025` rather
-than accepted as a keyword that would change nothing (YEV-OBJ-14), and a trait method
-with a body waits for the function surface. Which rule each case proves is recorded in
+visibility rules that give it its meaning. `sealed` is a keyword before a `trait` and refused anywhere else (`YEV2046`, part
+[05](05-projects-modules-and-imports.md) §5.6), and a trait method with a body waits for
+the function surface. Which rule each case proves is recorded in
 [`conformance/README.md`](conformance/README.md).
+
+The three text builtins are the whole of what the language itself does with a `String`:
+`text_length(text: String) -> Int64` counts its bytes, `text_slice(text: String, from:
+Int64, to: Int64) -> String` answers the bytes between two positions, and `text_byte(text:
+String, position: Int64) -> Int64` answers one byte as a number from 0 to 255. They name
+their unit, as YEV-TYPE-01 asks. A `String` is UTF-8 (part [07](07-types-and-values.md)
+§7.1), so a slice that falls between the two bytes of one character is refused
+(`YEV4051`) rather than answered with half a character, and a position outside the text is
+refused too (`YEV4050`, `YEV4052`). A position a program computes is checked when it runs;
+a first argument that is not a `String` is refused when the program is checked (`YEV3128`,
+`YEV3129`, `YEV3130`).

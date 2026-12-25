@@ -1,0 +1,2 @@
+// A slice cuts where a character begins, because a `String` is UTF-8 (part 09 §9.2).
+print(text_slice("é", 0, 1));

@@ -1,0 +1,2 @@
+// A slice's two positions are in order (part 09 §9.2).
+print(text_slice("abc", 2, 1));

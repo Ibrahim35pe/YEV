@@ -19,8 +19,8 @@ Phase 0 is done. The plan starts at Phase 1.
 | 4 | Functions in full: generics, traits, closures | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3, [07](docs/spec/07-types-and-values.md) §7.2, §7.9 | 3 | complete; the review round that closed it is in `docs/reviews/`; `Iterator<T>` and the lazy chains moved to Phase 5, `sealed` to the module phase |
 | 5 | Memory and ownership | [11](docs/spec/11-memory-and-ownership.md) | 4 | complete; the record is part 11 §11.5 and `docs/reviews/phase-5-complete-evidence.md`; borrows carry one lifetime, so a reference with a named lifetime, an owning container and an owning parameter moved to later phases |
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
-| 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | |
-| 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | |
+| 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
+| 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | in progress; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`; the rest of part 20 is not |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | |
@@ -417,7 +417,7 @@ networked build where the specification allows it. `yev add` followed by `yev bu
 works on a clean machine. A name conflict on import is reported, and the alias fixes
 it.
 
-**State.** In progress. Landed: `yev.toml` read for `name` and `entry` with every other
+**State.** Accepted. Landed: `yev.toml` read for `name` and `entry` with every other
 key refused, the entry checked before anything is built from it, and a key written twice
 refused rather than the later line winning (`YEV2015` to `YEV2032`); the name-to-file
 mapping, one-to-one by construction, with a name that is not a chain of identifiers
@@ -428,7 +428,14 @@ disk; symbolic links refused rather than followed, in the source tree and for th
 (`YEV2035`); `pub` on a declaration; and `yev run <dir>` and `yev check <dir>`, which read
 the manifest, read every module, and run the entry module's statements with every
 module's declarations in scope, with a diagnostic in a module naming that module's own
-file and line.
+file and line. The rest of part 05 — packages, a lock file, a registry — is not built and
+waits for the phase that brings it. The review rounds closed: enums and extensions
+regressed by the cross-module rewrite, an imported case used as a pattern matching
+everything, internal `::` names reaching a message, a `pub fn` naming a private type
+refused at its own module, a private extension reachable project-wide and written as not
+claimed in §5.6, and a project's own module silently replaced by a library module of the
+same name, which part 20 §20.18 now decides the other way: the project's module wins, and
+the library fills a name the project lacks.
 
 Landed after that: resolution through an `import` in its three forms, each module's
 declarations given a name of their own, `pub` enforced so another module reaches only what
@@ -468,6 +475,14 @@ including its error paths. The compiler's own front end uses the library rather 
 private helpers for text and collections, and a test asserts the dependency. TLS is on
 by default and a test proves certificate verification cannot be disabled in a
 production profile.
+
+**State.** In progress. Landed: `yev.collections` (`count`, `contains`, `first`, `last`,
+`appended`, `sum`), `yev.math` (`absInt`, `absFloat`, `minInt`, `maxInt`, `clampInt`,
+`signInt`) and `yev.text` (`length`, `contains`, `startsWith`, `endsWith`, `trim`), each
+written in YEV on what the language already has, with a project test per module; and the
+three text builtins those functions are written on, `text_length`, `text_slice` and
+`text_byte`, with their refusals. Not built: the rest of part 20 §20.1–§20.11, which the
+acceptance above still asks for.
 
 **Depends on.** Phase 7.
 
