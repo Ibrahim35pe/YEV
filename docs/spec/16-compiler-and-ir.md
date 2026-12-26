@@ -578,14 +578,24 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 529 cases, and the back end's share of it is measured against the 100 that reach a
-module: 85 it emits, and 15 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
-reader or the checker must reject, and the conformance suite holds each to the diagnostic in its
-`.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and
-not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
+The corpus holds 537 cases, and the back end's share of it is measured against the 108 that reach a
+module: 107 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
+a loop whose end it cannot prove unreachable because it does not count statements. Of the rest, 259
+are programs the reader or the checker must reject, and the conformance suite holds each to the
+diagnostic in its `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts
+09, 11 and 13 and not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
 UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
 refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 529 and requires each to be one
 of those four, so no case disappears from both sets with nothing saying why.
+
+A conversion between the two numbers is emitted, and its range is the type's, not the machine's.
+`Int64` to `Float64` cannot fail: every `Int64` has a nearest `Float64` inside the finite range. The
+other direction truncates towards zero and stops the run with `YEV4017` when the truncated value is
+outside `Int64`, and the top of that range is exclusive on the float side: 9223372036854775807 is not
+a `Float64`, so the nearest one above it is 2^63, and 2^63 is outside the range. A program that
+converts a value the type cannot hold stops with the sentence the interpreter gives, and
+`convert_a_fraction_truncates`, `convert_a_fraction_out_of_range` and
+`convert_the_top_of_int64_is_out_of_range` are the cases that pin the three answers.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the
 native back end in Phase 11, in [../ROADMAP.md](../../ROADMAP.md).

@@ -80,6 +80,11 @@ pub const FLOAT_RANGE_HEAD: &str = "error[YEV4017]: the value `";
 pub const FLOAT_RANGE_TAIL: &str =
     "` is outside the range of `Float64`, which holds -1.7976931348623157e308 to 1.7976931348623157e308\n";
 
+/// What a run says when a `Float64` converted to an `Int64` does not fit: the interpreter's sentence,
+/// with the value's own text between the two halves (part 07 §7.1).
+pub const CONVERT_TAIL: &str =
+    "` is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807\n";
+
 /// What a run names when a computed `Float64` leaves the range the type holds: the two infinities are
 /// the only values that do, and the sentence is the interpreter's (part 07 §7.1).
 pub const INF: &str = "inf";
@@ -479,6 +484,7 @@ fn types_of(
                     set(*dst, ty.clone(), &mut types)
                 }
                 Inst::CallValue { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::Convert { dst, to, .. } => set(*dst, to.clone(), &mut types),
                 Inst::Call { dst, function, .. } => {
                     let callee = module
                         .functions
@@ -495,7 +501,6 @@ fn types_of(
                 | Inst::Return { .. }
                 | Inst::Trap { .. }
                 | Inst::Panic { .. } => {}
-                other => return Err(refuse(other, function)),
             }
         }
     }
@@ -949,6 +954,41 @@ fn emit_inst(
             }
             out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
         }
+        // A conversion between the two numbers this stage has. A fraction converted to a whole
+        // number truncates towards zero, and one that does not fit stops the run with the
+        // interpreter's sentence rather than answering a value nobody asked for: the range is
+        // checked before the conversion, because the machine's own conversion answers a value of
+        // its own for one that does not fit (part 07 §7.1).
+        Inst::Convert { dst, value, to } => match (&types[value.0 as usize], to) {
+            (Type::I64, Type::F64) => {
+                out.push_str(&format!(
+                    "    cvtsi2sd {}, %xmm0\n    movsd %xmm0, {}\n",
+                    layout.slot(*value),
+                    layout.slot(*dst)
+                ));
+            }
+            (Type::F64, Type::I64) => {
+                out.push_str(&format!(
+                    "    movsd {}, %xmm0\n    movsd yev_two63(%rip), %xmm1\n    ucomisd %xmm1, %xmm0\n    jae 1f\n    movsd yev_neg_two63(%rip), %xmm1\n    ucomisd %xmm1, %xmm0\n    jb 1f\n    cvttsd2si %xmm0, %rax\n    jmp 2f\n1:\n    mov {}, %rdi\n    call yev_fault_convert\n2:\n    mov %rax, {}\n",
+                    layout.slot(*value),
+                    layout.slot(*value),
+                    layout.slot(*dst)
+                ));
+            }
+            (from, to) => {
+                return Err(crate::diagnostic::Diagnostic::new(
+                    crate::diagnostic::Phase::Lower,
+                    NOT_COMPILED,
+                    format!(
+                        "a conversion from `{}` to `{}` is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
+                        from.written(),
+                        to.written(),
+                        function.name
+                    ),
+                    crate::span::Span { start: 0, end: 0 },
+                ));
+            }
+        },
         Inst::Panic {
             message, assertion, ..
         } => {
@@ -1768,7 +1808,6 @@ fn emit_inst(
             }
             out.push_str(&format!("    jmp {done}\n"));
         }
-        other => return Err(refuse(other, function)),
     }
     Ok(())
 }
@@ -2202,7 +2241,7 @@ yev_false:
             }
         }
     }
-    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\n");
+    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\n");
     out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
     // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
     // the three decimals it compares, the candidate and its increment, and the text it writes.
@@ -2256,6 +2295,13 @@ yev_false:
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
     out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
     out.push_str(&format!("yev_anonymous:\n    .ascii {:?}\n", ANONYMOUS));
+    out.push_str(&format!(
+        "yev_convert_tail:\n    .ascii {:?}\n",
+        CONVERT_TAIL
+    ));
+
+    out.push_str("yev_two63:\n    .quad 4890909195324358656\n");
+    out.push_str("yev_neg_two63:\n    .quad 14272476927059598810\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(
@@ -3075,6 +3121,29 @@ yev_me_done:
     pop %rbp
     ret
 
+# fault_convert: %rdi is the bits of the value that does not fit an `Int64`. The sentence is the
+# interpreter's, and the value's own text in the middle of it is the formatter's, written to the
+# error stream (part 07 §7.1).
+yev_fault_convert:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
+    lea yev_float_range_head(%rip), %rsi
+    mov $27, %rdx
+    mov $2, %rdi
+    call yev_write
+    movq $2, yev_ft_stream(%rip)
+    mov -8(%rbp), %rdi
+    call yev_print_float
+    lea yev_convert_tail(%rip), %rsi
+    mov ${convert_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
 # print_float: %rdi is the value's bits, and the text is the interpreter's (part 07 §7.1).
 yev_print_float:
     push %rbp
@@ -3251,7 +3320,7 @@ yev_pf_only_up:
     test %ecx, %ecx
     jz yev_pf_next
 yev_pf_take_up:
-    mov $1, -100(%rbp)
+    movl $1, -100(%rbp)
     jmp yev_pf_render
 yev_pf_take_down:
     movl $0, -100(%rbp)
@@ -3260,7 +3329,7 @@ yev_pf_next:
     inc %r14d
     jmp yev_pf_search
 yev_pf_last:
-    mov $1, -100(%rbp)
+    movl $1, -100(%rbp)
     mov $17, %r14d
     jmp yev_pf_render
 yev_pf_render:
@@ -3353,7 +3422,7 @@ yev_pf_split_frac:
 yev_pf_written:
     lea yev_ft_text(%rip), %rsi
     mov %r15, %rdx
-    mov $1, %edi
+    mov yev_ft_stream(%rip), %rdi
     call yev_write
 yev_pf_done:
     add $128, %rsp
@@ -3372,6 +3441,7 @@ yev_pf_done:
         arena = ARENA,
         memory = MEMORY.len(),
         float_head = FLOAT_RANGE_HEAD.len(),
+        convert_tail = CONVERT_TAIL.len(),
         float_tail = FLOAT_RANGE_TAIL.len(),
         frame_head = FRAME_HEAD.len(),
         frame_middle = FRAME_MIDDLE.len(),

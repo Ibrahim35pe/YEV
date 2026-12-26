@@ -538,10 +538,12 @@ fn convert(value: &Constant, to: &crate::yir::Type) -> Option<Constant> {
     match (value, to) {
         (Constant::Int(number), Type::F64) => Some(Constant::Float(*number as f64)),
         (Constant::Float(number), Type::I64) => {
+            // The top of `Int64` is 9223372036854775807, which no `Float64` can write: the
+            // nearest one above it is 2^63, and that value is outside the range, so the upper
+            // bound is exclusive (part 16 §16.5).
+            let bound = -(i64::MIN as f64);
             let truncated = number.trunc();
-            let fits = truncated.is_finite()
-                && truncated >= i64::MIN as f64
-                && truncated <= i64::MAX as f64;
+            let fits = truncated.is_finite() && truncated >= -bound && truncated < bound;
             fits.then_some(Constant::Int(truncated as i64))
         }
         _ => None,

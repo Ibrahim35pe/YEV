@@ -1,0 +1,4 @@
+// A fraction converted to a whole type keeps its whole part and drops the rest.
+print(2.7 as Int64);
+print(-2.7 as Int64);
+print(1 as Float64);

@@ -1,0 +1,2 @@
+// The top of Int64 cannot be written as a Float64, so 2^63 is outside the range.
+print(9.223372036854775808e18 as Int64);

@@ -61,6 +61,8 @@ case case_sensitive.yev
 case comments.yev
 case const_binding.yev
 case convert_a_fraction_out_of_range.yev
+case convert_a_fraction_truncates.yev
+case convert_the_top_of_int64_is_out_of_range.yev
 case defer_at_the_top_of_a_program_runs.yev
 case defer_runs_when_the_scope_exits.yev
 case destructuring_a_case_field.yev
@@ -193,9 +195,11 @@ uncited construction_in_equality.yev
 uncited construction_type_mismatch.yev
 uncited convert_a_fraction_fallible.yev
 uncited convert_a_fraction_out_of_range.yev
+uncited convert_a_fraction_truncates.yev
 uncited convert_a_whole_number.yev
 uncited convert_a_whole_number_fallible.yev
 uncited convert_text.yev
+uncited convert_the_top_of_int64_is_out_of_range.yev
 uncited convert_to_a_float_out_of_range.yev
 uncited decimal_not_implemented.yev
 uncited destructuring_a_case_field.yev
