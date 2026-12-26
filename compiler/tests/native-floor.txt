@@ -59,5 +59,7 @@ case text_equality_after_a_choice.yev exit=0 out="false\ntrue\ntrue\nfalse\ntrue
 case text_equality_reads_every_byte.yev exit=0 out="true\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\n" err=""
 case text_equality_through_a_parameter.yev exit=0 out="true\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\nfalse\n" err=""
 case text_keeps_whitespace.yev exit=0 out="a  b\nline\n   indented\n" err=""
+case tuple_literal_and_elements.yev exit=0 out="1\ntwo\n7\nseven\n2\n5\n4\n" err=""
+case two_positions_in_a_row.yev exit=0 out="2\n3\n" err=""
 case var_reassignment.yev exit=0 out="11\n" err=""
 case whitespace_free.yev exit=0 out="three\n" err=""

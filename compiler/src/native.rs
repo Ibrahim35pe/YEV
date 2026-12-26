@@ -190,7 +190,12 @@ fn slots_of(module: &Module, ty: &Type) -> usize {
                 1 + other
                     .cases
                     .iter()
-                    .map(|(_, fields)| fields.len())
+                    .map(|(_, fields)| {
+                        fields
+                            .iter()
+                            .map(|field| slots_of(module, field))
+                            .sum::<usize>()
+                    })
                     .max()
                     .unwrap_or(0)
             })
@@ -201,10 +206,17 @@ fn slots_of(module: &Module, ty: &Type) -> usize {
             .find(|other| &other.name == name)
             .map(|other| other.fields.len())
             .unwrap_or(1),
-        Type::Tuple(elements) => elements.len(),
+        // The first slot of a value is the one `slot` names and `field` counts on from, so a tuple
+        // takes that slot and then one run per element (part 16 §16.5).
+        Type::Tuple(elements) => {
+            1 + elements
+                .iter()
+                .map(|element| slots_of(module, element))
+                .sum::<usize>()
+        }
         // A range holds the two bounds it was written with, so walking it again walks it again
         // (part 07 §7.2).
-        Type::Range => 2,
+        Type::Range => 3,
         _ => 1,
     }
 }
@@ -239,6 +251,30 @@ fn types_of(
                 } => set(*dst, Type::Enum(enumeration.clone()), &mut types),
                 Inst::IsCase { dst, .. } => set(*dst, Type::Bool, &mut types),
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
+                Inst::Tuple { dst, values } => set(
+                    *dst,
+                    Type::Tuple(
+                        values
+                            .iter()
+                            .map(|value| types[value.0 as usize].clone())
+                            .collect(),
+                    ),
+                    &mut types,
+                ),
+                Inst::Element { dst, value, index } => {
+                    let Type::Tuple(elements) = types[value.0 as usize].clone() else {
+                        return Err(refuse(
+                            &Inst::Element {
+                                dst: *dst,
+                                value: *value,
+                                index: *index,
+                            },
+                            function,
+                        ));
+                    };
+                    let element = elements.get(*index).cloned().unwrap_or(Type::Unit);
+                    set(*dst, element, &mut types);
+                }
                 Inst::RangeFrom { dst, .. } | Inst::RangeTo { dst, .. } => {
                     set(*dst, Type::I64, &mut types)
                 }
@@ -536,11 +572,22 @@ fn emit_inst(
             }
         }
         Inst::Copy { dst, value } => {
-            out.push_str(&format!(
-                "    mov {}, %rax\n    mov %rax, {}\n",
-                layout.slot(*value),
-                layout.slot(*dst)
-            ));
+            // A copy takes every slot the value has, so a value wider than one slot arrives whole
+            // (part 16 §16.5).
+            let size = slots_of(module, &types[value.0 as usize]);
+            for slot in 0..size {
+                let from = if slot == 0 {
+                    layout.slot(*value)
+                } else {
+                    layout.field(*value, slot - 1)
+                };
+                let to = if slot == 0 {
+                    layout.slot(*dst)
+                } else {
+                    layout.field(*dst, slot - 1)
+                };
+                out.push_str(&format!("    mov {from}, %rax\n    mov %rax, {to}\n"));
+            }
         }
         // The block that enters wrote the value into the slot already.
         Inst::Phi { .. } => {}
@@ -718,6 +765,55 @@ fn emit_inst(
                 layout.field(*value, *index),
                 layout.slot(*dst)
             ));
+        }
+        Inst::Tuple { dst, values } => {
+            // The values in the tuple's own slots, in order and each taking the slots its type needs,
+            // so a position read is a load and a tuple crosses a call as one run of slots
+            // (part 07 §7.2).
+            let mut offset = 0;
+            for value in values {
+                let size = slots_of(module, &types[value.0 as usize]);
+                for slot in 0..size {
+                    let from = if slot == 0 {
+                        layout.slot(*value)
+                    } else {
+                        layout.field(*value, slot - 1)
+                    };
+                    out.push_str(&format!(
+                        "    mov {from}, %rax\n    mov %rax, {}\n",
+                        layout.field(*dst, offset + slot)
+                    ));
+                }
+                offset += size;
+            }
+        }
+        Inst::Element { dst, value, index } => {
+            let Type::Tuple(elements) = types[value.0 as usize].clone() else {
+                return Err(refuse(
+                    &Inst::Element {
+                        dst: *dst,
+                        value: *value,
+                        index: *index,
+                    },
+                    function,
+                ));
+            };
+            let offset: usize = elements[..*index]
+                .iter()
+                .map(|element| slots_of(module, element))
+                .sum();
+            let size = elements.get(*index).map_or(1, |e| slots_of(module, e));
+            for slot in 0..size {
+                let to = if slot == 0 {
+                    layout.slot(*dst)
+                } else {
+                    layout.field(*dst, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {}, %rax\n    mov %rax, {to}\n",
+                    layout.field(*value, offset + slot)
+                ));
+            }
         }
         Inst::Range { dst, from, to } => {
             // The two bounds in the value's own slots, so a second walk reads them again rather than

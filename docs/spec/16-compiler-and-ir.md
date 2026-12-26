@@ -416,7 +416,9 @@ for each field of that case, so building a case writes its tag and then its fiel
 the tag, and a field is one load; a value wider than one slot is passed as its whole run of slots, and
 a function that returns one is refused by name until a convention for that exists. A range is a value
 of its own two bounds, so a program that walks the same range twice walks it twice, and the walk reads
-the bounds each time rather than consuming them. Every other construct is refused with `YEV5028` by
+the bounds each time rather than consuming them. A tuple holds its elements in order, each taking the
+slots its type needs, and a copy of a value takes every slot it has, so a tuple that arrives through a
+call or a binding arrives whole. Every other construct is refused with `YEV5028` by
 name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
@@ -443,7 +445,7 @@ conformance suite runs a case, so a program that writes a relative path writes i
 source tree nor another case can see it (part 11 §11.5).
 
 The corpus holds 523 cases, and the back end's share of it is measured against the 95 that reach a
-module: 57 it emits, and 38 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
+module: 59 it emits, and 36 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
 checker must reject, and the conformance suite holds each to the diagnostic in its `.err` file; 170
 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and not a gap in the
 back end. `every_case_the_corpus_holds_is_accounted_for` walks all 523 and requires each to be one of
