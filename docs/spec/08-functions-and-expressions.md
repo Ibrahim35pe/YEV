@@ -78,8 +78,8 @@ call-depth limit of 200 frames reported as a runtime error, function values and 
 types (`(A, B) -> R`, with a function named by the program as the value, stored, passed,
 returned and called through whatever holds it), generic functions with `where` clauses
 (part 07 §7.4), `extension` methods (part 09 §9.1), anonymous functions written, typed and
-checked, with a capture that is a copy, and refused where the lowering reaches them until the lift
-that makes a closure exists (below), and overloading told apart by how many arguments a call passes
+checked, with a capture that is a copy, lowered into a function of the module where they are written
+(part 16 §16.2), and overloading told apart by how many arguments a call passes
 (§8.4). It does not implement named or default arguments, variadic parameters, operator
 overloading, generator functions with `yield`, the purity marker or effects.
 
@@ -102,15 +102,14 @@ point does not change what the anonymous function sees, and a captured name cann
 assigned to inside the body, because it is a copy and the assignment would be lost. A
 function value is still not comparable and not printable (`YEV3057`).
 
-The two programs a reader writes to find out which of the two a capture is are answered by the rule
-above, and what this compiler can show of them today is the first: a lambda that assigns a name it
-captured is refused where it assigns, with `YEV3093`, because the assignment would be lost. The other
-half, that a name the enclosing function rebinds after the lambda is written does not reach the
-lambda, follows from the copy being taken once where the lambda is written, and it is what the lift
-will make observable: until a lambda lowers, a program that would show it is refused at the lowering
-(`YEV5016`), so the reading is stated as the rule and not as a measurement. What follows from the two
-together is what a lambda written in a loop means: every turn of the loop writes a new lambda, and
-each captures that turn's values.
+The two programs a reader writes to find out which of the two a capture is are answered here, and
+both are measured: `var n = 1; let f = fn () -> Int64 { return n; }; n = 5; print(f(), n);` prints
+`1 5`, so the copy is the one taken where the anonymous function was written and a later assignment
+to the original does not reach it; and a lambda that assigns a name it captured is refused where it
+assigns, with `YEV3093`, because the assignment would be lost. What follows from the two together is
+what a lambda written in a loop means: every turn of the loop writes a new lambda, and each captures
+that turn's values, so `var total = 0; for (i in range(0, 3)) { let f = fn () -> Int64 { return i; };
+total = total + f(); } print(total);` prints `3` rather than `6`.
 
 A name written on an argument is a field name in a construction, `Point(x: 3)`, and
 nothing at all in a call: the bootstrap binds a call's arguments by position and has no

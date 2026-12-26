@@ -101,7 +101,8 @@ them; `==` and `!=` on two values of one type, and `<`, `<=`, `>` and `>=` on tw
 and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`; `&&` and `||`, which read the left
 side first and the right side only when the left does not decide the answer; `as` between `Int64` and `Float64`; `print`; a call to a
 function of the module;
-`return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
+`return`; `let`, `var` and an assignment to a `var`; an anonymous function, lifted into a function
+of the module and a `closure` value that carries the copies it took where it was written; `if`/`else`; `while` with `break` and
 `continue`; `loop`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
 field read from one; a case of an enum built, and a `match` over the cases of the value it is
 written on; and a bare `{ .. }` block. A construct outside that
@@ -195,17 +196,20 @@ counts them, and two sets are equal when they hold the same values whatever orde
 in. The surface reaches it through a bracket literal written where a set is wanted, `has`, `len` and a
 `for (v in set)` loop, which walks `set_values`. A function type is a type of the IR's own, `(A, B) -> R`, and it never carries a capture set:
 captures belong to a value, not to a signature. Every function value has one shape at run time, a
-function and the copies it captured, so `call_value` calls one kind of thing rather than two. Today a
-value is always a function the module declares and captures nothing: `func` builds it, with no
-captures, and no other constructor can be written from a program because the lift a lambda needs is
-the increment after this one. When that lift exists, a lambda becomes a `closure`: a function whose
-parameters are the captured values followed by the lambda's own, together with the copies it took
-where it was written. `call_value` passes the captures first and the call's arguments after them, and
+function and the copies it captured, so `call_value` calls one kind of thing rather than two. A named function named as a
+value is built by `func`, which carries no captures. A lambda is built by `closure`: the lowering
+writes it as a function whose parameters are the captured values followed by the lambda's own, and
+the value carries that function's name and the copies, in the same order. The lift takes the value of
+every name in scope where the lambda is written, in a fixed order, rather than working out which ones
+the body reads: a copy the body never reads is a value nobody reads, and the language does not
+observe it, while a name the body reads and the lift missed would be a value that runs in the
+interpreter and fails to lower. That is also the rule the checker already holds a lambda to when it
+refuses one written beside a `File` or a `TaskGroup`, where any capture at all would take the
+resource out of the scope that owns it. `call_value` passes the captures first and the call's arguments after them, and
 the validator refuses a name the module does not declare, a function whose signature is not the type
 the value states, captures that are not the lifted function's first parameters, a call through
 something that is not a function, and a call whose arguments are not the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the
-construct named: a lambda, whose lift into a module function is the next increment, and `subsequence`,
-until the phase that carries it.
+construct named: `subsequence`, until the phase that carries it.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

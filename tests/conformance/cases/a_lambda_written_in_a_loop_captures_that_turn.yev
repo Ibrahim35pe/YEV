@@ -1,0 +1,8 @@
+// Every turn of a loop writes a new anonymous function, and each captures that turn's
+// values (part 08 §8.5).
+var total = 0;
+for (i in range(0, 3)) {
+    let f = fn () -> Int64 { return i; };
+    total = total + f();
+}
+print(total);

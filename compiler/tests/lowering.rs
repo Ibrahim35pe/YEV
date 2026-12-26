@@ -939,21 +939,44 @@ fn an_optional_of_a_function_type_is_the_same_both_ways() {
 }
 
 #[test]
-fn an_anonymous_function_is_refused_and_named() {
-    // The lift a lambda needs is the next increment: until it exists, a lambda is refused where it
-    // is written rather than lowered into something that is not a closure.
+fn an_anonymous_function_is_lifted_into_a_function_of_the_module() {
+    // A lambda is not refused any more: it becomes a function of the module, and the value it is
+    // written as carries that function's name and the copies it captured (part 16 §16.2).
     let source = Source::new(
         "case.yev",
-        "let f = fn (x: Int64) -> Int64 { return x + 1; };\nprint(f(2));",
+        "var n = 4;\nlet f = fn (x: Int64) -> Int64 { return x + n; };\nprint(f(2));",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let refusal = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
-    assert_eq!(refusal.code, yev::lower::NOT_LOWERED);
-    assert!(
-        refusal.message.contains("an anonymous function"),
-        "{}",
-        refusal.message
+    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let lifted: Vec<&yev::yir::Function> = module
+        .functions
+        .iter()
+        .filter(|function| function.name.starts_with("$lambda"))
+        .collect();
+    assert_eq!(lifted.len(), 1, "one lambda, one function");
+    // The copy of `n` is the function's first parameter, and the lambda's own parameter is the
+    // second: the captures come first (part 16 §16.2).
+    assert_eq!(
+        lifted[0].params,
+        vec![yev::yir::Type::I64, yev::yir::Type::I64]
     );
+    let main = module
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("the module has main");
+    let carries = main
+        .blocks
+        .iter()
+        .flat_map(|block| block.insts.iter())
+        .any(|inst| {
+            matches!(inst, yev::yir::Inst::Closure { name, captures, .. }
+            if name == &lifted[0].name && captures.len() == 1)
+        });
+    assert!(carries, "main builds the closure with the one copy it took");
+    let mut evaluated = Vec::new();
+    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    assert_eq!(String::from_utf8(evaluated).unwrap(), "6\n");
 }
 
 #[test]
@@ -1147,4 +1170,137 @@ fn a_position_a_list_does_not_have_stops_both_ways() {
             "{answer}"
         );
     }
+}
+
+// A lambda is lowered where it is written: it becomes a function of the module whose parameters are
+// the copies it captured followed by its own, and the value is that function together with the
+// copies (part 08 §8.5, part 16 §16.2).
+
+#[test]
+fn an_anonymous_function_is_the_same_both_ways() {
+    agree(
+        "let f = fn (x: Int64) -> Int64 { return x + 1; };\nprint(f(2));",
+        "3\n",
+    );
+    agree("let say = fn () { print(7); };\nsay();\nsay();", "7\n7\n");
+}
+
+#[test]
+fn a_named_function_is_a_value_the_same_both_ways() {
+    agree(
+        "fn add(a: Int64, b: Int64) -> Int64 { return a + b; }\nlet g = add;\nprint(g(1, 2));",
+        "3\n",
+    );
+}
+
+#[test]
+fn a_capture_is_a_copy_taken_where_the_lambda_is_written() {
+    agree(
+        "var n = 1;\nlet f = fn (x: Int64) -> Int64 { return x + n; };\nn = 10;\nprint(f(1));",
+        "2\n",
+    );
+    agree(
+        "var a = 1;\nvar b = 2;\nlet f = fn () -> Int64 { return a * 10 + b; };\na = 9;\nb = 9;\nprint(f());",
+        "12\n",
+    );
+}
+
+#[test]
+fn a_lambda_passed_to_a_function_is_called_through_its_value() {
+    agree(
+        "fn apply(f: (Int64) -> Int64, x: Int64) -> Int64 { return f(x); }\nprint(apply(fn (v: Int64) -> Int64 { return v * 2; }, 4));",
+        "8\n",
+    );
+}
+
+#[test]
+fn a_lambda_in_a_list_is_called_through_its_element() {
+    agree(
+        "let fs = [fn (x: Int64) -> Int64 { return x; }, fn (x: Int64) -> Int64 { return x + 1; }];\nprint(fs[0](3), fs[1](3));",
+        "3 4\n",
+    );
+}
+
+#[test]
+fn a_lambda_inside_a_lambda_captures_from_the_lambda_that_wrote_it() {
+    agree(
+        "let outer = fn (x: Int64) -> Int64 {\n  let inner = fn (y: Int64) -> Int64 { return x + y; };\n  return inner(10);\n};\nprint(outer(5));",
+        "15\n",
+    );
+}
+
+#[test]
+fn a_lambda_called_in_a_loop_is_the_same_both_ways() {
+    agree(
+        "let twice = fn (x: Int64) -> Int64 { return x * 2; };\nfor (i in range(0, 3)) {\n  print(twice(i));\n}",
+        "0\n2\n4\n",
+    );
+    agree(
+        "var total = 0;\nlet add = fn (x: Int64) -> Int64 { return x + 1; };\nvar i = 0;\nwhile (i < 3) {\n  total = total + add(i);\n  i = i + 1;\n}\nprint(total);",
+        "6\n",
+    );
+}
+
+#[test]
+fn a_lambda_that_captures_nothing_ignores_what_is_in_scope() {
+    agree(
+        "fn f(n: Int64) -> Int64 {\n  let g = fn () -> Int64 { return 7; };\n  return g();\n}\nprint(f(1));",
+        "7\n",
+    );
+}
+
+#[test]
+fn a_lambda_in_a_struct_field_is_the_same_both_ways() {
+    agree(
+        "struct Holder { f: (Int64) -> Int64 }\nlet h = Holder(fn (x: Int64) -> Int64 { return x + 3; });\nprint(h.f(4));",
+        "7\n",
+    );
+}
+
+#[test]
+fn a_lambda_that_captures_a_struct_reads_the_copy() {
+    agree(
+        "struct Point { x: Int64, y: Int64 }\nlet p = Point(3, 4);\nlet sum = fn () -> Int64 { return p.x + p.y; };\nprint(sum());",
+        "7\n",
+    );
+}
+
+#[test]
+fn a_lambda_that_takes_a_function_value_is_the_same_both_ways() {
+    agree(
+        "let apply = fn (f: (Int64) -> Int64, x: Int64) -> Int64 { return f(x); };\nprint(apply(fn (v: Int64) -> Int64 { return v + 1; }, 4));",
+        "5\n",
+    );
+}
+
+#[test]
+fn a_lambda_inside_a_function_captures_that_function_s_parameters() {
+    agree(
+        "fn scaled(x: Int64) -> Int64 {\n  let byTen = fn () -> Int64 { return x * 10; };\n  return byTen();\n}\nprint(scaled(4));",
+        "40\n",
+    );
+}
+
+#[test]
+fn a_lambda_that_is_never_called_still_lowers() {
+    agree(
+        "let unused = fn (x: Int64) -> Int64 { return x + 1; };\nprint(1);",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_lambda_returning_unit_is_the_same_both_ways() {
+    agree(
+        "let show = fn (x: Int64) { if (x > 0) { print(x); return; } print(0 - x); };\nshow(3);\nshow(0 - 3);",
+        "3\n3\n",
+    );
+}
+
+#[test]
+fn a_lambda_captured_beside_a_mutable_name_keeps_the_value_it_saw() {
+    agree(
+        "var i = 0;\nlet seen = fn () -> Int64 { return i; };\ni = 1;\ni = 2;\nprint(seen(), i);",
+        "0 2\n",
+    );
 }

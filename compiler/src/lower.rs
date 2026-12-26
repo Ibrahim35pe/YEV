@@ -23,7 +23,9 @@
 //! both ways and the two outputs are compared, so a lowering that answers something else fails the
 //! comparison rather than becoming the new expectation.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::ast::{
     Arg, BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, MatchArm, Pattern, Program, Stmt,
@@ -73,6 +75,24 @@ struct LoopContext {
     breaks: Vec<(BlockId, Carried)>,
     /// The blocks a `continue` jumps from, with the values they carry to the header.
     continues: Vec<(BlockId, Carried)>,
+}
+
+/// The functions lambdas lifted into this module, and the next name to give one. A lambda is lowered
+/// where it is written, so the function it becomes is built while the body that writes it is being
+/// lowered, and it joins the module when the whole program has been.
+#[derive(Clone)]
+struct Lift {
+    functions: Rc<RefCell<Vec<Function>>>,
+    next: Rc<Cell<u32>>,
+}
+
+impl Lift {
+    fn new() -> Self {
+        Lift {
+            functions: Rc::new(RefCell::new(Vec::new())),
+            next: Rc::new(Cell::new(0)),
+        }
+    }
 }
 
 /// A function's name, the types of its parameters and the type it returns.
@@ -153,10 +173,17 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
             _ => None,
         })
         .collect();
+    let lift = Lift::new();
     let mut functions: Vec<Function> = Vec::new();
     for item in &program.items {
         match item {
-            Item::Fn(decl) => functions.push(lower_function(decl, &signatures, &structs, &enums)?),
+            Item::Fn(decl) => functions.push(lower_function(
+                decl,
+                &signatures,
+                &structs,
+                &enums,
+                lift.clone(),
+            )?),
             Item::Struct(_) | Item::Enum(_) | Item::Stmt(_) => {}
             other => return Err(not_lowered(item_name(other), item_span(other))),
         }
@@ -168,8 +195,17 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
                 span,
             ));
         }
-        functions.push(lower_main(&statements, &signatures, &structs, &enums)?);
+        functions.push(lower_main(
+            &statements,
+            &signatures,
+            &structs,
+            &enums,
+            lift.clone(),
+        )?);
     }
+    // The functions the lambdas lifted come after the ones the program wrote: nothing reaches them
+    // by name, only through the value a closure carries.
+    functions.extend(lift.functions.borrow_mut().drain(..));
     Ok(Module {
         structs,
         enums,
@@ -344,6 +380,8 @@ struct Body<'a> {
     loops: Vec<LoopContext>,
     /// How many `for` loops have been written as a `while`, so each one's own names are its own.
     for_count: u32,
+    /// The functions the lambdas in this body lift into the module.
+    lift: Lift,
 }
 
 impl<'a> Body<'a> {
@@ -352,6 +390,7 @@ impl<'a> Body<'a> {
         structs: &'a [StructDef],
         enums: &'a [EnumDef],
         result: Type,
+        lift: Lift,
     ) -> Self {
         Body {
             signatures,
@@ -370,6 +409,7 @@ impl<'a> Body<'a> {
             terminated: false,
             loops: Vec::new(),
             for_count: 0,
+            lift,
         }
     }
 
@@ -2300,6 +2340,100 @@ impl<'a> Body<'a> {
                 });
                 Ok(dst)
             }
+            Expr::Lambda(lambda) => {
+                let mut params: Vec<Type> = Vec::new();
+                for param in &lambda.params {
+                    let Some(syntax) = param.annotation.as_ref() else {
+                        return Err(not_lowered(
+                            "an anonymous function whose parameter states no type",
+                            param.span,
+                        ));
+                    };
+                    let Some(ty) = yir_type(syntax, self.structs, self.enums) else {
+                        return Err(not_lowered(
+                            &format!("a parameter of type `{}`", written_type(syntax)),
+                            syntax.span,
+                        ));
+                    };
+                    params.push(ty);
+                }
+                let result = match &lambda.return_type {
+                    Some(syntax) => match yir_type(syntax, self.structs, self.enums) {
+                        Some(ty) => ty,
+                        None => {
+                            return Err(not_lowered(
+                                &format!("a return type of `{}`", written_type(syntax)),
+                                syntax.span,
+                            ));
+                        }
+                    },
+                    None => Type::Unit,
+                };
+                // Every name the body can see is captured as a copy of the value it has where the
+                // anonymous function is written (part 08 §8.5), which is why the checker refuses a
+                // lambda written beside a `File` or a `TaskGroup`: the copy would leave the scope
+                // that owns it. A later assignment to a captured name changes that name and not the
+                // copy, because the copy is a value of its own here.
+                let mut captured: Vec<(String, Type, ValueId)> = Vec::new();
+                let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+                for scope in self.locals.iter().rev() {
+                    for (name, binding) in scope {
+                        if seen.insert(name.clone()) {
+                            captured.push((name.clone(), binding.ty.clone(), binding.value));
+                        }
+                    }
+                }
+                // In one order whatever order the scopes are held in, so the module a program lowers
+                // to is the same module every time.
+                captured.sort_by(|left, right| left.0.cmp(&right.0));
+                let name = format!("$lambda{}", self.lift.next.get());
+                self.lift.next.set(self.lift.next.get() + 1);
+                let mut body = Body::new(
+                    self.signatures,
+                    self.structs,
+                    self.enums,
+                    result.clone(),
+                    self.lift.clone(),
+                );
+                // The lifted function takes the copies first, in the order they were captured, and
+                // the lambda's own parameters after them: a call through the value passes its own
+                // arguments to the parameters that are left.
+                let mut lifted_params: Vec<Type> = Vec::new();
+                for (position, (captured_name, ty, _)) in captured.iter().enumerate() {
+                    let value = body.value();
+                    body.emit(Inst::Param {
+                        dst: value,
+                        index: position,
+                    });
+                    body.bind(captured_name.clone(), value, ty.clone(), false);
+                    lifted_params.push(ty.clone());
+                }
+                for (position, param) in lambda.params.iter().enumerate() {
+                    let value = body.value();
+                    body.emit(Inst::Param {
+                        dst: value,
+                        index: captured.len() + position,
+                    });
+                    body.bind(param.name.clone(), value, params[position].clone(), false);
+                    lifted_params.push(params[position].clone());
+                }
+                body.lower_block(&lambda.body)?;
+                if !body.terminated {
+                    body.run_defers(0)?;
+                }
+                let mut function = body.finish(result.clone(), lambda.span)?;
+                function.name = name.clone();
+                function.params = lifted_params;
+                self.lift.functions.borrow_mut().push(function);
+                let dst = self.value();
+                self.emit(Inst::Closure {
+                    dst,
+                    ty: Type::Function(params, Box::new(result)),
+                    name,
+                    captures: captured.into_iter().map(|(_, _, value)| value).collect(),
+                });
+                Ok(dst)
+            }
             Expr::CallValue { callee, args, span } => {
                 let Some(Type::Function(inputs, output)) = self.type_of(callee) else {
                     return Err(not_lowered(
@@ -2543,6 +2677,23 @@ impl<'a> Body<'a> {
     /// The type an expression has, for the subset the lowering reaches.
     fn type_of(&self, expression: &Expr) -> Option<Type> {
         match expression {
+            // An anonymous function has the type of its signature: its parameters state their
+            // types and its return type is written, so nothing here is inferred (part 08 §8.5).
+            Expr::Lambda(lambda) => {
+                let mut inputs = Vec::new();
+                for param in &lambda.params {
+                    inputs.push(yir_type(
+                        param.annotation.as_ref()?,
+                        self.structs,
+                        self.enums,
+                    )?);
+                }
+                let output = match &lambda.return_type {
+                    Some(syntax) => yir_type(syntax, self.structs, self.enums)?,
+                    None => Type::Unit,
+                };
+                Some(Type::Function(inputs, Box::new(output)))
+            }
             Expr::Int(..) => Some(Type::I64),
             Expr::Float(..) => Some(Type::F64),
             Expr::Bool(..) => Some(Type::Bool),
@@ -2725,9 +2876,10 @@ fn lower_function(
     signatures: &[Signature],
     structs: &[StructDef],
     enums: &[EnumDef],
+    lift: Lift,
 ) -> Result<Function, Diagnostic> {
     let signature = signature(decl, structs, enums)?;
-    let mut body = Body::new(signatures, structs, enums, signature.result.clone());
+    let mut body = Body::new(signatures, structs, enums, signature.result.clone(), lift);
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {
@@ -2756,8 +2908,9 @@ fn lower_main(
     signatures: &[Signature],
     structs: &[StructDef],
     enums: &[EnumDef],
+    lift: Lift,
 ) -> Result<Function, Diagnostic> {
-    let mut body = Body::new(signatures, structs, enums, Type::Unit);
+    let mut body = Body::new(signatures, structs, enums, Type::Unit, lift);
     for statement in statements {
         body.lower_statement(statement)?;
     }
