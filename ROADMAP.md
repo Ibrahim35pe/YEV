@@ -22,7 +22,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
-| 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | started; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword, the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, and `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), and an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline and answers `none` when the time is out (§13.5.10) |
+| 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | finished; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword and the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline, answers `none` when the time is out and stops the tasks the operation started (§13.5.10); the record is `docs/reviews/phase-9-evidence.md` |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
@@ -33,6 +33,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | not started |
 | 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | not started |
 | 19 | The host out of the path a project needs | [01](docs/spec/01-vision-and-scope.md) §1.1–§1.2, [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 13 | not started; it owns the host toolchain out of the path a project needs, and the self build is Phase 13's, so the two do not repeat each other |
+| 20 | The vocabulary frozen for release 1.0 | [06](docs/spec/06-lexical-structure.md) §6.2 | 19 | not started; it owns YEV-LEX-08, so every reserved word is either implemented or freed and the list is fixed |
 
 The phases are ordered by dependency, not by ambition. Each one produces something
 that runs and is tested; none of them is a rewrite of the previous one.
@@ -570,35 +571,27 @@ through a `Channel` and neither reads the other's turn out of order. An `Actor` 
 message sent to it from two tasks and its state changes once per message. `sleep` suspends the
 task and not the queue.
 
-**State.** Started. Built: a task's state is a stack of frames, a call to a function that may
-suspend pushes one instead of running to its end, and `await` written as a whole statement of a
-called function suspends the task and resumes it in that frame; a call that may suspend written
-inside a bigger statement is refused (`YEV3140`); `async` is a keyword on a declaration, and the
-program's own statements cannot call an `async` function (`YEV3141`); the property travels with
-the value, so a call through a binding whose type says it may suspend pushes a frame as a call by
-name does, an anonymous function's body may suspend, which is what makes it a task body, and a
-function that may suspend is a different type from one that does not (`YEV3016`); a `while`,
-`loop` or `for` at the top level of a frame's body keeps its position, so a wait inside it
-resumes in the same iteration, and a loop inside a bigger statement is still refused
-(`YEV4061`); `sleep` suspends the task on real time and the queue runs what it can while it waits
-(`YEV4070` for a negative duration, and `YEV4074` for one written inside a bigger statement); a
-`Channel<T>` has a capacity and a close, `send` and
-`receive` are waits that come back to their own statement, so a wait inside a loop keeps the
-iteration and a wait inside a bigger statement is refused (`YEV4074`), a closed channel answers
-`none` and refuses a `send` (`YEV4071`), and an unbuffered channel is not built (`YEV4072`). An
-actor is the shape the task and the channel make (§13.5.8): a body that loops on `receive`, its
-state a name bound in that body, answers on a second channel, and a mailbox that a sender closes
-to end the loop; the word `actor` stays reserved and has no meaning of its own. A `Stream<T>` is
-the receive-only view of a channel (§13.5.9): the actor's side of the mailbox, which cannot send
-or close, while the senders keep the channel; `with_timeout` runs an operation as a task of its
-own and answers its result or `none` (§13.5.10). Nothing this phase set out to build is left. It
-sits here
-because the waits could not be built honestly until the evaluator could be resumed: the build
-before this phase evaluated a task body by recursing into calls, and a frame on that stack could
-not be kept and resumed, which is why `await` inside a called function was refused (`YEV4062`,
-retired) and a loop in a task body had no checkpoint at all. A `Channel` whose
-`receive` did not wait, or an `Actor` whose loop could not suspend, would compile, pass a test
-written for it, and be a program that looks concurrent and runs in one fixed order.
+**State.** Finished. What it built is: a task's state as a stack of frames, so a call to a
+function that may suspend pushes one and the task suspends and resumes inside a call (§13.5.1); a
+wait written as a statement of a frame, refused in a bigger expression (`YEV3140`), inside a
+bigger statement (`YEV4074`) and in a `defer` block (`YEV4063`); `async` as a keyword on a
+declaration and the property travelling with the value (`YEV3141`); a loop at the top level of a
+frame's body keeping its position, one level down for a loop in a loop body (§13.5.3); `sleep` on
+the clock the queue keeps (§13.5.6); `Channel<T>` with a capacity, a close, and `send` and
+`receive` as waits that come back to their own statement (§13.5.7); an actor as the shape the
+task and the channel make, its state a name in the body's scope, the word `actor` still reserved
+with no meaning of its own (§13.5.8); `Stream<T>` as the receive-only view of a channel (§13.5.9);
+and `with_timeout`, which runs an operation as a task of its own, answers its result or `none` at
+the deadline, and stops the operation and every task it started (§13.5.10). Every wait in this
+part is one thing: a wait that starts inside something a task's state holds.
+
+The four acceptance items of Phase 9 are met, and each is checked by a command in
+`docs/reviews/phase-9-evidence.md`: a task is not created outside a parent scope, because every
+task is spawned by a task or by the program and the spawning scope does not end before the
+child's; a value that is not `Sendable` does not cross a task boundary, which is the boundary rule
+over a `File` and a `TaskGroup`; a cancelled group leaves no live member, counted by a test; and a
+race detector over a one-thread build means what it can mean here, so every case program that
+prints produces the same output twice.
 
 **Depends on.** Phase 9.
 
@@ -899,3 +892,31 @@ mobile platforms — is measured in years of engineering, not in weeks, and a sc
 invented here would be a claim this repository cannot keep. What the plan promises is
 order: each phase is buildable, testable and honest at its own boundary, and no phase
 depends on a promise from a later one.
+
+---
+
+## Phase 20 — The vocabulary frozen for release 1.0
+
+**Goal.** The reserved-word list is fixed, so a program written against the language stays a
+program the language accepts.
+
+**Specification implemented.** Part [06](docs/spec/06-lexical-structure.md) §6.2 and YEV-LEX-08,
+which says the final list MUST be fixed before release 1.0, with YEV-LEX-09 on what a new word
+costs.
+
+**Work.** Every word part 06 §6.2 reserves is either implemented by a phase before this one or
+freed, and the ones that stay reserved without a meaning say which phase would give them one.
+`actor` is the case this phase inherits: an actor is built as a task looping on `receive`
+(part [13](docs/spec/13-concurrency.md) §13.5.8), the keyword was decided against at the end of
+Phase 9B, and the word is kept so the language can add the keyword later without breaking a
+program that used the name.
+
+**Acceptance.** Every word in part 06 §6.2 is implemented, freed, or recorded here with the phase
+that would implement it. The compiler's reserved list and the specification's list are the same
+list, checked by a test. A program that uses a freed word as a name compiles, and one that uses a
+reserved word as a name is refused where it is written (`YEV1010`).
+
+**Depends on.** Phase 19, because the vocabulary cannot be frozen before the language it names
+has stopped growing.
+
+**State.** Not started. The decision it inherits is written in part 06 §6.3 and part 13 §13.5.8.

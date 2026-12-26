@@ -140,9 +140,11 @@ program that cannot call it.
 `actor` stays reserved even though an actor is built (part [13](13-concurrency.md) §13.5.8): the
 construct is a task looping on `receive`, so the language has nothing to name `actor` with, and
 the word is kept so the language can add the keyword later without breaking a program that used
-the name. The decision point is the end of Phase 9B, when `Stream` and `withTimeout` are in and
-the concurrency surface is settled: that is the phase that decides whether the keyword is ever
-worth adding, and until it does the word is not freed. `task` and `select` are reserved for the
+the name. The decision point was the end of Phase 9B, when `Stream` and `withTimeout` were in and
+the concurrency surface settled: that phase decided against the keyword, and the word stays
+reserved for the phase that freezes this vocabulary for release 1.0 (Phase 20 in the
+[roadmap](../../ROADMAP.md)), which is the one that decides `actor` and every other word still
+reserved without a meaning. Until that phase decides, no word is freed. `task` and `select` are reserved for the
 same reason and are not built at all.
 
 The language supports text, numeric and boolean constants, composite values,
