@@ -1139,6 +1139,19 @@ impl Parser {
                     span,
                 });
             }
+            // One element and no arrow is a grouping, not a one-element tuple: `?((A) -> B)` is an
+            // optional of a function type, and reading it as an optional of a tuple of one function
+            // made the two spellings of the same type disagree.
+            if elements.len() == 1 {
+                let mut inner = elements.remove(0);
+                if optional {
+                    inner.optional = true;
+                }
+                if borrow.is_some() {
+                    inner.borrow = borrow;
+                }
+                return Ok(inner);
+            }
             return Ok(TypeSyntax {
                 borrow,
                 name: String::new(),

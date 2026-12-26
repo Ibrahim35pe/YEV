@@ -1,0 +1,6 @@
+// `?((A) -> R)` is an optional of a function type: the parentheses group the function type rather
+// than making a tuple of one function.
+fn inc(x: Int64) -> Int64 { return x + 1; }
+let f: ?((Int64) -> Int64) = some(inc);
+let g = f ?? inc;
+print(g(2));

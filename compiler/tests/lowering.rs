@@ -929,6 +929,16 @@ fn a_function_value_is_the_same_both_ways() {
 }
 
 #[test]
+fn an_optional_of_a_function_type_is_the_same_both_ways() {
+    // `?((A) -> R)` groups the function type rather than making a tuple of one, and `??` on it
+    // answers a function value a call can go through.
+    agree(
+        "fn inc(x: Int64) -> Int64 { return x + 1; }\nlet f: ?((Int64) -> Int64) = some(inc);\nlet g = f ?? inc;\nprint(g(2));",
+        "3\n",
+    );
+}
+
+#[test]
 fn an_anonymous_function_is_refused_and_named() {
     // The lift a lambda needs is the next increment: until it exists, a lambda is refused where it
     // is written rather than lowered into something that is not a closure.

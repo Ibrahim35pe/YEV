@@ -249,6 +249,16 @@ pub enum Inst {
         ty: Type,
         name: String,
     },
+    /// A function together with the copies it captured: the shape every function value has, so that
+    /// `call_value` calls one kind of thing rather than two. `func` builds one with no captures, and
+    /// the lift a lambda needs builds one with the values it captured; `ty` is the signature the
+    /// value has, which never carries the captures, because they belong to a value and not to a type.
+    Closure {
+        dst: ValueId,
+        ty: Type,
+        name: String,
+        captures: Vec<ValueId>,
+    },
     /// A call through a value: the callee is a function value, and the arguments are its own.
     CallValue {
         dst: ValueId,
@@ -386,6 +396,7 @@ impl Inst {
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
             | Inst::Func { dst, .. }
+            | Inst::Closure { dst, .. }
             | Inst::CallValue { dst, .. }
             | Inst::Set { dst, .. }
             | Inst::SetHas { dst, .. }
@@ -438,6 +449,7 @@ impl Inst {
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
             Inst::Func { .. } => Vec::new(),
+            Inst::Closure { captures, .. } => captures.clone(),
             Inst::CallValue { callee, args, .. } => {
                 let mut uses = vec![*callee];
                 uses.extend(args.iter().copied());
@@ -955,6 +967,62 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         ));
                     };
                     if declared.params != *inputs || declared.result != **output {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!(
+                                "`{name}`, whose signature is ({}) -> {}",
+                                declared
+                                    .params
+                                    .iter()
+                                    .map(Type::written)
+                                    .collect::<Vec<String>>()
+                                    .join(", "),
+                                declared.result.written()
+                            ),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Closure {
+                    dst,
+                    ty,
+                    name,
+                    captures,
+                } => {
+                    let Type::Function(inputs, output) = ty else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a closure of {}", ty.written()),
+                        ));
+                    };
+                    let Some(declared) = module.functions.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`{name}`, which the module does not declare"),
+                        ));
+                    };
+                    // The lifted function takes the captured values first and the value's own
+                    // parameters after them, and answers what the value answers.
+                    let mut expected: Vec<Type> = Vec::new();
+                    for used in captures {
+                        expected.push(types[used.0 as usize].clone());
+                    }
+                    expected.extend(inputs.iter().cloned());
+                    if declared.params != expected || declared.result != **output {
                         return Err(Violation::at(
                             OPERAND_TYPE,
                             function,
@@ -3049,6 +3117,88 @@ mod tests {
                 "function `one`, block 0 (1 arguments and 2 parameters): a call names a function the module declares and passes the number of arguments it takes".to_string()
             )
         );
+    }
+
+    #[test]
+    fn a_call_through_a_value_with_an_argument_of_the_wrong_type_is_refused() {
+        let mut module = unit_function(vec![
+            constant(0, 1),
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Bool(true),
+            },
+            Inst::Func {
+                dst: ValueId(2),
+                ty: Type::Function(vec![Type::I64, Type::I64], Box::new(Type::I64)),
+                name: "add".to_string(),
+            },
+            Inst::CallValue {
+                dst: ValueId(3),
+                ty: Type::I64,
+                callee: ValueId(2),
+                args: vec![ValueId(0), ValueId(1)],
+            },
+        ]);
+        module.functions.push(add_function());
+        assert_eq!(
+            refusal(&module),
+            (
+                ARGUMENT_TYPE,
+                "function `one`, block 0 (`%1` is a Bool): a call passes an argument of the type the parameter has".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_closure_whose_captures_are_not_the_lifted_parameters_is_refused() {
+        // `fn add(a: Int64, b: Int64) -> Int64` as a closure of `(Int64) -> Int64` capturing a
+        // `Bool`: the lifted function would take a `Bool` first, and it takes an `Int64`.
+        let mut module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Bool(true),
+            },
+            Inst::Closure {
+                dst: ValueId(1),
+                ty: Type::Function(vec![Type::I64], Box::new(Type::I64)),
+                name: "add".to_string(),
+                captures: vec![ValueId(0)],
+            },
+        ]);
+        module.functions.push(add_function());
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`add`, whose signature is (Int64, Int64) -> Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_closure_with_its_captures_and_its_own_parameters_is_valid() {
+        // A lifted `add` that captured nothing and takes two `Int64`s, called through its value.
+        let mut module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 2),
+            Inst::Closure {
+                dst: ValueId(2),
+                ty: Type::Function(vec![Type::I64, Type::I64], Box::new(Type::I64)),
+                name: "add".to_string(),
+                captures: Vec::new(),
+            },
+            Inst::CallValue {
+                dst: ValueId(3),
+                ty: Type::I64,
+                callee: ValueId(2),
+                args: vec![ValueId(0), ValueId(1)],
+            },
+            Inst::Print {
+                values: vec![ValueId(3)],
+            },
+        ]);
+        module.functions.push(add_function());
+        assert_eq!(validate(&module), Ok(()));
     }
 
     #[test]

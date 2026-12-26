@@ -47,7 +47,8 @@ its fields, in order), `field` (one field of a struct, by its position in the de
 `map_values` (a map's keys and values as a list, in the order the keys were first written), `set` (its
 values in order, each value once), `set_has` (whether a set holds a value) and `set_values` (a set's
 values as a list, in the order they were first written), `func` (a function the module declares, as a
-value of its type) and `call_value` (a call through a value), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+value of its type), `closure` (a function together with the copies it captured) and `call_value` (a
+call through a value), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -192,11 +193,17 @@ key: `set` builds it from its values, a value written twice is kept once in the 
 written, `set_has` asks whether it holds a value, `set_values` answers its values as a list, `length`
 counts them, and two sets are equal when they hold the same values whatever order they were written
 in. The surface reaches it through a bracket literal written where a set is wanted, `has`, `len` and a
-`for (v in set)` loop, which walks `set_values`. A function type is a type of the IR's own, `(A, B) -> R`, and a value of it is a
-function the module declares: `func` names it, `call_value` calls through the value it is held in, and
+`for (v in set)` loop, which walks `set_values`. A function type is a type of the IR's own, `(A, B) -> R`, and it never carries a capture set:
+captures belong to a value, not to a signature. Every function value has one shape at run time, a
+function and the copies it captured, so `call_value` calls one kind of thing rather than two. Today a
+value is always a function the module declares and captures nothing: `func` builds it, with no
+captures, and no other constructor can be written from a program because the lift a lambda needs is
+the increment after this one. When that lift exists, a lambda becomes a `closure`: a function whose
+parameters are the captured values followed by the lambda's own, together with the copies it took
+where it was written. `call_value` passes the captures first and the call's arguments after them, and
 the validator refuses a name the module does not declare, a function whose signature is not the type
-the value states, a call through something that is not a function, and a call whose arguments are not
-the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the
+the value states, captures that are not the lifted function's first parameters, a call through
+something that is not a function, and a call whose arguments are not the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the
 construct named: a lambda, whose lift into a module function is the next increment, and `subsequence`,
 until the phase that carries it.
 

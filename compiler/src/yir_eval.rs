@@ -27,8 +27,12 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// The numbers between two bounds, exclusive at the top.
     Range(i64, i64),
-    /// A function value: the name of the function it is, and its type.
-    Function { ty: Type, name: String },
+    /// A function value: the function it names, its type, and the copies it captured.
+    Closure {
+        ty: Type,
+        name: String,
+        captures: std::rc::Rc<Vec<Value>>,
+    },
     /// A set: its type, and its values in the order they were first written, each value once.
     Set {
         ty: Type,
@@ -72,7 +76,7 @@ impl Value {
             Value::Range(..) => Type::Range,
             Value::Map { ty, .. } => ty.clone(),
             Value::Set { ty, .. } => ty.clone(),
-            Value::Function { ty, .. } => ty.clone(),
+            Value::Closure { ty, .. } => ty.clone(),
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -101,7 +105,7 @@ impl Value {
             Value::List(items) => {
                 crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
             }
-            Value::Function { name, .. } => {
+            Value::Closure { name, .. } => {
                 unreachable!("validated: a function value is never printed, and `{name}` is not")
             }
             Value::Set { entries, .. } => {
@@ -391,9 +395,30 @@ fn call(
                     define(
                         &mut values,
                         *dst,
-                        Value::Function {
+                        Value::Closure {
                             ty: ty.clone(),
                             name: name.clone(),
+                            captures: std::rc::Rc::new(Vec::new()),
+                        },
+                    );
+                }
+                Inst::Closure {
+                    dst,
+                    ty,
+                    name,
+                    captures,
+                } => {
+                    let captured: Vec<Value> = captures
+                        .iter()
+                        .map(|used| values[used.0 as usize].clone())
+                        .collect();
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Closure {
+                            ty: ty.clone(),
+                            name: name.clone(),
+                            captures: std::rc::Rc::new(captured),
                         },
                     );
                 }
@@ -404,7 +429,7 @@ fn call(
                     args,
                 } => {
                     let found = values[callee.0 as usize].clone();
-                    let Value::Function { name, .. } = found else {
+                    let Value::Closure { name, captures, .. } = found else {
                         unreachable!("validated: a call through a value names a function")
                     };
                     let target = module
@@ -412,10 +437,10 @@ fn call(
                         .iter()
                         .find(|other| other.name == name)
                         .expect("validated: the function a value names is declared");
-                    let arguments: Vec<Value> = args
-                        .iter()
-                        .map(|arg| values[arg.0 as usize].clone())
-                        .collect();
+                    // The captured copies come first, then the call's own arguments: that is the
+                    // order the lifted function takes them in.
+                    let mut arguments: Vec<Value> = captures.as_ref().clone();
+                    arguments.extend(args.iter().map(|arg| values[arg.0 as usize].clone()));
                     let value = call(module, target, &arguments, out, steps)?;
                     define(&mut values, *dst, value);
                 }
