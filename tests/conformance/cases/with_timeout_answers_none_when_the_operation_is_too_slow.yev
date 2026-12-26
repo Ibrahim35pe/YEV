@@ -1,0 +1,12 @@
+// An operation that is still running when the time is out answers `none`, and the task that
+// called it carries on rather than waiting for it (part 13 §13.5.10).
+let slow = spawn(fn () -> Unit {
+    let answer = with_timeout(10, fn () -> Int64 {
+        sleep(300);
+        return 7;
+    });
+    print(answer ?? -1);
+    print("timed out");
+});
+join(slow);
+print("main done");

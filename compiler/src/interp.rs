@@ -12,7 +12,7 @@ use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
     GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
     READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE, TEXT_BYTE,
-    TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
+    TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -194,6 +194,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             awaiting: None,
             sleeping: None,
             channel_block: None,
+            timeouts: Vec::new(),
+            timeout_block: false,
             task_statement: None,
             executing_statement: None,
             in_deferred_block: false,
@@ -543,6 +545,13 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// back on the queue and tries the same statement again when the channel can take it
     /// (part 13 §13.5.7).
     channel_block: Option<(u64, bool)>,
+    /// The `with_timeout` calls that are running: the statement each is written on, the task the
+    /// operation runs on, and the moment it is due. A statement that waits comes back to itself,
+    /// so this is what tells it the task it already started from one it would start again
+    /// (part 13 §13.5.10).
+    timeouts: Vec<(usize, u64, std::time::Instant)>,
+    /// Whether the statement that just ran was a `with_timeout` that could not answer yet.
+    timeout_block: bool,
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
@@ -608,7 +617,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
 
     /// Put a call on the queue as a task whose parent is the task that is running, and
     /// answer the number the task is known by (part 13 §13.4).
-    fn enqueue(&mut self, body: Value, span: Span) -> Result<u64, Diagnostic> {
+    fn enqueue(&mut self, body: Value, callee: &str, span: Span) -> Result<u64, Diagnostic> {
         let body_type = body.type_name();
         let id = self.next_task;
         match body {
@@ -622,7 +631,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         Phase::Runtime,
                         "YEV4053",
                         format!(
-                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                            "`{callee}` takes a function that takes nothing, and {body_type} is not one"
                         ),
                         span,
                     ));
@@ -651,7 +660,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         Phase::Runtime,
                         "YEV4053",
                         format!(
-                            "`spawn` takes a function that takes nothing, and {body_type} is not one"
+                            "`{callee}` takes a function that takes nothing, and {body_type} is not one"
                         ),
                         span,
                     ));
@@ -681,7 +690,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             _ => Err(Diagnostic::new(
                 Phase::Runtime,
                 "YEV4053",
-                format!("`spawn` takes a function that takes nothing, and {body_type} is not one"),
+                format!(
+                    "`{callee}` takes a function that takes nothing, and {body_type} is not one"
+                ),
                 span,
             )),
         }
@@ -967,6 +978,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if let Some(block) = self.channel_block.take() {
                 rewind(&mut current);
                 task.channel_block = Some(block);
+                return self.leave_task(task, current, outer, outer_statement, outer_frames);
+            }
+            // A `with_timeout` that could not answer yet comes back to its own statement, the way
+            // a channel wait does, so the statement finds the task it started rather than
+            // starting another (part 13 §13.5.10).
+            if self.timeout_block {
+                self.timeout_block = false;
+                rewind(&mut current);
                 return self.leave_task(task, current, outer, outer_statement, outer_frames);
             }
             // `sleep` asked to come back later: the task goes back on the queue with the moment
@@ -1434,8 +1453,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let mut task = self.tasks.pop_front().expect("a queued task");
                 // A task that is asleep is not due yet: it goes back on the queue and the pass
                 // carries on with the next one (part 13 §13.5.6).
+                // A task asked to stop is not held back by what it is waiting for: it wakes at
+                // once and runs the statement that stops it (part 13 §13.4.5, §13.5.10).
+                let stopping = self.cancelled.contains(&task.id);
                 if let Some(deadline) = task.wake_at {
-                    if std::time::Instant::now() < deadline {
+                    if !stopping && std::time::Instant::now() < deadline {
                         self.tasks.push_back(task);
                         continue;
                     }
@@ -1444,7 +1466,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 // A task waiting on a channel runs its statement again only when the channel
                 // can take it or has what it asked for (part 13 §13.5.7).
                 if let Some((channel, sending)) = task.channel_block {
-                    if !self.channel_ready(channel, sending) {
+                    if !stopping && !self.channel_ready(channel, sending) {
                         self.tasks.push_back(task);
                         continue;
                     }
@@ -1460,7 +1482,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if self.queue_steps == steps && self.finished.len() == finished {
                 // A task that is asleep is not a task waiting for another: the queue waits until
                 // the earliest deadline and carries on (part 13 §13.5.6).
-                if let Some(deadline) = self.tasks.iter().filter_map(|task| task.wake_at).min() {
+                let mut soonest: Option<std::time::Instant> =
+                    self.tasks.iter().filter_map(|task| task.wake_at).min();
+                for (_, _, deadline) in &self.timeouts {
+                    soonest = Some(soonest.map_or(*deadline, |held| held.min(*deadline)));
+                }
+                if let Some(deadline) = soonest {
                     let now = std::time::Instant::now();
                     if deadline > now {
                         std::thread::sleep(deadline - now);
@@ -2809,7 +2836,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             SPAWN => {
                 let body = args.into_iter().next().expect("one argument");
-                let id = self.enqueue(body, span)?;
+                let id = self.enqueue(body, SPAWN, span)?;
                 return Ok(Value::Task(id));
             }
             SPAWN_IN => {
@@ -2828,7 +2855,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 };
-                let id = self.enqueue(body, span)?;
+                let id = self.enqueue(body, SPAWN_IN, span)?;
                 if let Some(held) = self.groups.get_mut(group as usize) {
                     held.members.push(id);
                     // A group that was asked to stop is not closed: the member is accepted
@@ -2923,6 +2950,55 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     })
                     .unwrap_or(0);
                 return Ok(Value::Int(live as i128));
+            }
+            WITH_TIMEOUT => {
+                self.wait_is_a_statement(WITH_TIMEOUT, span)?;
+                let mut values = args.into_iter();
+                let millis = expect_int(values.next().expect("two arguments"), span)?;
+                if millis < 0 {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4077",
+                        format!(
+                            "`{WITH_TIMEOUT}` waits for a number of milliseconds that is not negative, and this one is {millis}"
+                        ),
+                        span,
+                    ));
+                }
+                let operation = values.next().expect("two arguments");
+                // The statement that is running comes back to itself while the operation has not
+                // answered, so the task it started is found by the statement it was started on
+                // rather than started again (part 13 §13.5.10).
+                let key = span.start;
+                let running = self
+                    .timeouts
+                    .iter()
+                    .find(|(where_, _, _)| *where_ == key)
+                    .map(|(_, child, deadline)| (*child, *deadline));
+                let (child, deadline) = match running {
+                    Some(running) => running,
+                    None => {
+                        let child = self.enqueue(operation, WITH_TIMEOUT, span)?;
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_millis(millis as u64);
+                        self.timeouts.push((key, child, deadline));
+                        (child, deadline)
+                    }
+                };
+                if self.finished.contains(&child) {
+                    self.timeouts.retain(|(where_, _, _)| *where_ != key);
+                    return Ok(match self.results.get(&child).cloned() {
+                        Some(value) => Value::Some(Box::new(value)),
+                        None => Value::None,
+                    });
+                }
+                if std::time::Instant::now() >= deadline && !self.cancelled.contains(&child) {
+                    // The time is out: the task is asked to stop, and the answer is nothing once
+                    // it has stopped (part 13 §13.5.10).
+                    self.cancelled.push(child);
+                }
+                self.timeout_block = true;
+                return Ok(Value::None);
             }
             STREAM => {
                 // The receive-only view of a channel: the value holds the same number, and what

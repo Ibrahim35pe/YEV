@@ -330,24 +330,27 @@ outlive the scope that made it.
 
 ### 13.4.9 What this subset does not do
 
-What remains unbuilt in this part: `task` is still a reserved word with no meaning (`YEV1010`),
-and `withTimeout` is still an unknown function (`YEV3009`). `sleep` exists and waits on real time
-(§13.5.6), `Channel<T>` is a type with `channel`, `send`, `receive` and `close` (§13.5.7), an
-actor is the shape those make, a task looping on `receive` (§13.5.8), and `Stream<T>` is the
-receive-only view of a channel with `stream` and `next` (§13.5.9). The word `actor` is still
-reserved and still has no meaning of its own (`YEV1010`), because this subset gives the construct
-no keyword.
-`async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn`, `sleep` and `channel` exist in the shapes
-§13.4.1, §13.5.6 and §13.5.7 give them, and `withTimeout` does not: it is an unknown function
-(`YEV3009`). `Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
+What remains unbuilt in this part is the vocabulary and not the machinery: `task`, `select`,
+`isolate` and `unsafe` are reserved words with no meaning (`YEV1010`), and `Mutex` and `Atomic`
+from §13.1 are not types (`YEV3017`). The waits are built: `sleep` on real time (§13.5.6),
+`Channel<T>` with `channel`, `send`, `receive` and `close` (§13.5.7), an actor as the shape those
+make, a task looping on `receive` (§13.5.8), `Stream<T>` as the receive-only view of a channel
+with `stream` and `next` (§13.5.9), and `with_timeout`, which runs an operation as a task of its
+own with a deadline beside it (§13.5.10). The word `actor` is still reserved and still has no
+meaning of its own (`YEV1010`), because this subset gives the construct no keyword.
+`async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard
+concurrency interfaces §13.3 writes, `spawn`, `sleep` and `channel` exist in the shapes §13.4.1,
+§13.5.6 and §13.5.7 give them, and `withTimeout` exists as `with_timeout`, in the shape §13.5.10
+gives it: a duration, an operation that takes nothing, and an answer that may be `none`.
+`Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
 
-The one gap left is one gap: a wait that starts inside something a task's state does not hold. `async` on a signature is a call that may suspend, and
+Every wait this part builds is one thing: a wait that starts inside something a task's state does
+hold. `async` on a signature is a call that may suspend, and
 phase 9B gave a task's state the frames that makes it legal (§13.5.1); before that, `await` in a
 called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
 call; `Stream` is the same wait over a sequence (§13.5.9); `sleep` is that wait on the queue's
-clock (§13.5.6); the loop a mailbox needs is the one §13.5.3 put in the task's state (§13.5.8).
-`withTimeout` is that wait once more: a call that has to give the queue a turn, with a deadline
-beside it.
+clock (§13.5.6); the loop a mailbox needs is the one §13.5.3 put in the task's state (§13.5.8);
+`with_timeout` is that wait with a deadline beside it (§13.5.10).
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
 position, so a task can suspend inside a call and inside an iteration rather than only between
@@ -355,11 +358,8 @@ the statements of its body. That was a different interpreter, not a wider statem
 interpreter before Phase 9B evaluated a body by recursing into calls, and a frame on that stack
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
-increment §13.5.3 made, so the loop a mailbox needs can suspend. Until it lands `withTimeout` is
-absent rather than half-built, because a timeout that answered before the operation it bounds had
-had a turn would be a program that looks concurrent and runs in one fixed order. That increment
-is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only thing this part is waiting
-for.
+increment §13.5.3 made, so the loop a mailbox needs can suspend. That is what Phase 9B built,
+and this part is waiting on nothing.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
 stops at its next statement (§13.4.5), a failure names the task that raised it (§13.4.6), a
@@ -483,9 +483,9 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
    channel (§13.5.9): `stream(queue)` makes one from a `Channel<T>`, `next(stream)` is the wait
    `receive` is and answers `Option<T>`, and a program that holds the stream cannot send on it or
    close it, which is the half of the mailbox gap §13.5.8 records that a type can close.
-   `withTimeout(milliseconds, operation)` is the same wait with a deadline: the operation runs as
-   a task of its own, and the caller answers its result, or `none` when the time is out and the
-   task has been asked to stop.
+   `with_timeout(milliseconds, operation)` is the same wait with a deadline (§13.5.10): the
+   operation runs as a task of its own, and the caller answers its result, or `none` when the
+   time is out and the task has been asked to stop.
 
 ### 13.5.6 The clock
 
@@ -590,7 +590,7 @@ channel, and `next(stream)` is the wait `receive` is: it answers the next value 
 carries, waits while the channel is empty, and answers `none` once the channel is closed and
 empty. The place a stream is made says what it carries, because a stream whose values are written
 nowhere is one nobody can read a value out of (`YEV3144`), and a stream and its channel carry one
-type (`YEV3146`).
+type (`YEV3147`); a value that is not a channel at all is `YEV3146`.
 
 What a stream takes away is the other end. A program that holds the stream cannot send on the
 channel and cannot close it: `send` and `close` refuse a stream (`YEV3143`), and `receive` does
@@ -605,4 +605,35 @@ A stream is a handle two tasks share, so it is copied rather than moved, it has 
 no ordering, and it is passed to a task the way a value is. `next` is a wait like the others: it
 is a statement of the frame it is written in (`YEV4074`), it comes back to its own statement when
 the channel has nothing, and a loop at the top level of a body keeps its iteration (§13.5.3), so
-a loop that reads one value a pass reads the next value rather than the one it read before.
+a loop that reads one value a pass reads the next value rather than the one it read before. The
+pair of codes a reader meets here is the pair `receive` has: a wait written inside a bigger
+expression is `YEV3140`, and a wait written as a statement inside a bigger statement is
+`YEV4074`.
+
+### 13.5.10 Timeouts
+
+`with_timeout(milliseconds, operation)` runs `operation` as a task of its own and answers what it
+answers, or `none` when the time is out first:
+
+```yev
+let answer = with_timeout(500, fn () -> Int64 {
+    return load();
+});
+```
+
+The operation is a function that takes nothing, because it runs as a task body and a task body
+takes nothing (`YEV3149`); a value that is not a function is refused where it is written
+(`YEV3148`), and so is a duration below zero (`YEV4077`), for the reason §13.5.6 gives.
+
+The wait is the one the other waits are. It is a statement of the frame it is written in
+(`YEV4074`, `YEV4063`), and the statement comes back to itself while the operation has not
+answered, which is how it finds the task it started instead of starting another: the call's
+statement is the key. A task of its own is what makes the deadline possible at all, because a
+task that is inside a call cannot be interrupted; a task asked to stop stops at its next
+statement (§13.4.5), so a time-out wakes a sleeping task and lets one blocked on a channel run
+the statement that stops it, rather than waiting for what it was waiting for.
+
+What it costs is that the operation cannot read the caller's names: it is a task body, and a task
+body is a closure that carries what it captured (§13.5.1). What it does not do is raise: a
+time-out is `none`, not an error, so a program that needs to tell "finished" from "did not
+finish" reads the option rather than catching something.

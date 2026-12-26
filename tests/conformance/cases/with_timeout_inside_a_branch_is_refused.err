@@ -1,0 +1,4 @@
+code: YEV4074
+line: 5
+column: 22
+message: `with_timeout` is a statement of the frame it is written in, and this one is written inside a bigger statement: a task suspends between the statements of a frame, and a block, a branch or a `match` arm has no position in it (in task 1, spawned by the program)

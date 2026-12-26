@@ -1,0 +1,13 @@
+// The task the operation runs on is asked to stop when the time is out, so an operation waiting
+// for a channel nobody sends to does not leave the queue unable to finish (part 13 §13.5.10).
+let blocked = spawn(fn () -> Unit {
+    let queue: Channel<Int64> = channel(1);
+    let answer = with_timeout(10, fn () -> Int64 {
+        let value = receive(queue);
+        return value ?? -1;
+    });
+    print(answer ?? -1);
+    print("gave up");
+});
+join(blocked);
+print("main done");

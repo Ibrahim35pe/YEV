@@ -112,6 +112,11 @@ pub const STREAM: &str = "stream";
 /// `none` once the channel behind it is closed and empty.
 pub const NEXT: &str = "next";
 
+/// `with_timeout(milliseconds, operation)`: runs the operation as a task of its own and answers
+/// its result, or `none` when the time is out and the task has been asked to stop
+/// (part 13 §13.5.10).
+pub const WITH_TIMEOUT: &str = "with_timeout";
+
 /// `group()`: an empty group of tasks (part 13 §13.4.7).
 pub const GROUP: &str = "group";
 
@@ -150,6 +155,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         GROUP => Some(Some(0)),
         SPAWN_IN | SEND => Some(Some(2)),
         CHANNEL | RECEIVE | CLOSE_CHANNEL | STREAM | NEXT => Some(Some(1)),
+        WITH_TIMEOUT => Some(Some(2)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -1714,7 +1720,7 @@ impl Checker {
                     || through_value
                     // `sleep`, `send` and `receive` are waits with no function behind them, so
                     // they are these whatever the program declares (part 13 §13.5.6, §13.5.7).
-                    || matches!(callee.as_str(), SLEEP | SEND | RECEIVE | NEXT);
+                    || matches!(callee.as_str(), SLEEP | SEND | RECEIVE | NEXT | WITH_TIMEOUT);
                 if suspends && self.statement_call != Some(span.start) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -3000,6 +3006,33 @@ impl Checker {
                 }
                 self.require(Type::Unit, expected, span)
             }
+            WITH_TIMEOUT => {
+                // The duration is a whole number of milliseconds, and the operation is a
+                // function that takes nothing: it runs as a task of its own, so the answer is
+                // the result it would have answered, or nothing (part 13 §13.5.10).
+                self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
+                let operation = self.check_expr(&args[1].value, None)?;
+                let Type::Function(params, result, _) = &operation else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3148",
+                        format!("`{callee}` runs a function, and `{operation}` is not one"),
+                        args[1].value.span(),
+                    ));
+                };
+                if !params.is_empty() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3149",
+                        format!(
+                            "`{callee}` runs a function that takes nothing, and this one takes {}",
+                            params.len()
+                        ),
+                        args[1].value.span(),
+                    ));
+                }
+                self.require(Type::Option(result.clone()), expected, span)
+            }
             STREAM => {
                 // A stream is the receive-only view of a channel, so it carries the type of the
                 // values the channel carries, and the place it is made says which: a
@@ -4207,7 +4240,10 @@ fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) 
         Expr::Call {
             callee, args, span, ..
         } => {
-            if matches!(callee.as_str(), AWAIT | SLEEP | SEND | RECEIVE | NEXT) {
+            if matches!(
+                callee.as_str(),
+                AWAIT | SLEEP | SEND | RECEIVE | NEXT | WITH_TIMEOUT
+            ) {
                 *waits = true;
             } else {
                 callees.push(callee.clone());

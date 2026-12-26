@@ -1,0 +1,7 @@
+// The operation runs as a task of its own, and a task body takes nothing, so a function that
+// takes a value is refused where it is written (part 13 §13.5.10).
+let worker = spawn(fn () -> Unit {
+    let answer = with_timeout(10, fn (n: Int64) -> Int64 { return n; });
+    print(answer ?? -1);
+});
+join(worker);
