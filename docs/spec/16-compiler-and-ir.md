@@ -167,10 +167,12 @@ refused; `length` from `len(items)`; `at` from `items[i]`; and `append` from `pu
 which answers a handle to new storage and leaves the list it was given as it was (the rule part 07
 §7.2 states as YEV-TYPE-23). A `for (item in items)` loop is not an instruction of its own: it is
 written as the `while` it is, over `length` and `at`, with the iterable read once before the first
-turn and the counter advanced at the top of the body, so a `continue` advances it. What is not
-reached is refused at the place it appears (`YEV5016`) with the construct named: a `for` over a
-`range`, `subsequence`, and the builtins that build a map or a set, until the phases that carry
-them.
+turn and the counter advanced at the top of the body, so a `continue` advances it. A `for (i in range(from, to))` is written the same way, with the two
+bounds read once before the first turn and the counter starting one below `from`, so the loop counts
+the numbers themselves rather than positions of storage. A `Range` is not yet one of the IR's types,
+so a range held as a value, in a `let` or in a parameter, is refused where it is made (`YEV5016`),
+and what else is not reached is refused the same way with the construct named: `subsequence`, and
+the builtins that build a map or a set, until the phases that carry them.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

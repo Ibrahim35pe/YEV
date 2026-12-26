@@ -947,13 +947,48 @@ fn a_for_over_a_list_is_the_same_both_ways() {
 }
 
 #[test]
-fn a_for_over_a_range_is_refused_and_named() {
-    let source = Source::new("case.yev", "for (i in range(0, 3)) { print(i); }");
+fn a_for_over_a_range_is_the_same_both_ways() {
+    agree("for (i in range(0, 3)) { print(i); }", "0\n1\n2\n");
+    // The bounds are exclusive at the top and may count down to nothing, and a negative bound is a
+    // number like any other.
+    agree("for (i in range(3, 0)) { print(i); }\nprint(9);", "9\n");
+    agree("for (i in range(-2, 2)) { print(i); }", "-2\n-1\n0\n1\n");
+    agree(
+        "var total = 0;\nfor (i in range(0, 5)) { total = total + i; }\nprint(total);",
+        "10\n",
+    );
+    agree(
+        "var s = 0;\nfor (i in range(0, 4)) { if (i == 2) { continue; } s = s + i; }\nprint(s);",
+        "4\n",
+    );
+    agree(
+        "var n = 0;\nfor (a in range(0, 2)) { for (b in range(0, 3)) { n = n + 1; } }\nprint(n);",
+        "6\n",
+    );
+    // A bound is read once, before the first turn, so a list it measures is the list it measured.
+    agree(
+        "let xs = [1, 2, 3];\nfor (i in range(0, len(xs))) { print(xs[i]); }",
+        "1\n2\n3\n",
+    );
+    agree(
+        "for (i in range(0, 2)) { defer { print(i); } print(0); }",
+        "0\n0\n0\n1\n",
+    );
+}
+
+#[test]
+fn a_range_held_as_a_value_is_refused_and_named() {
+    // The loop head is what this lowering walks. A `Range` as a value of its own is not one of the
+    // IR's types yet, and the refusal says so at the place the value is made.
+    let source = Source::new(
+        "case.yev",
+        "let r = range(0, 3);\nfor (i in r) { print(i); }",
+    );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let refusal = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
     assert_eq!(refusal.code, yev::lower::NOT_LOWERED);
     assert!(
-        refusal.message.contains("a `for` over a `range`"),
+        refusal.message.contains("a call to `range`"),
         "{}",
         refusal.message
     );

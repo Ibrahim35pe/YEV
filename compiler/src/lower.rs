@@ -9,7 +9,8 @@
 //! `||`, which read the right side only when the left does not decide the answer; `some`, a `none`
 //! whose type the place gives it, and `??` on an optional; a tuple built and its positions read;
 //! `print`; a list built from its values, its length read, a position read, and a
-//! list grown with `push`; a `for` over a list; a call to a function of the
+//! list grown with `push`; a `for` over a list, and a `for` over a `range` written in the loop
+//! head; a call to a function of the
 //! module; `as` between `Int64` and `Float64`; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
@@ -43,7 +44,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list and a `for` over a `range` written in the loop head, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -1204,17 +1205,98 @@ impl<'a> Body<'a> {
         body: &[Stmt],
         span: Span,
     ) -> Result<(), Diagnostic> {
-        if let Expr::Call { callee, .. } = iterable {
+        // A `range(from, to)` in the loop head is the numbers themselves, so the loop counts them
+        // rather than walking positions of storage: both bounds are read once, before the first
+        // turn, and the counter starts one below `from`.
+        if let Expr::Call { callee, args, .. } = iterable {
             if callee == crate::checker::RANGE {
-                return Err(not_lowered(
-                    "a `for` over a `range`, which this lowering does not reach yet",
+                if args.len() != 2 {
+                    return Err(not_lowered(
+                        &format!(
+                            "a `for` over a `range` with {} arguments, where it takes two",
+                            args.len()
+                        ),
+                        span,
+                    ));
+                }
+                let nth = self.for_count;
+                self.for_count += 1;
+                let from = format!("#for{nth}.from");
+                let to = format!("#for{nth}.to");
+                let index = format!("#for{nth}.index");
+                let var = |name: &str| Expr::Var {
+                    name: name.to_string(),
                     span,
-                ));
+                };
+                let bind = |kind: BindKind, name: &str, value: Expr| Stmt::Let {
+                    kind,
+                    name: name.to_string(),
+                    name_span: span,
+                    annotation: None,
+                    value,
+                    span,
+                };
+                let one = || Expr::Int(1, span);
+                let mut inner = vec![
+                    Stmt::Assign {
+                        name: index.clone(),
+                        name_span: span,
+                        value: Expr::Binary {
+                            op: BinOp::Add,
+                            lhs: Box::new(var(&index)),
+                            rhs: Box::new(one()),
+                            span,
+                        },
+                        span,
+                    },
+                    Stmt::Let {
+                        kind: BindKind::Let,
+                        name: item.to_string(),
+                        name_span: item_span,
+                        annotation: None,
+                        value: var(&index),
+                        span: item_span,
+                    },
+                ];
+                inner.extend(body.iter().cloned());
+                let statements = vec![
+                    bind(BindKind::Let, &from, args[0].value.clone()),
+                    bind(BindKind::Let, &to, args[1].value.clone()),
+                    bind(
+                        BindKind::Var,
+                        &index,
+                        Expr::Binary {
+                            op: BinOp::Sub,
+                            lhs: Box::new(var(&from)),
+                            rhs: Box::new(one()),
+                            span,
+                        },
+                    ),
+                    Stmt::While {
+                        cond: Expr::Binary {
+                            op: BinOp::Lt,
+                            lhs: Box::new(Expr::Binary {
+                                op: BinOp::Add,
+                                lhs: Box::new(var(&index)),
+                                rhs: Box::new(one()),
+                                span,
+                            }),
+                            rhs: Box::new(var(&to)),
+                            span,
+                        },
+                        body: inner,
+                        span,
+                    },
+                ];
+                for statement in &statements {
+                    self.lower_statement(statement)?;
+                }
+                return Ok(());
             }
         }
         let Some(ty) = self.type_of(iterable) else {
             return Err(not_lowered(
-                "a `for` over a value whose type this lowering does not read",
+                "a `for` over a value whose type this lowering does not carry: a `Range` is not a value the IR has yet, so only `range(from, to)` written in the loop head is walked",
                 span,
             ));
         };
