@@ -6,7 +6,7 @@
 //! `Int64`; `>` written as the `<` it means; `print`; a call to a function of the module; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
-//! cases; and a bare block. The statements of the file become `main`. Everything else is refused at
+//! cases; `defer`, whose blocks run where the scope they were written in exits; and a bare block. The statements of the file become `main`. Everything else is refused at
 //! the place it appears, with the code [`NOT_LOWERED`] and the construct named, rather than lowered
 //! into something that does not mean what the source says: a construct accepted by the checker and
 //! dropped by the lowering is the defect this stage exists to avoid.
@@ -36,7 +36,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -57,6 +57,9 @@ type Carried = Vec<(String, Type, ValueId)>;
 struct LoopContext {
     header: BlockId,
     exit: BlockId,
+    /// The scope the body runs in, which is how far a `break` or a `continue` unwinds the blocks
+    /// the scopes inside it deferred.
+    frame: usize,
     carried: Vec<String>,
     /// The blocks a `break` jumps from, with the values they carry to the exit.
     breaks: Vec<(BlockId, Carried)>,
@@ -287,6 +290,9 @@ struct Body<'a> {
     /// The names bound so far, innermost scope last: a `let` in a branch is a binding of that
     /// branch, and the name it shadows keeps its value on the path that did not take the branch.
     locals: Vec<HashMap<String, Binding>>,
+    /// The blocks each scope deferred, innermost last, in the order they were written: they run
+    /// when the scope exits, the last one first.
+    deferred: Vec<Vec<(Span, Vec<Stmt>)>>,
     current: usize,
     terminated: bool,
     /// The loops being lowered, innermost last.
@@ -306,6 +312,7 @@ impl<'a> Body<'a> {
             next_block: 1,
             next_value: 0,
             locals: vec![HashMap::new()],
+            deferred: vec![Vec::new()],
             current: 0,
             terminated: false,
             loops: Vec::new(),
@@ -315,11 +322,48 @@ impl<'a> Body<'a> {
     /// Open a scope.
     fn push_scope(&mut self) {
         self.locals.push(HashMap::new());
+        self.deferred.push(Vec::new());
     }
 
     /// Close the innermost scope, with every name it bound.
     fn pop_scope(&mut self) {
         self.locals.pop();
+        self.deferred.pop();
+    }
+
+    /// Leave the innermost scope: the blocks it deferred run first, the last one written first, and
+    /// then the names it bound are gone. A scope a `return`, a `break` or a `continue` left ran its
+    /// deferred blocks on that path, so nothing is left to run here.
+    fn leave_scope(&mut self) -> Result<(), Diagnostic> {
+        if !self.terminated {
+            self.run_defers(self.deferred.len().saturating_sub(1))?;
+        }
+        self.pop_scope();
+        Ok(())
+    }
+
+    /// Run the blocks the scopes from the innermost down to `down_to` deferred, the last one written
+    /// first, where the scope is left. The interpreter runs them however the scope was left, so the
+    /// lowering writes them at every exit the program can take.
+    fn run_defers(&mut self, down_to: usize) -> Result<(), Diagnostic> {
+        for index in (down_to..self.deferred.len()).rev() {
+            let bodies = self.deferred[index].clone();
+            for (span, body) in bodies.into_iter().rev() {
+                self.push_scope();
+                self.lower_block(&body)?;
+                // A deferred block that leaves on its own replaces the outcome of the scope it was
+                // written in, and the blocks after it still run: that is a shape this lowering does
+                // not reach, and it says so rather than running the rest of them in the wrong order.
+                if self.terminated {
+                    return Err(not_lowered(
+                        "a `defer` whose block returns, breaks or continues",
+                        span,
+                    ));
+                }
+                self.leave_scope()?;
+            }
+        }
+        Ok(())
     }
 
     /// Bind a name in the innermost scope.
@@ -446,7 +490,24 @@ impl<'a> Body<'a> {
             Stmt::Block { stmts, .. } => {
                 self.push_scope();
                 self.lower_block(stmts)?;
-                self.pop_scope();
+                self.leave_scope()?;
+                Ok(())
+            }
+            Stmt::Defer { body, span } => {
+                // A deferred block that leaves on its own replaces the outcome of the scope it was
+                // written in, and the blocks written before it still run afterwards: that is a
+                // shape this lowering does not reach, and refusing it here keeps it from being
+                // lowered into a run that leaves in a different order.
+                if leaves_its_scope(body, false) {
+                    return Err(not_lowered(
+                        "a `defer` whose block returns, breaks or continues",
+                        *span,
+                    ));
+                }
+                self.deferred
+                    .last_mut()
+                    .expect("the body has a scope")
+                    .push((*span, body.clone()));
                 Ok(())
             }
             Stmt::Expr(expression) => {
@@ -465,6 +526,9 @@ impl<'a> Body<'a> {
                     Some(expression) => Some(self.lower_expression(expression)?),
                     None => None,
                 };
+                // The value is read before the deferred blocks run, and every scope between here
+                // and the function leaves, innermost first.
+                self.run_defers(0)?;
                 self.terminate(Inst::Return { value });
                 Ok(())
             }
@@ -526,7 +590,7 @@ impl<'a> Body<'a> {
         self.open_block(then_block);
         self.push_scope();
         self.lower_block(then_branch)?;
-        self.pop_scope();
+        self.leave_scope()?;
         // The values are read after the branch's scope is closed: a name the branch declared
         // itself is that branch's, and the join carries the enclosing binding or nothing.
         let carried = if self.terminated {
@@ -549,7 +613,7 @@ impl<'a> Body<'a> {
                 ElseBranch::Block(statements) => self.lower_block(statements)?,
                 ElseBranch::If(statement) => self.lower_statement(statement)?,
             }
-            self.pop_scope();
+            self.leave_scope()?;
             let carried = if self.terminated {
                 None
             } else {
@@ -697,7 +761,7 @@ impl<'a> Body<'a> {
             self.lower_block(&arm.body)?;
             // The values are read after the arm's scope is closed: the names the pattern binds are
             // the arm's, and the join carries the enclosing bindings or nothing.
-            self.pop_scope();
+            self.leave_scope()?;
             if !self.terminated {
                 let from = self.blocks[self.current].id;
                 let carried = self.carry(&assigned)?;
@@ -912,6 +976,7 @@ impl<'a> Body<'a> {
         self.loops.push(LoopContext {
             header,
             exit,
+            frame: self.deferred.len(),
             carried: phis.iter().map(|(name, _, _)| name.clone()).collect(),
             breaks: Vec::new(),
             continues: Vec::new(),
@@ -919,7 +984,7 @@ impl<'a> Body<'a> {
         self.open_block(body_block);
         self.push_scope();
         self.lower_block(body)?;
-        self.pop_scope();
+        self.leave_scope()?;
         let context = self.loops.pop().expect("the loop was pushed above");
         // The block that goes back to the header is the body's last block, which is a branch's
         // join when the body ends in one, and it is what the header's phi has to name.
@@ -1017,6 +1082,7 @@ impl<'a> Body<'a> {
         self.loops.push(LoopContext {
             header,
             exit,
+            frame: self.deferred.len(),
             carried: phis.iter().map(|(name, _, _)| name.clone()).collect(),
             breaks: Vec::new(),
             continues: Vec::new(),
@@ -1024,7 +1090,7 @@ impl<'a> Body<'a> {
         self.open_block(body_block);
         self.push_scope();
         self.lower_block(body)?;
-        self.pop_scope();
+        self.leave_scope()?;
         let context = self.loops.pop().expect("the loop was pushed above");
         let back = if self.terminated {
             None
@@ -1123,6 +1189,10 @@ impl<'a> Body<'a> {
         } else {
             context.header
         };
+        let frame = context.frame;
+        // A `break` or a `continue` leaves the scopes inside the loop body, so the blocks they
+        // deferred run here, innermost first, before the jump carries the values out.
+        self.run_defers(frame)?;
         let values = self.carry(&names)?;
         let from = self.blocks[self.current].id;
         self.terminate(Inst::Jump { target });
@@ -1186,6 +1256,14 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
+            Stmt::Defer { body, .. } => {
+                // A deferred block runs when its scope exits, so a name it changes is a name the
+                // scope changes, and a loop or a branch that holds the scope carries it.
+                for inner in body {
+                    self.names_assigned(inner, out)?;
+                }
+                Ok(())
+            }
             Stmt::Match { arms, .. } => {
                 for arm in arms {
                     for inner in &arm.body {
@@ -1227,6 +1305,19 @@ impl<'a> Body<'a> {
                             });
                             return Ok(dst);
                         }
+                    }
+                    if owners.len() > 1 {
+                        let names: Vec<String> = owners
+                            .iter()
+                            .map(|(enumeration, _)| format!("`{enumeration}`"))
+                            .collect();
+                        return Err(not_lowered(
+                            &format!(
+                                "`{name}`, which is a case of more than one enum: {}; the lowering reads no expected type, so which case this names is not known here",
+                                names.join(", ")
+                            ),
+                            *span,
+                        ));
                     }
                     Err(not_lowered(
                         &format!("the name `{name}`, which is not a `let` this block lowered"),
@@ -1549,6 +1640,9 @@ fn lower_function(
         );
     }
     body.lower_block(&decl.body)?;
+    if !body.terminated {
+        body.run_defers(0)?;
+    }
     let mut function = body.finish(signature.result, decl.span)?;
     function.name = decl.name.clone();
     function.params = signature.params;
@@ -1564,6 +1658,11 @@ fn lower_main(
     let mut body = Body::new(signatures, structs, enums);
     for statement in statements {
         body.lower_statement(statement)?;
+    }
+    // The statements of the file are the program's own scope, so the blocks they deferred run as it
+    // ends, the last one written first.
+    if !body.terminated {
+        body.run_defers(0)?;
     }
     let mut function = body.finish(Type::Unit, Span::default())?;
     function.name = "main".to_string();
@@ -1588,6 +1687,40 @@ fn statement_name(statement: &Stmt) -> &'static str {
         Stmt::Match { .. } => "match",
         Stmt::Block { .. } => "a block",
     }
+}
+
+/// Whether a block leaves the scope it is written in on its own: a `return` anywhere in it, or a
+/// `break` or a `continue` that is not the business of a loop inside it.
+fn leaves_its_scope(statements: &[Stmt], inside_loop: bool) -> bool {
+    statements.iter().any(|statement| match statement {
+        Stmt::Return { .. } => true,
+        Stmt::Break(_) | Stmt::Continue(_) => !inside_loop,
+        Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::For { body, .. } => {
+            leaves_its_scope(body, true)
+        }
+        Stmt::Block { stmts, .. } => leaves_its_scope(stmts, inside_loop),
+        Stmt::Defer { body, .. } => leaves_its_scope(body, inside_loop),
+        Stmt::Match { arms, .. } => arms
+            .iter()
+            .any(|arm| leaves_its_scope(&arm.body, inside_loop)),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            leaves_its_scope(then_branch, inside_loop)
+                || match else_branch {
+                    Some(ElseBranch::Block(statements)) => {
+                        leaves_its_scope(statements, inside_loop)
+                    }
+                    Some(ElseBranch::If(statement)) => {
+                        leaves_its_scope(std::slice::from_ref(&**statement), inside_loop)
+                    }
+                    None => false,
+                }
+        }
+        _ => false,
+    })
 }
 
 /// What an expression is called in a refusal.

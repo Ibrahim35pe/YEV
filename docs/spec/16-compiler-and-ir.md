@@ -132,6 +132,8 @@ so a pattern that binds a name an outer `let` already holds shadows it for that 
 checker covers every case of an enum, so the block after the last test is a path the program does
 not take, and the lowering makes it a `trap`: a run that arrives there stops with `YEV5019` rather
 than continuing with a value no arm chose, which is where the interpreter stops with `YEV4021`.
+A `trap` carries the sentence the run reports as a string, so a back end has to place that string in
+the object it emits and cannot treat the instruction as free.
 
 A struct's fields name types declared before it in the module: that is the order the lowering reads
 the declarations in, and a struct whose field type is declared later is refused rather than

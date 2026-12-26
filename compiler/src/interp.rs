@@ -610,6 +610,35 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         // drained before the program's own scope ends, because a task reads the names the
         // program bound at the top of it.
         self.drain(Span::default())?;
+        // The blocks the program deferred run when its own scope ends, the last one written first,
+        // the way a block's do: the program's statements are a scope, and a `defer` written among
+        // them runs before the run ends (part 10 §10.1).
+        let deferred = self.deferred.pop().unwrap_or_default();
+        for body in deferred.into_iter().rev() {
+            match self.exec_block(&body)? {
+                Flow::Normal => {}
+                // The checker refuses `return`, `break` and `continue` at the top level, so a
+                // deferred block there cannot leave on its own; a program that is not checked
+                // says the same thing here that it says above.
+                Flow::Return(_) => {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4001",
+                        "`return` outside of a function",
+                        body.first().map(Stmt::span).unwrap_or_default(),
+                    ));
+                }
+                Flow::Break | Flow::Continue => {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4019",
+                        "`break` and `continue` leave a loop, and this is not inside one"
+                            .to_string(),
+                        body.first().map(Stmt::span).unwrap_or_default(),
+                    ));
+                }
+            }
+        }
         self.leave_scope();
         if let Some(error) = self.release_error.take() {
             return Err(error);

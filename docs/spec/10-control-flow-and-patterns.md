@@ -10,7 +10,8 @@ and `when` for matching, `for`, `while` and `loop` for repetition, `break` and
 cleanup, and `try` and `catch` for thrown errors.
 
 A `defer` runs its block when the enclosing scope exits, and two blocks one scope deferred run
-last in, first out: the block written last runs first.
+last in, first out: the block written last runs first. The statements of a program are a scope of
+their own, so a `defer` written among them runs as the program ends.
 
 ## 10.2 Exhaustive matching
 

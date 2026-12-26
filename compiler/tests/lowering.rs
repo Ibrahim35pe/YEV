@@ -517,3 +517,65 @@ fn a_loop_whose_body_returns_is_the_same_both_ways() {
         "4\n",
     );
 }
+
+#[test]
+fn a_defer_runs_when_its_scope_exits_the_same_both_ways() {
+    agree("{ defer { print(1); } print(2); }\nprint(3);", "2\n1\n3\n");
+    agree("defer { print(1); }\nprint(2);", "2\n1\n");
+    agree(
+        "{ defer { print(1); } defer { print(2); } }\nprint(3);",
+        "2\n1\n3\n",
+    );
+}
+
+#[test]
+fn a_defer_runs_when_the_function_returns_the_same_both_ways() {
+    agree(
+        "fn f() -> Int64 { defer { print(1); } return 2; }\nprint(f());",
+        "1\n2\n",
+    );
+    agree(
+        "fn f() -> Int64 { defer { print(1); } defer { print(2); } return 3; }\nprint(f());",
+        "2\n1\n3\n",
+    );
+    agree(
+        "fn f() -> Int64 { { defer { print(1); } print(2); } return 3; }\nprint(f());",
+        "2\n1\n3\n",
+    );
+}
+
+#[test]
+fn a_defer_reads_the_value_the_name_has_when_the_scope_exits() {
+    agree("var n = 0;\n{ defer { print(n); } n = 5; }", "5\n");
+    agree(
+        "var n = 0;\n{ defer { n = n + 1; } n = 5; }\nprint(n);",
+        "6\n",
+    );
+}
+
+#[test]
+fn a_defer_in_a_loop_body_runs_at_the_end_of_each_iteration() {
+    agree(
+        "var n = 0;\nwhile (n < 2) { defer { print(n); } n = n + 1; }\nprint(9);",
+        "1\n2\n9\n",
+    );
+    agree(
+        "var n = 0;\nloop { defer { print(n); } n = n + 1; if (1 < n) { break; } }\nprint(9);",
+        "1\n2\n9\n",
+    );
+}
+
+#[test]
+fn a_defer_that_leaves_its_own_block_is_refused_rather_than_run_in_the_wrong_order() {
+    let source = Source::new(
+        "case.yev",
+        "fn f() { { defer { return; } print(1); } }\nf();",
+    );
+    let error = yev::lower::lower(
+        yev::compile(&source)
+            .expect("the program is accepted")
+            .program(),
+    )
+    .expect_err("the lowering refuses it");
+    assert_eq!(error.code, "YEV5016");
+}
