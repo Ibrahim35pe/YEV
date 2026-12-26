@@ -320,7 +320,10 @@ fn a_bare_block_is_a_scope_of_its_own() {
 fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     // The interpreter runs it, so the refusal is the lowering's, and it names the construct
     // instead of lowering it into something that means less than the source does.
-    let source = Source::new("case.yev", "print(len(subsequence([1, 2, 3], 0, 2)));");
+    let source = Source::new(
+        "case.yev",
+        "fn id<T>(x: T) -> T { return x; }\nprint(id(1));",
+    );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -330,9 +333,14 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "2\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
+    assert!(
+        error.message.contains("a generic function"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]
@@ -1323,4 +1331,47 @@ fn a_prefix_minus_on_a_float_is_the_same_both_ways() {
     agree("let x = 2.5;\nprint(-x);", "-2.5\n");
     agree("print(1.5 - -2.5);", "4\n");
     agree("print(-(2.5 + 0.5));", "-3\n");
+}
+
+#[test]
+fn a_subsequence_is_the_same_both_ways() {
+    agree(
+        "let xs = [10, 20, 30, 40];\nprint(len(subsequence(xs, 1, 3)), subsequence(xs, 1, 3)[0], subsequence(xs, 1, 3)[1]);",
+        "2 20 30\n",
+    );
+    agree(
+        "let xs = [10, 20, 30, 40];\nprint(len(subsequence(xs, 2, 2)));",
+        "0\n",
+    );
+    agree(
+        "let xs = [10, 20, 30, 40];\nprint(len(subsequence(xs, 0, 4)));",
+        "4\n",
+    );
+    // The copy is a list of its own, so a program that reads the original afterwards reads it whole.
+    agree(
+        "let xs = [1, 2, 3];\nlet head = subsequence(xs, 0, 2);\nprint(len(head), len(xs));",
+        "2 3\n",
+    );
+}
+
+#[test]
+fn a_subsequence_outside_the_list_stops_both_ways() {
+    let (interpreted, evaluated) =
+        stops_both_ways("let xs = [10, 20];\nprint(len(subsequence(xs, 0, 3)));");
+    assert!(
+        interpreted.starts_with("YEV4032: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5024: "),
+        "the module stops: {evaluated}"
+    );
+    for answer in [&interpreted, &evaluated] {
+        assert!(
+            answer.contains(
+                "`subsequence` takes positions from 0 to 3, and this sequence has 2 values"
+            ),
+            "{answer}"
+        );
+    }
 }

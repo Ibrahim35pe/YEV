@@ -2186,6 +2186,41 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::SUBSEQUENCE {
+                    // A copy of a range of a list: the bounds are checked when the program runs,
+                    // because they may be computed, and the copy is a list of its own (part 07 §7.2).
+                    if lowered.len() != 3 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`subsequence` with {} arguments, where it takes three",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let Some(Type::List(element)) = self.type_of(&args[0].value) else {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `subsequence` of {}, where a list is what a range is copied from",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    };
+                    let dst = self.value();
+                    self.emit(Inst::Subsequence {
+                        dst,
+                        ty: Type::List(element),
+                        list: lowered[0],
+                        from: lowered[1],
+                        to: lowered[2],
+                    });
+                    return Ok(dst);
+                }
                 let Some(signature) = self.signatures.iter().find(|other| &other.name == callee)
                 else {
                     // A case of an enum the module declares builds that case from its fields, in
@@ -2770,6 +2805,13 @@ impl<'a> Body<'a> {
                 }
                 if callee == crate::checker::PUSH {
                     return args.first().and_then(|arg| self.type_of(&arg.value));
+                }
+                // A copy of a range of a list is a list of the same values (part 07 §7.2).
+                if callee == crate::checker::SUBSEQUENCE {
+                    return match args.first().and_then(|arg| self.type_of(&arg.value)) {
+                        Some(Type::List(element)) => Some(Type::List(element)),
+                        _ => None,
+                    };
                 }
                 if self.structs.iter().any(|other| &other.name == callee) {
                     return Some(Type::Struct(callee.clone()));

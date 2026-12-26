@@ -231,6 +231,12 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5023",
         "{what} has {length} values, and this reads position {position}",
     ),
+    // The interpreter's sentence for the same condition, word for word (part 07 §7.2): the same
+    // program stops in both layers with the same words and each layer's own number.
+    (
+        "YEV5024",
+        "`subsequence` takes positions from {from} to {to}, and this sequence has {length} values",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -255,6 +261,8 @@ pub const CONVERSION: usize = 8;
 pub const UNWRAP: usize = 9;
 /// The index of the fault for a position a list does not have.
 pub const OUTSIDE: usize = 10;
+/// The index of the fault for a range a list does not have.
+pub const SUBSEQUENCE_OUTSIDE: usize = 11;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -588,6 +596,39 @@ fn call(
                         _ => unreachable!("validated: a length is read from a list or a map"),
                     };
                     define(&mut values, *dst, Value::Int(count as i64));
+                }
+                Inst::Subsequence {
+                    dst,
+                    ty: _,
+                    list,
+                    from,
+                    to,
+                } => {
+                    let found = values[list.0 as usize].clone();
+                    let Value::List(items) = found else {
+                        unreachable!("validated: a subsequence is taken from a list");
+                    };
+                    let Value::Int(first) = values[from.0 as usize] else {
+                        unreachable!("validated: a position is an Int64");
+                    };
+                    let Value::Int(last) = values[to.0 as usize] else {
+                        unreachable!("validated: a position is an Int64");
+                    };
+                    // The range is checked when the program runs, because it may be computed: a
+                    // range that is not inside the list is refused with the code the interpreter
+                    // uses and the same sentence, so the two paths stop the same way (part 07 §7.2).
+                    if first < 0 || last < first || last as usize > items.len() {
+                        return Err(Fault {
+                            code: FAULTS[SUBSEQUENCE_OUTSIDE].0,
+                            message: FAULTS[SUBSEQUENCE_OUTSIDE]
+                                .1
+                                .replace("{from}", &first.to_string())
+                                .replace("{to}", &last.to_string())
+                                .replace("{length}", &items.len().to_string()),
+                        });
+                    }
+                    let copy = items[first as usize..last as usize].to_vec();
+                    define(&mut values, *dst, Value::List(std::rc::Rc::new(copy)));
                 }
                 Inst::At { dst, value, index } => {
                     let found = values[value.0 as usize].clone();

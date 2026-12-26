@@ -102,7 +102,9 @@ and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`; `&&` and `||`, 
 side first and the right side only when the left does not decide the answer; `as` between `Int64` and `Float64`; `print`; a call to a
 function of the module;
 `return`; `let`, `var` and an assignment to a `var`; an anonymous function, lifted into a function
-of the module and a `closure` value that carries the copies it took where it was written; `if`/`else`; `while` with `break` and
+of the module and a `closure` value that carries the copies it took where it was written; a copy of a
+range of a list, `subsequence`, which is a list of its own with the bounds checked when the program
+runs; `if`/`else`; `while` with `break` and
 `continue`; `loop`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
 field read from one; a case of an enum built, and a `match` over the cases of the value it is
 written on; and a bare `{ .. }` block. A construct outside that
@@ -214,7 +216,8 @@ would take the resource out of the scope that owns it. `call_value` passes the c
 the validator refuses a name the module does not declare, a function whose signature is not the type
 the value states, captures that are not the lifted function's first parameters, a call through
 something that is not a function, and a call whose arguments are not the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the
-construct named: `subsequence`, until the phase that carries it.
+construct named: a generic function, an `as?`, a `where` clause and a `requires` or `ensures`
+clause, each until the phase that carries it.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

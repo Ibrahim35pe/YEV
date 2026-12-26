@@ -300,7 +300,9 @@ Also built: generic functions with `where` clauses discharged at the call site t
 dictionary (part 07 §7.4 YEV-TYPE-18), generic traits and the `Iterable<T>` protocol with
 `for (item in value)` walking any type that implements it, `push` with an eager `map` a
 program writes for itself (part 07 §7.2, part 10 §10.4), anonymous functions that capture
-a copy (part 08 §8.5), overloading told apart by how many arguments a call passes
+a copy (part 08 §8.5), lowered where they are written into a function of the module whose parameters
+are the copies it took followed by its own, with a `closure` value carrying them (part 16 §16.2),
+overloading told apart by how many arguments a call passes
 (`YEV3090`, `YEV3091`), `guard` and `defer` (part 10 §10.1), and the optimisation hints,
 accepted and held to their promise by a test that the output does not change (part 08
 §8.4). What remains of the function surface is deferred by name rather than left unsaid: named,

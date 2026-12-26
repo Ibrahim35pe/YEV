@@ -229,6 +229,15 @@ pub enum Inst {
         value: ValueId,
         index: ValueId,
     },
+    /// A copy of a range of a list: the values from `from` up to `to`, in a list of their own, so
+    /// the list the operand names is untouched. The run checks that the range is inside the list.
+    Subsequence {
+        dst: ValueId,
+        ty: Type,
+        list: ValueId,
+        from: ValueId,
+        to: ValueId,
+    },
     /// A list with one more value at its end: new storage, so the list the operand names does not
     /// change.
     Append {
@@ -413,6 +422,7 @@ impl Inst {
             | Inst::Element { dst, .. }
             | Inst::List { dst, .. }
             | Inst::Length { dst, .. }
+            | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
             Inst::Print { .. }
@@ -471,6 +481,7 @@ impl Inst {
             Inst::Tuple { values, .. } => values.clone(),
             Inst::List { values, .. } => values.clone(),
             Inst::Length { value, .. } => vec![*value],
+            Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
             Inst::Element { value, .. } => vec![*value],
@@ -1404,6 +1415,52 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Subsequence {
+                    dst,
+                    ty,
+                    list,
+                    from,
+                    to,
+                } => {
+                    let found = types[list.0 as usize].clone();
+                    let Type::List(element) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", list.0, found.written()),
+                        ));
+                    };
+                    for bound in [from, to] {
+                        let bound_ty = types[bound.0 as usize].clone();
+                        if bound_ty != Type::I64 {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", bound.0, bound_ty.written()),
+                            ));
+                        }
+                    }
+                    // A copy of a range of a list is a list of the same values: a module that says
+                    // otherwise is refused rather than left for a target to decide what it means.
+                    if *ty != Type::List(element) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a subsequence of {}", ty.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
                         function,
                         block,
                     )?;
