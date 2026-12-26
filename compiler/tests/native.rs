@@ -591,6 +591,13 @@ fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
             "let m: Map<String, Int64> = [\"a\": 1];\nprint(m == m);",
             "Map<String, Int64>",
         ),
+        // The witness that the refusal is keyed on the type and not on how many slots the value
+        // takes: a case of an enum with no fields is one slot wide, and the interpreter answers
+        // `true` where this back end refuses it by naming the type (part 16 §16.5).
+        (
+            "enum Shape { Circle(radius: Int64), Dot }\nprint(Dot == Dot);",
+            "Shape",
+        ),
     ] {
         let source = Source::new("case.yev", program);
         let compiled = yev::compile(&source).expect("the program is accepted");

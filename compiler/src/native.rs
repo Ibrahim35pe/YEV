@@ -74,6 +74,17 @@ fn panic_head(assertion: bool) -> String {
     )
 }
 
+/// The sentence a run prints when a computed `Float64` leaves the range: the interpreter's words, with
+/// the value that left it named between them (part 07 §7.1).
+pub const FLOAT_RANGE_HEAD: &str = "error[YEV4017]: the value `";
+pub const FLOAT_RANGE_TAIL: &str =
+    "` is outside the range of `Float64`, which holds -1.7976931348623157e308 to 1.7976931348623157e308\n";
+
+/// What a run names when a computed `Float64` leaves the range the type holds: the two infinities are
+/// the only values that do, and the sentence is the interpreter's (part 07 §7.1).
+pub const INF: &str = "inf";
+pub const NEG_INF: &str = "-inf";
+
 /// The punctuation a frame of a report is written with, so a native run says what the interpreter
 /// says without carrying the program's text (part 12 §12.8).
 pub const FRAME_HEAD: &str = " (at `";
@@ -682,6 +693,16 @@ fn emit_inst(
             Constant::Unit => {
                 out.push_str(&format!("    movq $0, {}\n", layout.slot(*dst)));
             }
+            Constant::Float(number) => {
+                // A `Float64` is the bits of the double in one slot: the machine's own value, so the
+                // constant is the number the interpreter holds rather than a decimal that reads as
+                // it (part 07 §7.1).
+                out.push_str(&format!(
+                    "    movabs ${}, %rax\n    mov %rax, {}\n",
+                    number.to_bits(),
+                    layout.slot(*dst)
+                ));
+            }
             Constant::Str(_) => {
                 // The bytes live in `.rodata` with their length in front of them, and the value is a
                 // handle to them: nothing is allocated, and the text a program writes is the same
@@ -692,15 +713,6 @@ fn emit_inst(
                     text_label(&label(&function.name), index),
                     layout.slot(*dst)
                 ));
-            }
-            other => {
-                return Err(refuse(
-                    &Inst::Const {
-                        dst: *dst,
-                        value: other.clone(),
-                    },
-                    function,
-                ))
             }
         },
         Inst::Param { dst, index } => {
@@ -1865,6 +1877,71 @@ fn emit_bin(
             Op::Eq | Op::NotEq | Op::Lt | Op::Le => {}
         }
     }
+    if matches!(ty, Type::F64) {
+        match op {
+            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                let instruction = match op {
+                    Op::Add => "addsd",
+                    Op::Sub => "subsd",
+                    Op::Mul => "mulsd",
+                    _ => "divsd",
+                };
+                // A `Float64` in YEV is a finite double: the type has no infinity and no `NaN` as a
+                // value, and a computation that would produce one stops the run (part 07 §7.1). The
+                // test below is the exponent all ones with a zero mantissa, which is infinity and not
+                // `NaN`: a division by zero is caught before the division, and what is left for this
+                // check is a result that left the range, which stops the run with the interpreter's
+                // sentence (YEV4017).
+                // A divisor of zero stops the run before any infinity is produced, with the
+                // division's own code and sentence: a `Float64` in YEV is a finite double, so there
+                // is no infinity for the division to answer (part 07 §7.1).
+                if matches!(op, Op::Div) {
+                    out.push_str(&format!(
+                        "    movsd {}, %xmm1\n    xorpd %xmm2, %xmm2\n    ucomisd %xmm2, %xmm1\n    jp 5f\n    je yev_fault_division\n5:\n",
+                        layout.slot(rhs)
+                    ));
+                }
+                out.push_str(&format!(
+                    "    movsd {lhs}, %xmm0\n    {instruction} {rhs}, %xmm0\n    movq %xmm0, %rax\n    mov %rax, %rcx\n    shl $1, %rcx\n    movabs $0xffe0000000000000, %rdx\n    cmp %rdx, %rcx\n    je 1f\n    jmp 2f\n1:\n    test %rax, %rax\n    js 3f\n    lea yev_float_inf(%rip), %rsi\n    mov ${inf}, %rdx\n    jmp 4f\n3:\n    lea yev_float_neg_inf(%rip), %rsi\n    mov ${neg_inf}, %rdx\n4:\n    call yev_fault_float_range\n2:\n    mov %rax, {dst}\n",
+                    lhs = layout.slot(lhs),
+                    rhs = layout.slot(rhs),
+                    dst = layout.slot(dst),
+                    inf = INF.len(),
+                    neg_inf = NEG_INF.len()
+                ));
+                return Ok(());
+            }
+            Op::Eq | Op::NotEq | Op::Lt | Op::Le => {
+                // `>` and `>=` are lowered with the operands swapped, so four conditions are all the
+                // module is asked for. A pair that holds a `NaN` is one YEV cannot build today: the
+                // type has no `NaN` value, and no operation answers one (part 07 §7.1). The rule is
+                // written for the day one can, and the parity flag is what says whether the pair was
+                // unordered: joined with `and` where the answer is "no", because such a pair is equal
+                // to nothing and below everything, and with `or` where the answer is "yes", because
+                // it is different from everything.
+                let (instruction, fix) = match op {
+                    Op::Eq => ("sete", Some(("setnp", "and"))),
+                    Op::NotEq => ("setne", Some(("setp", "or"))),
+                    Op::Lt => ("setb", Some(("setnp", "and"))),
+                    _ => ("setbe", Some(("setnp", "and"))),
+                };
+                out.push_str(&format!(
+                    "    movsd {}, %xmm0\n    movsd {}, %xmm1\n    ucomisd %xmm1, %xmm0\n    {instruction} %al\n",
+                    layout.slot(lhs),
+                    layout.slot(rhs)
+                ));
+                if let Some((fix, join)) = fix {
+                    out.push_str(&format!("    {fix} %cl\n    {join} %cl, %al\n"));
+                }
+                out.push_str(&format!(
+                    "    movzbq %al, %rax\n    mov %rax, {}\n",
+                    layout.slot(dst)
+                ));
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     if matches!(ty, Type::String) {
         // Two texts are equal when their bytes are, and each handle names its own length.
         out.push_str(&format!(
@@ -1967,6 +2044,16 @@ yev_false:
     out.push_str(&format!(
         "yev_assert_head:\n    .ascii {:?}\n",
         panic_head(true)
+    ));
+    out.push_str(&format!("yev_float_inf:\n    .ascii {:?}\n", INF));
+    out.push_str(&format!("yev_float_neg_inf:\n    .ascii {:?}\n", NEG_INF));
+    out.push_str(&format!(
+        "yev_float_range_head:\n    .ascii {:?}\n",
+        FLOAT_RANGE_HEAD
+    ));
+    out.push_str(&format!(
+        "yev_float_range_tail:\n    .ascii {:?}\n",
+        FLOAT_RANGE_TAIL
     ));
     out.push_str(&format!("yev_frame_head:\n    .ascii {:?}\n", FRAME_HEAD));
     out.push_str(&format!(
@@ -2122,6 +2209,30 @@ yev_print_i64_err:
     mov %rbp, %rsp
     pop %rbp
     ret
+
+# fault_float_range: %rsi is the text of the value that left the range and %rdx its length. The
+# sentence is the interpreter's, so a stop reads the same on either path (part 07 §7.1).
+yev_fault_float_range:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rsi, -8(%rbp)
+    mov %rdx, -16(%rbp)
+    lea yev_float_range_head(%rip), %rsi
+    mov ${float_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rsi
+    mov -16(%rbp), %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_float_range_tail(%rip), %rsi
+    mov ${float_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
 
 # key_equal: %rdi and %rsi are pointers to two keys, %rdx the kind (0 Int64, 1 Bool, 2 String), and
 # %al is 1 when they are the same key. A text key is compared by its bytes, so two texts that read
@@ -2432,6 +2543,8 @@ yev_fault:
         overflow = OVERFLOW.len(),
         arena = ARENA,
         memory = MEMORY.len(),
+        float_head = FLOAT_RANGE_HEAD.len(),
+        float_tail = FLOAT_RANGE_TAIL.len(),
         frame_head = FRAME_HEAD.len(),
         frame_middle = FRAME_MIDDLE.len(),
         frame_tail = FRAME_TAIL.len(),

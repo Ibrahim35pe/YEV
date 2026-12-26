@@ -11,6 +11,7 @@ case a_closure_captures_a_copy.yev
 case a_closure_is_a_function_value.yev
 case a_deprecated_function_that_is_never_called_runs.yev
 case a_divisor_that_propagation_makes_zero.yev
+case a_float_division_by_zero_stops.yev
 case a_float_that_leaves_its_range_stops.yev
 case a_guard_leaves_the_function_when_it_fails.yev
 case a_hint_does_not_change_what_a_program_does.yev
@@ -24,6 +25,7 @@ case a_loop_that_cannot_leave_still_stops_on_a_division.yev
 case a_loop_that_cannot_leave_still_stops_on_an_overflow.yev
 case a_loop_that_never_ends_is_stopped.yev
 case a_map_is_walked_over_its_keys.yev
+case a_negative_float_division_by_zero_stops.yev
 case a_negative_float_is_the_number_it_writes.yev
 case a_panic_reports_the_calls_that_led_to_it.yev
 case a_panicking_arm_leaves_the_function.yev
@@ -41,6 +43,7 @@ case a_statement_after_a_return_never_runs.yev
 case a_subsequence_of_structs_copies_every_slot.yev
 case a_sum_that_propagation_makes_overflow.yev
 case a_type_that_asks_for_its_description_runs.yev
+case a_zero_over_zero_stops.yev
 case an_anonymous_function_changes_its_own_names.yev
 case an_assertion_stops_the_run.yev
 case an_assertion_that_holds_does_nothing.yev
@@ -65,6 +68,7 @@ case enum_and_match.yev
 case enum_case_without_fields.yev
 case escapes.yev
 case exponent_forms.yev
+case float_arithmetic_and_comparisons.yev
 case float_forms.yev
 case for_over_list.yev
 case for_over_range.yev

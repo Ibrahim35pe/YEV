@@ -1,0 +1,5 @@
+// part 07
+// A `Float64` in YEV is a finite double, so dividing by zero stops the run with the division's
+// own code before any infinity is produced (part 07 §7.1).
+let x = 0.0 / 0.0;
+print(x == x);

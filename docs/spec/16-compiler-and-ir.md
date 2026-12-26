@@ -407,7 +407,20 @@ stopgap, not the design, because part 31 §31.3 to §31.6 give YEV its own assem
 later phase. What it compiles so far is the heap-free subset: `Int64`, `Bool`, `Unit` and `String`,
 the arithmetic and comparisons on the numbers, calls, branches, `return`, `print` of an `Int64`, a
 `Bool` or a text, and `==` and `!=` on two texts, with a division by zero and an `Int64` that leaves
-its range stopping under the interpreter's codes and in its words. A text is a handle to bytes the
+its range stopping under the interpreter's codes and in its words. The four operations and the four
+comparisons on a `Float64` are the machine's own `addsd`, `subsd`, `mulsd`, `divsd` and `ucomisd`, and
+the type's rule is the module's rule: a divisor of zero stops the run with `YEV4016` before the division,
+so no infinity is produced, and a result that leaves the range stops it with `YEV4017`, each in the
+interpreter's sentence. `NaN` is a value the type does not have (part [07](07-types-and-values.md)
+YEV-TYPE-20), so the parity test the comparisons carry for an unordered pair is a rule no run reaches
+today; it is written for the day a construct can produce one. `float_arithmetic_and_comparisons` holds the
+four operations and the four comparisons through `print` of a `Bool`, and its operands arrive as
+parameters so that the lowering's fold cannot answer them in place of the emitted instructions - a case
+built from constants reaches none of them, which is what makes the case a test of the back end rather than
+of the folder. `a_float_division_by_zero_stops`, `a_negative_float_division_by_zero_stops` and
+`a_zero_over_zero_stops` hold the division rule. Each mutation of the emitter is caught by a case that
+names it: `addsd` written for `subsd`, a comparison's operands swapped, the parity join inverted on `!=`,
+and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
 bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need a
@@ -461,12 +474,16 @@ fills it with maps and sets stops with `YEV5029` exactly as a run that fills it 
 appended a second entry, or one that matched keys by handle, answers a longer map and the wrong value.
 Comparing two values of a type wider than one slot is refused by name, and the refusal carries the type: a
 list, a map, a set, a struct, an enum, a tuple and an optional are each refused, and the check is the type
-and not the slot count, so a struct of one field is refused too. Before that guard, such a comparison was
+and not the slot count: a case of an enum with no fields is one slot wide, and `Dot == Dot` on a `Shape` is
+refused naming `Shape` where the interpreter answers `true`, while a struct of one field - two slots with
+its tag - is refused as well. Before that guard, such a comparison was
 answered from the first slot: `[1, 2] == [1, 2]` answered false where the interpreter answers true, and a
 two-field struct compared equal where its second field differed. The refusal is held by
 `comparing_a_value_wider_than_a_slot_is_refused_by_name`, which names a list, a two-field struct, a
 one-field struct and a map, so the day content equality lands the refusal cannot be removed without
-deleting a test that says so. Every other construct is refused with `YEV5028` by name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
+deleting a test that says so. That is the convention for the whole back end: every construct it refuses
+instead of answering carries a test that names it, so a refusal cannot be lifted without a test failing
+first. Every other construct is refused with `YEV5028` by name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
 statements. A body that stops the run counts as leaving, so a loop whose first pass divides by zero,

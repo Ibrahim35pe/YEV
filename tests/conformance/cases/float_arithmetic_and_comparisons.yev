@@ -1,0 +1,56 @@
+// part 07
+// The four operations and the four comparisons on `Float64`, reached through a `Bool` because a
+// `Float64` is not printed in a native build yet. The operands arrive as parameters, so the
+// operations here are the ones the back end emits rather than constants the lowering folds: a
+// swapped operation or the wrong comparison answers a `Bool` this case holds to the interpreter's
+// (part 07 §7.1).
+fn sum_is(x: Float64, y: Float64, want: Float64) -> Bool {
+    return x + y == want;
+}
+
+fn difference_is(x: Float64, y: Float64, want: Float64) -> Bool {
+    return x - y == want;
+}
+
+fn product_is(x: Float64, y: Float64, want: Float64) -> Bool {
+    return x * y == want;
+}
+
+fn quotient_is(x: Float64, y: Float64, want: Float64) -> Bool {
+    return x / y == want;
+}
+
+fn below(x: Float64, y: Float64) -> Bool {
+    if (x < y) {
+        return true;
+    }
+    return false;
+}
+
+fn at_most(x: Float64, y: Float64) -> Bool {
+    if (x <= y) {
+        return true;
+    }
+    return false;
+}
+
+fn same(x: Float64, y: Float64) -> Bool {
+    if (x == y) {
+        return true;
+    }
+    return false;
+}
+
+fn apart(x: Float64, y: Float64) -> Bool {
+    if (x != y) {
+        return true;
+    }
+    return false;
+}
+
+print(sum_is(1.5, 0.25, 1.75));
+print(difference_is(1.5, 0.25, 1.25));
+print(product_is(1.5, 0.25, 0.375));
+print(quotient_is(1.5, 0.25, 6.0));
+print(below(1.5, 0.25), at_most(1.5, 0.25), same(1.5, 0.25), apart(1.5, 0.25));
+print(below(0.25, 1.5), at_most(0.25, 1.5));

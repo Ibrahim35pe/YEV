@@ -33,6 +33,16 @@ default unit of an interface that offers one.
 wherever they are exposed, and fixed-size types MUST be preferred in public
 interfaces.
 
+**YEV-TYPE-20.** A float holds finite values only: the type has no infinity and no
+`NaN` as a value, and a computation that would produce one stops the run instead of
+answering it. A division by zero stops with `YEV4016` and the sentence `division by
+zero`, and a result that leaves the range the type holds stops with `YEV4017`, both in
+the interpreter's words. This is a decision about YEV rather than a reading of IEEE 754:
+the standard's infinities and its `NaN` are values a program cannot write down, cannot
+compute, and cannot receive, so the rules that describe what a comparison with `NaN`
+answers (YEV-TYPE-13, YEV-TYPE-14) are written for the day a construct can produce one,
+and no construct does today. A `-0.0` is a value, and it equals `0.0` (YEV-TYPE-13).
+
 ## 7.2 Composite types
 
 - `Tuple`: a grouping of values with fixed types and a fixed element count. Written
