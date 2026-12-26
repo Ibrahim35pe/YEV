@@ -485,3 +485,35 @@ fn a_match_that_leaves_a_case_out_is_refused_before_the_lowering() {
     let error = yev::compile(&source).expect_err("the checker refuses it");
     assert_eq!(error.code, "YEV3039");
 }
+
+#[test]
+fn a_loop_that_leaves_by_break_is_the_same_both_ways() {
+    agree(
+        "var n = 0;\nloop { n = n + 1; if (3 == n) { break; } }\nprint(n);",
+        "3\n",
+    );
+    agree(
+        "var n = 0;\nvar total = 0;\nloop { n = n + 1; if (5 < n) { break; } if (1 == n) { continue; } total = total + n; }\nprint(total, n);",
+        "14 6\n",
+    );
+    agree(
+        "var n = 0;\nvar a = 0;\nvar b = 0;\nloop { n = n + 1; if (2 < n) { break; } a = a + n; b = b + 10; }\nprint(a, b);",
+        "3 20\n",
+    );
+}
+
+#[test]
+fn a_loop_inside_a_while_is_the_same_both_ways() {
+    agree(
+        "var i = 0;\nvar total = 0;\nwhile (i < 3) { i = i + 1; var j = 0; loop { j = j + 1; if (2 < j) { break; } total = total + 1; } }\nprint(total, i);",
+        "6 3\n",
+    );
+}
+
+#[test]
+fn a_loop_whose_body_returns_is_the_same_both_ways() {
+    agree(
+        "fn first_over(n: Int64) -> Int64 { var i = 0; loop { i = i + 1; if (n < i * i) { return i; } } }\nprint(first_over(10));",
+        "4\n",
+    );
+}

@@ -84,7 +84,7 @@ and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module dec
 literals; `+ - * /` on
 `Int64`; `==` and `<` on `Int64`, and the `>` that means `<`; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
-`continue`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
+`continue`; `loop`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
 field read from one; a case of an enum built, and a `match` over the cases of the value it is
 written on; and a bare `{ .. }` block. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
@@ -108,8 +108,14 @@ inside a loop or inside a branch lowers the same way: what the inner loop leaves
 block the enclosing join or back edge takes it from. `break` leaves the loop and `continue` goes back to its test; each carries the
 values the loop keeps, so the block it jumps from is a predecessor of the block it lands in, and
 the exit starts with a phi that takes one value from the header's test and one from each `break`.
-`for` and `loop` are refused, and so is `defer`, a `guard` whose condition is not a
+`for` is refused, and so is `defer`, a `guard` whose condition is not a
 `Bool`, and a `guard` whose `else` falls through instead of leaving.
+
+A `loop` is that shape without a test: its header names the values the body changes and goes
+straight into the body, a `continue` goes back to the header, and the block after it is entered by
+its `break`s alone. A `loop` with no `break` therefore never reaches the code written after it, and
+it leaves the block it was written in ended, which is what makes a function whose body is a `loop`
+that only returns a function that returns on every path.
 
 A `case_field` names the case it reads, because a validator cannot know which case a value holds:
 what it can check is that the named case declares that field with that type, and that the value has

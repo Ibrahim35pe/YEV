@@ -4,7 +4,7 @@
 //! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
 //! declares; integer, float, boolean and string literals; `+ - * /` on `Int64`; `==` and `<` on
 //! `Int64`; `>` written as the `<` it means; `print`; a call to a function of the module; `return`;
-//! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`;
+//! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
 //! cases; and a bare block. The statements of the file become `main`. Everything else is refused at
 //! the place it appears, with the code [`NOT_LOWERED`] and the construct named, rather than lowered
@@ -36,7 +36,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, a struct built and its fields read, a case of an enum built and a match over its cases, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, and a bare block"
         ),
         span,
     )
@@ -435,6 +435,7 @@ impl<'a> Body<'a> {
                 self.assign(name, lowered, *span)
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
+            Stmt::Loop { body, .. } => self.lower_loop(body, statement.span()),
             Stmt::Break(_) => self.lower_jump_out(true, statement.span()),
             Stmt::Guard {
                 condition,
@@ -963,6 +964,113 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
+    /// `loop { .. }`: the shape `while` has, without a test. The header is where the values the
+    /// body changes are named again and where a `continue` goes back to, and the body is entered
+    /// from the header, so a loop whose body leaves by `break` or `return` lowers the same way a
+    /// `while` does.
+    fn lower_loop(&mut self, body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
+        let mut assigned: Vec<String> = Vec::new();
+        for statement in body {
+            self.names_assigned(statement, &mut assigned)?;
+        }
+        assigned.retain(|name| self.lookup(name).is_some());
+        let preheader = self.blocks[self.current].id;
+        let header = self.reserve_block();
+        let body_block = self.reserve_block();
+        let exit = self.reserve_block();
+        let mut carried: Carried = Vec::new();
+        for name in &assigned {
+            let Some(binding) = self.lookup(name) else {
+                return Err(not_lowered(
+                    &format!("an assignment to `{name}`, which no `var` in scope binds"),
+                    span,
+                ));
+            };
+            if !binding.mutable {
+                return Err(not_lowered(
+                    &format!("an assignment to `{name}`, which is not a `var`"),
+                    span,
+                ));
+            }
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: binding.value,
+            });
+            carried.push((name.clone(), binding.ty.clone(), copy));
+        }
+        self.terminate(Inst::Jump { target: header });
+        self.open_block(header);
+        let header_index = self.current;
+        let mut phis: Carried = Vec::new();
+        for (name, ty, incoming) in &carried {
+            let dst = self.value();
+            self.emit(Inst::Phi {
+                dst,
+                ty: ty.clone(),
+                incoming: vec![(preheader, *incoming)],
+            });
+            self.set(name, dst, ty.clone(), true);
+            phis.push((name.clone(), ty.clone(), dst));
+        }
+        self.terminate(Inst::Jump { target: body_block });
+        self.loops.push(LoopContext {
+            header,
+            exit,
+            carried: phis.iter().map(|(name, _, _)| name.clone()).collect(),
+            breaks: Vec::new(),
+            continues: Vec::new(),
+        });
+        self.open_block(body_block);
+        self.push_scope();
+        self.lower_block(body)?;
+        self.pop_scope();
+        let context = self.loops.pop().expect("the loop was pushed above");
+        let back = if self.terminated {
+            None
+        } else {
+            let back = self.blocks[self.current].id;
+            let values = self.carry(&context.carried)?;
+            self.terminate(Inst::Jump { target: header });
+            Some((back, values))
+        };
+        for (position, (_, _, _)) in phis.iter().enumerate() {
+            let mut incoming = vec![(preheader, carried[position].2)];
+            for (block, values) in &context.continues {
+                incoming.push((*block, values[position].2));
+            }
+            if let Some((block, values)) = &back {
+                incoming.push((*block, values[position].2));
+            }
+            let insts = &mut self.blocks[header_index].insts;
+            if let Inst::Phi { incoming: slot, .. } = &mut insts[position] {
+                *slot = incoming;
+            }
+        }
+        // The header always goes on into the body, so the block after a `loop` is entered by its
+        // `break`s and by nothing else. A loop with no `break` never reaches it: the loop leaves the
+        // block it was written in ended, which is what makes a function whose body is a loop that
+        // only returns a function that returns.
+        if context.breaks.is_empty() {
+            return Ok(());
+        }
+        self.open_block(exit);
+        for (position, (name, ty, _dst)) in phis.iter().enumerate() {
+            let mut incoming = Vec::new();
+            for (block, values) in &context.breaks {
+                incoming.push((*block, values[position].2));
+            }
+            let value = self.value();
+            self.emit(Inst::Phi {
+                dst: value,
+                ty: ty.clone(),
+                incoming,
+            });
+            self.set(name, value, ty.clone(), true);
+        }
+        Ok(())
+    }
+
     /// `guard (cond) else { .. }`: the else runs when the condition does not hold, and it leaves
     /// the scope it guards, so the rest of the block runs only on the path where it held.
     fn lower_guard(
@@ -1045,9 +1153,13 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
-            Stmt::For { .. } | Stmt::Loop { .. } => {
-                Err(not_lowered("a `for` or a `loop`", statement.span()))
+            Stmt::Loop { body, .. } => {
+                for inner in body {
+                    self.names_assigned(inner, out)?;
+                }
+                Ok(())
             }
+            Stmt::For { .. } => Err(not_lowered("a `for`", statement.span())),
             Stmt::If {
                 then_branch,
                 else_branch,
