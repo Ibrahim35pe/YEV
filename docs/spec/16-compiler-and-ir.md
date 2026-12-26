@@ -35,9 +35,10 @@ Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
-`Bool`, `String` and `Unit`, together with a struct the module declares; and the instructions are a
+`Bool`, `String` and `Unit`, together with a struct and an enum the module declares; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
-its fields, in order), `field` (one field of a struct, by its position in the declaration), and the
+its fields, in order), `field` (one field of a struct, by its position in the declaration), `case` (a case of an enum from
+its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
 three terminators `jump`, `branch` and `return`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
@@ -58,6 +59,7 @@ The validator is the stage's verifiable output (YEV-CMP-01), and every rule has 
 | Two functions do not share a name | `YEV5008` |
 | A `phi` names one incoming value per block that enters it, defined in that block, and the phis come first | `YEV5009` |
 | A struct is built from the fields it declares, and a field is read from a struct that has it | `YEV5010` |
+| An enum is built from a case it declares, and a case is tested and read from an enum that has it | `YEV5017` |
 
 A module that passes is a YIR module; one that does not is refused with the code of the rule it
 breaks and the function and block it breaks it in.
@@ -106,6 +108,11 @@ values the loop keeps, so the block it jumps from is a predecessor of the block 
 the exit starts with a phi that takes one value from the header's test and one from each `break`.
 `for` and `loop` are refused, and so are `match` and `defer`, a `guard` whose condition is not a
 `Bool`, and a `guard` whose `else` falls through instead of leaving.
+
+A `case_field` names the case it reads, because a validator cannot know which case a value holds:
+what it can check is that the named case declares that field with that type, and that the value has
+the enum's type. Whether the value really is that case is known only when the program runs, so the
+run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
 
 A struct's fields name types declared before it in the module: that is the order the lowering reads
 the declarations in, and a struct whose field type is declared later is refused rather than

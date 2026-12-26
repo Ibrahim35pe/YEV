@@ -25,6 +25,12 @@ pub enum Value {
     Str(String),
     /// A struct: its name and its fields, in order.
     Struct(String, Vec<(String, Value)>),
+    /// A case of an enum: the enum's name, the case's name and the case's fields.
+    Case {
+        enumeration: String,
+        case: String,
+        fields: Vec<Value>,
+    },
 }
 
 impl Value {
@@ -37,6 +43,7 @@ impl Value {
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
             Value::Struct(name, _) => Type::Struct(name.clone()),
+            Value::Case { enumeration, .. } => Type::Enum(enumeration.clone()),
         }
     }
 
@@ -56,6 +63,10 @@ impl Value {
             Value::Bool(value) => crate::value::Value::Bool(*value),
             Value::Unit => crate::value::Value::Unit,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
+            Value::Case { case, fields, .. } => crate::value::Value::Enum {
+                case: case.clone(),
+                fields: fields.iter().map(Value::as_language_value).collect(),
+            },
             Value::Struct(name, fields) => crate::value::Value::Struct {
                 name: name.clone(),
                 fields: fields
@@ -101,6 +112,10 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5015",
         "a run writes what the program printed, and the output could not be written",
     ),
+    (
+        "YEV5018",
+        "a field is read from the case the value is, and this run read another",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -113,6 +128,8 @@ pub const DIVISION: usize = 2;
 pub const STEPS: usize = 3;
 /// The index of the fault for output that could not be written.
 pub const OUTPUT: usize = 4;
+/// The index of the fault for a field read from a case the value is not.
+pub const WRONG_CASE: usize = 5;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -276,6 +293,65 @@ fn call(
                     };
                     define(&mut values, *dst, fields[*index].1.clone());
                 }
+                Inst::Case {
+                    dst,
+                    enumeration,
+                    case,
+                    fields,
+                } => {
+                    let definition = module
+                        .enums
+                        .iter()
+                        .find(|other| &other.name == enumeration)
+                        .expect("validated: an enum the module declares");
+                    let _declared = definition
+                        .cases
+                        .iter()
+                        .find(|(name, _)| name == case)
+                        .expect("validated: a case the enum declares");
+                    let built: Vec<Value> = fields
+                        .iter()
+                        .map(|value| values[value.0 as usize].clone())
+                        .collect();
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Case {
+                            enumeration: enumeration.clone(),
+                            case: case.clone(),
+                            fields: built,
+                        },
+                    );
+                }
+                Inst::IsCase { dst, value, case } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Case { case: is, .. } = &found else {
+                        unreachable!("validated: a case is tested on an enum");
+                    };
+                    let answer = is == case;
+                    define(&mut values, *dst, Value::Bool(answer));
+                }
+                Inst::CaseField {
+                    dst,
+                    value,
+                    case,
+                    index,
+                } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Case {
+                        case: is, fields, ..
+                    } = &found
+                    else {
+                        unreachable!("validated: a field is read from a case");
+                    };
+                    if is != case {
+                        return Err(fault(
+                            WRONG_CASE,
+                            format!("function `{}` reads field {index} of `{case}`, and the value is `{is}`", function.name),
+                        ));
+                    }
+                    define(&mut values, *dst, fields[*index].clone());
+                }
                 Inst::Print { values: printed } => {
                     let rendered: Vec<String> = printed
                         .iter()
@@ -430,6 +506,7 @@ mod tests {
     fn module() -> Module {
         Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![add(), pick()],
         }
     }
@@ -615,6 +692,7 @@ mod tests {
     fn a_loop_carries_its_values_through_a_phi() {
         let module = Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![sum_function()],
         };
         assert_eq!(
@@ -628,12 +706,77 @@ mod tests {
         );
     }
 
+    /// `fn which(n: Int64) -> Bool` over `enum Shape { Dot, Circle(Int64) }`: builds `Circle(n)`,
+    /// tests it, and reads its field.
+    fn shapes() -> Module {
+        Module {
+            structs: Vec::new(),
+            enums: vec![crate::yir::EnumDef {
+                name: "Shape".to_string(),
+                cases: vec![
+                    ("Dot".to_string(), Vec::new()),
+                    ("Circle".to_string(), vec![Type::I64]),
+                ],
+            }],
+            functions: vec![Function {
+                name: "which".to_string(),
+                params: vec![Type::I64],
+                result: Type::I64,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        Inst::Param {
+                            dst: ValueId(0),
+                            index: 0,
+                        },
+                        Inst::Case {
+                            dst: ValueId(1),
+                            enumeration: "Shape".to_string(),
+                            case: "Circle".to_string(),
+                            fields: vec![ValueId(0)],
+                        },
+                        Inst::IsCase {
+                            dst: ValueId(2),
+                            value: ValueId(1),
+                            case: "Circle".to_string(),
+                        },
+                        Inst::CaseField {
+                            dst: ValueId(3),
+                            value: ValueId(1),
+                            case: "Circle".to_string(),
+                            index: 0,
+                        },
+                        Inst::Return {
+                            value: Some(ValueId(3)),
+                        },
+                    ],
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_case_is_built_tested_and_read() {
+        let module = shapes();
+        assert_eq!(
+            run(&module, "which", &[Value::Int(7)], &mut Vec::new()).unwrap(),
+            Value::Int(7)
+        );
+        assert_eq!(Value::Int(7).written(), "7");
+        assert_eq!(
+            crate::yir::validate(&module),
+            Ok(()),
+            "the module the test builds is a YIR module"
+        );
+    }
+
     #[test]
     fn a_print_writes_the_values_the_way_the_interpreter_does() {
         let mut out = Vec::new();
         run(
             &Module {
                 structs: Vec::new(),
+                enums: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -650,6 +793,7 @@ mod tests {
         run(
             &Module {
                 structs: Vec::new(),
+                enums: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -685,6 +829,7 @@ mod tests {
         let fault = run(
             &Module {
                 structs: Vec::new(),
+                enums: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -704,6 +849,7 @@ mod tests {
         let fault = run(
             &Module {
                 structs: Vec::new(),
+                enums: Vec::new(),
                 functions: vec![forever],
             },
             "pick",

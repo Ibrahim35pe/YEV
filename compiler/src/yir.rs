@@ -28,6 +28,8 @@ pub enum Type {
     String,
     /// A struct the module declares, by name.
     Struct(String),
+    /// An enum the module declares, by name.
+    Enum(String),
 }
 
 impl Type {
@@ -40,6 +42,7 @@ impl Type {
             Type::Unit => "Unit".to_string(),
             Type::String => "String".to_string(),
             Type::Struct(name) => name.clone(),
+            Type::Enum(name) => name.clone(),
         }
     }
 }
@@ -158,6 +161,26 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// Build a case of an enum the module declares, from the case's fields in order.
+    Case {
+        dst: ValueId,
+        enumeration: String,
+        case: String,
+        fields: Vec<ValueId>,
+    },
+    /// Whether a value is this case of its enum.
+    IsCase {
+        dst: ValueId,
+        value: ValueId,
+        case: String,
+    },
+    /// One field of a case, by its position in that case's declaration.
+    CaseField {
+        dst: ValueId,
+        value: ValueId,
+        case: String,
+        index: usize,
+    },
     /// The value the block was entered with: one incoming value per block that can enter it.
     Phi {
         dst: ValueId,
@@ -186,7 +209,10 @@ impl Inst {
             | Inst::Call { dst, .. }
             | Inst::Copy { dst, .. }
             | Inst::Build { dst, .. }
-            | Inst::Field { dst, .. } => Some(*dst),
+            | Inst::Field { dst, .. }
+            | Inst::Case { dst, .. }
+            | Inst::IsCase { dst, .. }
+            | Inst::CaseField { dst, .. } => Some(*dst),
             Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
                 None
             }
@@ -212,6 +238,9 @@ impl Inst {
             Inst::Copy { value, .. } => vec![*value],
             Inst::Build { fields, .. } => fields.clone(),
             Inst::Field { value, .. } => vec![*value],
+            Inst::Case { fields, .. } => fields.clone(),
+            Inst::IsCase { value, .. } => vec![*value],
+            Inst::CaseField { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -247,8 +276,19 @@ pub struct Function {
 pub struct Module {
     /// The structs it declares.
     pub structs: Vec<StructDef>,
+    /// The enums it declares.
+    pub enums: Vec<EnumDef>,
     /// Its functions.
     pub functions: Vec<Function>,
+}
+
+/// An enum the module declares: its name and its cases, each with the types of its fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumDef {
+    /// Its name.
+    pub name: String,
+    /// Its cases, in the order they are declared.
+    pub cases: Vec<(String, Vec<Type>)>,
 }
 
 /// A struct the module declares: its name and its fields, in order.
@@ -300,6 +340,10 @@ pub const RULES: &[(&str, &str)] = &[
         "YEV5010",
         "a struct is built from the fields it declares and a field is read from a struct that has it",
     ),
+    (
+        "YEV5017",
+        "an enum is built from a case it declares, and a case is tested and read from an enum that has it",
+    ),
 ];
 
 /// The terminator rule.
@@ -322,6 +366,8 @@ pub const NAME: usize = 7;
 pub const PHI: usize = 8;
 /// The struct rule.
 pub const STRUCT: usize = 9;
+/// The enum rule.
+pub const ENUM: usize = 10;
 
 /// Why a module is not a YIR module.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -648,6 +694,158 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
+                Inst::Case {
+                    dst,
+                    enumeration,
+                    case,
+                    fields,
+                } => {
+                    let Some(definition) =
+                        module.enums.iter().find(|other| &other.name == enumeration)
+                    else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}`"),
+                        ));
+                    };
+                    let Some((_, wanted)) = definition.cases.iter().find(|(name, _)| name == case)
+                    else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}` has no case `{case}`"),
+                        ));
+                    };
+                    if fields.len() != wanted.len() {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!(
+                                "`{case}` is built from {} {}, and it declares {}",
+                                fields.len(),
+                                plural(fields.len()),
+                                wanted.len()
+                            ),
+                        ));
+                    }
+                    for (position, used) in fields.iter().enumerate() {
+                        let found = types[used.0 as usize].clone();
+                        if found != wanted[position] {
+                            return Err(Violation::at(
+                                ENUM,
+                                function,
+                                Some(block),
+                                format!("`{case}` field {position} has type {}", found.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Enum(enumeration.clone()),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::IsCase { dst, value, case } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Enum(enumeration) = &found else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!(
+                                "`%{}` has type {}, and a case is tested on an enum",
+                                value.0,
+                                found.written()
+                            ),
+                        ));
+                    };
+                    let Some(definition) =
+                        module.enums.iter().find(|other| &other.name == enumeration)
+                    else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}`"),
+                        ));
+                    };
+                    if !definition.cases.iter().any(|(name, _)| name == case) {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}` has no case `{case}`"),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Bool,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::CaseField {
+                    dst,
+                    value,
+                    case,
+                    index,
+                } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Enum(enumeration) = &found else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!(
+                                "`%{}` has type {}, and a field is read from a case",
+                                value.0,
+                                found.written()
+                            ),
+                        ));
+                    };
+                    let Some(definition) =
+                        module.enums.iter().find(|other| &other.name == enumeration)
+                    else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}`"),
+                        ));
+                    };
+                    let Some((_, declared)) =
+                        definition.cases.iter().find(|(name, _)| name == case)
+                    else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!("`{enumeration}` has no case `{case}`"),
+                        ));
+                    };
+                    let Some(ty) = declared.get(*index) else {
+                        return Err(Violation::at(
+                            ENUM,
+                            function,
+                            Some(block),
+                            format!(
+                                "`{enumeration}` case `{case}` has no field at position {index}, and it declares {}",
+                                declared.len()
+                            ),
+                        ));
+                    };
+                    let ty = ty.clone();
+                    push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
+                }
                 Inst::Jump { target } => {
                     check_block(*target, function, block)?;
                 }
@@ -940,6 +1138,7 @@ mod tests {
     fn module() -> Module {
         Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![
                 add_function(),
                 Function {
@@ -972,11 +1171,91 @@ mod tests {
         assert_eq!(validate(&module()), Ok(()));
     }
 
+    /// `enum Shape { Dot, Circle(Int64) }` and a function that builds `Circle(1)`.
+    fn enum_module() -> Module {
+        Module {
+            structs: Vec::new(),
+            enums: vec![EnumDef {
+                name: "Shape".to_string(),
+                cases: vec![
+                    ("Dot".to_string(), Vec::new()),
+                    ("Circle".to_string(), vec![Type::I64]),
+                ],
+            }],
+            functions: vec![Function {
+                name: "main".to_string(),
+                params: Vec::new(),
+                result: Type::I64,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        constant(0, 1),
+                        Inst::Case {
+                            dst: ValueId(1),
+                            enumeration: "Shape".to_string(),
+                            case: "Circle".to_string(),
+                            fields: vec![ValueId(0)],
+                        },
+                        Inst::IsCase {
+                            dst: ValueId(2),
+                            value: ValueId(1),
+                            case: "Circle".to_string(),
+                        },
+                        Inst::CaseField {
+                            dst: ValueId(3),
+                            value: ValueId(1),
+                            case: "Circle".to_string(),
+                            index: 0,
+                        },
+                        Inst::Return {
+                            value: Some(ValueId(3)),
+                        },
+                    ],
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_case_built_tested_and_read_is_valid() {
+        assert_eq!(validate(&enum_module()), Ok(()));
+    }
+
+    #[test]
+    fn a_case_the_enum_does_not_declare_is_refused() {
+        let mut broken = enum_module();
+        if let Inst::Case { case, .. } = &mut broken.functions[0].blocks[0].insts[1] {
+            *case = "Square".to_string();
+        }
+        assert_eq!(validate(&broken).unwrap_err().rule, ENUM);
+    }
+
+    #[test]
+    fn a_case_built_from_the_wrong_number_of_fields_is_refused() {
+        let mut broken = enum_module();
+        if let Inst::Case { fields, .. } = &mut broken.functions[0].blocks[0].insts[1] {
+            fields.clear();
+        }
+        assert_eq!(validate(&broken).unwrap_err().rule, ENUM);
+    }
+
+    #[test]
+    fn a_case_tested_on_something_that_is_not_an_enum_is_refused() {
+        let mut broken = enum_module();
+        broken.functions[0].blocks[0].insts[2] = Inst::IsCase {
+            dst: ValueId(2),
+            value: ValueId(0),
+            case: "Circle".to_string(),
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, ENUM);
+    }
+
     #[test]
     fn a_loop_that_carries_a_value_is_valid() {
         assert_eq!(
             validate(&Module {
                 structs: Vec::new(),
+                enums: Vec::new(),
                 functions: vec![sum_function()],
             }),
             Ok(())
@@ -987,6 +1266,7 @@ mod tests {
     fn a_phi_after_another_instruction_is_refused() {
         let mut broken = Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[2].insts.insert(
@@ -1004,6 +1284,7 @@ mod tests {
     fn a_phi_that_does_not_answer_every_block_that_enters_it_is_refused() {
         let mut broken = Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[1].insts[0] = Inst::Phi {
@@ -1018,6 +1299,7 @@ mod tests {
     fn a_phi_whose_value_is_not_defined_where_it_says_is_refused() {
         let mut broken = Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[1].insts[0] = Inst::Phi {
@@ -1034,6 +1316,7 @@ mod tests {
         // in the function disagrees, so the phi's own rule is what refuses it.
         let broken = Module {
             structs: Vec::new(),
+            enums: Vec::new(),
             functions: vec![Function {
                 name: "flag".to_string(),
                 params: Vec::new(),

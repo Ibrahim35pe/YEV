@@ -123,7 +123,11 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
         }
         functions.push(lower_main(&statements, &signatures, &structs)?);
     }
-    Ok(Module { structs, functions })
+    Ok(Module {
+        structs,
+        enums: Vec::new(),
+        functions,
+    })
 }
 
 /// What an item is called in a refusal.
