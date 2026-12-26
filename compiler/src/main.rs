@@ -291,7 +291,8 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
             }
         }
     }
-    let _ = std::fs::remove_file(&object_path);
+    // The object stays beside the program: the compiler produces object files, and a build that
+    // threw its own away would leave nothing to link by hand (part 31 §31.2).
     println!("{}", binary.display());
     ExitCode::from(EXIT_OK)
 }

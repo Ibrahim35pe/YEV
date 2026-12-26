@@ -604,7 +604,11 @@ only moves by a case that agrees. The second set is what the host toolchain actu
 and ran: every case in it is executed and compared with the interpreter on its output, its exit status
 and its stop line, and a case the emitter accepts that the host refuses is a named skip carrying the
 toolchain's own words, never a silent drop. The host's `as` and `ld` are a stopgap, and their version
-may not decide what the back end accepts.
+may not decide what the back end accepts. A build leaves the assembly and the object beside the
+program, `<name>.s` and `<name>.o`, and the object is a real one: phase 11's acceptance asks for a
+test that links and runs it, and `the_build_leaves_an_object_file_that_links_and_runs_on_its_own`
+does exactly that, with `ld` invoked by the test rather than by `yev`, and the program it makes
+answering `42`.
 
 The interpreter and the compiled program are each run in a directory of their own, as the
 conformance suite runs a case, so a program that writes a relative path writes it where neither the

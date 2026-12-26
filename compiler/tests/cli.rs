@@ -246,3 +246,51 @@ fn a_profile_this_back_end_does_not_build_is_refused_by_name() {
         "the message names the ones that are not built: {words}"
     );
 }
+
+#[test]
+fn the_build_leaves_an_object_file_that_links_and_runs_on_its_own() {
+    // Phase 11's acceptance names this: the compiler produces object files, and a test links and runs
+    // them. The file the emitter's assembly becomes is a real object, not a step inside one command,
+    // so it is linked here by hand, without `yev` in the loop, and the program it makes answers what
+    // the program says (part 31 §31.2).
+    let directory = std::env::temp_dir().join("yev-object-test");
+    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let program = directory.join("object.yev");
+    fs::write(&program, "print(6 * 7);\n").expect("the program is written");
+    let built = directory.join("object");
+    let output = yev(&[
+        "build",
+        &program.to_string_lossy(),
+        "-o",
+        &built.to_string_lossy(),
+    ]);
+    assert!(
+        output.status.success(),
+        "the build should succeed, stderr: {}",
+        stderr(&output)
+    );
+    let object = built.with_extension("o");
+    assert!(
+        object.is_file(),
+        "the build leaves an object file beside the program: {}",
+        object.display()
+    );
+    let linked = directory.join("object-relinked");
+    let linking = Command::new("ld")
+        .args(["-o", &linked.to_string_lossy(), &object.to_string_lossy()])
+        .output()
+        .expect("the host linker runs");
+    assert!(
+        linking.status.success(),
+        "the object links on its own, stderr: {}",
+        String::from_utf8_lossy(&linking.stderr)
+    );
+    let ran = Command::new(&linked)
+        .output()
+        .expect("the linked program runs");
+    assert_eq!(
+        stdout(&ran),
+        "42\n",
+        "the program the object makes answers what the source says"
+    );
+}
