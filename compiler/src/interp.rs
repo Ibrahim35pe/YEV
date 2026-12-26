@@ -1623,11 +1623,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// Whether a channel can take what a task was waiting to do with it: a `receive` when there
     /// is a value or the channel is closed, and a `send` when there is room and it is open
     /// (part 13 §13.5.7).
-    /// A `send` or a `receive` is a statement of the frame it is written in, the way `await`
-    /// is: a wait inside a bigger statement has no position in the frame to come back to, so
-    /// it is refused rather than run again from the top of the statement around it
-    /// (part 13 §13.5.2, §13.5.7).
-    fn channel_wait_is_a_statement(&self, word: &str, span: Span) -> Result<(), Diagnostic> {
+    /// A wait is a statement of the frame it is written in, the way `await` is: a wait inside a
+    /// bigger statement has no position in the frame to come back to, so it is refused rather
+    /// than run again from the top of the statement around it (part 13 §13.5.2, §13.5.6,
+    /// §13.5.7).
+    fn wait_is_a_statement(&self, word: &str, span: Span) -> Result<(), Diagnostic> {
         if self.current_task.is_none() || self.task_statement == self.executing_statement {
             return Ok(());
         }
@@ -2926,7 +2926,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let mut values = args.into_iter();
                 let queue = values.next().expect("two arguments");
                 let value = values.next().expect("two arguments");
-                self.channel_wait_is_a_statement(SEND, span)?;
+                self.wait_is_a_statement(SEND, span)?;
                 let id = self.channel_number(&queue, SEND, span)?;
                 let channel = self
                     .channels
@@ -2952,7 +2952,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             RECEIVE => {
                 let queue = args.into_iter().next().expect("one argument");
-                self.channel_wait_is_a_statement(RECEIVE, span)?;
+                self.wait_is_a_statement(RECEIVE, span)?;
                 let id = self.channel_number(&queue, RECEIVE, span)?;
                 let channel = self
                     .channels
@@ -2982,6 +2982,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 // A wait that brings the task back when the time is up: real time, so the queue
                 // sleeps until the earliest deadline when nothing else can run
                 // (part 13 §13.5.6).
+                self.wait_is_a_statement(SLEEP, span)?;
                 let millis = expect_int(args.into_iter().next().expect("one argument"), span)?;
                 if millis < 0 {
                     return Err(Diagnostic::new(

@@ -581,7 +581,8 @@ function that may suspend is a different type from one that does not (`YEV3016`)
 `loop` or `for` at the top level of a frame's body keeps its position, so a wait inside it
 resumes in the same iteration, and a loop inside a bigger statement is still refused
 (`YEV4061`); `sleep` suspends the task on real time and the queue runs what it can while it waits
-(`YEV4070` for a negative duration); a `Channel<T>` has a capacity and a close, `send` and
+(`YEV4070` for a negative duration, and `YEV4074` for one written inside a bigger statement); a
+`Channel<T>` has a capacity and a close, `send` and
 `receive` are waits that come back to their own statement, so a wait inside a loop keeps the
 iteration and a wait inside a bigger statement is refused (`YEV4074`), a closed channel answers
 `none` and refuses a `send` (`YEV4071`), and an unbuffered channel is not built (`YEV4072`). Not built: `Actor`, `Stream` and `withTimeout`. It

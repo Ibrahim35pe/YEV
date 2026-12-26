@@ -425,8 +425,8 @@ on a full one, and the body of `withTimeout`. A wait is written as a whole state
 it appears in, and the call that suspends is written as a whole statement of its caller, so the
 frame below resumes at the statement after the call. Anywhere else, inside a bigger expression,
 as a branch, or in a `defer` block, it is refused with the codes §13.4.2 already gives, now
-stated about a frame rather than about a task body; a `send` or a `receive` written there is
-`YEV4074` (§13.5.7).
+stated about a frame rather than about a task body; a `send`, a `receive` or a `sleep` written
+there is `YEV4074` (§13.5.6, §13.5.7).
 
 That is narrower than "suspend anywhere", and it is the honest boundary of this design: a value
 half-computed on an operand stack would have to be part of the frame, and the operand stack stays
@@ -488,7 +488,10 @@ case can say what a task prints without saying how long anything took.
 A task that is asleep is not a task waiting for another one, so a queue whose only task is asleep
 waits for it rather than saying that nothing can finish (§13.4). The duration is a whole number of
 milliseconds and not a negative one: a negative duration is one that has already passed, and
-answering it as no wait at all would hide a program that meant something else.
+answering it as no wait at all would hide a program that meant something else. A `sleep` is a
+statement of the frame it is written in, like every other wait (§13.5.2): one written in a loop
+body at the top level of the frame comes back to its iteration, and one written inside a bigger
+statement is refused (`YEV4074`).
 
 ### 13.5.7 Channels
 

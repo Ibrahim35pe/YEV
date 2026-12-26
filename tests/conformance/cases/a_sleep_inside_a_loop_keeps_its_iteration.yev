@@ -1,0 +1,11 @@
+// A `sleep` written in a loop body at the top level of a frame comes back to its own statement,
+// so the loop carries on at the next iteration (part 13 §13.5.3, §13.5.6).
+let worker = spawn(fn () -> Unit {
+    for (n in range(0, 2)) {
+        print(n);
+        sleep(1);
+    }
+    print("worker done");
+});
+join(worker);
+print("end");
