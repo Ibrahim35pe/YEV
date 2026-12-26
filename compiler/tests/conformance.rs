@@ -24,6 +24,58 @@ fn cases_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")
 }
 
+/// The prefix a case writes its files under. A case program names its files by path, and the
+/// suite runs every program several times, two of those runs at once: a path in the source would
+/// be one file every execution shares, so one execution's `create` can truncate it between
+/// another's write and read, and a file an earlier run left behind can answer a read that this
+/// run never wrote. The suite replaces this prefix with a directory made for one execution and
+/// removed after it, and a case that names any other path in `/tmp` is refused rather than left
+/// to race or to read what is already there (part 11 §11.5).
+const CASE_PATH_PREFIX: &str = "/tmp/yev-conformance-";
+
+/// A directory for one execution of one case, the same length as `CASE_PATH_PREFIX` so every line
+/// of a program keeps the columns it had: a diagnostic points at the same place with and without
+/// the replacement, which is what lets a `.err` case name a path at all.
+fn case_directory() -> String {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = format!(
+        "/tmp/yevrun-{:04x}{:04x}/",
+        std::process::id() & 0xffff,
+        run & 0xffff
+    );
+    assert_eq!(path.len(), CASE_PATH_PREFIX.len());
+    // A name left behind by an earlier process with this number is not this execution's.
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).expect("a directory for this execution");
+    path
+}
+
+/// Remove the directory an execution wrote in, so nothing it wrote outlives it.
+fn drop_directory(directory: &str) {
+    let _ = fs::remove_dir_all(directory);
+}
+
+/// The source of a case, with the files it writes under the directory of this execution.
+fn case_source(path: &Path, directory: &str) -> Source {
+    let text = fs::read_to_string(path).expect("a case file is readable");
+    case_source_text(path, directory, &text)
+}
+
+/// The same, for a program the suite writes rather than reads: the checks the suite makes about
+/// itself run the same way a case does, so they cannot pass by reading what a case left behind.
+fn case_source_text(path: &Path, directory: &str, text: &str) -> Source {
+    let text = text.replace(CASE_PATH_PREFIX, directory);
+    for (at, _) in text.match_indices("/tmp/") {
+        assert!(
+            text[at..].starts_with(directory),
+            "{}: a case writes its files under {CASE_PATH_PREFIX} and nowhere else in /tmp, because a path the suite did not make for this execution is a file it did not write",
+            path.display()
+        );
+    }
+    Source::new(path.to_string_lossy().as_ref(), &text)
+}
+
 /// The diagnostic a failing case must produce.
 struct ExpectedError {
     code: String,
@@ -147,10 +199,11 @@ fn the_conformance_suite_passes() {
             }
             continue;
         }
-        let text = fs::read_to_string(path).expect("a case file is readable");
-        let source = Source::new(path.to_string_lossy().as_ref(), &text);
+        let directory = case_directory();
+        let source = case_source(path, &directory);
         let mut output = Vec::new();
         let result = yev::run(&source, &mut output);
+        drop_directory(&directory);
 
         let error_path = dir.join(format!("{name}.err"));
         let output_path = dir.join(format!("{name}.out"));
@@ -244,6 +297,31 @@ fn the_conformance_suite_passes() {
     assert_eq!(passed, cases.len());
 }
 
+/// The isolation is what makes the suite honest on a machine where a previous run left a file
+/// behind, so it is checked rather than assumed: the borrowed read passes because the program
+/// writes the file it reads, and with that write dropped it must fail. If it still printed what
+/// the expectation says, the suite would be reading a file it did not write in this execution.
+#[test]
+fn a_case_that_does_not_write_what_it_reads_fails() {
+    let path = cases_dir().join("a_borrow_reads_a_handle_without_moving_it.yev");
+    let text = fs::read_to_string(&path).expect("the case is readable");
+    let dropped = text.replace("    write_text(out, \"read through a borrow\");\n", "");
+    assert_ne!(dropped, text, "the write is gone from the case");
+    let directory = case_directory();
+    let source = case_source_text(&path, &directory, &dropped);
+    let mut output = Vec::new();
+    let _ = yev::run(&source, &mut output);
+    drop_directory(&directory);
+    let expected =
+        fs::read_to_string(cases_dir().join("a_borrow_reads_a_handle_without_moving_it.out"))
+            .expect("the expectation is readable");
+    assert_ne!(
+        String::from_utf8_lossy(&output),
+        expected,
+        "a case that does not write what it reads printed what was expected, so the suite is reading a file an earlier run left behind"
+    );
+}
+
 /// Every `.out` and `.err` file belongs to a case. A leftover expectation is a
 /// case someone deleted and a rule nobody is checking any more.
 #[test]
@@ -275,9 +353,11 @@ fn every_expectation_belongs_to_a_case() {
     }
 }
 
-/// The build is one thread and one queue, so a case program cannot race with itself: what
-/// this sweep can prove is that every program that runs prints the same output on a second
-/// run. That is the reading the phase's race-detection acceptance item has here, and it is
+/// One program runs on one thread and one queue, so what this sweep can prove is that every
+/// program that runs prints the same output on a second execution. It says nothing about two
+/// programs running at once: that is the suite's own arrangement and not the language's, and
+/// what keeps it honest is that every execution writes in a directory of its own (see
+/// `case_directory`). That is the reading the phase's race-detection acceptance item has here,
 /// stated as what it is rather than as a race detector (part 13 §13.4.1, §13.4.9).
 #[test]
 fn every_program_that_runs_produces_the_same_output_twice() {
@@ -303,13 +383,16 @@ fn every_program_that_runs_produces_the_same_output_twice() {
         if !dir.join(format!("{name}.out")).exists() {
             continue;
         }
-        let text = fs::read_to_string(path).expect("a case file is readable");
         let mut first = Vec::new();
         let mut second = Vec::new();
-        let source = Source::new(path.to_string_lossy().as_ref(), &text);
+        let directory = case_directory();
+        let source = case_source(path, &directory);
         yev::run(&source, &mut first).expect("the case runs");
-        let source = Source::new(path.to_string_lossy().as_ref(), &text);
+        drop_directory(&directory);
+        let directory = case_directory();
+        let source = case_source(path, &directory);
         yev::run(&source, &mut second).expect("the case runs a second time");
+        drop_directory(&directory);
         if first != second {
             failures.push(format!(
                 "{name}: {:?} then {:?}",
