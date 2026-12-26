@@ -1,0 +1,10 @@
+// part 16, part 17
+// A loop whose condition is always true still leaves when its body stops the run, and the stop is the
+// interpreter's: a division by zero ends the program before any ceiling is reached (part 16 §16.5,
+// part 17 §17.4).
+fn divide(a: Int64, b: Int64) -> Int64 {
+    return a / b;
+}
+while (true) {
+    print(divide(1, 0));
+}

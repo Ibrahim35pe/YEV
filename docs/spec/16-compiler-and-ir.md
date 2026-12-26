@@ -404,10 +404,21 @@ both ways has to answer the same thing, and a difference is a defect in the lowe
 The native back end (`compiler/src/native.rs`) emits assembly for `x86_64-unknown-linux-gnu`, the
 target part 31 §31.2 fixes, and the host's assembler and linker turn it into a file that runs — a
 stopgap, not the design, because part 31 §31.3 to §31.6 give YEV its own assembler and linker in a
-later phase. What it compiles so far is the heap-free subset: `Int64`, `Bool` and `Unit`, the
-arithmetic and comparisons on them, calls, branches, `return` and `print` of an `Int64` or a `Bool`,
-with a division by zero and an `Int64` that leaves its range stopping under the interpreter's codes
-and in its words. Every other construct is refused with `YEV5028` by name. A native stop carries the interpreter's
+later phase. What it compiles so far is the heap-free subset: `Int64`, `Bool`, `Unit` and `String`,
+the arithmetic and comparisons on the numbers, calls, branches, `return`, `print` of an `Int64`, a
+`Bool` or a text, and `==` and `!=` on two texts, with a division by zero and an `Int64` that leaves
+its range stopping under the interpreter's codes and in its words. A text is a handle to bytes the
+module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
+`print` writes the length and then the bytes and equality compares the two lengths and then the
+bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need a
+heap and stay refused by name until one exists. Every other construct is refused with `YEV5028` by
+name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
+and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
+stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
+statements. A body that stops the run counts as leaving, so a loop whose first pass divides by zero,
+overflows an `Int64` or calls past the depth limit is compiled and stops where the interpreter stops.
+The rule is syntactic, and it is a boundary rather than a promise: a loop on a run-time condition that
+never goes false is not caught by it, and its native run goes where the interpreter would have stopped. A native stop carries the interpreter's
 code and sentence and nothing else: a binary holds no source text, so it names no position and draws
 no caret, where `yev run` adds both. `compiler/tests/native.rs`
 holds the back end to the phase's sentence over the conformance corpus, and it keeps two sets apart,
@@ -426,11 +437,11 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 517 cases, and the back end's share of it is measured against the 89 that reach a
-module: 32 it emits, and 57 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
+The corpus holds 523 cases, and the back end's share of it is measured against the 95 that reach a
+module: 46 it emits, and 49 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
 checker must reject, and the conformance suite holds each to the diagnostic in its `.err` file; 170
 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and not a gap in the
-back end. `every_case_the_corpus_holds_is_accounted_for` walks all 517 and requires each to be one of
+back end. `every_case_the_corpus_holds_is_accounted_for` walks all 523 and requires each to be one of
 those four, so no case disappears from both sets with nothing saying why.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the

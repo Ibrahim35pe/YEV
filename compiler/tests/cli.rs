@@ -159,7 +159,7 @@ fn build_refuses_a_construct_the_back_end_cannot_emit() {
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("a directory");
     let source = directory.join("program.yev");
-    fs::write(&source, "print(\"a text\");\n").expect("a file");
+    fs::write(&source, "print(1.5);\n").expect("a file");
     let output = yev(&["build", source.to_str().expect("a path")]);
     assert!(!output.status.success(), "the build is refused");
     assert!(

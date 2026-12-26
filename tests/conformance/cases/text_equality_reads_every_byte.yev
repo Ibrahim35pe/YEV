@@ -1,0 +1,11 @@
+// part 07
+// Two texts are equal when every byte of one equals the matching byte of the other and their lengths
+// agree, so a difference in the middle and a difference at the end are both a difference, and the
+// empty text is equal only to itself (part 07 §7.9, YEV-TYPE-13).
+print("same" == "same");
+print("same" != "same");
+print("abc" == "abd");
+print("ab" == "abc");
+print("" == "");
+print("" != "a");
+print("مرحبا" == "مرحبا");

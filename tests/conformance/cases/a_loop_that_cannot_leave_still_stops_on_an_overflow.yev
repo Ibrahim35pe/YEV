@@ -1,0 +1,9 @@
+// part 16, part 17
+// The same holds for an `Int64` that leaves its range inside a loop that cannot leave on its
+// condition: the overflow stops the run first (part 16 §16.5, part 17 §17.4).
+fn add(a: Int64, b: Int64) -> Int64 {
+    return a + b;
+}
+while (true) {
+    print(add(9223372036854775807, 1));
+}

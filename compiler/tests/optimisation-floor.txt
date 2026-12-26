@@ -18,6 +18,9 @@ case a_lambda_that_panics_reports_its_own_frame.yev
 case a_lambda_written_in_a_loop_captures_that_turn.yev
 case a_local_in_a_nested_block_shadows_a_deprecated_function.yev
 case a_local_shadows_a_deprecated_function.yev
+case a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev
+case a_loop_that_cannot_leave_still_stops_on_a_division.yev
+case a_loop_that_cannot_leave_still_stops_on_an_overflow.yev
 case a_loop_that_never_ends_is_stopped.yev
 case a_map_is_walked_over_its_keys.yev
 case a_negative_float_is_the_number_it_writes.yev
@@ -87,6 +90,9 @@ case runaway_recursion.yev
 case set_literal_and_membership.yev
 case subsequence_backwards_range.yev
 case subsequence_out_of_range.yev
+case text_equality_after_a_choice.yev
+case text_equality_reads_every_byte.yev
+case text_equality_through_a_parameter.yev
 case text_keeps_whitespace.yev
 case tuple_literal_and_elements.yev
 case two_positions_in_a_row.yev

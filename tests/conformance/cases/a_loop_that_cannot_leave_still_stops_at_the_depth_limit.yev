@@ -1,0 +1,9 @@
+// part 16, part 17
+// And for a call that recurses without a base case: the depth limit stops the run inside the loop
+// rather than the loop running on (part 16 §16.5, part 17 §17.4).
+fn down(n: Int64) -> Int64 {
+    return down(n + 1);
+}
+while (true) {
+    print(down(0));
+}

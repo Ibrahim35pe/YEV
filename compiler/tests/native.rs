@@ -130,12 +130,36 @@ fn built(name: &str, assembly: &str) -> Result<Built, String> {
             String::from_utf8_lossy(&linked.stderr)
         )));
     }
-    let ran = Command::new(&binary_path)
+    let mut child = Command::new(&binary_path)
         // The working directory a run is given, as the interpreter is given one: a program that
         // writes a relative path writes it here, not in the source tree (part 11 §11.5).
         .current_dir(&directory)
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|error| format!("the program did not run: {error}"))?;
+    // A program that never ends is a failure of this back end, not a test that hangs: the
+    // interpreter stops a run at its ceiling (part 17 §17.4), so a native run that is still going
+    // after a minute is left where the interpreter would have stopped, and it is named.
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait().map_err(|error| error.to_string())? {
+            Some(_) => break,
+            None if started.elapsed() > std::time::Duration::from_secs(60) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(String::from(
+                    "the program was still running after sixty seconds, where the interpreter \
+                     stops a run at its ceiling (part 17 §17.4)",
+                ));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    let ran = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
     let _ = std::fs::remove_dir_all(&directory);
     Ok(Built::Ran(Answer {
         output: String::from_utf8_lossy(&ran.stdout).to_string(),
@@ -453,16 +477,41 @@ fn every_case_the_corpus_holds_is_accounted_for() {
 }
 
 #[test]
-fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
-    // A `String` is not part of this stage, and the refusal says which construct and which
-    // function rather than emitting something that runs and is wrong (part 31 §31.2).
-    let source = Source::new("case.yev", "print(\"a text\");");
+fn a_loop_that_cannot_leave_is_refused_rather_than_left_to_run() {
+    // The interpreter stops a run at its ceiling with YEV4042 (part 17 §17.4), and this back end
+    // does not count statements, so a loop that cannot leave is refused by name instead of being
+    // emitted as something that runs where the interpreter would stop (part 16 §16.5).
+    let source = Source::new("case.yev", "while (true) {\n}\n");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(compiled.program()).expect("it lowers");
     let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
     assert_eq!(refusal.code, yev::native::NOT_COMPILED);
     assert!(
-        refusal.message.contains("String") && refusal.message.contains("`main`"),
+        refusal.message.contains("loop that cannot leave") && refusal.message.contains("`main`"),
+        "the refusal names the construct and the function: {}",
+        refusal.message
+    );
+    // A loop that leaves by `break` does end, so it is not refused.
+    let source = Source::new(
+        "case.yev",
+        "var i = 0;\nwhile (true) {\n    i = i + 1;\n    if (i == 3) {\n        break;\n    }\n}\nprint(i);\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    yev::native::assembly(&module).expect("a loop that leaves by `break` is compiled");
+}
+
+#[test]
+fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
+    // A `Float64` is not part of this stage, and the refusal says which construct and which
+    // function rather than emitting something that runs and is wrong (part 31 §31.2).
+    let source = Source::new("case.yev", "print(1.5);");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
+    assert_eq!(refusal.code, yev::native::NOT_COMPILED);
+    assert!(
+        refusal.message.contains("Float64") && refusal.message.contains("`main`"),
         "the refusal names the construct and the function: {}",
         refusal.message
     );

@@ -41,12 +41,28 @@ pub const OVERFLOW: &str =
 
 /// The assembly for a module, or the refusal naming the first construct this stage cannot emit.
 pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
+    for function in &module.functions {
+        if let Some(reason) = unending(module, function) {
+            return Err(crate::diagnostic::Diagnostic::new(
+                crate::diagnostic::Phase::Lower,
+                NOT_COMPILED,
+                format!(
+                    "a loop that cannot leave on its condition is not compiled to machine code yet: \
+                     the interpreter stops a run at its ceiling with YEV4042 and this back end does \
+                     not count statements, so `{}` is refused rather than left to run where the \
+                     interpreter would stop ({reason})",
+                    function.name
+                ),
+                crate::span::Span { start: 0, end: 0 },
+            ));
+        }
+    }
     let mut out = String::new();
     out.push_str("    .text\n");
     for function in &module.functions {
         emit_function(&mut out, module, function)?;
     }
-    out.push_str(&runtime());
+    out.push_str(&runtime(module));
     Ok(out)
 }
 
@@ -62,6 +78,31 @@ fn label(name: &str) -> String {
         }
     }
     out
+}
+
+/// The label a program's text is emitted under, so a `String` constant is a handle to it.
+fn text_label(function: &str, index: usize) -> String {
+    format!("yev_text_{function}_{index}")
+}
+
+/// Where a `String` constant of a function sits in the module's text table.
+fn text_index(function: &Function, dst: ValueId) -> usize {
+    let mut index = 0;
+    for block in &function.blocks {
+        for inst in &block.insts {
+            if let Inst::Const {
+                dst: other,
+                value: Constant::Str(_),
+            } = inst
+            {
+                if *other == dst {
+                    return index;
+                }
+                index += 1;
+            }
+        }
+    }
+    index
 }
 
 /// The slot a value lives in, counted down from the frame pointer.
@@ -310,6 +351,17 @@ fn emit_inst(
             Constant::Unit => {
                 out.push_str(&format!("    movq $0, {}\n", slot(*dst)));
             }
+            Constant::Str(_) => {
+                // The bytes live in `.rodata` with their length in front of them, and the value is a
+                // handle to them: nothing is allocated, and the text a program writes is the same
+                // text every run (part 07 §7.3).
+                let index = text_index(function, *dst);
+                out.push_str(&format!(
+                    "    lea {}+8(%rip), %rax\n    mov %rax, {}\n",
+                    text_label(&label(&function.name), index),
+                    slot(*dst)
+                ));
+            }
             other => {
                 return Err(refuse(
                     &Inst::Const {
@@ -386,6 +438,14 @@ fn emit_inst(
                             slot(*value)
                         ));
                     }
+                    Type::String => {
+                        // The handle points at the bytes, and the eight bytes before them are the
+                        // length.
+                        out.push_str(&format!(
+                            "    mov {}, %rsi\n    mov -8(%rsi), %rdx\n    mov $1, %rdi\n    call yev_write\n",
+                            slot(*value)
+                        ));
+                    }
                     other => {
                         return Err(crate::diagnostic::Diagnostic::new(
                             crate::diagnostic::Phase::Lower,
@@ -427,6 +487,166 @@ fn emit_inst(
         other => return Err(refuse(other, function)),
     }
     Ok(())
+}
+
+/// The loop, if the function has one, that cannot leave: a branch on the constant `true` whose
+/// false edge nothing else enters and whose body never returns. A run of such a loop ends only by
+/// passing the interpreter's ceiling (part 17 §17.4), which this back end does not reproduce, so it
+/// is refused rather than left to run where the interpreter would stop.
+fn unending(module: &Module, function: &Function) -> Option<String> {
+    let mut constants: std::collections::HashMap<u32, &Constant> = Default::default();
+    for block in &function.blocks {
+        for inst in &block.insts {
+            if let Inst::Const { dst, value } = inst {
+                constants.insert(dst.0, value);
+            }
+        }
+    }
+    for block in &function.blocks {
+        for inst in &block.insts {
+            let Inst::Branch {
+                cond,
+                then_block,
+                else_block,
+            } = inst
+            else {
+                continue;
+            };
+            if !matches!(constants.get(&cond.0), Some(Constant::Bool(true))) {
+                continue;
+            }
+            let body = reachable(function, then_block.0, else_block.0);
+            let left_by_a_jump = function
+                .blocks
+                .iter()
+                .filter(|other| other.id.0 != block.id.0)
+                .flat_map(|other| other.insts.iter().flat_map(successors))
+                .any(|target| target == else_block.0);
+            let leaves = body.iter().any(|number| {
+                function
+                    .blocks
+                    .iter()
+                    .find(|other| other.id.0 == *number)
+                    .map(|other| {
+                        other.insts.iter().any(|inst| {
+                            matches!(inst, Inst::Return { .. })
+                                || stops_at_once(module, &constants, inst)
+                        })
+                    })
+                    .unwrap_or(false)
+            });
+            if !left_by_a_jump && !leaves {
+                return Some(format!("the branch in block {}", block.id.0));
+            }
+        }
+    }
+    None
+}
+
+/// Whether an instruction stops the run the first time it executes: a trap, a panic, an operation
+/// on constants that faults, or a call to a function that calls itself and so reaches the depth
+/// limit. A loop that holds one of these does leave, by stopping, so it is not a loop that cannot
+/// leave (part 16 §16.5).
+fn stops_at_once(
+    module: &Module,
+    constants: &std::collections::HashMap<u32, &Constant>,
+    inst: &Inst,
+) -> bool {
+    match inst {
+        Inst::Trap { .. } | Inst::Panic { .. } => true,
+        Inst::Bin { op, lhs, rhs, .. } => {
+            let left = constants.get(&lhs.0);
+            let right = constants.get(&rhs.0);
+            let (Some(Constant::Int(a)), Some(Constant::Int(b))) = (left, right) else {
+                return false;
+            };
+            match op {
+                Op::Div | Op::Rem => *b == 0,
+                Op::Add => a.checked_add(*b).is_none(),
+                Op::Sub => a.checked_sub(*b).is_none(),
+                Op::Mul => a.checked_mul(*b).is_none(),
+                _ => false,
+            }
+        }
+        Inst::Call {
+            function: callee,
+            args,
+            ..
+        } => {
+            let Some(called) = module.functions.iter().find(|other| other.name == *callee) else {
+                return false;
+            };
+            // The callee stops at once when it calls itself, and when an operation in it faults on
+            // the values this call passes (part 16 §16.5).
+            let calls_itself = called.blocks.iter().any(|block| {
+                block
+                    .insts
+                    .iter()
+                    .any(|inst| matches!(inst, Inst::Call { function, .. } if *function == *callee))
+            });
+            if calls_itself {
+                return true;
+            }
+            let mut known: std::collections::HashMap<u32, &Constant> = Default::default();
+            for block in &called.blocks {
+                for inst in &block.insts {
+                    match inst {
+                        Inst::Const { dst, value } => {
+                            known.insert(dst.0, value);
+                        }
+                        Inst::Param { dst, index } => {
+                            if let Some(value) =
+                                args.get(*index).and_then(|arg| constants.get(&arg.0))
+                            {
+                                known.insert(dst.0, value);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            called.blocks.iter().any(|block| {
+                block.insts.iter().any(|inst| match inst {
+                    Inst::Bin { op, lhs, rhs, .. } => {
+                        let (Some(Constant::Int(a)), Some(Constant::Int(b))) =
+                            (known.get(&lhs.0), known.get(&rhs.0))
+                        else {
+                            return false;
+                        };
+                        match op {
+                            Op::Div | Op::Rem => *b == 0,
+                            Op::Add => a.checked_add(*b).is_none(),
+                            Op::Sub => a.checked_sub(*b).is_none(),
+                            Op::Mul => a.checked_mul(*b).is_none(),
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                })
+            })
+        }
+        _ => false,
+    }
+}
+
+/// The blocks a loop's body holds: what its entry reaches without passing through its exit.
+fn reachable(function: &Function, entry: u32, exit: u32) -> Vec<u32> {
+    let mut seen: Vec<u32> = Vec::new();
+    let mut queue: Vec<u32> = vec![entry];
+    while let Some(number) = queue.pop() {
+        if number == exit || seen.contains(&number) {
+            continue;
+        }
+        seen.push(number);
+        if let Some(block) = function.blocks.iter().find(|other| other.id.0 == number) {
+            for inst in &block.insts {
+                for target in successors(inst) {
+                    queue.push(target);
+                }
+            }
+        }
+    }
+    seen
 }
 
 /// The blocks an instruction can go to.
@@ -492,6 +712,22 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
             Op::Eq | Op::NotEq | Op::Lt | Op::Le => {}
         }
     }
+    if matches!(ty, Type::String) {
+        // Two texts are equal when their bytes are, and each handle names its own length.
+        out.push_str(&format!(
+            "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_equal\n",
+            slot(lhs),
+            slot(rhs)
+        ));
+        if matches!(op, Op::NotEq) {
+            out.push_str("    xor $1, %al\n");
+        }
+        out.push_str(&format!(
+            "    movzbq %al, %rax\n    mov %rax, {}\n",
+            slot(dst)
+        ));
+        return;
+    }
     let condition = match op {
         Op::Eq => "e",
         Op::NotEq => "ne",
@@ -511,7 +747,7 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
 ///
 /// The words are the interpreter's, because a program that stops says the same thing whichever path
 /// ran it, and the code is the one the interpreter gives that stop.
-fn runtime() -> String {
+fn runtime(module: &Module) -> String {
     let mut out = String::from(
         r#"
     .section .rodata
@@ -521,6 +757,34 @@ yev_false:
     .ascii "false"
 "#,
     );
+    // Every text the program writes, with its length in front of it: a `String` value is a handle
+    // to these bytes, eight bytes past the length it names.
+    for function in &module.functions {
+        let mut index = 0;
+        for block in &function.blocks {
+            for inst in &block.insts {
+                if let Inst::Const {
+                    value: Constant::Str(text),
+                    ..
+                } = inst
+                {
+                    out.push_str(&format!(
+                        "{}:\n    .quad {}\n",
+                        text_label(&label(&function.name), index),
+                        text.len()
+                    ));
+                    // The bytes themselves, one by one: a text is any UTF-8, and a literal that
+                    // reaches the assembler as a string would need escaping it agrees with.
+                    if !text.is_empty() {
+                        let bytes: Vec<String> =
+                            text.bytes().map(|byte| byte.to_string()).collect();
+                        out.push_str(&format!("    .byte {}\n", bytes.join(", ")));
+                    }
+                    index += 1;
+                }
+            }
+        }
+    }
     out.push_str("    .bss\nyev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
@@ -612,6 +876,29 @@ yev_print_bool:
     call yev_write
     mov %rbp, %rsp
     pop %rbp
+    ret
+
+# text_equal: %rdi and %rsi are two handles, and the answer is 1 in %al when the bytes agree.
+yev_text_equal:
+    mov -8(%rdi), %rcx
+    mov -8(%rsi), %rdx
+    cmp %rdx, %rcx
+    jne 9f
+    xor %r8, %r8
+1:
+    cmp %rcx, %r8
+    je 8f
+    movzbl (%rdi,%r8), %eax
+    movzbl (%rsi,%r8), %r9d
+    cmp %r9d, %eax
+    jne 9f
+    add $1, %r8
+    jmp 1b
+8:
+    mov $1, %al
+    ret
+9:
+    xor %eax, %eax
     ret
 
 yev_fault_division:

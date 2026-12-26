@@ -24,7 +24,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
 | 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | finished; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword and the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline, answers `none` when the time is out and stops the tasks the operation started (§13.5.10); the record is `docs/reviews/phase-9-evidence.md` |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | finished; attributes with a closed registry and the placement rule `YEV2048`, `@deprecated` refused at every use of the name (`YEV3151`–`YEV3153`), `@derive(Eq)` generating `equal` and printed by `yev derive <file>` (`YEV3154`), `@reflect` printed by `yev metadata <file>` (`YEV3157`, `YEV3158`), and hygienic macro rewrites expanded before the program is checked (`YEV3160`–`YEV3165`); the record is `docs/reviews/phase-9-evidence.md` |
-| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
+| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | started: YIR, its validator, the lowering, four optimisation passes and the first stage of the back end are on main; the rest of the back end is not |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
 | 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | not started; it owns Stages 1 to 3, the compiler written in YEV building itself to a reproducible fixed point, and nothing beyond them |
 | 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | not started |
@@ -660,13 +660,29 @@ an unoptimised build of the same program produce identical output across the who
 suite, which is the test that YEV-CMP-05 demands. The compiler produces object files,
 and a test links and runs them.
 
-**State.** Started. The YIR definition, its validator and the evaluator that runs a module are in
-place, and the lowering reaches the subset part 16 §16.2 lists, construct by construct, with a test
-that the interpreter and the module answer the same thing for each. The first optimisation pass is
-constant folding (`compiler/src/optimise.rs`), held to the four rules §16.3 states and checked by
-`compiler/tests/optimisation.rs`, which runs every corpus program that reaches a module with the
-passes on and with them off and compares both answers. What is not started is the back end: object
-files, instruction selection, register allocation and the profiles of §16.4.
+**State.** Started, and the first stage of the back end is on main. The YIR definition, its validator
+and the evaluator that runs a module are in place, and the lowering reaches the subset part 16 §16.2
+lists, construct by construct, with a test that the interpreter and the module answer the same thing
+for each. Four optimisation passes are in `compiler/src/optimise.rs`: constant folding, constant
+propagation, dead code elimination and inlining to a fixed point, each held to the rules §16.3 states
+and checked by `compiler/tests/optimisation.rs`, which runs every corpus program that reaches a module
+with the passes on and with them off and compares both answers.
+
+`yev build` writes an x86-64 executable for `x86_64-unknown-linux-gnu`, the target part 31 §31.2
+fixes, out of `compiler/src/native.rs`: `Int64`, `Bool`, `Unit` and `String`, the arithmetic and
+comparisons on the numbers, `==` and `!=` on two texts, calls, branches, `return`, and `print` of a
+number, a `Bool` or a text, with a division by zero, an `Int64` that leaves its range and a call
+deeper than the language allows stopping under the interpreter's codes and in its words. A text is a
+handle to bytes the module owns, so nothing is allocated. What it does not compile yet it refuses by
+name with `YEV5028` rather than emit something that runs and is wrong. The host's `as` and `ld` turn
+the module into a file, and they are a stated stopgap: Phase 12 is where YEV's own assembler and
+linker take that place, and nothing in the back end assumes they stay.
+
+Measured on the corpus at this stage: of 523 conformance cases, 95 reach a module and 46 of those are
+compiled; the other 49 are refused by name, which is what the next increments move. The remaining work
+of the phase is the rest of that subset construct by construct, the profiles of §16.4, and the object
+files, instruction selection, register allocation and unwind and debug information that part 31 §31.2
+describes.
 
 **The order the rest of the module path is taken in**, so it is not relitigated: part 12's errors and
 contracts first, then part 09's extensions and methods, then part 11's files and borrows, then part

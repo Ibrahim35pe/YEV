@@ -1,0 +1,19 @@
+// part 07
+// A text reaches a comparison through a parameter, so equality reads the bytes of two values the run
+// carries rather than two literals the compiler already knows (part 07 §7.9, YEV-TYPE-13).
+fn same(a: String, b: String) -> Bool {
+    return a == b;
+}
+
+fn different(a: String, b: String) -> Bool {
+    return a != b;
+}
+
+print(same("same", "same"));
+print(same("same", "other"));
+print(same("abc", "abd"));
+print(same("ab", "abc"));
+print(different("same", "same"));
+print(different("same", "other"));
+print(same("", ""));
+print(same("", "a"));
