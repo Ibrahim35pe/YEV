@@ -70,7 +70,13 @@ fn specification_text() -> String {
                 path.extension().and_then(|other| other.to_str()),
                 Some("md") | Some("txt")
             );
-            if wanted {
+            // `quoted-codes.txt` is the data this test reads, not part of the specification: reading
+            // it as specification would let it vouch for itself.
+            let is_data = path
+                .file_name()
+                .and_then(|other| other.to_str())
+                .is_some_and(|name| name == "quoted-codes.txt");
+            if wanted && !is_data {
                 out.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
                 out.push('\n');
             }
@@ -102,34 +108,27 @@ fn the_parts_still_quote_the_codes_they_quote() {
         "quoted-codes.txt lists {} parts, so this test would pass on an empty file",
         floors.len()
     );
-    // Each part quotes every code the file lists for it.
-    let mut lost = Vec::new();
-    for (part, codes) in &floors {
+    // Each part quotes exactly the codes the file lists for it, in both directions: a code the part
+    // stopped quoting fails, and a code the part quotes that the file does not list for it fails, so
+    // a deleted paragraph cannot be hidden by trimming the file or by another part quoting the code.
+    let mut wrong = Vec::new();
+    for (part, listed) in &floors {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../docs/spec")
             .join(part);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let here: BTreeSet<String> = codes_in(&text).into_iter().collect();
-        for code in codes {
-            if !here.contains(code) {
-                lost.push(format!("{part}: {code}"));
-            }
+        for code in listed.difference(&here) {
+            wrong.push(format!("{part}: {code} is listed and no longer quoted"));
+        }
+        for code in here.difference(listed) {
+            wrong.push(format!("{part}: {code} is quoted and not listed"));
         }
     }
     assert!(
-        lost.is_empty(),
-        "these parts quote fewer codes than the file lists for them, and a part that lost one has \
-         probably lost the paragraph it was in: {lost:?}"
-    );
-    // The file and the parts agree exactly, so a floor cannot be lowered without the file changing.
-    let listed: BTreeSet<String> = floors
-        .iter()
-        .flat_map(|(_, codes)| codes.iter().cloned())
-        .collect();
-    let unlisted: Vec<&String> = quoted.difference(&listed).collect();
-    assert!(
-        unlisted.is_empty(),
-        "these codes are quoted by a part and are not in docs/spec/quoted-codes.txt: {unlisted:?}"
+        wrong.is_empty(),
+        "these files and docs/spec/quoted-codes.txt disagree, and a file that lost a paragraph is \
+         the usual reason: {wrong:?}"
     );
     // Every code a part quotes is one the document lists.
     let undocumented: Vec<&String> = quoted

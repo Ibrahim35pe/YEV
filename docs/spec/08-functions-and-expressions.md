@@ -77,8 +77,9 @@ bound once (`YEV3011`), a return statement, recursion, calls before declaration,
 call-depth limit of 200 frames reported as a runtime error, function values and function
 types (`(A, B) -> R`, with a function named by the program as the value, stored, passed,
 returned and called through whatever holds it), generic functions with `where` clauses
-(part 07 §7.4), `extension` methods (part 09 §9.1), anonymous functions that capture a
-copy (§8.5 below), and overloading told apart by how many arguments a call passes
+(part 07 §7.4), `extension` methods (part 09 §9.1), anonymous functions written, typed and
+checked, with a capture that is a copy, and refused where the lowering reaches them until the lift
+that makes a closure exists (below), and overloading told apart by how many arguments a call passes
 (§8.4). It does not implement named or default arguments, variadic parameters, operator
 overloading, generator functions with `yield`, the purity marker or effects.
 
@@ -90,7 +91,10 @@ signature, `(Int64) -> Int64`, so it is stored, passed and called exactly as a n
 function is.
 
 A name the body reads from outside the anonymous function is captured as a **copy**,
-taken once, where the anonymous function is written. That is what this bootstrap can
+taken once, where the anonymous function is written. That is the bootstrap's rule and it is what
+makes a write to a captured name a refusal: `YEV3093` is a property of capturing a copy rather than a
+rule of the language, so it is retired if a later phase lets a closure share state with the scope it
+was written in. That is what this bootstrap can
 state honestly: there is no borrow, so there is nothing to capture by reference, and a
 capture that must see a later change is the phase that builds ownership. The copy is
 fixed at the moment the value is written, so an assignment to the original after that
@@ -98,14 +102,15 @@ point does not change what the anonymous function sees, and a captured name cann
 assigned to inside the body, because it is a copy and the assignment would be lost. A
 function value is still not comparable and not printable (`YEV3057`).
 
-The two programs a reader writes to find out which of the two a capture is are answered here, and
-one of them is measured: `var n = 1; let f = fn () -> Int64 { return n; }; n = 5; print(f(), n);`
-prints `1 5`, so the copy is the one taken where the lambda was written and a later assignment to the
-original does not reach it; and a lambda that assigns a name it captured is refused where it assigns,
-with `YEV3093`, because the assignment would be lost. The second is not an error and the first is, so
-both are stated rather than left to the reader. What follows from the two together is what a lambda
-written in a loop means: every turn of the loop writes a new lambda, and each captures that turn's
-values.
+The two programs a reader writes to find out which of the two a capture is are answered by the rule
+above, and what this compiler can show of them today is the first: a lambda that assigns a name it
+captured is refused where it assigns, with `YEV3093`, because the assignment would be lost. The other
+half, that a name the enclosing function rebinds after the lambda is written does not reach the
+lambda, follows from the copy being taken once where the lambda is written, and it is what the lift
+will make observable: until a lambda lowers, a program that would show it is refused at the lowering
+(`YEV5016`), so the reading is stated as the rule and not as a measurement. What follows from the two
+together is what a lambda written in a loop means: every turn of the loop writes a new lambda, and
+each captures that turn's values.
 
 A name written on an argument is a field name in a construction, `Point(x: 3)`, and
 nothing at all in a call: the bootstrap binds a call's arguments by position and has no
