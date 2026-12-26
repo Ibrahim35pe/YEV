@@ -250,10 +250,10 @@ fn a_string_prints_the_same_both_ways() {
 }
 
 #[test]
-fn a_prefix_not_is_refused_rather_than_lowered_as_something_else() {
-    // YIR carries no instruction that negates a `Bool`, so `!` is refused rather than lowered as
-    // an operation it is not.
-    let source = Source::new("case.yev", "print(!true);");
+fn a_cast_is_refused_rather_than_lowered_as_something_else() {
+    // YIR carries no conversion of its own, so `as` is refused rather than lowered as an operation
+    // it is not.
+    let source = Source::new("case.yev", "print(1 as Float64);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -263,7 +263,7 @@ fn a_prefix_not_is_refused_rather_than_lowered_as_something_else() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "false\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }
@@ -661,4 +661,90 @@ fn a_binding_of_a_type_yir_cannot_carry_is_refused_at_the_binding() {
     // The same program with a type YIR carries is lowered, and the two paths agree.
     agree("let b: Int64 = 100;\nprint(b + b);", "200\n");
     agree("let f: Float64 = 2.5;\nprint(f + f);", "5\n");
+}
+
+#[test]
+fn a_not_and_the_boolean_operators_are_the_same_both_ways() {
+    agree("print(!true, !false);", "false true\n");
+    agree(
+        "print(true && false, true || false, false || true);",
+        "false true true\n",
+    );
+    agree(
+        "fn both(a: Bool, b: Bool) -> Bool { return a && b; }\nprint(both(true, true), both(true, false));",
+        "true false\n",
+    );
+    agree(
+        "fn either(a: Bool, b: Bool) -> Bool { return a || b; }\nprint(either(false, false), either(false, true));",
+        "false true\n",
+    );
+}
+
+#[test]
+fn a_boolean_operator_reads_the_right_side_only_when_it_has_to() {
+    // `1 / 0` stops a run, so a program that prints here is a program where the right side was not
+    // read: the interpreter short-circuits, and the lowered module branches the same way.
+    agree(
+        "if (false && (1 / 0 == 1)) { print(1); } else { print(2); }",
+        "2\n",
+    );
+    agree(
+        "if (true || (1 / 0 == 1)) { print(3); } else { print(4); }",
+        "3\n",
+    );
+    agree(
+        "var n = 0;\nif (true && (0 < 1)) { n = 1; }\nif (false || (1 < 0)) { n = n + 10; }\nprint(n);",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_condition_that_is_a_chain_is_the_same_both_ways_in_a_while() {
+    // A `&&` or a `||` in a condition opens blocks of its own, so the loop's exit is entered from
+    // the block that actually branches rather than from the header. A lowering that assumed the
+    // condition was one block produced a module the validator refused.
+    agree(
+        "var i = 0;\nwhile (i < 3 && i != 2) { i = i + 1; }\nprint(i);",
+        "2\n",
+    );
+    agree(
+        "var i = 0;\nwhile (i == 5 || i < 3) { i = i + 1; }\nprint(i);",
+        "3\n",
+    );
+    agree(
+        "var a = 0;\nvar b = 0;\nwhile (a < 2 && b < 2) { a = a + 1; b = b + 1; }\nprint(a, b);",
+        "2 2\n",
+    );
+    // A `break` out of a loop whose condition is a chain still carries the values out through the
+    // block it jumps from.
+    agree(
+        "var i = 0;\nwhile (i < 3 && i != 2) { if (i == 1) { break; } i = i + 1; }\nprint(i);",
+        "1\n",
+    );
+}
+
+#[test]
+fn a_condition_chain_reads_its_right_side_only_when_it_has_to_in_a_while() {
+    // `3 < i` is false at the start, so the right side is never read: a module that evaluated both
+    // sides would divide by zero and stop.
+    agree(
+        "var i = 0;\nwhile (3 < i && (1 / 0 == 1)) { i = i + 1; }\nprint(i);",
+        "0\n",
+    );
+    agree(
+        "var i = 0;\nwhile (i < 3 || (1 / 0 == 1)) { i = i + 1; if (i == 3) { break; } }\nprint(i);",
+        "3\n",
+    );
+}
+
+#[test]
+fn a_condition_chain_in_a_while_inside_a_while_is_the_same_both_ways() {
+    agree(
+        "var i = 0;\nvar total = 0;\nwhile (i < 2) { var j = 0; while (j < 2 && j != 1) { j = j + 1; total = total + 1; } i = i + 1; }\nprint(total, i);",
+        "2 2\n",
+    );
+    agree(
+        "var i = 0;\nvar n = 0;\nwhile ((i < 2 || n < 1) && i < 4) { i = i + 1; n = n + 1; }\nprint(i, n);",
+        "2 2\n",
+    );
 }

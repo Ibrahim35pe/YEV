@@ -278,6 +278,13 @@ fn call(
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
+                Inst::Not { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Bool(answer) = found else {
+                        unreachable!("validated: a `not` takes a Bool");
+                    };
+                    define(&mut values, *dst, Value::Bool(!answer));
+                }
                 Inst::Copy { dst, value } => {
                     let value = values[value.0 as usize].clone();
                     define(&mut values, *dst, value);

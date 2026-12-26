@@ -183,6 +183,8 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// The opposite of a `Bool`.
+    Not { dst: ValueId, value: ValueId },
     /// Build a case of an enum the module declares, from the case's fields in order.
     Case {
         dst: ValueId,
@@ -238,7 +240,8 @@ impl Inst {
             | Inst::Field { dst, .. }
             | Inst::Case { dst, .. }
             | Inst::IsCase { dst, .. }
-            | Inst::CaseField { dst, .. } => Some(*dst),
+            | Inst::CaseField { dst, .. }
+            | Inst::Not { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -269,6 +272,7 @@ impl Inst {
             Inst::Case { fields, .. } => fields.clone(),
             Inst::IsCase { value, .. } => vec![*value],
             Inst::CaseField { value, .. } => vec![*value],
+            Inst::Not { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -722,6 +726,25 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Not { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    if found != Type::Bool {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Bool,
                         function,
                         block,
                     )?;

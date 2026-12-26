@@ -4,8 +4,9 @@
 //! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
 //! declares; integer, float, boolean and string literals; `+ - * /` on `Int64` and `Float64`, `%`
 //! on `Int64`, and `+` on two strings; `==` and `!=` on two values of one type, `<` and `<=` on two
-//! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `print`; a call to a function of
-//! the module; `return`;
+//! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`, and `&&` and
+//! `||`, which read the right side only when the left does not decide the answer; `print`; a call to
+//! a function of the module; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
 //! cases; `defer`, whose blocks run where the scope they were written in exits; and a bare block. The statements of the file become `main`. Everything else is refused at
@@ -38,7 +39,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type and < <= > >= on two numbers, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -670,6 +671,52 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
+    /// `a and b` and `a or b`: the left side is read first, and the right side only when the left
+    /// does not decide the answer, which is what the interpreter does. The answer the left side
+    /// already gives is a constant in the block that branches, and the join names it beside the
+    /// value the right side computed.
+    fn lower_short_circuit(
+        &mut self,
+        op: BinOp,
+        lhs: &Expr,
+        rhs: &Expr,
+    ) -> Result<ValueId, Diagnostic> {
+        let left = self.lower_expression(lhs)?;
+        // `and` answers `false` when the left side is false, and `or` answers `true` when it is
+        // true: that answer is what the block the branch is written in holds.
+        let decided = self.constant(Constant::Bool(op == BinOp::Or));
+        let from = self.blocks[self.current].id;
+        let right_block = self.reserve_block();
+        let join = self.reserve_block();
+        self.terminate(Inst::Branch {
+            cond: left,
+            then_block: if op == BinOp::Or { join } else { right_block },
+            else_block: if op == BinOp::Or { right_block } else { join },
+        });
+        self.open_block(right_block);
+        let right = self.lower_expression(rhs)?;
+        // The value a `phi` takes from a block has to be defined in that block, and the right side
+        // may name a value that was made before this one was entered, so it is named again here.
+        let right = {
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: right,
+            });
+            copy
+        };
+        let right_from = self.blocks[self.current].id;
+        self.terminate(Inst::Jump { target: join });
+        self.open_block(join);
+        let dst = self.value();
+        self.emit(Inst::Phi {
+            dst,
+            ty: Type::Bool,
+            incoming: vec![(from, decided), (right_from, right)],
+        });
+        Ok(dst)
+    }
+
     /// Name the current value of each name in this block, so a `phi` can take it from here.
     fn carry(&mut self, names: &[String]) -> Result<Carried, Diagnostic> {
         let mut carried = Vec::new();
@@ -990,6 +1037,20 @@ impl<'a> Body<'a> {
             phis.push((name.clone(), ty.clone(), dst));
         }
         let condition = self.lower_expression(cond)?;
+        // The block that branches is the one the condition ends in, and a condition that is a
+        // chain of `&&` and `||` ends in a block of its own: the loop's exit is entered from the
+        // block that actually branches, not from the header, so the values the loop carries are
+        // named again here for the exit's phi to take from this block.
+        let test_block = self.blocks[self.current].id;
+        let mut on_test: Vec<ValueId> = Vec::new();
+        for (_, _, dst) in &phis {
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: *dst,
+            });
+            on_test.push(copy);
+        }
         self.terminate(Inst::Branch {
             cond: condition,
             then_block: body_block,
@@ -1035,8 +1096,8 @@ impl<'a> Body<'a> {
         // header's test and one from each `break`, so a loop that encloses this one, or a branch
         // that does, takes the value from the block it is defined in.
         self.open_block(exit);
-        for (position, (name, ty, dst)) in phis.iter().enumerate() {
-            let mut incoming = vec![(header, *dst)];
+        for (position, (name, ty, _dst)) in phis.iter().enumerate() {
+            let mut incoming = vec![(test_block, on_test[position])];
             for (block, values) in &context.breaks {
                 incoming.push((*block, values[position].2));
             }
@@ -1359,7 +1420,15 @@ impl<'a> Body<'a> {
                     let zero = self.constant(Constant::Int(0));
                     Ok(self.binary(Op::Sub, zero, value))
                 }
-                UnOp::Not => Err(not_lowered("a `!`", *span)),
+                UnOp::Not => {
+                    if self.type_of(operand) != Some(Type::Bool) {
+                        return Err(not_lowered("a `!` on something that is not a Bool", *span));
+                    }
+                    let value = self.lower_expression(operand)?;
+                    let dst = self.value();
+                    self.emit(Inst::Not { dst, value });
+                    Ok(dst)
+                }
             },
             Expr::Binary { op, lhs, rhs, span } => {
                 let (Some(left_type), Some(right_type)) = (self.type_of(lhs), self.type_of(rhs))
@@ -1384,6 +1453,17 @@ impl<'a> Body<'a> {
                         ),
                         *span,
                     ));
+                }
+                // `and` and `or` read the left side first and the right side only when the left
+                // does not decide the answer, so they are branches rather than one operation.
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    if left_type != Type::Bool {
+                        return Err(not_lowered(
+                            &format!("`{}` on a {}", op.symbol(), left_type.written()),
+                            *span,
+                        ));
+                    }
+                    return self.lower_short_circuit(*op, lhs, rhs);
                 }
                 let left = self.lower_expression(lhs)?;
                 let right = self.lower_expression(rhs)?;
