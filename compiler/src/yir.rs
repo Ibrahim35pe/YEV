@@ -554,7 +554,13 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             STRUCT,
                             function,
                             Some(block),
-                            format!("`{name}` takes {}", definition.fields.len()),
+                            format!(
+                                "`{name}` is built from {} {}, and it declares {} {}",
+                                fields.len(),
+                                plural(fields.len()),
+                                definition.fields.len(),
+                                plural(definition.fields.len())
+                            ),
                         ));
                     }
                     for (position, used) in fields.iter().enumerate() {
@@ -585,7 +591,11 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             STRUCT,
                             function,
                             Some(block),
-                            format!("`%{}` is a {}", value.0, found.written()),
+                            format!(
+                                "`%{}` has type {}, and a field is read from a struct",
+                                value.0,
+                                found.written()
+                            ),
                         ));
                     };
                     let Some(definition) = module.structs.iter().find(|other| &other.name == name)
@@ -602,7 +612,11 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             STRUCT,
                             function,
                             Some(block),
-                            format!("`{name}` has no field {index}"),
+                            format!(
+                                "`{name}` has no field at position {index}, and it declares {} {}",
+                                definition.fields.len(),
+                                plural(definition.fields.len())
+                            ),
                         ));
                     };
                     push_value(
@@ -746,6 +760,15 @@ struct Phi<'a> {
     dst: ValueId,
     ty: Type,
     incoming: &'a Vec<(BlockId, ValueId)>,
+}
+
+/// `field` or `fields`, by the count, so a message a person reads is a sentence.
+fn plural(count: usize) -> &'static str {
+    if count == 1 {
+        "field"
+    } else {
+        "fields"
+    }
 }
 
 /// The blocks a block can go to, in order.

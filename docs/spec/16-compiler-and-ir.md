@@ -107,6 +107,10 @@ the exit starts with a phi that takes one value from the header's test and one f
 `for` and `loop` are refused, and so are `match` and `defer`, a `guard` whose condition is not a
 `Bool`, and a `guard` whose `else` falls through instead of leaving.
 
+A struct's fields name types declared before it in the module: that is the order the lowering reads
+the declarations in, and a struct whose field type is declared later is refused rather than
+resolved backwards.
+
 A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the path
 that did not take the branch, and the binding it introduces ends with the branch, which is what
 `YEV-CMP-05` compares: a program whose branch shadows an outer name prints the outer value after
