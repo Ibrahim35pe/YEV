@@ -39,6 +39,15 @@ pub const DIVISION: &str = "error[YEV4016]: division by zero\n";
 pub const OVERFLOW: &str =
     "error[YEV4078]: a run computes an integer outside the range Int64 has\n";
 
+/// What a run says when it reaches the end of the arena this back end gives it. The interpreter has no
+/// such limit, because it allocates from the host, so this is a stated property of this back end, the
+/// way the interpreter's statement ceiling is a property of the interpreter (part 16 §16.5).
+pub const MEMORY: &str =
+    "error[YEV5029]: this run reached the end of the memory this back end gives it\n";
+
+/// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
+pub const ARENA: usize = 8 * 1024 * 1024;
+
 /// The assembly for a module, or the refusal naming the first construct this stage cannot emit.
 pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
     for function in &module.functions {
@@ -260,6 +269,8 @@ fn types_of(
                 } => set(*dst, Type::Enum(enumeration.clone()), &mut types),
                 Inst::IsCase { dst, .. } => set(*dst, Type::Bool, &mut types),
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
+                Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::Build { dst, name, .. } => set(*dst, Type::Struct(name.clone()), &mut types),
                 Inst::Field { dst, value, index } => {
                     let Type::Struct(name) = types[value.0 as usize].clone() else {
@@ -863,6 +874,50 @@ fn emit_inst(
                 ));
             }
         }
+        Inst::List { dst, ty, values } => {
+            // A list is one handle to a run of slots this program owns: its length first, then the
+            // values, each taking the slots its type needs (part 16 §16.5).
+            let Type::List(element) = ty else {
+                return Err(refuse(
+                    &Inst::List {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        values: values.clone(),
+                    },
+                    function,
+                ));
+            };
+            let size = slots_of(module, element);
+            let bytes = 8 * (1 + size * values.len());
+            out.push_str(&format!(
+                "    mov ${bytes}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq ${}, (%rax)\n",
+                layout.slot(*dst),
+                values.len()
+            ));
+            let mut offset = 1;
+            for value in values {
+                for slot in 0..size {
+                    let from = if slot == 0 {
+                        layout.slot(*value)
+                    } else {
+                        layout.field(*value, slot - 1)
+                    };
+                    out.push_str(&format!(
+                        "    mov {from}, %rcx\n    mov {}, %rax\n    mov %rcx, {}(%rax)\n",
+                        layout.slot(*dst),
+                        8 * (offset + slot)
+                    ));
+                }
+                offset += size;
+            }
+        }
+        Inst::Length { dst, value } => {
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov (%rax), %rax\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
         Inst::Build { dst, name, fields } => {
             // A struct is its fields in the declaration's order, each taking the slots its type needs,
             // after the value's own slot (part 07 §7.2).
@@ -1403,7 +1458,10 @@ yev_false:
             }
         }
     }
-    out.push_str("    .bss\nyev_depth:\n    .quad 0\n    .section .rodata\n");
+    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\n");
+    out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
+    out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
+    out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(
@@ -1421,6 +1479,24 @@ yev_write:
     mov $1, %rax
     syscall
     ret
+
+# alloc: %rdi is the size in bytes, and the answer is the handle of a run of slots this program owns.
+# The arena is a fixed run of bytes in `.bss` and nothing is ever freed: YEV's lists and maps are
+# values, `push` answers a new one, and no instruction writes into one already built, so a bump
+# allocator is exact for every program this subset compiles (part 16 §16.5).
+yev_alloc:
+    mov yev_heap(%rip), %rax
+    lea (%rax,%rdi), %rcx
+    lea yev_arena+{arena}(%rip), %rdx
+    cmp %rdx, %rcx
+    ja yev_fault_memory
+    mov %rcx, yev_heap(%rip)
+    ret
+
+yev_fault_memory:
+    lea yev_memory(%rip), %rsi
+    mov ${memory}, %rdx
+    jmp yev_fault
 
 # print_space: %dil is the byte to write.
 yev_print_space:
@@ -1535,7 +1611,9 @@ yev_fault:
     syscall
 "#,
         division = DIVISION.len(),
-        overflow = OVERFLOW.len()
+        overflow = OVERFLOW.len(),
+        arena = ARENA,
+        memory = MEMORY.len()
     ));
     out
 }

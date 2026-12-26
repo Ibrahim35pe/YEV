@@ -26,6 +26,11 @@ const SOURCES: [(&str, &str); 15] = [
     ("lib.rs", include_str!("../src/lib.rs")),
 ];
 
+/// The back end's own source. It raises `YEV5029` for a run that exhausts its arena, and that code is
+/// documented like the rest, but its faults are sentences a compiled program prints rather than
+/// diagnostics the compiler reports, so it is read for the codes it raises and nothing else.
+const BACK_END: &str = include_str!("../src/native.rs");
+
 const DOC: &str = include_str!("../../docs/diagnostics.md");
 
 /// The codes each part of the specification quotes, in `docs/spec/quoted-codes.txt`.
@@ -285,6 +290,7 @@ fn every_documented_code_still_exists() {
     for (_, source) in SOURCES {
         in_compiler.extend(codes_in(source));
     }
+    in_compiler.extend(codes_in(BACK_END));
     let mut stale = Vec::new();
     for code in codes_in(DOC) {
         // A retired code is documented on purpose, in a sentence that says so.
