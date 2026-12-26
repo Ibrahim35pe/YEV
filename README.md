@@ -8,7 +8,7 @@ engines are designed for YEV, not borrowed from another language.
 
 ---
 
-## Status: phases 0 to 9B are built, phase 10 is in progress
+## Status: phases 0 to 10 are built, phase 11 is in progress
 
 The compiler really runs programs, and each phase that is finished says so in the
 roadmap with the specification parts it implements and the tests that prove it:
@@ -19,8 +19,14 @@ roadmap with the specification parts it implements and the tests that prove it:
 - phase 9B, the resumable interpreter and the waits built on it, is finished at
   `564bca8`: frames, `async`, loops that keep their position, `sleep`, channels,
   actors, streams and `with_timeout`;
-- phase 10, metaprogramming, is in progress: attributes and `@derive(Eq)` are
-  built, and reflection and macros are not;
+- phase 10, metaprogramming and reflection, is finished: attributes with their
+  closed registry, `@derive(Eq)`, `@reflect` with `yev metadata`, and macros;
+- phase 11, YIR and the first native back end, is in progress: a program compiles
+  to an x86-64 executable that answers what the interpreter answers, over the
+  subset `docs/spec/16-compiler-and-ir.md` §16.5 lists, with four optimisation
+  passes, `debug` and `release` profiles, an object file a test links by hand,
+  and a line table in a debug build. What remains is register allocation, unwind
+  tables, and the three profiles that are not built;
 - the verdict for each phase is in [`docs/reviews/`](docs/reviews/), and the
   evidence file beside it lists, row by row, the requirement, the exact command
   that checks it and what the command printed.

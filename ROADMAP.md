@@ -683,12 +683,22 @@ compiled; the other one is refused by name, a loop whose end the back end cannot
 which is a limit of this stage stated rather than a defect: it does not count statements. The `for`
 over a list among those 115 is not a piece of work of its own: it lowers to `len` and a position read, so it came free with
 those two, and what is actually left of `for` is the walk over a map or a set, which is
-waiting on the map and the set themselves. The remaining work
-of the phase is the rest of that subset construct by construct, the object files, instruction
-selection, register allocation and unwind and debug information that part 31 §31.2 describes, and the
-three profiles of §16.4 that are not built: `debug` and `release` are, and `profile`, `sanitized` and
-`reproducible` are refused by name until the instrumented runtime, the sanitizer and the toolchain
-fingerprint exist.
+waiting on the map and the set themselves.
+
+Since that measurement the phase has closed four of its items, each as its own increment: the
+conversion between `Int64` and `Float64` with the range of each checked against the type rather than
+the machine; anonymous functions, which carry a copy of each name their body reads and of no other
+name, with the arena measured to the byte (`32` bytes a closure, `262,144` of them to the 8 MiB edge,
+part 16 §16.5); the build profiles, where `debug` lowers without the passes and `release` runs them and
+is the default; and the object file, which a build now leaves beside the program and a test links with
+`ld` on its own. The line table of part 31 §31.2 is the increment after them: a debug build writes
+`.file` and `.loc`, a release build carries no debug information at all, and
+`YEV5018` holds the module to one line per instruction.
+
+The remaining work of the phase is register allocation and the unwind tables that describe the frame it
+settles, the rest of the subset construct by construct, and the three profiles of §16.4 that are not
+built: `debug` and `release` are, and `profile`, `sanitized` and `reproducible` are refused by name
+until the instrumented runtime, the sanitizer and the toolchain fingerprint exist.
 
 **The order the rest of the module path is taken in**, so it is not relitigated: part 12's errors and
 contracts first, then part 09's extensions and methods, then part 11's files and borrows, then part
