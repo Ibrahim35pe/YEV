@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `450fdf071eb316898db4c35c6ecab327bd47dc8d`, the tree of the commit the rows were generated at
+command printed. Generated at tree `fb3eabc26c0fb0612a88f079bc861f4bb6ec676c`, the tree of the commit the rows were generated at
 in the builder's own repository; the commit pushed for that tree has a different sha and the same
 tree, because a push rewrites commits and a tree sha names the same content whatever it rewrites
 them to. A row is regenerated with every commit that touches a test target, because a row that
@@ -13,7 +13,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 416 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `416` |
+| The conformance suite holds 424 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `424` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -60,10 +60,25 @@ no longer reproduces is worse than no row.
 | The program cannot call an `async` function | `./target/debug/yev run tests/conformance/cases/an_async_call_in_a_function_that_cannot_suspend_is_refused.yev` | "error[YEV3141]: `load` may suspend, and the program's own statements keep no frame: a call that may suspend pushes a frame, and a body keeps one when it is a task body or is declared `async`" |
 | A call that may suspend inside a block is refused at the call | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_inside_a_block_is_refused.yev` | "error[YEV4069]: `helper` may suspend, and a call that may suspend is a statement of the frame it is written in: a task suspends between those statements, and a block, a branch or a `defer` has no position in the frame (in task 2, spawned by the program)" |
 | A child that awaits its parent cannot finish | `./target/debug/yev run tests/conformance/cases/a_child_that_awaits_its_parent_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 2 (spawned by task 1), task 1 (spawned by the program) are waiting, and nothing is left to run" |
-| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.28s` |
+| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.27s` |
 | An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A handle is not the `err` half of a `Result` | `./target/debug/yev run tests/conformance/cases/err_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | A `Result` holding a handle is not a task's result | `./target/debug/yev run tests/conformance/cases/a_file_inside_a_result_does_not_cross_into_a_task.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
-| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.00s` |
+| A project cancels a group, drains it and reads no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 65 filtered out; finished in 0.01s` |
+| Two tasks exchange values through a channel | `./target/debug/yev run tests/conformance/cases/two_tasks_exchange_a_value_through_a_channel.yev` | `7 / 8` |
+| A `send` on a full channel waits for a receiver | `./target/debug/yev run tests/conformance/cases/a_send_on_a_full_channel_waits_for_a_receiver.yev` | `receiving / 1 / sent both` |
+| A `receive` on an empty channel waits for a sender | `./target/debug/yev run tests/conformance/cases/a_receive_on_an_empty_channel_waits_for_a_sender.yev` | `42` |
+| A closed channel answers `none` | `./target/debug/yev run tests/conformance/cases/a_closed_channel_answers_none.yev` | `-1` |
+| A `receive` inside a `for` keeps its iteration | `./target/debug/yev run tests/conformance/cases/a_receive_inside_a_for_loop_keeps_its_iteration.yev` | `9 / taker done / done` |
+| A `receive` inside a `while` keeps its iteration | `./target/debug/yev run tests/conformance/cases/a_receive_inside_a_while_loop_keeps_its_iteration.yev` | `10 / 20 / taker done` |
+| A `send` inside a loop that has to wait keeps its iteration | `./target/debug/yev run tests/conformance/cases/a_send_inside_a_loop_that_has_to_wait_keeps_its_iteration.yev` | `sent / 0 / sent / 1 / sent / sender done / 2 / done` |
+| A producer loop and a consumer loop exchange every value | `./target/debug/yev run tests/conformance/cases/a_producer_and_a_consumer_loop_exchange_every_value.yev` | `0 / 10 / producer done / 20 / consumer done / done` |
+| A `receive` in an inner loop keeps its iteration | `./target/debug/yev run tests/conformance/cases/a_receive_in_an_inner_loop_keeps_its_iteration.yev` | `1 / 2 / taker done / done` |
+| Sending on a closed channel is refused | `./target/debug/yev run tests/conformance/cases/sending_on_a_closed_channel_is_refused.yev` | "error[YEV4071]: `send` puts a value on a channel, and this one is closed: no task will receive it (in task 1, spawned by the program)" |
+| A channel needs a capacity of at least one | `./target/debug/yev run tests/conformance/cases/a_channel_needs_a_capacity_of_at_least_one.yev` | "error[YEV4072]: `channel` takes a capacity of at least one, and this one is 0: this build's channels are buffered, so an unbuffered one is not built" |
+| A task waiting on a channel that nobody sends to cannot finish | `./target/debug/yev run tests/conformance/cases/a_task_waiting_on_a_channel_that_nobody_sends_to_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program) is waiting, and nothing is left to run" |
+| A `receive` inside a branch is refused | `./target/debug/yev run tests/conformance/cases/a_receive_inside_a_branch_is_refused.yev` | "error[YEV4074]: `receive` is a statement of the frame it is written in, and this one is written inside a bigger statement: a task suspends between the statements of a frame, and a block, a branch or a `match` arm has no position in it (in task 1, spawned by the program)" |
+| `channel` needs the type of its values written where it is made | `./target/debug/yev run tests/conformance/cases/a_channel_needs_the_type_of_its_values_written.yev` | "error[YEV3142]: `channel` makes a `Channel<T>`, and the type of the values it carries is written where it is made: `let queue: Channel<Int64> = channel(2);`" |
+| `send` needs a channel | `./target/debug/yev run tests/conformance/cases/send_needs_a_channel.yev` | "error[YEV3143]: `send` works on a `Channel<T>`, and `Int64` is not one" |
