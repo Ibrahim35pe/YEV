@@ -38,6 +38,11 @@ Phase 0 is done. The plan starts at Phase 1.
 The phases are ordered by dependency, not by ambition. Each one produces something
 that runs and is tested; none of them is a rewrite of the previous one.
 
+A phase's head is named in its State cell where the review or the evidence file recorded one:
+phase 8 at `73f0e98`, phase 9 at `9aa2fdd`, phase 9B at `564bca8`. The phases before them are
+recorded by their verdicts in `docs/reviews/`, which name the commit they ran at where they could;
+none of them records the commit the phase finished at, so no cell names one it cannot support.
+
 ---
 
 ## Phase 0 — Foundation (done)
