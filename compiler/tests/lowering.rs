@@ -207,6 +207,22 @@ fn a_branch_that_declares_and_assigns_its_own_var_does_not_write_it_out() {
 }
 
 #[test]
+fn a_loop_inside_a_loop_or_a_branch_carries_its_values_out() {
+    agree(
+        "var total = 0;\nvar i = 0;\nwhile (i < 3) {\n  var j = 0;\n  while (j < 2) { total = total + 1; j = j + 1; }\n  i = i + 1;\n}\nprint(total);",
+        "6\n",
+    );
+    agree(
+        "var i = 0;\nvar s = 0;\nif (1 < 2) { while (i < 3) { s = s + 1; i = i + 1; } }\nprint(s, i);",
+        "3 3\n",
+    );
+    agree(
+        "var n = 0;\nvar out = 0;\nwhile (n < 2) {\n  if (n < 1) { out = out + 1; }\n  var k = 0;\n  while (k < 2) { out = out + 10; k = k + 1; }\n  n = n + 1;\n}\nprint(out);",
+        "41\n",
+    );
+}
+
+#[test]
 fn a_bare_block_is_a_scope_of_its_own() {
     agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
 }

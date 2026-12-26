@@ -512,6 +512,9 @@ impl<'a> Body<'a> {
         for statement in body {
             self.names_assigned(statement, &mut assigned)?;
         }
+        // A `var` the body declares itself is the body's: it is not bound where the loop starts, so
+        // the loop does not carry it.
+        assigned.retain(|name| self.lookup(name).is_some());
         let preheader = self.blocks[self.current].id;
         let header = self.reserve_block();
         let body_block = self.reserve_block();
@@ -588,8 +591,15 @@ impl<'a> Body<'a> {
             }
         }
         self.open_block(exit);
+        // What the loop leaves behind is named in the block after it, so a loop that encloses this
+        // one, or a branch that does, has a value defined in the block it comes from.
         for (name, ty, dst) in at_exit {
-            self.set(&name, dst, ty, true);
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: dst,
+            });
+            self.set(&name, copy, ty, true);
         }
         Ok(())
     }
@@ -606,10 +616,15 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
-            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => Err(not_lowered(
-                "a loop inside a branch, whose values would have to leave through its own exit",
-                statement.span(),
-            )),
+            Stmt::While { body, .. } => {
+                for inner in body {
+                    self.names_assigned(inner, out)?;
+                }
+                Ok(())
+            }
+            Stmt::For { .. } | Stmt::Loop { .. } => {
+                Err(not_lowered("a `for` or a `loop`", statement.span()))
+            }
             Stmt::If {
                 then_branch,
                 else_branch,

@@ -94,9 +94,10 @@ branch's binding and the join does not carry it. Each branch starts from the val
 where the branch was written, so one branch changing a name does not change what the other branch
 starts from.
 
-A loop of its own inside a loop or inside a branch is refused rather than lowered wrongly: its
-values leave through its own exit, and carrying them into an enclosing join is the increment that
-follows.
+A loop leaves the values it carried in the block after it, each named again there, so a loop
+inside a loop or inside a branch lowers the same way: what the inner loop leaves is defined in the
+block the enclosing join or back edge takes it from. `for` and `loop` are refused, and so are
+`break`, `continue`, `match`, `guard` and `defer`.
 
 A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the path
 that did not take the branch, and the binding it introduces ends with the branch, which is what
