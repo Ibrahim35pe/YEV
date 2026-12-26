@@ -124,12 +124,24 @@ fn dead_in(function: &Function) -> Function {
         let mut removed = false;
         for block in &mut blocks {
             let before = block.insts.len();
-            block.insts.retain(|inst| {
+            // The line an instruction was written on travels with it, so a removal drops that
+            // instruction's line and no other (part 31 §31.2).
+            let insts = std::mem::take(&mut block.insts);
+            let lines = std::mem::take(&mut block.lines);
+            let mut kept: Vec<Inst> = Vec::with_capacity(insts.len());
+            let mut kept_lines: Vec<u32> = Vec::with_capacity(insts.len());
+            for (position, inst) in insts.into_iter().enumerate() {
                 let unread = inst
                     .defined()
                     .is_some_and(|defined| !read.contains(&defined.0));
-                !(unread && removable(inst))
-            });
+                if unread && removable(&inst) {
+                    continue;
+                }
+                kept.push(inst);
+                kept_lines.push(lines.get(position).copied().unwrap_or(0));
+            }
+            block.insts = kept;
+            block.lines = kept_lines;
             removed |= block.insts.len() != before;
         }
         if !removed {
@@ -430,7 +442,10 @@ fn fold_function(function: &Function) -> Function {
     let mut blocks = Vec::with_capacity(function.blocks.len());
     for block in &function.blocks {
         let mut insts = Vec::with_capacity(block.insts.len());
-        for inst in &block.insts {
+        // A fold replaces an instruction in its place, so the line it was written on travels with
+        // it: a debug build maps an address to the line of the code that is actually there.
+        let mut lines: Vec<u32> = Vec::with_capacity(block.lines.len());
+        for (position, inst) in block.insts.iter().enumerate() {
             let inst = fold_inst(inst, &known).unwrap_or_else(|| inst.clone());
             if let Inst::Const { dst, value } = &inst {
                 let position = dst.0 as usize;
@@ -440,10 +455,12 @@ fn fold_function(function: &Function) -> Function {
                 known[position] = Some(value.clone());
             }
             insts.push(inst);
+            lines.push(block.lines.get(position).copied().unwrap_or(0));
         }
         blocks.push(Block {
             id: block.id,
             insts,
+            lines,
         });
     }
     Function {
@@ -566,6 +583,7 @@ mod tests {
                 result: Type::Unit,
                 blocks: vec![Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts,
                 }],
             }],
@@ -687,6 +705,7 @@ mod tests {
                 result: Type::Unit,
                 blocks: vec![Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),

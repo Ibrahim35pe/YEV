@@ -294,3 +294,85 @@ fn the_build_leaves_an_object_file_that_links_and_runs_on_its_own() {
         "the program the object makes answers what the source says"
     );
 }
+
+#[test]
+fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
+    // Part 31 §31.2 puts debug information among the back end's units, and the claim is not that a
+    // table exists: `readelf` prints rows for a program whether the lines are right or not. What is
+    // required is the specific line at a specific address, decoded by the host's own reader from the
+    // object the build left behind, and the release build carrying no such section at all.
+    let directory = std::env::temp_dir().join("yev-lines-test");
+    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let program = directory.join("lines.yev");
+    fs::write(&program, "var a = 1;\nprint(a);\nprint(a + 1);\n").expect("the program is written");
+    let debug = directory.join("lines-debug");
+    let release = directory.join("lines-release");
+    for (profile, binary) in [("debug", &debug), ("release", &release)] {
+        let output = yev(&[
+            "build",
+            &program.to_string_lossy(),
+            "-o",
+            &binary.to_string_lossy(),
+            "--profile",
+            profile,
+        ]);
+        assert!(
+            output.status.success(),
+            "the {profile} build should succeed, stderr: {}",
+            stderr(&output)
+        );
+    }
+    let decoded = Command::new("readelf")
+        .args([
+            "--debug-dump=decodedline",
+            &debug.with_extension("o").to_string_lossy(),
+        ])
+        .output()
+        .expect("readelf runs");
+    let table = String::from_utf8_lossy(&decoded.stdout).into_owned();
+    let rows: Vec<(&str, &str)> = table
+        .lines()
+        .filter(|line| line.contains("lines.yev") && line.contains("0x"))
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let _file = fields.next()?;
+            let number = fields.next()?;
+            let address = fields.next()?;
+            Some((number, address))
+        })
+        .collect();
+    let lines: Vec<&str> = rows.iter().map(|(number, _)| *number).collect();
+    for wanted in ["2", "3"] {
+        assert!(
+            lines.contains(&wanted),
+            "the table names line {wanted} of the program: {table}"
+        );
+    }
+    // The address of line 2 comes before the address of line 3, and neither is the entry point: the
+    // table maps the code the lines were written for, not one address for the whole function.
+    let address_of = |wanted: &str| {
+        rows.iter()
+            .find(|(number, _)| *number == wanted)
+            .map(|(_, address)| {
+                u64::from_str_radix(address.trim_start_matches("0x"), 16).unwrap_or(0)
+            })
+            .expect("the line is in the table")
+    };
+    assert!(
+        address_of("2") < address_of("3"),
+        "line 3 comes after line 2 in the code as it does in the source"
+    );
+    assert!(
+        address_of("2") > 0,
+        "line 2 has an address of its own rather than the start of the function"
+    );
+    let sections = Command::new("readelf")
+        .args(["-S", &release.with_extension("o").to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let listing = String::from_utf8_lossy(&sections.stdout).into_owned();
+    assert!(
+        !listing.contains(".debug_line"),
+        "the release build carries no line table, and the check is on the object: {listing}"
+    );
+}

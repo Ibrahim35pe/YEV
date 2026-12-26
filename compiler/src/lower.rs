@@ -403,6 +403,9 @@ struct Body<'a> {
     /// type, the value that reads the copy inside this body, and the value to copy where the
     /// closure is built.
     captured: Vec<(String, Type, ValueId, ValueId)>,
+    /// The source line the instruction being emitted was written on, which a debug build reads back
+    /// as the line of an address (part 31 §31.2).
+    line: u32,
     /// Names a lambda written in this body needs and this body does not bind itself: it has to
     /// capture them, so the lambda inside it can read them from this body's own scope.
     needs: Vec<(String, Type)>,
@@ -426,6 +429,7 @@ impl<'a> Body<'a> {
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
+                lines: Vec::new(),
             }],
             next_block: 1,
             next_value: 0,
@@ -439,6 +443,7 @@ impl<'a> Body<'a> {
             outer: None,
             captured: Vec::new(),
             needs: Vec::new(),
+            line: 0,
         }
     }
 
@@ -591,6 +596,7 @@ impl<'a> Body<'a> {
     /// Start writing into a block.
     fn open_block(&mut self, id: BlockId) {
         self.blocks.push(Block {
+            lines: Vec::new(),
             id,
             insts: Vec::new(),
         });
@@ -600,7 +606,10 @@ impl<'a> Body<'a> {
 
     /// Add an instruction to the block being written.
     fn emit(&mut self, inst: Inst) {
-        self.blocks[self.current].insts.push(inst);
+        let line = self.line;
+        let block = &mut self.blocks[self.current];
+        block.insts.push(inst);
+        block.lines.push(line);
     }
 
     /// End the block being written.
@@ -618,6 +627,12 @@ impl<'a> Body<'a> {
     }
 
     fn lower_statement(&mut self, statement: &Stmt) -> Result<(), Diagnostic> {
+        self.line = self
+            .source
+            .line_col(statement.span().start)
+            .0
+            .try_into()
+            .unwrap_or(u32::MAX);
         if self.terminated {
             // A statement after one that ends the block cannot run: a `return`, a `panic` or a
             // match whose every arm ends has already left the block, so the interpreter never
@@ -1829,6 +1844,12 @@ impl<'a> Body<'a> {
     }
 
     fn lower_expression(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
+        self.line = self
+            .source
+            .line_col(expression.span().start)
+            .0
+            .try_into()
+            .unwrap_or(u32::MAX);
         match expression {
             Expr::Int(value, span) => {
                 let Ok(value) = i64::try_from(*value) else {

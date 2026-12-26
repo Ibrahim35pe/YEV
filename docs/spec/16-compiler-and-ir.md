@@ -402,6 +402,19 @@ instrumented runtime, a sanitizer, or a fingerprint of the toolchain, and naming
 the one thing a profile may not be. `a_profile_this_back_end_does_not_build_is_refused_by_name` is the
 case that holds the refusal.
 
+The line table is part 31 §31.2's debug information, and the module carries it: every instruction
+records the line it was written on, with `YEV5018` as the rule that a block has one line per
+instruction — or none, for a module built by hand with no source to point into — and a debug build
+writes `.file` and a `.loc` whenever the line changes, which the host's assembler turns into
+`.debug_line`. The claim is not that a table exists, because `readelf` prints rows whether the lines
+are right or not: `a_debug_build_maps_an_address_back_to_the_line_it_was_written_on` decodes the
+object with `readelf --debug-dump=decodedline`, requires lines 2 and 3 by number, requires line 2's
+address to be its own and to come before line 3's, and requires the release object to carry no
+`.debug_line` at all. Three mutations are caught by name: every `.loc` written as line 1, one `.loc`
+per block instead of one per line, and a release build that carries the table too. The passes carry
+the lines with the instructions they keep, which is a rule with teeth: the first version dropped
+instructions and left their lines behind, and the validator refused the module.
+
 ## 16.5 The implemented subset
 
 The bootstrap compiler implements the pipeline as far as the typed tree: lexer, parser, the

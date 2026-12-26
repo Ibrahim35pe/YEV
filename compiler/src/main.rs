@@ -234,7 +234,12 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    let assembly = match yev::native::assembly(&module) {
+    // A debug build carries the line table, and the release build carries none (part 16 §16.4).
+    let debug_file = match profile {
+        Profile::Debug => Some(path),
+        Profile::Release => None,
+    };
+    let assembly = match yev::native::assembly_for(&module, debug_file) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
             report(&diagnostic, &source);

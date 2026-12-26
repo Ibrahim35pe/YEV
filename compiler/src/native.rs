@@ -119,6 +119,16 @@ pub const AT_TAIL: &str = "\n";
 
 /// The assembly for a module, or the refusal naming the first construct this stage cannot emit.
 pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
+    assembly_for(module, None)
+}
+
+/// The same assembly, with the line table of a debug build: `debug_file` is the file the program was
+/// written in, and every instruction is preceded by the line it was written on (part 31 §31.2). The
+/// release build passes `None` and carries no table at all.
+pub fn assembly_for(
+    module: &Module,
+    debug_file: Option<&str>,
+) -> Result<String, crate::diagnostic::Diagnostic> {
     for function in &module.functions {
         if let Some(reason) = unending(module, function) {
             return Err(crate::diagnostic::Diagnostic::new(
@@ -136,9 +146,12 @@ pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic
         }
     }
     let mut out = String::new();
+    if let Some(file) = debug_file {
+        out.push_str(&format!("    .file 1 {file:?}\n"));
+    }
     out.push_str("    .text\n");
     for function in &module.functions {
-        emit_function(&mut out, module, function)?;
+        emit_function(&mut out, module, function, debug_file.is_some())?;
     }
     // The name a frame of a report prints, once per function: the program's name, not the label the
     // machine calls it by, so a report reads what the interpreter's reads (part 12 §12.8).
@@ -595,6 +608,7 @@ fn emit_function(
     out: &mut String,
     module: &Module,
     function: &Function,
+    debug: bool,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
     let layout = Layout::of(module, &types);
@@ -633,7 +647,15 @@ fn emit_function(
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
+        let mut written_line: Option<u32> = None;
         for (position, inst) in block.insts.iter().enumerate() {
+            if debug {
+                let line = block.lines.get(position).copied().unwrap_or(0);
+                if written_line != Some(line) {
+                    out.push_str(&format!("    .loc 1 {line} 0\n"));
+                    written_line = Some(line);
+                }
+            }
             if position == last {
                 for successor in successors(inst) {
                     for (from, phi, value) in entering.get(&successor).into_iter().flatten() {

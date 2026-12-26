@@ -714,6 +714,9 @@ pub struct Block {
     pub id: BlockId,
     /// Its instructions.
     pub insts: Vec<Inst>,
+    /// The source line each instruction was written on, one per instruction: what a debug build
+    /// hands a debugger so an address can be read back as a line (part 31 §31.2).
+    pub lines: Vec<u32>,
 }
 
 /// A function.
@@ -802,10 +805,16 @@ pub const RULES: &[(&str, &str)] = &[
         "YEV5017",
         "an enum is built from a case it declares, and a case is tested and read from an enum that has it",
     ),
+    (
+        "YEV5030",
+        "every instruction carries the source line it was written on, and a block has one line per instruction",
+    ),
 ];
 
 /// The terminator rule.
 pub const TERMINATOR: usize = 0;
+/// The line-per-instruction rule.
+pub const LINES: usize = 11;
 /// The definition-before-use rule.
 pub const DEFINED: usize = 1;
 /// The one-definition-and-a-real-block rule.
@@ -920,6 +929,20 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 function,
                 Some(block),
                 "no instructions".to_string(),
+            ));
+        }
+        // A module built by hand carries no source positions, and an empty list says so; a module
+        // the lowering wrote carries one per instruction.
+        if !block.lines.is_empty() && block.lines.len() != block.insts.len() {
+            return Err(Violation::at(
+                LINES,
+                function,
+                Some(block),
+                format!(
+                    "{} instructions and {} lines",
+                    block.insts.len(),
+                    block.lines.len()
+                ),
             ));
         }
         let mut ended = false;
@@ -2274,6 +2297,7 @@ mod tests {
             result: Type::I64,
             blocks: vec![Block {
                 id: BlockId(0),
+                lines: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -2309,6 +2333,7 @@ mod tests {
             blocks: vec![
                 Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -2321,6 +2346,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(1),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Phi {
                             dst: ValueId(3),
@@ -2347,6 +2373,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(2),
+                    lines: Vec::new(),
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
@@ -2366,6 +2393,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(3),
+                    lines: Vec::new(),
                     insts: vec![Inst::Return {
                         value: Some(ValueId(3)),
                     }],
@@ -2387,6 +2415,7 @@ mod tests {
                     result: Type::Unit,
                     blocks: vec![Block {
                         id: BlockId(0),
+                        lines: Vec::new(),
                         insts: vec![
                             constant(0, 1),
                             constant(1, 2),
@@ -2430,6 +2459,7 @@ mod tests {
                 result: Type::I64,
                 blocks: vec![Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         constant(0, 1),
                         Inst::Case {
@@ -2577,10 +2607,12 @@ mod tests {
                 blocks: vec![
                     Block {
                         id: BlockId(0),
+                        lines: Vec::new(),
                         insts: vec![constant(0, 1), Inst::Jump { target: BlockId(1) }],
                     },
                     Block {
                         id: BlockId(1),
+                        lines: Vec::new(),
                         insts: vec![
                             Inst::Phi {
                                 dst: ValueId(1),
@@ -2718,6 +2750,7 @@ mod tests {
             result: Type::Unit,
             blocks: vec![Block {
                 id: BlockId(0),
+                lines: Vec::new(),
                 insts: vec![
                     constant(0, 1),
                     constant(1, 2),
@@ -2785,6 +2818,25 @@ mod tests {
     }
 
     #[test]
+    fn a_block_whose_lines_do_not_match_its_instructions_is_refused() {
+        // A debug build maps an address back to a line, and it can only do that when every
+        // instruction has one (part 31 §31.2). A module built by hand carries none and says so with
+        // an empty list; a module that carries some and not one per instruction is refused.
+        let mut module = module();
+        module.functions[0].blocks[0].lines = vec![0; module.functions[0].blocks[0].insts.len()];
+        module.functions[0].blocks[0].lines = vec![0; 4];
+        assert_eq!(validate(&module), Ok(()));
+        module.functions[0].blocks[0].lines = vec![0; 3];
+        assert_eq!(validate(&module).unwrap_err().rule, LINES);
+        module.functions[0].blocks[0].lines = Vec::new();
+        assert_eq!(
+            validate(&module),
+            Ok(()),
+            "no lines is a module with no source"
+        );
+    }
+
+    #[test]
     fn a_list_whose_value_is_not_the_element_type_is_refused() {
         let mut module = list_module();
         module.functions[0].blocks[0].insts[1] = Inst::Const {
@@ -2847,6 +2899,7 @@ mod tests {
                 result: Type::Unit,
                 blocks: vec![Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts,
                 }],
             }],
@@ -2997,6 +3050,7 @@ mod tests {
                 blocks: vec![
                     Block {
                         id: BlockId(0),
+                        lines: Vec::new(),
                         insts: vec![
                             constant(0, 1),
                             Inst::Branch {
@@ -3008,6 +3062,7 @@ mod tests {
                     },
                     Block {
                         id: BlockId(1),
+                        lines: Vec::new(),
                         insts: vec![Inst::Return { value: None }],
                     },
                 ],

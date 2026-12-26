@@ -1172,6 +1172,7 @@ mod tests {
             result: Type::I64,
             blocks: vec![Block {
                 id: BlockId(0),
+                lines: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -1206,6 +1207,7 @@ mod tests {
             blocks: vec![
                 Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -1220,6 +1222,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(1),
+                    lines: Vec::new(),
                     insts: vec![
                         constant(1, 1),
                         Inst::Return {
@@ -1229,6 +1232,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(2),
+                    lines: Vec::new(),
                     insts: vec![
                         constant(2, 2),
                         Inst::Return {
@@ -1343,6 +1347,7 @@ mod tests {
             result: Type::Unit,
             blocks: vec![Block {
                 id: BlockId(0),
+                lines: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -1370,6 +1375,7 @@ mod tests {
             blocks: vec![
                 Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -1382,6 +1388,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(1),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Phi {
                             dst: ValueId(3),
@@ -1408,6 +1415,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(2),
+                    lines: Vec::new(),
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
@@ -1427,6 +1435,7 @@ mod tests {
                 },
                 Block {
                     id: BlockId(3),
+                    lines: Vec::new(),
                     insts: vec![Inst::Return {
                         value: Some(ValueId(3)),
                     }],
@@ -1471,6 +1480,7 @@ mod tests {
                 result: Type::I64,
                 blocks: vec![Block {
                     id: BlockId(0),
+                    lines: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
