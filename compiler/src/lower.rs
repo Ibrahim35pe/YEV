@@ -1,13 +1,15 @@
 //! Lowering the checked tree to YIR (part 16 §16.1, YEV-CMP-01).
 //!
 //! What this reaches today, and nothing more: a function whose parameters and return type are
-//! written and name `Int64`, `Bool`, `Float64` or `Unit`; integer, float and boolean literals;
-//! `+ - * /` on `Int64`; `==` and `<` on `Int64`; `>` written as the `<` it means; `print`; a call
-//! to a function of the module; `return`; `let`; and `if`/`else`. The statements of the file become
-//! `main`. Everything else is refused at the place it appears, with the code [`NOT_LOWERED`] and
-//! the construct named, rather than lowered into something that does not mean what the source says:
-//! a construct accepted by the checker and dropped by the lowering is the defect this stage exists
-//! to avoid.
+//! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
+//! declares; integer, float, boolean and string literals; `+ - * /` on `Int64`; `==` and `<` on
+//! `Int64`; `>` written as the `<` it means; `print`; a call to a function of the module; `return`;
+//! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`;
+//! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
+//! cases; and a bare block. The statements of the file become `main`. Everything else is refused at
+//! the place it appears, with the code [`NOT_LOWERED`] and the construct named, rather than lowered
+//! into something that does not mean what the source says: a construct accepted by the checker and
+//! dropped by the lowering is the defect this stage exists to avoid.
 //!
 //! The reference is the interpreter (part 16 §16.3, YEV-CMP-05): every program this reaches is run
 //! both ways and the two outputs are compared, so a lowering that answers something else fails the
@@ -16,11 +18,14 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, Program, Stmt, TypeSyntax, UnOp,
+    BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, MatchArm, Pattern, Program, Stmt, TypeSyntax,
+    UnOp,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
-use crate::yir::{Block, BlockId, Constant, Function, Inst, Module, Op, StructDef, Type, ValueId};
+use crate::yir::{
+    Block, BlockId, Constant, EnumDef, Function, Inst, Module, Op, StructDef, Type, ValueId,
+};
 
 /// The code of a construct the lowering does not reach yet.
 pub const NOT_LOWERED: &str = "YEV5016";
@@ -31,7 +36,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, a struct built and its fields read, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, a struct built and its fields read, a case of an enum built and a match over its cases, and a bare block"
         ),
         span,
     )
@@ -70,22 +75,52 @@ struct Signature {
 /// Lower a whole program to one YIR module.
 pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
     let mut structs: Vec<StructDef> = Vec::new();
+    let mut enums: Vec<EnumDef> = Vec::new();
+    // The declarations are read in the order they are written, so a type names a struct or an enum
+    // declared before it, and a declaration that reaches forward is refused rather than resolved
+    // backwards.
     for item in &program.items {
-        if let Item::Struct(decl) = item {
-            let mut fields: Vec<(String, Type)> = Vec::new();
-            for field in &decl.fields {
-                let Some(ty) = yir_type(&field.annotation, &structs) else {
-                    return Err(not_lowered(
-                        &format!("a field of type `{}`", field.annotation.name),
-                        field.annotation.span,
-                    ));
-                };
-                fields.push((field.name.clone(), ty));
+        match item {
+            Item::Struct(decl) => {
+                let mut fields: Vec<(String, Type)> = Vec::new();
+                for field in &decl.fields {
+                    let Some(ty) = yir_type(&field.annotation, &structs, &enums) else {
+                        return Err(not_lowered(
+                            &format!("a field of type `{}`", field.annotation.name),
+                            field.annotation.span,
+                        ));
+                    };
+                    fields.push((field.name.clone(), ty));
+                }
+                structs.push(StructDef {
+                    name: decl.name.clone(),
+                    fields,
+                });
             }
-            structs.push(StructDef {
-                name: decl.name.clone(),
-                fields,
-            });
+            Item::Enum(decl) => {
+                let mut cases: Vec<(String, Vec<Type>)> = Vec::new();
+                for case in &decl.cases {
+                    let mut fields: Vec<Type> = Vec::new();
+                    for field in &case.fields {
+                        let Some(ty) = yir_type(&field.annotation, &structs, &enums) else {
+                            return Err(not_lowered(
+                                &format!(
+                                    "a field of case `{}` of type `{}`",
+                                    case.name, field.annotation.name
+                                ),
+                                field.annotation.span,
+                            ));
+                        };
+                        fields.push(ty);
+                    }
+                    cases.push((case.name.clone(), fields));
+                }
+                enums.push(EnumDef {
+                    name: decl.name.clone(),
+                    cases,
+                });
+            }
+            _ => {}
         }
     }
     let mut signatures: Vec<Signature> = Vec::new();
@@ -95,7 +130,7 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
             if decl.name == "main" {
                 main_declared = Some(decl.name_span);
             }
-            signatures.push(signature(decl, &structs)?);
+            signatures.push(signature(decl, &structs, &enums)?);
         }
     }
     let statements: Vec<&Stmt> = program
@@ -109,8 +144,8 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
     let mut functions: Vec<Function> = Vec::new();
     for item in &program.items {
         match item {
-            Item::Fn(decl) => functions.push(lower_function(decl, &signatures, &structs)?),
-            Item::Struct(_) | Item::Stmt(_) => {}
+            Item::Fn(decl) => functions.push(lower_function(decl, &signatures, &structs, &enums)?),
+            Item::Struct(_) | Item::Enum(_) | Item::Stmt(_) => {}
             other => return Err(not_lowered(item_name(other), item_span(other))),
         }
     }
@@ -121,11 +156,11 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
                 span,
             ));
         }
-        functions.push(lower_main(&statements, &signatures, &structs)?);
+        functions.push(lower_main(&statements, &signatures, &structs, &enums)?);
     }
     Ok(Module {
         structs,
-        enums: Vec::new(),
+        enums,
         functions,
     })
 }
@@ -159,7 +194,7 @@ fn item_span(item: &Item) -> Span {
 }
 
 /// The type a written type names, when YIR has it.
-fn yir_type(syntax: &TypeSyntax, structs: &[StructDef]) -> Option<Type> {
+fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Option<Type> {
     if syntax.borrow.is_some()
         || syntax.tuple.is_some()
         || syntax.length.is_some()
@@ -172,6 +207,9 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef]) -> Option<Type> {
     if structs.iter().any(|other| other.name == syntax.name) {
         return Some(Type::Struct(syntax.name.clone()));
     }
+    if enums.iter().any(|other| other.name == syntax.name) {
+        return Some(Type::Enum(syntax.name.clone()));
+    }
     match syntax.name.as_str() {
         "Int64" | "Int" => Some(Type::I64),
         "Float64" | "Float" => Some(Type::F64),
@@ -183,7 +221,11 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef]) -> Option<Type> {
 }
 
 /// A function's signature, refusing what YIR cannot carry.
-fn signature(decl: &FnDecl, structs: &[StructDef]) -> Result<Signature, Diagnostic> {
+fn signature(
+    decl: &FnDecl,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> Result<Signature, Diagnostic> {
     if decl.asynchronous {
         return Err(not_lowered("an async function", decl.name_span));
     }
@@ -207,7 +249,7 @@ fn signature(decl: &FnDecl, structs: &[StructDef]) -> Result<Signature, Diagnost
                 param.span,
             ));
         };
-        let Some(ty) = yir_type(annotation, structs) else {
+        let Some(ty) = yir_type(annotation, structs, enums) else {
             return Err(not_lowered(
                 &format!("a parameter of type `{}`", annotation.name),
                 annotation.span,
@@ -216,7 +258,7 @@ fn signature(decl: &FnDecl, structs: &[StructDef]) -> Result<Signature, Diagnost
         params.push(ty);
     }
     let result = match &decl.return_type {
-        Some(annotation) => match yir_type(annotation, structs) {
+        Some(annotation) => match yir_type(annotation, structs, enums) {
             Some(ty) => ty,
             None => {
                 return Err(not_lowered(
@@ -238,6 +280,7 @@ fn signature(decl: &FnDecl, structs: &[StructDef]) -> Result<Signature, Diagnost
 struct Body<'a> {
     signatures: &'a [Signature],
     structs: &'a [StructDef],
+    enums: &'a [EnumDef],
     blocks: Vec<Block>,
     next_block: u32,
     next_value: u32,
@@ -251,10 +294,11 @@ struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
-    fn new(signatures: &'a [Signature], structs: &'a [StructDef]) -> Self {
+    fn new(signatures: &'a [Signature], structs: &'a [StructDef], enums: &'a [EnumDef]) -> Self {
         Body {
             signatures,
             structs,
+            enums,
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
@@ -414,6 +458,7 @@ impl<'a> Body<'a> {
                 else_branch,
                 ..
             } => self.lower_if(cond, then_branch, else_branch.as_ref()),
+            Stmt::Match { value, arms, .. } => self.lower_match(value, arms),
             Stmt::Return { value, .. } => {
                 let value = match value {
                     Some(expression) => Some(self.lower_expression(expression)?),
@@ -553,6 +598,257 @@ impl<'a> Body<'a> {
             carried.push((name.clone(), binding.ty.clone(), copy));
         }
         Ok(carried)
+    }
+
+    /// Every enum case with this name, one entry for each enum that declares it, with the types of
+    /// the fields the case carries.
+    fn cases_named(&self, name: &str) -> Vec<(String, Vec<Type>)> {
+        self.enums
+            .iter()
+            .filter_map(|definition| {
+                definition
+                    .cases
+                    .iter()
+                    .find(|(case, _)| case == name)
+                    .map(|(_, fields)| (definition.name.clone(), fields.clone()))
+            })
+            .collect()
+    }
+
+    /// The types of the fields one case of one enum carries, when that enum declares it.
+    fn case_fields(&self, enumeration: &str, case: &str) -> Option<Vec<Type>> {
+        self.enums
+            .iter()
+            .find(|definition| definition.name == enumeration)
+            .and_then(|definition| {
+                definition
+                    .cases
+                    .iter()
+                    .find(|(name, _)| name == case)
+                    .map(|(_, fields)| fields.clone())
+            })
+    }
+
+    /// `match (value) { when Case(f) { .. } }`: one block tests each arm's pattern in order, one
+    /// block runs the arm that matched, and what the arms change is carried to the join by a
+    /// `phi`, exactly as a branch's is. The value is tested with `is_case`, and a case's field is
+    /// read with `case_field`, which names the case it reads.
+    ///
+    /// The arms the checker proved cover every value make the block after the last test
+    /// unreachable, and that block is a `trap`: a value no arm matches is what the interpreter
+    /// stops on, so a run that arrives there stops too rather than continuing with a value the
+    /// program never chose.
+    fn lower_match(&mut self, value: &Expr, arms: &[MatchArm]) -> Result<(), Diagnostic> {
+        let mut assigned: Vec<String> = Vec::new();
+        for arm in arms {
+            for statement in &arm.body {
+                self.names_assigned(statement, &mut assigned)?;
+            }
+        }
+        assigned.retain(|name| self.lookup(name).is_some());
+        let before: Vec<(String, Binding)> = assigned
+            .iter()
+            .filter_map(|name| self.lookup(name).map(|binding| (name.clone(), binding)))
+            .collect();
+        let matched = self.lower_expression(value)?;
+        let matched_ty = self.type_of(value);
+        if arms.is_empty() {
+            // No arm matches anything, so the value is evaluated and the run stops where the
+            // interpreter stops.
+            self.terminate(Inst::Trap {
+                reason: "no arm of this `match` matched the value".to_string(),
+            });
+            return Ok(());
+        }
+        let tests: Vec<BlockId> = arms.iter().map(|_| self.reserve_block()).collect();
+        let bodies: Vec<BlockId> = arms.iter().map(|_| self.reserve_block()).collect();
+        let fall_through = self.reserve_block();
+        let join = self.reserve_block();
+        let first = tests[0];
+        self.terminate(Inst::Jump { target: first });
+        let mut incoming: Vec<(BlockId, Carried)> = Vec::new();
+        for (position, arm) in arms.iter().enumerate() {
+            let next = tests.get(position + 1).copied().unwrap_or(fall_through);
+            self.open_block(tests[position]);
+            match self.pattern_test(&arm.pattern, matched_ty.as_ref(), matched)? {
+                Some(condition) => self.terminate(Inst::Branch {
+                    cond: condition,
+                    then_block: bodies[position],
+                    else_block: next,
+                }),
+                None => self.terminate(Inst::Jump {
+                    target: bodies[position],
+                }),
+            }
+            self.open_block(bodies[position]);
+            self.push_scope();
+            self.bind_pattern(&arm.pattern, matched_ty.as_ref(), matched)?;
+            if let Some(guard) = &arm.guard {
+                let condition = self.lower_expression(guard)?;
+                let run = self.reserve_block();
+                self.terminate(Inst::Branch {
+                    cond: condition,
+                    then_block: run,
+                    else_block: next,
+                });
+                self.open_block(run);
+            }
+            self.lower_block(&arm.body)?;
+            // The values are read after the arm's scope is closed: the names the pattern binds are
+            // the arm's, and the join carries the enclosing bindings or nothing.
+            self.pop_scope();
+            if !self.terminated {
+                let from = self.blocks[self.current].id;
+                let carried = self.carry(&assigned)?;
+                incoming.push((from, carried));
+                self.terminate(Inst::Jump { target: join });
+            }
+            // Each arm starts from the values the names had where the `match` was written, so an
+            // arm that changes one does not change what the next arm tests or runs with.
+            for (name, binding) in &before {
+                self.set(name, binding.value, binding.ty.clone(), binding.mutable);
+            }
+        }
+        self.open_block(fall_through);
+        self.terminate(Inst::Trap {
+            reason: "no arm of this `match` matched the value".to_string(),
+        });
+        if incoming.is_empty() {
+            return Ok(());
+        }
+        self.open_block(join);
+        for (position, name) in assigned.iter().enumerate() {
+            let ty = incoming[0].1[position].1.clone();
+            let values: Vec<(BlockId, ValueId)> = incoming
+                .iter()
+                .map(|(block, carried)| (*block, carried[position].2))
+                .collect();
+            let dst = self.value();
+            self.emit(Inst::Phi {
+                dst,
+                ty: ty.clone(),
+                incoming: values,
+            });
+            self.set(name, dst, ty, true);
+        }
+        Ok(())
+    }
+
+    /// The condition an arm's pattern tests, or `None` when the pattern matches any value.
+    fn pattern_test(
+        &mut self,
+        pattern: &Pattern,
+        matched_ty: Option<&Type>,
+        matched: ValueId,
+    ) -> Result<Option<ValueId>, Diagnostic> {
+        let Some(case) = self.pattern_case(pattern, matched_ty)? else {
+            return Ok(None);
+        };
+        let dst = self.value();
+        self.emit(Inst::IsCase {
+            dst,
+            value: matched,
+            case,
+        });
+        Ok(Some(dst))
+    }
+
+    /// The case an arm's pattern names, when it names one: a pattern that writes the case, or a
+    /// bare name the value's enum declares as a case that carries no fields. Any other bare name
+    /// binds the whole value.
+    fn pattern_case(
+        &self,
+        pattern: &Pattern,
+        matched_ty: Option<&Type>,
+    ) -> Result<Option<String>, Diagnostic> {
+        match pattern {
+            Pattern::Wildcard(_) => Ok(None),
+            Pattern::Binding { name, .. } => {
+                let Some(Type::Enum(enumeration)) = matched_ty else {
+                    return Ok(None);
+                };
+                match self.case_fields(enumeration, name) {
+                    Some(fields) if fields.is_empty() => Ok(Some(name.clone())),
+                    _ => Ok(None),
+                }
+            }
+            Pattern::Case { name, .. } => {
+                let Some(Type::Enum(enumeration)) = matched_ty else {
+                    return Err(not_lowered(
+                        &format!(
+                            "a `match` on a value whose type the lowering does not know, with an arm for the case `{name}`"
+                        ),
+                        pattern.span(),
+                    ));
+                };
+                if self.case_fields(enumeration, name).is_none() {
+                    return Err(not_lowered(
+                        &format!("`{name}` is not a case of `{enumeration}`"),
+                        pattern.span(),
+                    ));
+                }
+                Ok(Some(name.clone()))
+            }
+        }
+    }
+
+    /// Bind the names a pattern gives the fields it reads, from the case it names.
+    fn bind_pattern(
+        &mut self,
+        pattern: &Pattern,
+        matched_ty: Option<&Type>,
+        matched: ValueId,
+    ) -> Result<(), Diagnostic> {
+        match pattern {
+            Pattern::Wildcard(_) => Ok(()),
+            Pattern::Binding { name, .. } => {
+                if self.pattern_case(pattern, matched_ty)?.is_some() {
+                    return Ok(());
+                }
+                let Some(ty) = matched_ty.cloned() else {
+                    return Err(not_lowered(
+                        "a `match` arm that binds a value whose type the lowering does not know",
+                        pattern.span(),
+                    ));
+                };
+                self.bind(name.clone(), matched, ty, false);
+                Ok(())
+            }
+            Pattern::Case { name, bindings, .. } => {
+                let Some(Type::Enum(enumeration)) = matched_ty else {
+                    return Err(not_lowered(
+                        &format!(
+                            "a `match` on a value whose type the lowering does not know, with an arm for the case `{name}`"
+                        ),
+                        pattern.span(),
+                    ));
+                };
+                let Some(fields) = self.case_fields(enumeration, name) else {
+                    return Err(not_lowered(
+                        &format!("`{name}` is not a case of `{enumeration}`"),
+                        pattern.span(),
+                    ));
+                };
+                for (index, binding) in bindings.iter().enumerate() {
+                    let Some(binding) = binding else { continue };
+                    let Some(ty) = fields.get(index) else {
+                        return Err(not_lowered(
+                            &format!("`{name}` carries no field at position {index}"),
+                            pattern.span(),
+                        ));
+                    };
+                    let dst = self.value();
+                    self.emit(Inst::CaseField {
+                        dst,
+                        value: matched,
+                        case: name.clone(),
+                        index,
+                    });
+                    self.bind(binding.clone(), dst, ty.clone(), false);
+                }
+                Ok(())
+            }
+        }
     }
 
     /// `while (cond) { body }`: the names the body changes are carried by a `phi` in the header,
@@ -778,6 +1074,14 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    for inner in &arm.body {
+                        self.names_assigned(inner, out)?;
+                    }
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -795,10 +1099,28 @@ impl<'a> Body<'a> {
             Expr::Str(text, _) => Ok(self.constant(Constant::Str(text.clone()))),
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(binding) => Ok(binding.value),
-                None => Err(not_lowered(
-                    &format!("the name `{name}`, which is not a `let` this block lowered"),
-                    *span,
-                )),
+                None => {
+                    // A case that carries no fields is written without parentheses and is a
+                    // value rather than a name: `None` builds `None` of the only enum that
+                    // declares a case by that name.
+                    let owners = self.cases_named(name);
+                    if let [(enumeration, fields)] = owners.as_slice() {
+                        if fields.is_empty() {
+                            let dst = self.value();
+                            self.emit(Inst::Case {
+                                dst,
+                                enumeration: enumeration.clone(),
+                                case: name.clone(),
+                                fields: Vec::new(),
+                            });
+                            return Ok(dst);
+                        }
+                    }
+                    Err(not_lowered(
+                        &format!("the name `{name}`, which is not a `let` this block lowered"),
+                        *span,
+                    ))
+                }
             },
             Expr::Unary { op, operand, span } => match op {
                 UnOp::Neg => {
@@ -886,6 +1208,50 @@ impl<'a> Body<'a> {
                 }
                 let Some(signature) = self.signatures.iter().find(|other| &other.name == callee)
                 else {
+                    // A case of an enum the module declares builds that case from its fields, in
+                    // order: `Some(5)` is `Some` of the only enum that declares a case by that
+                    // name.
+                    let mut owners = self.cases_named(callee);
+                    if owners.len() == 1 {
+                        let (enumeration, fields) = owners.remove(0);
+                        if fields.len() != lowered.len() {
+                            return Err(not_lowered(
+                                &format!(
+                                    "`{callee}` is built from {} {}, and it carries {} {}",
+                                    lowered.len(),
+                                    if lowered.len() == 1 {
+                                        "field"
+                                    } else {
+                                        "fields"
+                                    },
+                                    fields.len(),
+                                    if fields.len() == 1 { "field" } else { "fields" }
+                                ),
+                                *span,
+                            ));
+                        }
+                        let dst = self.value();
+                        self.emit(Inst::Case {
+                            dst,
+                            enumeration,
+                            case: callee.clone(),
+                            fields: lowered,
+                        });
+                        return Ok(dst);
+                    }
+                    if owners.len() > 1 {
+                        let names: Vec<String> = owners
+                            .iter()
+                            .map(|(enumeration, _)| format!("`{enumeration}`"))
+                            .collect();
+                        return Err(not_lowered(
+                            &format!(
+                                "`{callee}`, which is a case of more than one enum: {}; the lowering reads no expected type, so which case this builds is not known here",
+                                names.join(", ")
+                            ),
+                            *span,
+                        ));
+                    }
                     return Err(not_lowered(
                         &format!("a call to `{callee}`, which this module does not declare"),
                         *span,
@@ -973,7 +1339,16 @@ impl<'a> Body<'a> {
             Expr::Float(..) => Some(Type::F64),
             Expr::Bool(..) => Some(Type::Bool),
             Expr::Str(..) => Some(Type::String),
-            Expr::Var { name, .. } => self.lookup(name).map(|binding| binding.ty),
+            Expr::Var { name, .. } => match self.lookup(name) {
+                Some(binding) => Some(binding.ty),
+                None => {
+                    let owners = self.cases_named(name);
+                    match owners.as_slice() {
+                        [(enumeration, _)] => Some(Type::Enum(enumeration.clone())),
+                        _ => None,
+                    }
+                }
+            },
             Expr::Unary { op, operand, .. } => match op {
                 UnOp::Neg => self.type_of(operand),
                 UnOp::Not => Some(Type::Bool),
@@ -993,6 +1368,13 @@ impl<'a> Body<'a> {
                     .iter()
                     .find(|other| &other.name == callee)
                     .map(|signature| signature.result.clone())
+                    .or_else(|| {
+                        let owners = self.cases_named(callee);
+                        match owners.as_slice() {
+                            [(enumeration, _)] => Some(Type::Enum(enumeration.clone())),
+                            _ => None,
+                        }
+                    })
             }
             Expr::Field { value, name, .. } => {
                 let Some(Type::Struct(struct_name)) = self.type_of(value) else {
@@ -1037,9 +1419,10 @@ fn lower_function(
     decl: &FnDecl,
     signatures: &[Signature],
     structs: &[StructDef],
+    enums: &[EnumDef],
 ) -> Result<Function, Diagnostic> {
-    let signature = signature(decl, structs)?;
-    let mut body = Body::new(signatures, structs);
+    let signature = signature(decl, structs, enums)?;
+    let mut body = Body::new(signatures, structs, enums);
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {
@@ -1064,8 +1447,9 @@ fn lower_main(
     statements: &[&Stmt],
     signatures: &[Signature],
     structs: &[StructDef],
+    enums: &[EnumDef],
 ) -> Result<Function, Diagnostic> {
-    let mut body = Body::new(signatures, structs);
+    let mut body = Body::new(signatures, structs, enums);
     for statement in statements {
         body.lower_statement(statement)?;
     }

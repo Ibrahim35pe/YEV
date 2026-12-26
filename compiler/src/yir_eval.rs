@@ -116,6 +116,10 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5018",
         "a field is read from the case the value is, and this run read another",
     ),
+    (
+        "YEV5019",
+        "a run reaches a trap, which is a path the program says it does not take",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -130,6 +134,8 @@ pub const STEPS: usize = 3;
 pub const OUTPUT: usize = 4;
 /// The index of the fault for a field read from a case the value is not.
 pub const WRONG_CASE: usize = 5;
+/// The index of the fault for a run that reaches a trap.
+pub const TRAP: usize = 6;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -364,6 +370,12 @@ fn call(
                 Inst::Jump { target } => {
                     next = Some(*target);
                     break;
+                }
+                Inst::Trap { reason } => {
+                    return Err(fault(
+                        TRAP,
+                        format!("function `{}`: {reason}", function.name),
+                    ))
                 }
                 Inst::Branch {
                     cond,

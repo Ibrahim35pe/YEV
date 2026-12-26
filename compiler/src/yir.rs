@@ -125,7 +125,7 @@ impl Op {
 
 /// One instruction. The first four define a value, `copy` names one again, `print` writes values and
 /// defines nothing, `phi`
-/// chooses a value by the block the block was entered from, and the last three end a block.
+/// chooses a value by the block the block was entered from, and the last four end a block.
 #[derive(Clone, Debug)]
 pub enum Inst {
     /// A constant.
@@ -195,6 +195,10 @@ pub enum Inst {
         then_block: BlockId,
         else_block: BlockId,
     },
+    /// Stop the run: a path the source says the program does not take, which a lowering reaches
+    /// and cannot continue from. `reason` says what the source was doing there, so a run that
+    /// arrives reports the construct rather than a number.
+    Trap { reason: String },
     /// Leave the function with a value, or with nothing.
     Return { value: Option<ValueId> },
 }
@@ -213,9 +217,11 @@ impl Inst {
             | Inst::Case { dst, .. }
             | Inst::IsCase { dst, .. }
             | Inst::CaseField { dst, .. } => Some(*dst),
-            Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
-                None
-            }
+            Inst::Print { .. }
+            | Inst::Jump { .. }
+            | Inst::Branch { .. }
+            | Inst::Trap { .. }
+            | Inst::Return { .. } => None,
             Inst::Phi { dst, .. } => Some(*dst),
         }
     }
@@ -224,7 +230,7 @@ impl Inst {
     pub fn is_terminator(&self) -> bool {
         matches!(
             self,
-            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. }
+            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Trap { .. } | Inst::Return { .. }
         )
     }
 
@@ -244,6 +250,7 @@ impl Inst {
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
+            Inst::Trap { .. } => Vec::new(),
             Inst::Return { value } => value.iter().copied().collect(),
         }
     }
@@ -886,6 +893,9 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     check_block(*then_block, function, block)?;
                     check_block(*else_block, function, block)?;
                 }
+                // A trap takes nothing and goes nowhere: it ends the block it is in, and what
+                // follows from it is the run that stops there.
+                Inst::Trap { .. } => {}
                 Inst::Return { value } => {
                     let found = match value {
                         Some(value) => types[value.0 as usize].clone(),

@@ -39,7 +39,7 @@ is a list of instructions that ends with exactly one terminator. The types are `
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
 its fields, in order), `field` (one field of a struct, by its position in the declaration), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
-three terminators `jump`, `branch` and `return`. `print` writes its values to the
+four terminators `jump`, `branch`, `return` and `trap`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
 they are defined, which is the SSA form this subset carries: a value is defined once, and an operand
@@ -73,10 +73,11 @@ defines it. What runs a module in the meantime is an evaluator over YIR, not a b
 the reference the lowering is measured against: the interpreter that runs the tree defines what a
 program means, and a case whose output differs between the two is a defect in the lowering rather
 than a new expectation (YEV-CMP-05). A module that is not a YIR module is refused by the validator, with the
-rule it breaks, before the evaluator sees it; the evaluator's own refusals are the four things only
+rule it breaks, before the evaluator sees it; the evaluator's own refusals are the things only
 a run can find: `YEV5011` for a name the module does not declare, `YEV5012` for arguments that are
-not the parameters, `YEV5013` for a division by zero, and `YEV5014` for a program that runs past the
-step limit a run may execute.
+not the parameters, `YEV5013` for a division by zero, `YEV5014` for a program that runs past the
+step limit a run may execute, `YEV5015` for output that could not be written, `YEV5018` for a field
+read from a case the value is not, and `YEV5019` for a run that reaches a `trap`.
 
 What is lowered today, and nothing more: a function whose parameters and return type are written
 and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module declares; integer, float, boolean and string
@@ -84,7 +85,8 @@ literals; `+ - * /` on
 `Int64`; `==` and `<` on `Int64`, and the `>` that means `<`; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
 `continue`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
-field read from one; and a bare `{ .. }` block. A construct outside that
+field read from one; a case of an enum built, and a `match` over the cases of the value it is
+written on; and a bare `{ .. }` block. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
 construct dropped: what the checker accepted and the lowering ignored would be the defect this
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a
@@ -106,13 +108,24 @@ inside a loop or inside a branch lowers the same way: what the inner loop leaves
 block the enclosing join or back edge takes it from. `break` leaves the loop and `continue` goes back to its test; each carries the
 values the loop keeps, so the block it jumps from is a predecessor of the block it lands in, and
 the exit starts with a phi that takes one value from the header's test and one from each `break`.
-`for` and `loop` are refused, and so are `match` and `defer`, a `guard` whose condition is not a
+`for` and `loop` are refused, and so is `defer`, a `guard` whose condition is not a
 `Bool`, and a `guard` whose `else` falls through instead of leaving.
 
 A `case_field` names the case it reads, because a validator cannot know which case a value holds:
 what it can check is that the named case declares that field with that type, and that the value has
 the enum's type. Whether the value really is that case is known only when the program runs, so the
 run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
+
+A `match` is a chain of tests. One block asks `is_case` for each arm's case in turn, and goes to the
+arm that answered yes or to the next test; an arm's fields are read with `case_field` in the arm's
+own block; and an arm whose guard does not hold goes on to the next test rather than leaving the
+`match`. What the arms change is carried to the block after the `match` by a `phi`, one incoming
+value for each arm that reaches it, exactly as a branch carries a name to its join, and an arm that
+returns or breaks reaches nothing and contributes nothing. The names a pattern binds are that arm's,
+so a pattern that binds a name an outer `let` already holds shadows it for that arm only. The
+checker covers every case of an enum, so the block after the last test is a path the program does
+not take, and the lowering makes it a `trap`: a run that arrives there stops with `YEV5019` rather
+than continuing with a value no arm chose, which is where the interpreter stops with `YEV4021`.
 
 A struct's fields name types declared before it in the module: that is the order the lowering reads
 the declarations in, and a struct whose field type is declared later is refused rather than

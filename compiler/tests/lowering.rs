@@ -351,3 +351,137 @@ fn a_negative_float_is_refused_rather_than_lowered_as_an_int64() {
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }
+
+/// Run a program both ways, and answer what each of them stopped with: the code and the sentence,
+/// because a program the interpreter stops on is a program the lowered module has to stop on too.
+fn stops_both_ways(text: &str) -> (String, String) {
+    let source = Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut interpreted = Vec::new();
+    let stopped = yev::interp::run(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        &mut interpreted,
+    )
+    .expect_err("the interpreter stops");
+    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let mut evaluated = Vec::new();
+    let fault =
+        yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect_err("the module stops");
+    (
+        format!("{}: {}", stopped.code, stopped.message),
+        format!("{}: {}", fault.code, fault.message),
+    )
+}
+
+#[test]
+fn a_match_over_cases_that_carry_nothing_is_the_same_both_ways() {
+    agree(
+        "enum Flag { Off, On }\nlet f = On;\nmatch (f) { when On { print(1); } when Off { print(0); } }",
+        "1\n",
+    );
+    agree(
+        "enum Flag { Off, On }\nlet f = Off;\nmatch (f) { when On { print(1); } when Off { print(0); } }",
+        "0\n",
+    );
+    agree(
+        "enum Flag { Off, On }\nlet f = Off;\nmatch (f) { when On { } when Off { print(2); } }\nprint(3);",
+        "2\n3\n",
+    );
+}
+
+#[test]
+fn a_match_reads_a_case_field_the_same_both_ways() {
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nlet o = Some(7);\nmatch (o) { when Some(v) { print(v); } when None { print(0); } }",
+        "7\n",
+    );
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nlet o = None;\nmatch (o) { when Some(v) { print(v); } when None { print(0); } }",
+        "0\n",
+    );
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nlet o = Some(7);\nmatch (o) { when Some(v) { print(v + 1); } when None { print(0); } }",
+        "8\n",
+    );
+    agree(
+        "enum Pair { Both(left: Int64, right: Int64), Neither }\nlet p = Both(2, 5);\nmatch (p) { when Both(a, b) { print(a + b); } when Neither { print(0); } }",
+        "7\n",
+    );
+    agree(
+        "enum Pair { Both(left: Int64, right: Int64), Neither }\nlet p = Both(2, 5);\nmatch (p) { when Both(a, _) { print(a); } when Neither { print(0); } }",
+        "2\n",
+    );
+}
+
+#[test]
+fn a_match_in_a_function_that_returns_from_every_arm_is_the_same_both_ways() {
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nfn unwrap(o: Opt) -> Int64 { match (o) { when Some(v) { return v; } when None { return 0; } } }\nprint(unwrap(Some(5)), unwrap(None));",
+        "5 0\n",
+    );
+}
+
+#[test]
+fn a_guard_on_an_arm_is_the_same_both_ways() {
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nfn sign(o: Opt) -> Int64 { match (o) { when Some(v) if (0 < v) { return 1; } when Some(v) if (v < 0) { return -1; } when Some(v) { return 0; } when None { return 0; } } }\nprint(sign(Some(4)), sign(Some(-4)), sign(Some(0)), sign(None));",
+        "1 -1 0 0\n",
+    );
+}
+
+#[test]
+fn a_match_inside_a_loop_is_the_same_both_ways() {
+    agree(
+        "enum Step { Stop, Go }\nlet s = Go;\nvar n = 0;\nwhile (n < 3) { match (s) { when Go { n = n + 1; } when Stop { n = n + 10; } } }\nprint(n);",
+        "3\n",
+    );
+    agree(
+        "enum Step { Stop, Go }\nlet s = Stop;\nvar n = 0;\nwhile (n < 3) { match (s) { when Go { n = n + 1; } when Stop { n = n + 10; } } }\nprint(n);",
+        "10\n",
+    );
+}
+
+#[test]
+fn an_arm_that_binds_a_name_does_not_change_what_the_name_held() {
+    agree(
+        "enum Opt { None, Some(value: Int64) }\nlet v = 9;\nlet o = Some(1);\nmatch (o) { when Some(v) { print(v); } when None { } }\nprint(v);",
+        "1\n9\n",
+    );
+}
+
+#[test]
+fn a_value_no_arm_matches_stops_both_ways() {
+    // The checker covers every case of an enum, so the only `match` that can reach its end is one
+    // over another type whose arms are all guarded: the interpreter stops there, and the lowered
+    // module stops at the trap rather than continuing with a value the program never chose.
+    let (interpreted, evaluated) =
+        stops_both_ways("let n = -1;\nmatch (n) { when m if (0 < m) { print(m); } }");
+    assert!(
+        interpreted.starts_with("YEV4021: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        interpreted.contains("no arm of this `match` matched the value"),
+        "{interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5019: "),
+        "the module stops: {evaluated}"
+    );
+    assert!(
+        evaluated.contains("no arm of this `match` matched the value"),
+        "{evaluated}"
+    );
+}
+
+#[test]
+fn a_match_that_leaves_a_case_out_is_refused_before_the_lowering() {
+    let source = Source::new(
+        "case.yev",
+        "enum Opt { None, Some(value: Int64) }\nlet o = None;\nmatch (o) { when Some(v) { print(v); } }",
+    );
+    let error = yev::compile(&source).expect_err("the checker refuses it");
+    assert_eq!(error.code, "YEV3039");
+}
