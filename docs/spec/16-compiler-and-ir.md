@@ -447,8 +447,26 @@ kinds of report keep the interpreter's numbers, `error[YEV4043]` for a `panic` a
 `assert`. Nothing of the source is in the binary: a frame holds a pointer to the callee's written name, the
 name's length, and the line number the call is on, which is a mapping and not the text.
 `a_recursive_panic_names_every_frame_it_passed` is what keeps that honest - a frame written once per call
-site instead of once per call answers one frame where the interpreter answers four. Every other construct
-is refused with `YEV5028` by name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
+site instead of once per call answers one frame where the interpreter answers four. The evaluator over the
+module reports a stop of either kind with its own number, `YEV5027`, because it reports the module rather
+than the program, and the sentence it carries is the one that says which kind it was.
+
+A map is one handle to a run in the same arena a list uses: its entry count first, then each entry as its
+key and its value, in the order the keys were first written. A set is the same run with no value beside
+each key. A key written twice keeps the place it was first written in and takes the value it was given
+last, and a key is compared by what it holds rather than by where it is, so two texts that read the same
+are one key however many handles they are. Both are built in the arena and nothing is freed, so a run that
+fills it with maps and sets stops with `YEV5029` exactly as a run that fills it with lists does.
+`a_key_written_twice_keeps_its_place` is the neighbour that keeps the comparison honest: a scan that
+appended a second entry, or one that matched keys by handle, answers a longer map and the wrong value.
+Comparing two values of a type wider than one slot is refused by name, and the refusal carries the type: a
+list, a map, a set, a struct, an enum, a tuple and an optional are each refused, and the check is the type
+and not the slot count, so a struct of one field is refused too. Before that guard, such a comparison was
+answered from the first slot: `[1, 2] == [1, 2]` answered false where the interpreter answers true, and a
+two-field struct compared equal where its second field differed. The refusal is held by
+`comparing_a_value_wider_than_a_slot_is_refused_by_name`, which names a list, a two-field struct, a
+one-field struct and a map, so the day content equality lands the refusal cannot be removed without
+deleting a test that says so. Every other construct is refused with `YEV5028` by name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
 statements. A body that stops the run counts as leaving, so a loop whose first pass divides by zero,
@@ -473,13 +491,13 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 528 cases, and the back end's share of it is measured against the 99 that reach a
-module: 81 it emits, and 18 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
+The corpus holds 529 cases, and the back end's share of it is measured against the 100 that reach a
+module: 85 it emits, and 15 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
 reader or the checker must reject, and the conformance suite holds each to the diagnostic in its
 `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and
 not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
 UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
-refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 528 and requires each to be one
+refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 529 and requires each to be one
 of those four, so no case disappears from both sets with nothing saying why.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the

@@ -1,0 +1,10 @@
+// part 10
+// A key written twice keeps the place it was first written in and takes the value it was given last:
+// a run that kept both entries would answer a length of three and the first value, and one that
+// matched keys by handle instead of by their bytes would keep both entries too (part 10 §10.3).
+let counts = ["a": 1, "b": 2, "a": 3];
+print(len(counts));
+print(get(counts, "a") ?? 0);
+for (key in counts) {
+    print(key);
+}

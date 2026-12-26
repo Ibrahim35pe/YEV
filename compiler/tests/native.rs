@@ -574,6 +574,39 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
 }
 
 #[test]
+fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
+    // A comparison of one slot is not a comparison of a value that takes more than one, and this back
+    // end answers neither from the first slot nor from a guess: it refuses by name and carries the
+    // type. The check is the type and not the slot count, so a struct of one field - two slots with
+    // its tag - is refused too. This test is what holds the refusal in place: the day content
+    // equality lands, it has to be deleted on purpose rather than quietly passing (part 16 §16.5).
+    for (program, named) in [
+        ("print([1, 2] == [1, 2]);", "[Int64]"),
+        (
+            "struct P { a: Int64, b: Int64 }\nprint(P(1, 2) == P(1, 3));",
+            "P",
+        ),
+        ("struct One { a: Int64 }\nprint(One(1) == One(1));", "One"),
+        (
+            "let m: Map<String, Int64> = [\"a\": 1];\nprint(m == m);",
+            "Map<String, Int64>",
+        ),
+    ] {
+        let source = Source::new("case.yev", program);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let refusal = emitted(&compiled).expect_err("the back end refuses it");
+        assert!(
+            refusal.contains(yev::native::NOT_COMPILED),
+            "{program}: the refusal carries its code: {refusal}"
+        );
+        assert!(
+            refusal.contains(&format!("`==` on a `{named}`")),
+            "{program}: the refusal names the comparison and the type: {refusal}"
+        );
+    }
+}
+
+#[test]
 fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
     // A `Float64` is not part of this stage, and the refusal says which construct and which
     // function rather than emitting something that runs and is wrong (part 31 §31.2).

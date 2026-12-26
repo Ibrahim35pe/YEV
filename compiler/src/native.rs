@@ -48,6 +48,18 @@ pub const MEMORY: &str =
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
 
+/// How a key of a map or a value of a set is compared: the kind the runtime's equality routine is
+/// given, or nothing when this stage has no equality for the type. A key is compared by what it
+/// holds, so two texts with the same bytes are one key even when they are two handles (part 10 §10.3).
+fn key_kind(ty: &Type) -> Option<usize> {
+    match ty {
+        Type::I64 => Some(0),
+        Type::Bool => Some(1),
+        Type::String => Some(2),
+        _ => None,
+    }
+}
+
 /// What a run says before the report a `panic` or an `assert` carries. The numbers are the
 /// interpreter's, so a stop reads the same on either path, and the report itself is the sentence the
 /// lowering built (part 12 §12.8).
@@ -320,6 +332,29 @@ fn types_of(
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::Map { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::MapGet { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::MapHas { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::Set { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::SetHas { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::SetValues { dst, set: source } => {
+                    let Type::Set(element) = types[source.0 as usize].clone() else {
+                        unreachable!("the lowering only reads the values of a set")
+                    };
+                    set(*dst, Type::List(element), &mut types)
+                }
+                Inst::MapKeys { dst, map } => {
+                    let Type::Map(key, _) = types[map.0 as usize].clone() else {
+                        unreachable!("the lowering only reads the keys of a map")
+                    };
+                    set(*dst, Type::List(key), &mut types)
+                }
+                Inst::MapValues { dst, map } => {
+                    let Type::Map(_, value) = types[map.0 as usize].clone() else {
+                        unreachable!("the lowering only reads the values of a map")
+                    };
+                    set(*dst, Type::List(value), &mut types)
+                }
                 Inst::Append { dst, value, .. } => {
                     set(*dst, types[value.0 as usize].clone(), &mut types)
                 }
@@ -1065,6 +1100,258 @@ fn emit_inst(
                 layout.slot(*list)
             ));
         }
+        Inst::Set { dst, ty, values } => {
+            let Type::Set(element) = ty else {
+                return Err(refuse(
+                    &Inst::Set {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        values: values.clone(),
+                    },
+                    function,
+                ));
+            };
+            let Some(kind) = key_kind(element) else {
+                return Err(refuse(
+                    &Inst::Set {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        values: values.clone(),
+                    },
+                    function,
+                ));
+            };
+            let size = slots_of(module, element);
+            // A set is a map whose values take no slots: the same run, the same scan, and a value
+            // written twice keeping the place it was first written in (part 10 §10.3).
+            out.push_str(&format!(
+                "    mov ${}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq $0, (%rax)\n",
+                (1 + values.len() * size) * 8,
+                layout.slot(*dst)
+            ));
+            for value in values {
+                out.push_str(&format!(
+                    "    mov {}, %rdi\n    lea {}, %rsi\n    mov ${size}, %rdx\n    xor %rcx, %rcx\n    mov ${kind}, %r8\n    lea {}, %r9\n    call yev_map_insert\n",
+                    layout.slot(*dst),
+                    layout.slot(*value),
+                    layout.slot(*value)
+                ));
+            }
+        }
+        Inst::SetHas { dst, set, value } => {
+            let Type::Set(element) = types[set.0 as usize].clone() else {
+                unreachable!("the lowering only asks a set whether it holds a value")
+            };
+            let Some(kind) = key_kind(&element) else {
+                return Err(refuse(
+                    &Inst::SetHas {
+                        dst: *dst,
+                        set: *set,
+                        value: *value,
+                    },
+                    function,
+                ));
+            };
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    lea {}, %rsi\n    mov ${}, %rdx\n    xor %rcx, %rcx\n    mov ${kind}, %r8\n    call yev_map_find\n    cmp $-1, %rax\n    setne %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
+                layout.slot(*set),
+                layout.slot(*value),
+                slots_of(module, &element),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::SetValues { dst, set } => {
+            let Type::Set(element) = types[set.0 as usize].clone() else {
+                unreachable!("the lowering only reads the values of a set")
+            };
+            let size = slots_of(module, &element);
+            // A set's values are the run itself, so the list is a copy of it, in the order the
+            // values were first written (part 10 §10.3).
+            out.push_str(&format!(
+                "    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, %rdx\n    imul ${}, %rdx\n    lea 8(%rdx), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n",
+                layout.slot(*set),
+                8 * size,
+                layout.slot(*dst),
+                layout.slot(*set),
+                8 * size
+            ));
+            for slot in 0..size {
+                out.push_str(&format!(
+                    "    mov {}(%rsi,%r8), %r11\n    mov %r11, {}(%rax,%r8)\n",
+                    8 + 8 * slot,
+                    8 + 8 * slot
+                ));
+            }
+            out.push_str("    add $1, %rdx\n    jmp 1b\n2:\n");
+        }
+        Inst::Map {
+            dst,
+            ty,
+            keys,
+            values,
+        } => {
+            let Type::Map(key, value) = ty else {
+                return Err(refuse(
+                    &Inst::Map {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        keys: keys.clone(),
+                        values: values.clone(),
+                    },
+                    function,
+                ));
+            };
+            let Some(kind) = key_kind(key) else {
+                return Err(refuse(
+                    &Inst::Map {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        keys: keys.clone(),
+                        values: values.clone(),
+                    },
+                    function,
+                ));
+            };
+            let sk = slots_of(module, key);
+            let sv = slots_of(module, value);
+            // A map is one handle to a run of slots in the same arena a list uses: its entry count
+            // first, then each entry as its key and its value, in the order the keys were first
+            // written. A key written twice keeps its place and takes the last value, so the run is
+            // as long as the number of pairs written (part 10 §10.3, part 16 §16.5).
+            out.push_str(&format!(
+                "    mov ${}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq $0, (%rax)\n",
+                (1 + keys.len() * (sk + sv)) * 8,
+                layout.slot(*dst)
+            ));
+            for (key_value, value_value) in keys.iter().zip(values.iter()) {
+                out.push_str(&format!(
+                    "    mov {}, %rdi\n    lea {}, %rsi\n    mov ${sk}, %rdx\n    mov ${sv}, %rcx\n    mov ${kind}, %r8\n    lea {}, %r9\n    call yev_map_insert\n",
+                    layout.slot(*dst),
+                    layout.slot(*key_value),
+                    layout.slot(*value_value)
+                ));
+            }
+        }
+        Inst::MapHas { dst, map, key } => {
+            let Type::Map(key_ty, value_ty) = types[map.0 as usize].clone() else {
+                unreachable!("the lowering only asks a map whether it holds a key")
+            };
+            let Some(kind) = key_kind(&key_ty) else {
+                return Err(refuse(
+                    &Inst::MapHas {
+                        dst: *dst,
+                        map: *map,
+                        key: *key,
+                    },
+                    function,
+                ));
+            };
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    lea {}, %rsi\n    mov ${}, %rdx\n    mov ${}, %rcx\n    mov ${kind}, %r8\n    call yev_map_find\n    cmp $-1, %rax\n    setne %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
+                layout.slot(*map),
+                layout.slot(*key),
+                slots_of(module, &key_ty),
+                slots_of(module, &value_ty),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::MapGet { dst, ty, map, key } => {
+            let Type::Optional(_) = ty else {
+                return Err(refuse(
+                    &Inst::MapGet {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        map: *map,
+                        key: *key,
+                    },
+                    function,
+                ));
+            };
+            let Type::Map(key_ty, value_ty) = types[map.0 as usize].clone() else {
+                unreachable!("the lowering only reads a value from a map")
+            };
+            let Some(kind) = key_kind(&key_ty) else {
+                return Err(refuse(
+                    &Inst::MapGet {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        map: *map,
+                        key: *key,
+                    },
+                    function,
+                ));
+            };
+            let sk = slots_of(module, &key_ty);
+            let sv = slots_of(module, &value_ty);
+            // The answer is an optional: the tag says whether the map holds the key, and the value
+            // follows it. Nothing is copied from a map that does not hold the key (part 10 §10.3).
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    lea {}, %rsi\n    mov ${sk}, %rdx\n    mov ${sv}, %rcx\n    mov ${kind}, %r8\n    call yev_map_find\n    cmp $-1, %rax\n    je 1f\n    movq $1, {}\n    mov {}, %rcx\n    mov %rax, %rdx\n    imul ${}, %rdx\n    lea {}(%rcx,%rdx,8), %rsi\n",
+                layout.slot(*map),
+                layout.slot(*key),
+                layout.slot(*dst),
+                layout.slot(*map),
+                sk + sv,
+                8 + 8 * sk
+            ));
+            for slot in 0..sv {
+                out.push_str(&format!(
+                    "    mov {}(%rsi), %rax\n    mov %rax, {}\n",
+                    8 * slot,
+                    layout.field(*dst, slot)
+                ));
+            }
+            out.push_str(&format!(
+                "    jmp 2f\n1:\n    movq $0, {}\n",
+                layout.slot(*dst)
+            ));
+            for slot in 0..sv {
+                out.push_str(&format!("    movq $0, {}\n", layout.field(*dst, slot)));
+            }
+            out.push_str("2:\n");
+        }
+        Inst::MapKeys { dst, map } | Inst::MapValues { dst, map } => {
+            let Type::Map(key_ty, value_ty) = types[map.0 as usize].clone() else {
+                unreachable!("the lowering only reads the keys or the values of a map")
+            };
+            let keys = matches!(inst, Inst::MapKeys { .. });
+            let (element, from, stride) = if keys {
+                (
+                    &key_ty,
+                    0,
+                    slots_of(module, &key_ty) + slots_of(module, &value_ty),
+                )
+            } else {
+                (
+                    &value_ty,
+                    slots_of(module, &key_ty),
+                    slots_of(module, &key_ty) + slots_of(module, &value_ty),
+                )
+            };
+            let size = slots_of(module, element);
+            // A list of the keys or of the values, in the order the keys were first written: the run
+            // it comes from is walked by its entries, and each entry's key or value is copied whole
+            // (part 10 §10.3).
+            out.push_str(&format!(
+                "    mov {}, %rsi\n    mov (%rsi), %rax\n    imul ${}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n    mov %rdx, %r9\n    imul ${}, %r9\n",
+                layout.slot(*map),
+                8 * size,
+                layout.slot(*dst),
+                layout.slot(*map),
+                8 * stride,
+                8 * size
+            ));
+            for slot in 0..size {
+                // The count is the first slot of both runs, so the first entry's key or value is
+                // eight bytes past the handle (part 10 §10.3).
+                out.push_str(&format!(
+                    "    mov {}(%rsi,%r8), %r11\n    mov %r11, {}(%rax,%r9)\n",
+                    8 + 8 * (from + slot),
+                    8 + 8 * slot
+                ));
+            }
+            out.push_str("    inc %rdx\n    jmp 1b\n2:\n");
+        }
         Inst::Append {
             dst,
             value,
@@ -1594,6 +1881,22 @@ fn emit_bin(
         ));
         return Ok(());
     }
+    // A comparison of one slot each is a comparison of the whole value only for a type that is one
+    // slot wide and holds its own value. A map, a set, a list, a struct, an enum, a tuple and an
+    // optional are more than that, and a text is compared above, so each of those is refused by name
+    // rather than answered from the first slot (part 16 §16.5).
+    if !matches!(ty, Type::I64 | Type::Bool | Type::F64) {
+        return Err(crate::diagnostic::Diagnostic::new(
+            crate::diagnostic::Phase::Lower,
+            NOT_COMPILED,
+            format!(
+                "`{}` on a `{}` in a native build is not compiled to machine code yet: a comparison of one slot is not a comparison of that value, so it is refused rather than answered from the first slot",
+                op.written(),
+                ty.written()
+            ),
+            crate::span::Span { start: 0, end: 0 },
+        ));
+    }
     let condition = match op {
         Op::Eq => "e",
         Op::NotEq => "ne",
@@ -1816,6 +2119,129 @@ yev_print_i64_err:
     mov %r9, %rsi
     mov $2, %rdi
     call yev_write
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# key_equal: %rdi and %rsi are pointers to two keys, %rdx the kind (0 Int64, 1 Bool, 2 String), and
+# %al is 1 when they are the same key. A text key is compared by its bytes, so two texts that read
+# the same are one key however many handles they are (part 10 §10.3).
+yev_key_equal:
+    cmp $2, %rdx
+    je 1f
+    mov (%rdi), %rax
+    cmp (%rsi), %rax
+    sete %al
+    ret
+1:
+    mov (%rdi), %rdi
+    mov (%rsi), %rsi
+    jmp yev_text_equal
+
+# map_find: %rdi is the map, %rsi the pointer to the key, %rdx the key's slots, %rcx the value's
+# slots and %r8 the key kind. The answer is the entry's index in %rax, or -1 when the key is not
+# there. The entries are scanned in the order they were written (part 10 §10.3).
+yev_map_find:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rdi, %r12
+    mov %rsi, %r13
+    mov %rdx, %r14
+    mov %rcx, %r15
+    mov %r8, %rbx
+    xor %rax, %rax
+    mov (%r12), %rcx
+2:
+    cmp %rcx, %rax
+    jae 9f
+    mov %rax, %rdx
+    lea (%r14,%r15), %rsi
+    imul %rsi, %rdx
+    lea 8(%r12,%rdx,8), %rdi
+    push %rax
+    push %rcx
+    mov %r13, %rsi
+    mov %rbx, %rdx
+    call yev_key_equal
+    mov %al, %r9b
+    pop %rcx
+    pop %rax
+    test %r9b, %r9b
+    jnz 8f
+    inc %rax
+    jmp 2b
+8:
+    jmp 7f
+9:
+    mov $-1, %rax
+7:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# map_insert: %rdi is the map, %rsi the pointer to the key, %rdx the key's slots, %rcx the value's
+# slots, %r8 the key kind and %r9 the pointer to the value. A key that is already there keeps the
+# place it was first written in and takes the new value; a new key is appended (part 10 §10.3).
+yev_map_insert:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rdi, %r12
+    mov %rsi, %r13
+    mov %rdx, %r14
+    mov %rcx, %r15
+    mov %r8, %rbx
+    push %r9
+    call yev_map_find
+    pop %r9
+    cmp $-1, %rax
+    jne 1f
+    mov (%r12), %rax
+    lea 1(%rax), %rcx
+    mov %rcx, (%r12)
+1:
+    mov %rax, %rdx
+    lea (%r14,%r15), %rsi
+    imul %rsi, %rdx
+    lea 8(%r12,%rdx,8), %rdi
+    xor %rcx, %rcx
+2:
+    cmp %r14, %rcx
+    jae 3f
+    mov (%r13,%rcx,8), %rdx
+    mov %rdx, (%rdi,%rcx,8)
+    inc %rcx
+    jmp 2b
+3:
+    lea (%rdi,%r14,8), %rdi
+    xor %rcx, %rcx
+4:
+    cmp %r15, %rcx
+    jae 5f
+    mov (%r9,%rcx,8), %rdx
+    mov %rdx, (%rdi,%rcx,8)
+    inc %rcx
+    jmp 4b
+5:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
     mov %rbp, %rsp
     pop %rbp
     ret

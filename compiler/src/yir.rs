@@ -284,6 +284,11 @@ pub enum Inst {
         args: Vec<ValueId>,
         /// Where the call is written, as a byte offset into the program's text: a report names the
         /// calls in progress, and a call through a value is one of them (part 12 §12.8).
+        ///
+        /// A call names the line it is written on as well as its offset, because a frame of a report
+        /// prints the line. This one carries only the offset today, which is enough while the native
+        /// back end refuses a call through a value by name; the day it is emitted it needs the same
+        /// `line` a direct call carries, or the frame it writes will name a call without a line.
         offset: u32,
     },
     /// Whether a set holds a value.
