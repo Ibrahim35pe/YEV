@@ -491,7 +491,9 @@ milliseconds and not a negative one: a negative duration is one that has already
 answering it as no wait at all would hide a program that meant something else. A `sleep` is a
 statement of the frame it is written in, like every other wait (§13.5.2): one written in a loop
 body at the top level of the frame comes back to its iteration, and one written inside a bigger
-statement is refused (`YEV4074`).
+statement is refused (`YEV4074`), and one written in a `defer` block is `YEV4063`, which says what
+a `defer` block is: it runs after the statements of the body, so a wait written in it would wait
+after the task had finished rather than where it is written.
 
 ### 13.5.7 Channels
 

@@ -398,6 +398,20 @@ enum Walk {
     Values { items: Vec<Value>, next: usize },
 }
 
+/// The refusal of a wait written in a `defer` block: the block runs after the statements of the
+/// body, so the wait would happen after the task had finished rather than where it is written
+/// (part 13 §13.4, §13.5.2).
+fn wait_in_a_defer_block(word: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Runtime,
+        "YEV4063",
+        format!(
+            "`{word}` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers"
+        ),
+        span,
+    )
+}
+
 /// The refusal of a `break` or a `continue` that reached the interpreter outside a loop: the
 /// checker refuses them, so this is a program that was not checked (part 10 §10.1).
 fn not_in_a_loop(span: Span) -> Diagnostic {
@@ -1630,6 +1644,13 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     fn wait_is_a_statement(&self, word: &str, span: Span) -> Result<(), Diagnostic> {
         if self.current_task.is_none() || self.task_statement == self.executing_statement {
             return Ok(());
+        }
+        // A `defer` block is the one place a reader can be told what the block is rather than
+        // that it has no position: it runs after the statements of the body, so a wait inside
+        // it waits after the task has finished rather than where it is written
+        // (part 13 §13.4, §13.5.2).
+        if self.in_deferred_block {
+            return Err(wait_in_a_defer_block(word, span));
         }
         Err(Diagnostic::new(
             Phase::Runtime,
@@ -3032,13 +3053,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     }
                 }
                 if self.current_task.is_some() && self.in_deferred_block {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4063",
-                        "`await` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers"
-                            .to_string(),
-                        span,
-                    ));
+                    return Err(wait_in_a_defer_block(AWAIT, span));
                 }
                 if self.current_task.is_some() && self.task_statement != Some(span) {
                     return Err(Diagnostic::new(

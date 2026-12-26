@@ -1,0 +1,10 @@
+// A `defer` block runs after the statements of a task body, so a `sleep` written in one is
+// refused there with the code that says what a `defer` is, rather than run after the body has
+// finished (part 13 §13.5.2, §13.5.6).
+let worker = spawn(fn () -> Unit {
+    defer {
+        sleep(1);
+    }
+    print("body");
+});
+join(worker);

@@ -1,5 +1,7 @@
 // A `sleep` written in a loop body at the top level of a frame comes back to its own statement,
-// so the loop carries on at the next iteration (part 13 §13.5.3, §13.5.6).
+// so the loop carries on at the next iteration (part 13 §13.5.3, §13.5.6). A loop has carried a
+// wait's iteration since §13.5.3 was built, so this case is a guard for behaviour that already
+// worked rather than a case that changed with the placement rule.
 let worker = spawn(fn () -> Unit {
     for (n in range(0, 2)) {
         print(n);
