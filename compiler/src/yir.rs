@@ -286,10 +286,11 @@ pub enum Inst {
         /// calls in progress, and a call through a value is one of them (part 12 §12.8).
         ///
         /// A call names the line it is written on as well as its offset, because a frame of a report
-        /// prints the line. This one carries only the offset today, which is enough while the native
-        /// back end refuses a call through a value by name; the day it is emitted it needs the same
-        /// `line` a direct call carries, or the frame it writes will name a call without a line.
+        /// prints the line. This one carries both, the way a direct call does: the back end emits a
+        /// frame for it from the callee's written name, which the value itself holds, and the line
+        /// written here (part 12 §12.8).
         offset: u32,
+        line: u32,
     },
     /// Whether a set holds a value.
     SetHas {
@@ -1287,6 +1288,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     callee,
                     args,
                     offset: _,
+                    line: _,
                 } => {
                     let found = types[callee.0 as usize].clone();
                     let Type::Function(inputs, output) = found else {
@@ -3368,6 +3370,7 @@ mod tests {
                 callee: ValueId(0),
                 args: vec![ValueId(0)],
                 offset: 0,
+                line: 0,
             },
         ]);
         assert_eq!(
@@ -3395,6 +3398,7 @@ mod tests {
                 callee: ValueId(2),
                 args: vec![ValueId(0)],
                 offset: 0,
+                line: 0,
             },
         ]);
         module.functions.push(add_function());
@@ -3426,6 +3430,7 @@ mod tests {
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
                 offset: 0,
+                line: 0,
             },
         ]);
         module.functions.push(add_function());
@@ -3482,6 +3487,7 @@ mod tests {
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
                 offset: 0,
+                line: 0,
             },
             Inst::Print {
                 values: vec![ValueId(3)],
@@ -3507,6 +3513,7 @@ mod tests {
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
                 offset: 0,
+                line: 0,
             },
             Inst::Print {
                 values: vec![ValueId(3)],

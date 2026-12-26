@@ -1983,6 +1983,7 @@ impl<'a> Body<'a> {
                             callee: binding.value,
                             args: lowered,
                             offset: span.start as u32,
+                            line: self.source.line_col(span.start).0 as u32,
                         });
                         return Ok(dst);
                     }
@@ -2602,6 +2603,7 @@ impl<'a> Body<'a> {
                     callee: value,
                     args: lowered,
                     offset: span.start as u32,
+                    line: self.source.line_col(span.start).0 as u32,
                 });
                 Ok(dst)
             }

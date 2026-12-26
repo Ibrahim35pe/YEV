@@ -542,6 +542,7 @@ fn call(
                     callee,
                     args,
                     offset,
+                    line: _,
                 } => {
                     let found = values[callee.0 as usize].clone();
                     let Value::Closure { name, captures, .. } = found else {

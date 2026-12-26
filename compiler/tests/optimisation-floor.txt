@@ -29,6 +29,7 @@ case a_map_is_walked_over_its_keys.yev
 case a_negative_float_division_by_zero_stops.yev
 case a_negative_float_is_the_number_it_writes.yev
 case a_panic_reports_the_calls_that_led_to_it.yev
+case a_panic_through_a_value_names_the_call.yev
 case a_panicking_arm_leaves_the_function.yev
 case a_parameter_change_declares_a_var.yev
 case a_parameter_shadows_a_deprecated_function.yev
@@ -125,6 +126,7 @@ uncited a_map_literal_of_pairs.yev
 uncited a_method_cannot_be_generic.yev
 uncited a_method_of_the_same_name_is_not_an_implementation.yev
 uncited a_negative_position_is_refused_when_compiled.yev
+uncited a_panic_through_a_value_names_the_call.yev
 uncited a_parameter_change_declares_a_var.yev
 uncited a_parameter_has_one_where_clause.yev
 uncited a_position_at_the_length_is_past_the_last_value.yev

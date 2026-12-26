@@ -1,0 +1,10 @@
+// part 12 §12.8
+// A call through a value enters the depth like a direct call, and the frame it writes names the
+// callee the value holds and the line the call is written on, so a report reads the same on either
+// path (YEV-CALL-01).
+fn boom() -> Int64 {
+    panic("through a value");
+}
+
+let f: () -> Int64 = boom;
+f();

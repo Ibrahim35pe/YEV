@@ -502,6 +502,19 @@ are one key however many handles they are. Both are built in the arena and nothi
 fills it with maps and sets stops with `YEV5029` exactly as a run that fills it with lists does.
 `a_key_written_twice_keeps_its_place` is the neighbour that keeps the comparison honest: a scan that
 appended a second entry, or one that matched keys by handle, answers a longer map and the wrong value.
+A function named by the program is a value: `yev_alloc` gives a block of three slots holding the
+code to call, the callee's written name and that name's length, and the value is one handle to it, so
+a function travels through a slot, a list, a map value or an optional like any other handle. A call
+through a value pushes its arguments the way a direct call does, writes the frame from the block's
+name and the line the call is written on, and calls the code pointer the block holds, which is why
+`Inst::CallValue` carries a `line` as a direct call does: with the line left out the frame would name
+a call without one. `function_values`, `call_through_a_position` and `an_optional_of_a_function_type`
+are the cases that moved, and `a_panic_through_a_value_names_the_call` is the guard on the frame -
+a `panic` inside a function called through a value names the callee and the line of the call, and
+taking the name from the block's code slot or writing the line as zero makes it disagree with the
+interpreter. An anonymous function is still refused by name, so a call through a value is emitted
+only when the callee is a named function of the module.
+
 A map and a set are compared by what they hold: `yev_map_equal` walks one container's entries, looks
 each key up in the other with the same routine a lookup uses, and compares the value by kind - a
 number or a `Bool` by its slot, a text by its bytes - so two maps with the same entries built in

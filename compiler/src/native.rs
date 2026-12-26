@@ -471,6 +471,10 @@ fn types_of(
                     set(*dst, field, &mut types);
                 }
                 Inst::Phi { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
+                Inst::Func { dst, ty, .. } | Inst::Closure { dst, ty, .. } => {
+                    set(*dst, ty.clone(), &mut types)
+                }
+                Inst::CallValue { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Call { dst, function, .. } => {
                     let callee = module
                         .functions
@@ -821,6 +825,66 @@ fn emit_inst(
                     format!(
                         "a `{}` returned from a function is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
                         callee.result.written(),
+                        function.name
+                    ),
+                    crate::span::Span { start: 0, end: 0 },
+                ));
+            }
+            out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
+        }
+        // A function of the module as a value: one handle to a block the program owns, holding the
+        // code to call, the name a report prints and that name's length. The block lives in the same
+        // arena a list does, so a function value travels through a slot, a list, a map or an
+        // optional like any other handle (part 16 §16.5).
+        Inst::Func { dst, name, .. } => {
+            let written = crate::link::written_name(name);
+            out.push_str(&format!(
+                "    mov $24, %rdi\n    call yev_alloc\n    lea {}(%rip), %rcx\n    mov %rcx, (%rax)\n    lea yev_function_name_{}(%rip), %rcx\n    mov %rcx, 8(%rax)\n    movq ${}, 16(%rax)\n    mov %rax, {}\n",
+                label(name),
+                label(name),
+                written.len(),
+                layout.slot(*dst)
+            ));
+        }
+        // A call through a value: the block the value names carries the code and the name, and the
+        // line is the one the call is written on, so the frame a report walks names the callee and
+        // the line the way a direct call does (part 12 §12.8).
+        Inst::CallValue {
+            dst,
+            callee,
+            args,
+            line,
+            ..
+        } => {
+            let mut pushed = 0;
+            for arg in args.iter().rev() {
+                let size = slots_of(module, &types[arg.0 as usize]);
+                for slot in (0..size).rev() {
+                    let from = if slot == 0 {
+                        layout.slot(*arg)
+                    } else {
+                        layout.field(*arg, slot - 1)
+                    };
+                    out.push_str(&format!("    mov {from}, %rax\n    push %rax\n"));
+                    pushed += 1;
+                }
+            }
+            out.push_str(&format!("    mov {}, %r10\n", layout.slot(*callee)));
+            out.push_str(&format!(
+                "    mov yev_depth(%rip), %rax\n    imul $24, %rax\n    lea yev_frames(%rip), %rcx\n    add %rax, %rcx\n    mov 8(%r10), %rax\n    mov %rax, (%rcx)\n    mov 16(%r10), %rax\n    mov %rax, 8(%rcx)\n    movq ${line}, 16(%rcx)\n"
+            ));
+            out.push_str("    call *(%r10)\n");
+            if pushed > 0 {
+                out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
+            }
+            let result = slots_of(module, &types[dst.0 as usize]);
+            if result > 1 {
+                return Err(crate::diagnostic::Diagnostic::new(
+                    crate::diagnostic::Phase::Lower,
+                    NOT_COMPILED,
+                    format!(
+                        "a `{}` returned from a call through a value is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
+                        types[dst.0 as usize].written(),
                         function.name
                     ),
                     crate::span::Span { start: 0, end: 0 },
