@@ -134,13 +134,7 @@ impl Value {
             Value::Unit => "unit".to_string(),
             Value::Bool(value) => value.to_string(),
             Value::Int(value) => value.to_string(),
-            Value::Float(value) => {
-                if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e16 {
-                    format!("{}", *value as i64)
-                } else {
-                    value.to_string()
-                }
-            }
+            Value::Float(value) => crate::float_text::format(*value),
             Value::Str(value) => value.clone(),
             Value::None => "none".to_string(),
             Value::Some(value) => format!("some({})", value.to_display_string()),

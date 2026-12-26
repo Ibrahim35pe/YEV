@@ -122,7 +122,11 @@ the compiler accepts them, records them, and the program means the same with the
 without them. `compiler/tests/hints.rs` is what holds that: it runs one program with each
 hint and once without, and fails if the output differs. A hint that cannot be honoured
 costs nothing to accept, which is why accepting it is honest; a hint that changed what the
-program did would not be a hint.
+program did would not be a hint. The optimiser acts on none of the three today: a hint is
+recorded and read by no pass, so a reader who writes `noinline` should not assume the
+function stays out of the inliner. What the inliner does choose on is shape - a function
+of one block, small, and answering without a stop - which is why a case that needs a body
+kept out of it gives the body a second block.
 
 The distance to this part is closed by Phases 2 and 4 in
 [../ROADMAP.md](../../ROADMAP.md).
