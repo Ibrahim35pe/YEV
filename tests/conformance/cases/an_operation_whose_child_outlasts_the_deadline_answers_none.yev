@@ -1,0 +1,16 @@
+// A child that is still running when the time is out does not hold the caller: the operation is
+// asked to stop and the answer is `none` (part 13 §13.5.10).
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(20, fn () -> Int64 {
+        let child = spawn(fn () -> Int64 {
+            sleep(300);
+            return 3;
+        });
+        let value = join(child);
+        return value;
+    });
+    print(answer ?? -1);
+    print("after");
+});
+join(outer);
+print("main done");

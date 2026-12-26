@@ -1,0 +1,16 @@
+// The operation runs as a task of its own, and a task that spawns a child and joins it is a task
+// doing its work: the caller answers the result, and the queue is not left waiting for a task
+// that is inside a call of its own (part 13 §13.5.10).
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(5000, fn () -> Int64 {
+        let child = spawn(fn () -> Int64 {
+            print("child ran");
+            return 3;
+        });
+        let value = join(child);
+        return value;
+    });
+    print(answer ?? -1);
+});
+join(outer);
+print("main done");

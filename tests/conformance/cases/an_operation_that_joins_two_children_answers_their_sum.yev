@@ -1,0 +1,13 @@
+// An operation that does its work in two tasks and joins both answers what they answered
+// (part 13 §13.5.10).
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(5000, fn () -> Int64 {
+        let first = spawn(fn () -> Int64 { return 2; });
+        let second = spawn(fn () -> Int64 { return 5; });
+        let one = join(first);
+        let two = join(second);
+        return one + two;
+    });
+    print(answer ?? -1);
+});
+join(outer);

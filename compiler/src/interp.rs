@@ -196,6 +196,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             channel_block: None,
             timeouts: Vec::new(),
             timeout_block: false,
+            timeout_deadline: None,
+            timeout_waiters: Vec::new(),
             task_statement: None,
             executing_statement: None,
             in_deferred_block: false,
@@ -552,6 +554,13 @@ struct Interpreter<'p, 'o, 'c, 's> {
     timeouts: Vec<(usize, u64, std::time::Instant)>,
     /// Whether the statement that just ran was a `with_timeout` that could not answer yet.
     timeout_block: bool,
+    /// The task the operation runs on and when that wait is due, so the task carries both
+    /// (part 13 §13.5.10).
+    timeout_deadline: Option<(u64, std::time::Instant)>,
+    /// The tasks waiting on a `with_timeout`, with the task the operation runs on and the moment
+    /// it is due. A task waiting on a deadline is off the queue, because a queue it sat on could
+    /// not empty while the operation it waits for was inside a call of its own (part 13 §13.5.10).
+    timeout_waiters: Vec<(PendingTask<'p>, u64, std::time::Instant)>,
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
@@ -715,6 +724,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// not finish before the tasks it spawned (part 13 §13.4.9).
     fn retire(&mut self, id: u64) {
         self.finished.push(id);
+        self.wake_timeout_waiter(id);
         let mut parent = self.parents.get(id as usize).copied().flatten();
         while let Some(waiting_on) = parent {
             let index = waiting_on as usize;
@@ -729,7 +739,23 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             self.waiting.retain(|held| *held != waiting_on);
             self.finished.push(waiting_on);
+            self.wake_timeout_waiter(waiting_on);
             parent = self.parents.get(index).copied().flatten();
+        }
+    }
+
+    /// Put back on the queue the task waiting on a `with_timeout` whose operation has finished, so
+    /// its statement runs again and answers the result (part 13 §13.5.10).
+    fn wake_timeout_waiter(&mut self, child: u64) {
+        let mut woken: Vec<usize> = Vec::new();
+        for (index, (_, waited_on, _)) in self.timeout_waiters.iter().enumerate() {
+            if *waited_on == child {
+                woken.push(index);
+            }
+        }
+        for index in woken.into_iter().rev() {
+            let (task, _, _) = self.timeout_waiters.remove(index);
+            self.tasks.push_back(task);
         }
     }
 
@@ -985,8 +1011,16 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // starting another (part 13 §13.5.10).
             if self.timeout_block {
                 self.timeout_block = false;
+                let (child, deadline) = self.timeout_deadline.take().expect("a timeout");
                 rewind(&mut current);
-                return self.leave_task(task, current, outer, outer_statement, outer_frames);
+                self.keep_frame(&mut current);
+                task.frames.push(current);
+                self.current_task = outer;
+                self.task_scope_base = None;
+                self.task_statement = outer_statement;
+                self.frames = outer_frames;
+                self.timeout_waiters.push((task, child, deadline));
+                return Ok(());
             }
             // `sleep` asked to come back later: the task goes back on the queue with the moment
             // it is due, and the queue carries on (part 13 §13.5.6).
@@ -1446,11 +1480,32 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// a queue where every task waits for another: nothing there can finish, so the run
     /// says so instead of ending as if the tasks had run (part 13 §13.4).
     fn drain(&mut self, span: Span) -> Result<(), Diagnostic> {
-        while !self.tasks.is_empty() {
+        while !self.tasks.is_empty() || !self.timeout_waiters.is_empty() {
+            // A `with_timeout` whose moment has come is put back on the queue and the task it
+            // started is asked to stop, so a deadline is kept even when the operation is inside a
+            // call that cannot be interrupted (part 13 §13.5.10).
+            let now = std::time::Instant::now();
+            let mut due: Vec<usize> = Vec::new();
+            for (index, (_, child, deadline)) in self.timeout_waiters.iter().enumerate() {
+                if now >= *deadline && !self.finished.contains(child) {
+                    if !self.cancelled.contains(child) {
+                        self.cancelled.push(*child);
+                    }
+                    due.push(index);
+                }
+            }
+            for index in due.into_iter().rev() {
+                let (task, _, _) = self.timeout_waiters.remove(index);
+                self.tasks.push_back(task);
+            }
             let steps = self.queue_steps;
             let finished = self.finished.len();
             for _ in 0..self.tasks.len() {
-                let mut task = self.tasks.pop_front().expect("a queued task");
+                let Some(mut task) = self.tasks.pop_front() else {
+                    // A nested drain finished every task the pass had counted: there is nothing
+                    // left to run in this pass (part 13 §13.5.10).
+                    break;
+                };
                 // A task that is asleep is not due yet: it goes back on the queue and the pass
                 // carries on with the next one (part 13 §13.5.6).
                 // A task asked to stop is not held back by what it is waiting for: it wakes at
@@ -1485,6 +1540,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let mut soonest: Option<std::time::Instant> =
                     self.tasks.iter().filter_map(|task| task.wake_at).min();
                 for (_, _, deadline) in &self.timeouts {
+                    soonest = Some(soonest.map_or(*deadline, |held| held.min(*deadline)));
+                }
+                for (_, _, deadline) in &self.timeout_waiters {
                     soonest = Some(soonest.map_or(*deadline, |held| held.min(*deadline)));
                 }
                 if let Some(deadline) = soonest {
@@ -2992,12 +3050,19 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         None => Value::None,
                     });
                 }
-                if std::time::Instant::now() >= deadline && !self.cancelled.contains(&child) {
-                    // The time is out: the task is asked to stop, and the answer is nothing once
-                    // it has stopped (part 13 §13.5.10).
-                    self.cancelled.push(child);
+                if std::time::Instant::now() >= deadline {
+                    // The time is out: the task is asked to stop and the answer is nothing. The
+                    // answer does not wait for it to stop, because a task that is inside a call
+                    // cannot be interrupted and waiting for it is what a deadline is for
+                    // (part 13 §13.5.10).
+                    if !self.cancelled.contains(&child) {
+                        self.cancelled.push(child);
+                    }
+                    self.timeouts.retain(|(where_, _, _)| *where_ != key);
+                    return Ok(Value::None);
                 }
                 self.timeout_block = true;
+                self.timeout_deadline = Some((child, deadline));
                 return Ok(Value::None);
             }
             STREAM => {

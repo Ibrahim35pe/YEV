@@ -633,6 +633,13 @@ task that is inside a call cannot be interrupted; a task asked to stop stops at 
 statement (§13.4.5), so a time-out wakes a sleeping task and lets one blocked on a channel run
 the statement that stops it, rather than waiting for what it was waiting for.
 
+A caller waiting on a deadline is not on the queue. It has to be, because the operation may do
+its work in tasks of its own and join them, and a join runs the queue until it is empty: a caller
+sitting on the queue would keep it non-empty while the operation was inside its own join, and
+neither would ever finish. So the waiting task is put aside with the task it started and the
+moment it is due, and comes back on the queue when that task finishes, or at the moment it is due
+with the task asked to stop.
+
 What it costs is that the operation cannot read the caller's names: it is a task body, and a task
 body is a closure that carries what it captured (§13.5.1). What it does not do is raise: a
 time-out is `none`, not an error, so a program that needs to tell "finished" from "did not
