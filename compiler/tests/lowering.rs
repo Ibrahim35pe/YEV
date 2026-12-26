@@ -320,7 +320,10 @@ fn a_bare_block_is_a_scope_of_its_own() {
 fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     // The interpreter runs it, so the refusal is the lowering's, and it names the construct
     // instead of lowering it into something that means less than the source does.
-    let source = Source::new("case.yev", "var xs = [1, 2];\nprint(xs[0]);");
+    let source = Source::new(
+        "case.yev",
+        "var n = 0;\nfor (x in [1, 2, 3]) { n = n + x; }\nprint(n);",
+    );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -330,7 +333,7 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "6\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }
@@ -880,4 +883,40 @@ fn a_tuple_is_the_same_both_ways() {
         "let inner = (1, 2);\nlet outer = (inner, 3);\nprint(outer.0.1, outer.1);",
         "2 3\n",
     );
+}
+
+#[test]
+fn a_list_is_the_same_both_ways() {
+    agree(
+        "let xs = [1, 2, 3];\nprint(xs[0], xs[1], xs[2]);",
+        "1 2 3\n",
+    );
+    agree("let xs = [\"a\", \"b\"];\nprint(xs[1]);", "b\n");
+    agree(
+        "let xs = [1, 2, 3];\nvar i = 0;\nvar total = 0;\nwhile (i < 3) { total = total + xs[i]; i = i + 1; }\nprint(total);",
+        "6\n",
+    );
+    agree(
+        "fn first(xs: List<Int64>) -> Int64 { return xs[0]; }\nprint(first([9, 8]));",
+        "9\n",
+    );
+}
+
+#[test]
+fn a_position_a_list_does_not_have_stops_both_ways() {
+    let (interpreted, evaluated) = stops_both_ways("let xs = [1, 2];\nprint(xs[5]);");
+    assert!(
+        interpreted.starts_with("YEV4026: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5023: "),
+        "the module stops: {evaluated}"
+    );
+    for answer in [&interpreted, &evaluated] {
+        assert!(
+            answer.contains("this list has 2 values, and this reads position 5"),
+            "{answer}"
+        );
+    }
 }

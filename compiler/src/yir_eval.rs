@@ -25,6 +25,9 @@ pub enum Value {
     Str(String),
     /// A tuple: its values, in order.
     Tuple(Vec<Value>),
+    /// A list: storage holding values of one type in order. The module never changes storage it has
+    /// handed out, so a list can be shared and copied as the handle it is.
+    List(std::rc::Rc<Vec<Value>>),
     /// An optional that is there.
     Some(Box<Value>),
     /// An optional that is not there.
@@ -49,6 +52,9 @@ impl Value {
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
             Value::Tuple(items) => Type::Tuple(items.iter().map(Value::ty).collect()),
+            Value::List(items) => {
+                Type::List(Box::new(items.first().map(Value::ty).unwrap_or(Type::Unit)))
+            }
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -73,6 +79,9 @@ impl Value {
             Value::Unit => crate::value::Value::Unit,
             Value::Tuple(items) => {
                 crate::value::Value::Tuple(items.iter().map(Value::as_language_value).collect())
+            }
+            Value::List(items) => {
+                crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
             }
             Value::Some(inner) => crate::value::Value::Some(Box::new(inner.as_language_value())),
             Value::None => crate::value::Value::None,
@@ -103,7 +112,7 @@ pub struct Fault {
 
 /// Every fault a run raises, with the sentence that states the condition it reports.
 ///
-/// The four are what only a run can find: a module that is not a YIR module is refused by the
+/// These are what only a run can find: a module that is not a YIR module is refused by the
 /// validator before the evaluator sees it, so the rules the evaluator relies on do not appear here.
 pub const FAULTS: &[(&str, &str)] = &[
     (
@@ -143,6 +152,13 @@ pub const FAULTS: &[(&str, &str)] = &[
         "a run converts a number the type it asks for cannot hold",
     ),
     ("YEV5022", "a run reads the value of a `none`"),
+    // The sentence is the interpreter's own (part 08 §8.4), word for word, because the condition is
+    // one condition: the same program stops in both layers with the same words and each layer's
+    // own number. `outside` fills the three positions in.
+    (
+        "YEV5023",
+        "{what} has {length} values, and this reads position {position}",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -165,6 +181,8 @@ pub const OVERFLOW: usize = 7;
 pub const CONVERSION: usize = 8;
 /// The index of the fault for reading the value of a `none`.
 pub const UNWRAP: usize = 9;
+/// The index of the fault for a position a list does not have.
+pub const OUTSIDE: usize = 10;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -300,6 +318,49 @@ fn call(
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
+                }
+                Inst::List { dst, values: built } => {
+                    let items: Vec<Value> = built
+                        .iter()
+                        .map(|value| values[value.0 as usize].clone())
+                        .collect();
+                    define(&mut values, *dst, Value::List(std::rc::Rc::new(items)));
+                }
+                Inst::Length { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::List(items) = found else {
+                        unreachable!("validated: a length is read from a list");
+                    };
+                    define(&mut values, *dst, Value::Int(items.len() as i64));
+                }
+                Inst::At { dst, value, index } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::List(items) = found else {
+                        unreachable!("validated: a position is read from a list");
+                    };
+                    let Value::Int(position) = values[index.0 as usize] else {
+                        unreachable!("validated: a position is an Int64");
+                    };
+                    let inside = usize::try_from(position)
+                        .ok()
+                        .and_then(|position| items.get(position));
+                    let Some(item) = inside else {
+                        return Err(outside(&items, position));
+                    };
+                    define(&mut values, *dst, item.clone());
+                }
+                Inst::Append {
+                    dst,
+                    value,
+                    element,
+                } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::List(items) = found else {
+                        unreachable!("validated: a value is added to a list");
+                    };
+                    let mut added = (*items).clone();
+                    added.push(values[element.0 as usize].clone());
+                    define(&mut values, *dst, Value::List(std::rc::Rc::new(added)));
                 }
                 Inst::Tuple { dst, values: built } => {
                     let items: Vec<Value> = built
@@ -505,6 +566,21 @@ fn convert(value: Value, to: Type) -> Result<Value, Fault> {
             Ok(Value::Int(truncated as i64))
         }
         _ => unreachable!("validated: a conversion is between Int64 and Float64"),
+    }
+}
+
+/// The fault for a position a list does not have, in the sentence the interpreter stops with.
+///
+/// The sentence lives in `FAULTS` as one literal so that the interpreter's copy of it and this one
+/// are checked against each other (`tests/diagnostics_doc.rs` reads both), and filled here.
+fn outside(items: &[Value], position: i64) -> Fault {
+    Fault {
+        code: FAULTS[OUTSIDE].0,
+        message: FAULTS[OUTSIDE]
+            .1
+            .replace("{what}", "this list")
+            .replace("{length}", &items.len().to_string())
+            .replace("{position}", &position.to_string()),
     }
 }
 

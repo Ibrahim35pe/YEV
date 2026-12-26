@@ -210,6 +210,10 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         inner.optional = false;
         return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
     }
+    if syntax.name == "List" && syntax.args.len() == 1 {
+        return yir_type(&syntax.args[0], structs, enums)
+            .map(|element| Type::List(Box::new(element)));
+    }
     if let Some(elements) = &syntax.tuple {
         let mut types = Vec::new();
         for element in elements {
@@ -1729,6 +1733,44 @@ impl<'a> Body<'a> {
                 self.emit(Inst::Field { dst, value, index });
                 Ok(dst)
             }
+            Expr::List(items, span) => {
+                if items.is_empty() {
+                    return Err(not_lowered(
+                        "a list of no values, whose element type nothing names",
+                        *span,
+                    ));
+                }
+                let mut values = Vec::new();
+                for item in items {
+                    values.push(self.lower_expression(item)?);
+                }
+                let dst = self.value();
+                self.emit(Inst::List { dst, values });
+                Ok(dst)
+            }
+            Expr::Index {
+                value, index, span, ..
+            } => {
+                let Some(Type::List(element)) = self.type_of(value) else {
+                    return Err(not_lowered(
+                        "a position read from something that is not a list",
+                        *span,
+                    ));
+                };
+                if self.type_of(index) != Some(Type::I64) {
+                    return Err(not_lowered("a position that is not an Int64", *span));
+                }
+                let collection = self.lower_expression(value)?;
+                let position = self.lower_expression(index)?;
+                let dst = self.value();
+                self.emit(Inst::At {
+                    dst,
+                    value: collection,
+                    index: position,
+                });
+                let _ = element;
+                Ok(dst)
+            }
             Expr::Tuple(items, _) => {
                 let mut values = Vec::new();
                 for item in items {
@@ -1945,6 +1987,14 @@ impl<'a> Body<'a> {
                 }
                 Some(Type::Tuple(elements))
             }
+            Expr::List(items, _) => {
+                let first = items.first()?;
+                Some(Type::List(Box::new(self.type_of(first)?)))
+            }
+            Expr::Index { value, .. } => match self.type_of(value) {
+                Some(Type::List(element)) => Some(*element),
+                _ => None,
+            },
             Expr::Element { value, index, .. } => match self.type_of(value) {
                 Some(Type::Tuple(elements)) => elements.get(*index).cloned(),
                 _ => None,

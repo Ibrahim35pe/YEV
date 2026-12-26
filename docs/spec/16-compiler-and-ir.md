@@ -36,9 +36,11 @@ What YIR is here, exactly. A module is a list of functions; a function has a nam
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool`, `String` and `Unit`, together with a struct, an enum the module declares, an optional of
-one of those, and a tuple of them; and the instructions are a
+one of those, a tuple of them, or a list of one of them; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
-its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `list` (its values, in order),
+`length` (how many values a list holds), `at` (one value, by a position the run checks) and `append`
+(a list with one more value, which is new storage), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -141,9 +143,31 @@ what it can check is that the named case declares that field with that type, and
 the enum's type. Whether the value really is that case is known only when the program runs, so the
 run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
 
+A list is a type of its own, written `List<T>`: `[1, 2, 3]` is a value of `List<Int64>`, and `[T]` is
+not a type the surface accepts (`YEV2007`). What it is in YIR is decided here rather than left to the
+back end: **a list is a handle to storage the module owns, and the module never changes storage it
+has handed out.** A value of a list type is a number that names a block of storage holding a length
+and the elements in order; an instruction that adds an element answers a handle to new storage, so
+two names that hold "the same" list cannot see each other's changes, which is the value semantics
+the language gives a list (part 08 §8.4). The alternative — a list as a value with its length and
+elements in a register — was rejected because its size is not known when the module is written, and
+a first-class aggregate of unknown size is a target's decision forced into the IR. A map is the same
+shape with a key beside each value. The storage is what the back end allocates and frees, and the
+lifetime of a handle is a property of the values the module defines, which is what the validator
+can check: a handle is used only where a list of that element type is wanted, and a position is read
+only from a list, with the run stopping where the position is past the end.
+
+The four instructions a list has are `list`, `length`, `at` and `append`, and the surface reaches two
+of them today: `list` from a list literal and `at` from a position. `length` and `append` are in the
+set for the forms that come with a loop over a list (part 10), and until a surface form reaches them
+the validator's rules and the evaluator's arms for them are tested directly, through modules built in
+the tests rather than through a program.
+
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a
-tuple does not have is refused by the validator rather than reading past its values.
+tuple does not have is refused by the validator rather than reading past its values. A tuple has at
+least one value: `()` is `Unit` in the source and never a tuple, so a module that declares a tuple of
+none is refused rather than left for a target to decide what it means.
 
 An optional is a type of its own, `?T`, and the lowering reaches `some(x)`, a `none` whose type the
 place it is written gives it (a binding of an optional type, or an argument to a parameter of one),
@@ -153,8 +177,9 @@ is needed, so a `??` whose right side would stop the run does not stop it where 
 there. A `none` takes its type from the place it is written: a binding, an assignment, an argument to a
 parameter, and a `return` in a function whose result is an optional. A `none` written where no type
 reaches it is refused with `YEV5016`, and a run that reads the value of a `none` stops with
-`YEV5022`. `print` writes a number, a `Bool` or a `String`, so a module that prints an optional is
-refused by the validator rather than printing a value the source could not.
+`YEV5022`. `print` writes a number, a `Bool` or a `String` and nothing else, so the validator refuses a module
+that prints an optional, a tuple, a struct, an enum or a unit: a value the source could not print is
+not printed by a module either.
 
 A conversion is one instruction with the type it converts to, and it is the only conversion YIR
 carries: `Int64` and `Float64`, either way. A float is truncated toward zero, and a number the type

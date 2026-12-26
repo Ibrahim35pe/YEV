@@ -34,6 +34,8 @@ pub enum Type {
     Optional(Box<Type>),
     /// `(A, B)`: values in order, each with its own type.
     Tuple(Vec<Type>),
+    /// `[T]`: a handle to storage the module owns, holding values of one type in order.
+    List(Box<Type>),
 }
 
 impl Type {
@@ -52,6 +54,7 @@ impl Type {
                 let written: Vec<String> = elements.iter().map(Type::written).collect();
                 format!("({})", written.join(", "))
             }
+            Type::List(element) => format!("[{}]", element.written()),
         }
     }
 }
@@ -192,6 +195,23 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// A list built from its values, in order, which is storage this instruction owns.
+    List { dst: ValueId, values: Vec<ValueId> },
+    /// The number of values a list holds.
+    Length { dst: ValueId, value: ValueId },
+    /// One value of a list, by a position the run checks against its length.
+    At {
+        dst: ValueId,
+        value: ValueId,
+        index: ValueId,
+    },
+    /// A list with one more value at its end: new storage, so the list the operand names does not
+    /// change.
+    Append {
+        dst: ValueId,
+        value: ValueId,
+        element: ValueId,
+    },
     /// A tuple built from its values, in order.
     Tuple { dst: ValueId, values: Vec<ValueId> },
     /// One element of a tuple, by its position.
@@ -279,7 +299,11 @@ impl Inst {
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
             | Inst::Tuple { dst, .. }
-            | Inst::Element { dst, .. } => Some(*dst),
+            | Inst::Element { dst, .. }
+            | Inst::List { dst, .. }
+            | Inst::Length { dst, .. }
+            | Inst::At { dst, .. }
+            | Inst::Append { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -314,6 +338,10 @@ impl Inst {
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
             Inst::Tuple { values, .. } => values.clone(),
+            Inst::List { values, .. } => values.clone(),
+            Inst::Length { value, .. } => vec![*value],
+            Inst::At { value, index, .. } => vec![*value, *index],
+            Inst::Append { value, element, .. } => vec![*value, *element],
             Inst::Element { value, .. } => vec![*value],
             Inst::None { .. } => Vec::new(),
             Inst::IsSome { value, .. } | Inst::Unwrap { value, .. } => vec![*value],
@@ -686,8 +714,8 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 }
                 Inst::Print { values: printed } => {
                     // The source `print` writes a number, a `Bool` or a `String` and nothing else,
-                    // so a module that prints an optional is refused here rather than printing a
-                    // value the source could not.
+                    // so a module that prints an optional, a tuple, a struct, an enum or a unit is
+                    // refused here rather than printing a value the source could not.
                     for used in printed {
                         let found = types[used.0 as usize].clone();
                         if !matches!(found, Type::I64 | Type::F64 | Type::Bool | Type::String) {
@@ -789,7 +817,118 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
+                Inst::List { dst, values } => {
+                    if values.is_empty() {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            "a list of no values, whose element type nothing names".to_string(),
+                        ));
+                    }
+                    let element = types[values[0].0 as usize].clone();
+                    for used in values {
+                        let found = types[used.0 as usize].clone();
+                        if found != element {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::List(Box::new(element)),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Length { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    if !matches!(found, Type::List(_)) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::At { dst, value, index } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::List(element) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    };
+                    let position = types[index.0 as usize].clone();
+                    if position != Type::I64 {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", index.0, position.written()),
+                        ));
+                    }
+                    let element = (*element).clone();
+                    push_value(&mut types, &mut defined_in, *dst, element, function, block)?;
+                }
+                Inst::Append {
+                    dst,
+                    value,
+                    element,
+                } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::List(inside) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    };
+                    let added = types[element.0 as usize].clone();
+                    if added != *inside {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", element.0, added.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::List(inside),
+                        function,
+                        block,
+                    )?;
+                }
                 Inst::Tuple { dst, values } => {
+                    if values.is_empty() {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            "a tuple of no values".to_string(),
+                        ));
+                    }
                     let elements: Vec<Type> = values
                         .iter()
                         .map(|value| types[value.0 as usize].clone())
