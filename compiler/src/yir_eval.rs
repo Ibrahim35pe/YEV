@@ -1073,6 +1073,10 @@ fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Valu
         },
         Op::Rem => match (left, right) {
             (Value::Int(_), Value::Int(0)) => return Err(fault(DIVISION, where_())),
+            // `Int64::MIN % -1` is 0: the quotient would leave the range and the remainder does not,
+            // and the checked remainder answers nothing for the pair because the division it
+            // computes first is the one that overflows (part 16 §16.2).
+            (Value::Int(_), Value::Int(-1)) => Value::Int(0),
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_rem(b), function, op)?),
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },

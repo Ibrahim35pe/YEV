@@ -1,0 +1,469 @@
+//! The native back end, held to the phase's own sentence: every conformance case it compiles answers
+//! exactly what the interpreter answers. A program's output is compared byte for byte, its exit
+//! status is compared, and a stop is compared by its message line: `error[<code>]: <message>`. A
+//! native binary carries no source text, so its stop names no position and draws no caret, where
+//! `yev run` adds both; that difference is stated here rather than hidden by the comparison
+//! (part 31 §31.2).
+//!
+//! Two sets are kept apart, because they answer different questions and only one of them can be a
+//! gate. Set A is what the emitter accepts: cases that reach a module from `yev::native::assembly`,
+//! computed without invoking the host's `as` or `ld`, so it is the same set on every machine. Set B
+//! is what the host toolchain actually turned into a program that ran. Set A is compared against
+//! `tests/native-floor.txt`, which records each case the emitter accepts and what that case
+//! answered, and the comparison names every case that entered, left or changed its answer; that is
+//! the guard on what the back end accepts. Set B is executed and compared with the interpreter, and
+//! a case in A that the host refuses is a named skip carrying the toolchain's own words, never a
+//! silent drop: the host's assembler and linker are a stopgap (part 31 §31.3 to §31.6 give YEV its
+//! own), so their version may not decide what the back end accepts (part 16 §16.5).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+use yev::source::Source;
+
+/// The corpus: every program the conformance suite runs.
+fn cases() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|other| other.to_str()) == Some("yev"))
+        .collect();
+    cases.sort();
+    cases
+}
+
+/// Where the snapshot lives.
+fn floor_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/native-floor.txt")
+}
+
+/// What a program answered, and what it stopped with.
+#[derive(PartialEq, Eq, Clone)]
+struct Answer {
+    output: String,
+    stopped: String,
+    /// What the process exits with: `yev run` answers `EXIT_ERROR` when a program stops
+    /// (`compiler/src/main.rs`), and a native binary that stops exits with the same status.
+    status: i32,
+}
+
+impl Answer {
+    /// The answer as the snapshot records it: one line per case, so a change names the case.
+    fn line(&self, name: &str) -> String {
+        format!(
+            "case {name} exit={} out={:?} err={:?}\n",
+            self.status, self.output, self.stopped
+        )
+    }
+}
+
+/// What the interpreter answers for a program, run in a directory of its own the way the
+/// conformance suite runs every case: a program that writes a relative path writes it there, and
+/// neither the source tree nor another case sees it (part 11 §11.5).
+fn interpreted(source: &Source, name: &str) -> Answer {
+    let directory = std::env::temp_dir().join(format!("yev-interpreted-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory of its own is creatable");
+    let mut output = Vec::new();
+    let stopped = yev::run_in(source, &directory, &mut output)
+        .err()
+        .map(|diagnostic| format!("error[{}]: {}\n", diagnostic.code, diagnostic.message))
+        .unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    Answer {
+        output: String::from_utf8(output).expect("UTF-8"),
+        status: if stopped.is_empty() { 0 } else { 1 },
+        stopped,
+    }
+}
+
+/// What the emitter does with a case: the assembly it writes, or the construct it refuses by name.
+/// Nothing here runs the host's assembler or linker, so this set does not move with them.
+fn emitted(compiled: &yev::Compiled) -> Result<String, String> {
+    let module = yev::lower_optimised(compiled.program())
+        .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))?;
+    yev::native::assembly(&module)
+        .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))
+}
+
+/// What the host toolchain did with an emitted module.
+enum Built {
+    Ran(Answer),
+    /// `as` or `ld` would not turn the module into a program, in its own words.
+    Refused(String),
+}
+
+/// Turn an emitted module into a program with the host's assembler and linker, as a stopgap: part
+/// 31 §31.3 to §31.6 give YEV its own, and nothing in the back end assumes these stay.
+fn built(name: &str, assembly: &str) -> Result<Built, String> {
+    let directory = std::env::temp_dir().join(format!("yev-native-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, assembly).map_err(|error| error.to_string())?;
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .map_err(|error| format!("as did not run: {error}"))?;
+    if !assembled.status.success() {
+        return Ok(Built::Refused(format!(
+            "as refused the module: {}",
+            String::from_utf8_lossy(&assembled.stderr)
+        )));
+    }
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .map_err(|error| format!("ld did not run: {error}"))?;
+    if !linked.status.success() {
+        return Ok(Built::Refused(format!(
+            "ld refused the module: {}",
+            String::from_utf8_lossy(&linked.stderr)
+        )));
+    }
+    let ran = Command::new(&binary_path)
+        // The working directory a run is given, as the interpreter is given one: a program that
+        // writes a relative path writes it here, not in the source tree (part 11 §11.5).
+        .current_dir(&directory)
+        .output()
+        .map_err(|error| format!("the program did not run: {error}"))?;
+    let _ = std::fs::remove_dir_all(&directory);
+    Ok(Built::Ran(Answer {
+        output: String::from_utf8_lossy(&ran.stdout).to_string(),
+        stopped: String::from_utf8_lossy(&ran.stderr).to_string(),
+        // A program killed by a signal has no exit status, and `-1` says so rather than 0.
+        status: ran.status.code().unwrap_or(-1),
+    }))
+}
+
+/// One conformance case, as the two sets see it.
+struct Case {
+    name: String,
+    /// The diagnostic the checker stopped it with, when it did: the `.err` case the conformance
+    /// suite holds to its own file.
+    rejected: Option<String>,
+    /// Set A: the answer the emitter's acceptance commits the case to, or `None` when the emitter
+    /// refuses it. Computed without the host toolchain.
+    accepted: Option<Answer>,
+    /// Why the emitter refused it, when it did.
+    refusal: Option<String>,
+    /// Set B: what the host built and ran, when it built anything.
+    ran: Option<Answer>,
+    /// The host's own words when it would not build a module the emitter accepted.
+    host_refusal: Option<String>,
+}
+
+/// The corpus, surveyed once: three tests read this, and the host runs each case once.
+fn survey() -> &'static Vec<Case> {
+    static SURVEY: OnceLock<Vec<Case>> = OnceLock::new();
+    SURVEY.get_or_init(|| {
+        let mut survey = Vec::new();
+        for path in cases() {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&path).expect("a case is readable");
+            let source = Source::new(&name, &text);
+            let mut case = Case {
+                name: name.clone(),
+                rejected: None,
+                accepted: None,
+                refusal: None,
+                ran: None,
+                host_refusal: None,
+            };
+            let compiled = match yev::compile(&source) {
+                Ok(compiled) => compiled,
+                Err(diagnostic) => {
+                    case.rejected = Some(format!("{}: {}", diagnostic.code, diagnostic.message));
+                    survey.push(case);
+                    continue;
+                }
+            };
+            let expected = interpreted(&source, &name);
+            match emitted(&compiled) {
+                Err(refusal) => case.refusal = Some(refusal),
+                Ok(assembly) => {
+                    case.accepted = Some(expected);
+                    match built(&name, &assembly) {
+                        Ok(Built::Ran(answer)) => case.ran = Some(answer),
+                        Ok(Built::Refused(words)) => case.host_refusal = Some(words),
+                        // The host was not asked to refuse anything: it could not be run at all,
+                        // which is not a skip a case may take.
+                        Err(failure) => panic!("{name}: {failure}"),
+                    }
+                }
+            }
+            survey.push(case);
+        }
+        survey
+    })
+}
+
+/// The snapshot as it is written: every case the emitter accepts, and what that case answered.
+fn generated_floor() -> String {
+    let mut text = String::from(
+        "# The conformance cases the native back end accepts, generated: do not edit by hand.\n\
+         # A case is here when the emitter writes a module for it, which is computed without the\n\
+         # host's assembler and linker, so this file does not move with their version. Each line\n\
+         # records what the case answered, so a change names the case instead of changing a count.\n\
+         # Write it with\n\
+         #   YEV_BLESS=1 cargo test --test native\n",
+    );
+    for case in survey() {
+        if let Some(answer) = &case.accepted {
+            text.push_str(&answer.line(&case.name));
+        }
+    }
+    text
+}
+
+/// A snapshot line taken apart: the case, and the answer it records.
+fn parsed(line: &str) -> Option<(String, String)> {
+    let rest = line.strip_prefix("case ")?;
+    let (name, answer) = rest.split_once(" exit=")?;
+    Some((name.to_string(), format!("exit={answer}")))
+}
+
+/// Every case and answer a snapshot records, in the order it records them.
+fn recorded_answers(text: &str) -> Vec<(String, String)> {
+    text.lines().filter_map(parsed).collect()
+}
+
+#[test]
+fn the_snapshot_is_the_cases_the_emitter_accepts_and_the_answer_each_must_give() {
+    // The gate on acceptance, and the reason it is not the execution test: what the emitter accepts
+    // is a property of the back end, and the host's assembler and linker are a stopgap whose
+    // version may not move it. A case that enters or leaves this file is a change in what the back
+    // end compiles, and it is named here with the two answers of a case whose answer changed
+    // (part 16 §16.5).
+    let expected = generated_floor();
+    if std::env::var_os("YEV_BLESS").is_some() {
+        std::fs::write(floor_path(), &expected).expect("the snapshot is writable");
+        return;
+    }
+    let stored = std::fs::read_to_string(floor_path()).expect("the snapshot is there");
+    let before = recorded_answers(&stored);
+    let now = recorded_answers(&expected);
+    let entered: Vec<&str> = now
+        .iter()
+        .filter(|(name, _)| !before.iter().any(|(other, _)| other == name))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let left: Vec<&str> = before
+        .iter()
+        .filter(|(name, _)| !now.iter().any(|(other, _)| other == name))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let mut changed = Vec::new();
+    for (name, answer) in &now {
+        if let Some((_, was)) = before.iter().find(|(other, _)| other == name) {
+            if was != answer {
+                changed.push(format!("{name}: recorded {was}, answers {answer}"));
+            }
+        }
+    }
+    assert!(
+        entered.is_empty() && left.is_empty() && changed.is_empty(),
+        "the snapshot of the cases the emitter accepts is not what this corpus generates.\n\
+         the emitter accepts these and the snapshot does not have them: {entered:?}\n\
+         the snapshot has these and the emitter no longer accepts them: {left:?}\n\
+         the snapshot records a different answer for these: {changed:#?}\n\
+         Write it with `YEV_BLESS=1 cargo test --test native` and say in the commit what moved."
+    );
+}
+
+/// What the accepted cases came to: the ones the host would not build, named with its words, and
+/// the ones that build and answer wrongly.
+fn judged(survey: &[Case]) -> (Vec<String>, Vec<String>) {
+    let mut skips = Vec::new();
+    let mut wrong = Vec::new();
+    for case in survey {
+        let Some(expected) = &case.accepted else {
+            continue;
+        };
+        match (&case.ran, &case.host_refusal) {
+            (Some(answer), _) if answer != expected => wrong.push(case.name.clone()),
+            (Some(_), _) => {}
+            (None, Some(words)) => skips.push(format!("{}: {}", case.name, words.trim())),
+            (None, None) => panic!(
+                "{}: the emitter accepted it and the host was never asked",
+                case.name
+            ),
+        }
+    }
+    (skips, wrong)
+}
+
+#[test]
+fn a_case_the_back_end_accepts_but_answers_differently_is_a_defect_not_a_gap() {
+    // A case that builds and answers wrongly would otherwise be absent from the snapshot, and the
+    // silence would read as "not compiled yet". This is the floor that closes that: what the
+    // emitter accepts, it must answer as the interpreter does. A case the host would not build is
+    // a named skip carrying the toolchain's words, because a stopgap's version is not a defect in
+    // the back end (part 16 §16.5).
+    let (skips, wrong) = judged(survey());
+    for skip in &skips {
+        println!("skipped, the host toolchain refused it: {skip}");
+    }
+    assert!(
+        wrong.is_empty(),
+        "the back end builds these cases and answers differently from the interpreter: {wrong:?}"
+    );
+}
+
+#[test]
+fn every_case_the_back_end_compiles_answers_what_the_interpreter_answers() {
+    // Set B, as strict as it has always been: a case that builds is executed, and its output, its
+    // exit status and its stop message are the interpreter's.
+    let mut ran = 0;
+    let mut wrong = Vec::new();
+    for case in survey() {
+        let Some(expected) = &case.accepted else {
+            continue;
+        };
+        if let Some(answer) = &case.ran {
+            ran += 1;
+            if answer != expected {
+                wrong.push(case.name.clone());
+            }
+        }
+    }
+    assert!(
+        ran > 0,
+        "no case was built at all, so this test would pass on nothing"
+    );
+    assert!(
+        wrong.is_empty(),
+        "these cases build and do not answer what the interpreter answers: {wrong:?}"
+    );
+}
+
+#[test]
+fn a_case_the_host_refuses_is_a_named_skip_and_never_a_silent_drop() {
+    // The skip rule, on a made case: a case the emitter accepts and the host will not build is
+    // named with the toolchain's own words and is not a defect, and a case that builds and answers
+    // differently is a defect whatever the host did (part 16 §16.5).
+    let answered = Answer {
+        output: String::from("1\n"),
+        stopped: String::new(),
+        status: 0,
+    };
+    let refused = Case {
+        name: "a_case_the_host_would_not_build.yev".to_string(),
+        rejected: None,
+        accepted: Some(answered.clone()),
+        refusal: None,
+        ran: None,
+        host_refusal: Some("as refused the module: no such instruction".to_string()),
+    };
+    let (skips, wrong) = judged(std::slice::from_ref(&refused));
+    assert_eq!(skips.len(), 1, "the skip is named: {skips:?}");
+    assert!(
+        skips[0].contains("a_case_the_host_would_not_build.yev")
+            && skips[0].contains("no such instruction"),
+        "the skip carries the case and the toolchain's words: {skips:?}"
+    );
+    assert!(
+        wrong.is_empty(),
+        "a host refusal is not a defect: {wrong:?}"
+    );
+    let differently = Case {
+        name: "a_case_that_answers_wrongly.yev".to_string(),
+        rejected: None,
+        accepted: Some(answered.clone()),
+        refusal: None,
+        ran: Some(Answer {
+            output: String::from("2\n"),
+            stopped: String::new(),
+            status: 0,
+        }),
+        host_refusal: None,
+    };
+    let (_, wrong) = judged(std::slice::from_ref(&differently));
+    assert_eq!(
+        wrong,
+        vec!["a_case_that_answers_wrongly.yev".to_string()],
+        "a case that builds and answers differently is named as a defect"
+    );
+}
+
+#[test]
+fn every_case_the_corpus_holds_is_accounted_for() {
+    // A case that neither reaches a module nor carries a code would be a hole: it would disappear
+    // from both sets with nothing saying why. Every case is one of four, and this walks the whole
+    // corpus rather than the cases that compile: the checker rejects it and the conformance suite
+    // holds its `.err` file to the diagnostic; the lowering stops it with `YEV5016`, which is the
+    // work of parts 09, 11 and 13; the back end refuses it by name with `YEV5028`; or the emitter
+    // accepts it and it is in the snapshot (part 16 §16.5).
+    let survey = survey();
+    let corpus = cases().len();
+    assert_eq!(
+        survey.len(),
+        corpus,
+        "every case in the corpus is surveyed, and none is dropped on the way"
+    );
+    let mut rejected = 0;
+    let mut lowered = 0;
+    let mut refused = 0;
+    let mut accepted = 0;
+    for case in survey {
+        if let Some(diagnostic) = &case.rejected {
+            let code = diagnostic.split(':').next().unwrap_or("");
+            assert!(
+                code.starts_with("YEV"),
+                "{}: rejected without a code: {diagnostic}",
+                case.name
+            );
+            rejected += 1;
+            continue;
+        }
+        if case.accepted.is_some() {
+            accepted += 1;
+            continue;
+        }
+        let refusal = case.refusal.as_ref().unwrap_or_else(|| {
+            panic!(
+                "{}: neither compiled, rejected by the checker, nor refused by a code",
+                case.name
+            )
+        });
+        match refusal.split(':').next().unwrap_or("") {
+            "YEV5016" => lowered += 1,
+            "YEV5028" => refused += 1,
+            other => panic!(
+                "{}: refused with {other}, which is neither the lowering's code nor the back end's",
+                case.name
+            ),
+        }
+    }
+    assert_eq!(
+        rejected + lowered + refused + accepted,
+        corpus,
+        "every case is one of the four: rejected by the checker {rejected}, stopped at the \
+         lowering {lowered}, refused by the back end {refused}, accepted {accepted}"
+    );
+}
+
+#[test]
+fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
+    // A `String` is not part of this stage, and the refusal says which construct and which
+    // function rather than emitting something that runs and is wrong (part 31 §31.2).
+    let source = Source::new("case.yev", "print(\"a text\");");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
+    assert_eq!(refusal.code, yev::native::NOT_COMPILED);
+    assert!(
+        refusal.message.contains("String") && refusal.message.contains("`main`"),
+        "the refusal names the construct and the function: {}",
+        refusal.message
+    );
+}

@@ -116,6 +116,11 @@ struct Signature {
     result: Type,
 }
 
+/// The code a program is refused with when a layer below the lowering cannot carry it: the native
+/// back end refuses a construct it cannot emit correctly rather than emitting something that runs
+/// and is wrong (part 31 §31.2).
+pub const NOT_COMPILED: &str = "YEV5028";
+
 /// Lower a whole program to one YIR module.
 pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
     let mut structs: Vec<StructDef> = Vec::new();

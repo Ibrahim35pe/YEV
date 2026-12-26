@@ -1,0 +1,5 @@
+// part 07
+// Dividing the smallest `Int64` by -1 is the one division whose quotient leaves the range, so the
+// run stops (part 07 §7.1).
+let min = 0 - 9223372036854775807 - 1;
+print(min / -1);

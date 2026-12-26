@@ -1,0 +1,38 @@
+# The conformance cases the native back end accepts, generated: do not edit by hand.
+# A case is here when the emitter writes a module for it, which is computed without the
+# host's assembler and linker, so this file does not move with their version. Each line
+# records what the case answered, so a change names the case instead of changing a count.
+# Write it with
+#   YEV_BLESS=1 cargo test --test native
+case a_block_that_returns_leaves_the_function.yev exit=0 out="42\n" err=""
+case a_break_ends_a_while_that_can_only_end_that_way.yev exit=0 out="4\n" err=""
+case a_break_stops_a_bounded_while_at_once.yev exit=0 out="1\n2\n" err=""
+case a_deprecated_function_that_is_never_called_runs.yev exit=0 out="2\n" err=""
+case a_divisor_that_propagation_makes_zero.yev exit=1 out="" err="error[YEV4016]: division by zero\n"
+case a_guard_leaves_the_function_when_it_fails.yev exit=0 out="4\n0\n" err=""
+case a_hint_does_not_change_what_a_program_does.yev exit=0 out="8\n3\n" err=""
+case a_local_in_a_nested_block_shadows_a_deprecated_function.yev exit=0 out="3\n2\n" err=""
+case a_local_shadows_a_deprecated_function.yev exit=0 out="5\n" err=""
+case a_parameter_change_declares_a_var.yev exit=0 out="42\n" err=""
+case a_parameter_shadows_a_deprecated_function.yev exit=0 out="7\n" err=""
+case a_pub_declaration_is_callable_in_its_own_module.yev exit=0 out="42\n" err=""
+case a_recursion_at_the_depth_the_language_allows_answers.yev exit=0 out="0\n" err=""
+case a_remainder_at_the_edge_of_the_range.yev exit=0 out="0\n" err=""
+case a_statement_after_a_return_never_runs.yev exit=0 out="1\n" err=""
+case a_sum_that_propagation_makes_overflow.yev exit=1 out="" err="error[YEV4078]: a run computes an integer outside the range Int64 has\n"
+case an_overflowing_division_stops.yev exit=1 out="" err="error[YEV4078]: a run computes an integer outside the range Int64 has\n"
+case booleans.yev exit=0 out="true\ntrue\ntrue\nfalse\ntrue\nfalse\n" err=""
+case break_and_continue_are_at_home_in_a_while.yev exit=0 out="8\n" err=""
+case case_sensitive.yev exit=0 out="1\n" err=""
+case comments.yev exit=0 out="6\n" err=""
+case const_binding.yev exit=0 out="4\n" err=""
+case division_by_zero.yev exit=1 out="1\n" err="error[YEV4016]: division by zero\n"
+case doc_comments.yev exit=0 out="42\n" err=""
+case function_ending_in_loop.yev exit=0 out="1\n" err=""
+case number_bases.yev exit=0 out="10\n15\n255\n4294967295\n1000000\n240\n" err=""
+case number_ordering.yev exit=0 out="true\nfalse\ntrue\ntrue\nfalse\ntrue\n" err=""
+case precedence.yev exit=0 out="7\n9\n3\n2\n" err=""
+case recursion_before_declaration.yev exit=0 out="55\n" err=""
+case reserved_word_neighbours.yev exit=0 out="3\n" err=""
+case runaway_recursion.yev exit=1 out="" err="error[YEV4005]: maximum call depth (200) reached in `f`; is a recursive call missing its base case?\n"
+case var_reassignment.yev exit=0 out="11\n" err=""
