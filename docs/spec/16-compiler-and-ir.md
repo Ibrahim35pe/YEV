@@ -430,7 +430,9 @@ allocator replaces it, and the arena is what a program has until then. It is pro
 `a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing` fills the arena, checks that the run
 stops with `YEV5029` and status 1, checks that nothing was printed before the stop, and checks that the
 interpreter runs the same source to its end, and removing the allocator's bound makes that run write past
-the arena and fail the test. Every other construct is refused with `YEV5028` by
+the arena and fail the test. A value is read by position by a check against the length, and a position the
+list does not have stops the run with the interpreter's own sentence, so a stop reads the same on either
+path: `error[YEV4026]: this list has 2 values, and this reads position 5`. Every other construct is refused with `YEV5028` by
 name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
@@ -456,12 +458,14 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 523 cases, and the back end's share of it is measured against the 95 that reach a
-module: 63 it emits, and 32 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
-checker must reject, and the conformance suite holds each to the diagnostic in its `.err` file; 170
-stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and not a gap in the
-back end. `every_case_the_corpus_holds_is_accounted_for` walks all 523 and requires each to be one of
-those four, so no case disappears from both sets with nothing saying why.
+The corpus holds 525 cases, and the back end's share of it is measured against the 96 that reach a
+module: 69 it emits, and 27 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
+reader or the checker must reject, and the conformance suite holds each to the diagnostic in its
+`.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and
+not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
+UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
+refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 525 and requires each to be one
+of those four, so no case disappears from both sets with nothing saying why.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the
 native back end in Phase 11, in [../ROADMAP.md](../../ROADMAP.md).

@@ -29,7 +29,12 @@ fn cases() -> Vec<PathBuf> {
         .expect("the corpus is there")
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().and_then(|other| other.to_str()) == Some("yev"))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|other| other.to_str()),
+                Some("yev" | "notutf8")
+            )
+        })
         .collect();
     cases.sort();
     cases
@@ -193,6 +198,23 @@ fn survey() -> &'static Vec<Case> {
         let mut survey = Vec::new();
         for path in cases() {
             let name = path.file_name().unwrap().to_string_lossy().to_string();
+            // A `.notutf8` case is bytes, not text: it exists to prove that the reader refuses a
+            // source file that is not UTF-8, and the conformance suite holds its `.err` to that
+            // diagnostic. It is a case like any other, so it is counted here rather than dropped
+            // on the way (part 06, and part 16 §16.5's accounting of the whole corpus).
+            if path.extension().and_then(|other| other.to_str()) == Some("notutf8") {
+                let diagnostic = yev::read_source(&path)
+                    .expect_err("the reader refuses a source that is not UTF-8");
+                survey.push(Case {
+                    name,
+                    rejected: Some(format!("{}: {}", diagnostic.code, diagnostic.message)),
+                    accepted: None,
+                    refusal: None,
+                    ran: None,
+                    host_refusal: None,
+                });
+                continue;
+            }
             let text = std::fs::read_to_string(&path).expect("a case is readable");
             let source = Source::new(&name, &text);
             let mut case = Case {
@@ -423,7 +445,7 @@ fn a_case_the_host_refuses_is_a_named_skip_and_never_a_silent_drop() {
 fn every_case_the_corpus_holds_is_accounted_for() {
     // A case that neither reaches a module nor carries a code would be a hole: it would disappear
     // from both sets with nothing saying why. Every case is one of four, and this walks the whole
-    // corpus rather than the cases that compile: the checker rejects it and the conformance suite
+    // corpus rather than the cases that compile: the reader or the checker rejects it and the suite
     // holds its `.err` file to the diagnostic; the lowering stops it with `YEV5016`, which is the
     // work of parts 09, 11 and 13; the back end refuses it by name with `YEV5028`; or the emitter
     // accepts it and it is in the snapshot (part 16 §16.5).

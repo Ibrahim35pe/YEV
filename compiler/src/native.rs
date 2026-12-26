@@ -48,6 +48,12 @@ pub const MEMORY: &str =
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
 
+/// What a run says when it reads a position a list does not have. It is the interpreter's sentence,
+/// with the numbers this run actually had, so a stop on either path reads the same (part 16 §16.5).
+pub const AT_HEAD: &str = "error[YEV4026]: this list has ";
+pub const AT_MIDDLE: &str = " values, and this reads position ";
+pub const AT_TAIL: &str = "\n";
+
 /// The assembly for a module, or the refusal naming the first construct this stage cannot emit.
 pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
     for function in &module.functions {
@@ -271,6 +277,12 @@ fn types_of(
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::At { dst, value, .. } => {
+                    let Type::List(element) = types[value.0 as usize].clone() else {
+                        unreachable!("the lowering only reads a list by position")
+                    };
+                    set(*dst, *element, &mut types);
+                }
                 Inst::Build { dst, name, .. } => set(*dst, Type::Struct(name.clone()), &mut types),
                 Inst::Field { dst, value, index } => {
                     let Type::Struct(name) = types[value.0 as usize].clone() else {
@@ -911,6 +923,42 @@ fn emit_inst(
                 offset += size;
             }
         }
+        Inst::At { dst, value, index } => {
+            let Type::List(element) = &types[value.0 as usize] else {
+                return Err(refuse(
+                    &Inst::At {
+                        dst: *dst,
+                        value: *value,
+                        index: *index,
+                    },
+                    function,
+                ));
+            };
+            let size = slots_of(module, element);
+            // The length is the first slot, so a position is inside the list when it is below it,
+            // read unsigned: a negative position is not below anything (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov {}, %rcx\n    mov (%rcx), %rdx\n    cmp %rdx, %rax\n    jae 1f\n    imul ${}, %rax\n    lea 8(%rcx,%rax), %rax\n",
+                layout.slot(*index),
+                layout.slot(*value),
+                8 * size
+            ));
+            for slot in 0..size {
+                out.push_str(&format!(
+                    "    mov {}(%rax), %rcx\n    mov %rcx, {}\n",
+                    8 * slot,
+                    if slot == 0 {
+                        layout.slot(*dst)
+                    } else {
+                        layout.field(*dst, slot - 1)
+                    }
+                ));
+            }
+            out.push_str(&format!(
+                "    jmp 2f\n1:\n    mov %rdx, %rdi\n    mov {}, %rsi\n    call yev_fault_at\n2:\n",
+                layout.slot(*index)
+            ));
+        }
         Inst::Length { dst, value } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    mov (%rax), %rax\n    mov %rax, {}\n",
@@ -1462,6 +1510,9 @@ yev_false:
     out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
+    out.push_str(&format!("yev_at_head:\n    .ascii {:?}\n", AT_HEAD));
+    out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
+    out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(
@@ -1553,6 +1604,72 @@ yev_print_i64:
     pop %rbp
     ret
 
+# print_i64_err: %rdi is the number, written to standard error, so a stop that names the numbers
+# this run had keeps its sentence and the program's own output apart.
+yev_print_i64_err:
+    push %rbp
+    mov %rsp, %rbp
+    sub $64, %rsp
+    lea -1(%rbp), %rsi
+    mov %rsi, %r9
+    mov %rdi, %rax
+    xor %r8, %r8
+    test %rax, %rax
+    jns 1f
+    mov $1, %r8
+    neg %rax
+1:
+    mov $10, %rcx
+2:
+    xor %rdx, %rdx
+    div %rcx
+    add $48, %dl
+    dec %r9
+    mov %dl, (%r9)
+    test %rax, %rax
+    jnz 2b
+    test %r8, %r8
+    jz 3f
+    dec %r9
+    movb $45, (%r9)
+3:
+    mov %rsi, %rdx
+    sub %r9, %rdx
+    mov %r9, %rsi
+    mov $2, %rdi
+    call yev_write
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# fault_at: %rdi is the length of the list, %rsi the position that was read. The sentence is the
+# interpreter's, so a stop on either path reads the same (part 16 §16.5).
+yev_fault_at:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    lea yev_at_head(%rip), %rsi
+    mov ${at_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_at_middle(%rip), %rsi
+    mov ${at_middle}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -16(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_at_tail(%rip), %rsi
+    mov ${at_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
 # print_bool: %rdi is the value.
 yev_print_bool:
     push %rbp
@@ -1613,7 +1730,10 @@ yev_fault:
         division = DIVISION.len(),
         overflow = OVERFLOW.len(),
         arena = ARENA,
-        memory = MEMORY.len()
+        memory = MEMORY.len(),
+        at_head = AT_HEAD.len(),
+        at_middle = AT_MIDDLE.len(),
+        at_tail = AT_TAIL.len()
     ));
     out
 }

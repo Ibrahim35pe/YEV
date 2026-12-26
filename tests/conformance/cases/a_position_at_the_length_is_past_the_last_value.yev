@@ -1,0 +1,3 @@
+// A position equal to the length is past the last value, and it stops the run.
+var xs = [10, 20, 30];
+print(xs[len(xs)]);
