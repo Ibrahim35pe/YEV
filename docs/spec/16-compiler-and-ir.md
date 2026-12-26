@@ -533,11 +533,19 @@ order the copies are written in makes `a_closure_captures_a_copy` disagree.
 The block is built in the arena, the same one a list and a map use, and nothing is freed, so a loop
 that builds a closure every turn consumes the arena like a list does: 8,388,608 bytes, measured to the
 byte by a loop that allocates one 3-element list a turn and runs 262,144 times, which fills it exactly.
-A closure is 32 bytes plus 8 for each name in scope where it is written, and today the lowering copies
-every name in scope rather than the names the body reads: measured, a closure written where two locals
-are live costs 48 bytes, so the arena holds 174,762 of them, and one written where a single local is
-live costs 40, so it holds 209,715. A loop of 200,000 no-capture closures therefore stops with
-`YEV5029` before it finishes, which is the arena and not a smaller one.
+A closure is 32 bytes plus 8 for each name its body reads from outside, and for no other name
+(part 08 §8.5). Measured the same way: a lambda whose body reads nothing costs 32 bytes wherever it is
+written, so the arena holds 262,144 of them, the same count a 3-element list reaches, and one whose
+body reads a single name costs 40, so it holds 209,715. `a_closure_captures_only_the_names_its_body_reads`
+is the case that holds it, and it is a case about the count rather than about an answer: a wider
+capture set is invisible in what a program prints and visible only here. A name a lambda reads from
+beyond the body around it is copied into that body first, so the body between them carries it whether
+or not it reads it itself: `a_lambda_two_bodies_deep_reads_a_name_outside_both`,
+`a_lambda_three_bodies_deep_reads_a_name_outside_all`,
+`a_lambda_in_a_block_in_a_lambda_reads_outside_both` and
+`the_body_between_reads_nothing_the_inner_one_reads` are the four cases, and threading the name
+through the bodies between leaves the 32-byte cost and the 262,144 edge where they were, measured
+again after the change.
 
 A map and a set are compared by what they hold: `yev_map_equal` walks one container's entries, looks
 each key up in the other with the same routine a lookup uses, and compares the value by kind - a
@@ -587,8 +595,8 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 541 cases, and the back end's share of it is measured against the 112 that reach a
-module: 111 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
+The corpus holds 545 cases, and the back end's share of it is measured against the 116 that reach a
+module: 115 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
 a loop whose end it cannot prove unreachable because it does not count statements. Of the rest, 259
 are programs the reader or the checker must reject, and the conformance suite holds each to the
 diagnostic in its `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts

@@ -1,0 +1,10 @@
+// Three bodies deep, the name is carried through both bodies between it and the reader.
+let a = 5;
+let outer = fn () -> Int64 {
+    let middle = fn () -> Int64 {
+        let inner = fn () -> Int64 { return a; };
+        return inner();
+    };
+    return middle();
+};
+print(outer());

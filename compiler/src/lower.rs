@@ -396,6 +396,16 @@ struct Body<'a> {
     for_count: u32,
     /// The functions the lambdas in this body lift into the module.
     lift: Lift,
+    /// The scopes of the body a lambda is written in, innermost last: a name this body does not
+    /// bind is a capture, recorded as it is read rather than all of them up front (part 08 §8.5).
+    outer: Option<Vec<HashMap<String, Binding>>>,
+    /// What this body read from the scopes around it, in the order it read them: the name, its
+    /// type, the value that reads the copy inside this body, and the value to copy where the
+    /// closure is built.
+    captured: Vec<(String, Type, ValueId, ValueId)>,
+    /// Names a lambda written in this body needs and this body does not bind itself: it has to
+    /// capture them, so the lambda inside it can read them from this body's own scope.
+    needs: Vec<(String, Type)>,
 }
 
 impl<'a> Body<'a> {
@@ -426,6 +436,9 @@ impl<'a> Body<'a> {
             loops: Vec::new(),
             for_count: 0,
             lift,
+            outer: None,
+            captured: Vec::new(),
+            needs: Vec::new(),
         }
     }
 
@@ -501,6 +514,44 @@ impl<'a> Body<'a> {
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).cloned())
+    }
+
+    /// What a name is bound to in the scopes around this body, without recording a capture: the
+    /// value a lambda copies from, and the value a body that must carry a name reads from.
+    fn outer_value(&self, name: &str) -> Option<Binding> {
+        let outer = self.outer.as_ref()?;
+        outer
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name).cloned())
+    }
+
+    /// A name the enclosing body binds, read from inside a lambda: recorded as a capture, and
+    /// defined as a parameter at the lifted function's entry once its body has been lowered.
+    fn outer_read(&mut self, name: &str) -> Option<Binding> {
+        if let Some((_, ty, value, _)) = self.captured.iter().find(|(other, _, _, _)| other == name)
+        {
+            return Some(Binding {
+                value: *value,
+                ty: ty.clone(),
+                mutable: false,
+            });
+        }
+        let found = {
+            let outer = self.outer.as_ref()?;
+            outer
+                .iter()
+                .rev()
+                .find_map(|scope| scope.get(name).cloned())?
+        };
+        let value = self.value();
+        self.captured
+            .push((name.to_string(), found.ty.clone(), value, found.value));
+        Some(Binding {
+            value,
+            ty: found.ty,
+            mutable: false,
+        })
     }
 
     /// Change what a mutable name is bound to.
@@ -1791,6 +1842,11 @@ impl<'a> Body<'a> {
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(binding) => Ok(binding.value),
                 None => {
+                    // A name the enclosing body binds is a capture: the lambda reads a copy of the
+                    // value it has where the lambda is written (part 08 §8.5).
+                    if let Some(binding) = self.outer_read(name) {
+                        return Ok(binding.value);
+                    }
                     // A function the module declares, named as a value: the function itself, not a
                     // call of it.
                     if let Some(signature) =
@@ -2505,20 +2561,77 @@ impl<'a> Body<'a> {
                 // lambda written beside a `File` or a `TaskGroup`: the copy would leave the scope
                 // that owns it. A later assignment to a captured name changes that name and not the
                 // copy, because the copy is a value of its own here.
-                let mut captured: Vec<(String, Type, ValueId)> = Vec::new();
-                let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-                for scope in self.locals.iter().rev() {
-                    for (name, binding) in scope {
-                        if seen.insert(name.clone()) {
-                            captured.push((name.clone(), binding.ty.clone(), binding.value));
-                        }
+                // The scopes the lambda is written in. A name its body reads and this body binds is
+                // a capture, copied from the value it has here (part 08 §8.5); a name this body
+                // captured is in scope too, so a lambda inside a lambda reaches it.
+                // The scopes a name is looked up in, outermost first: the bodies around this one,
+                // then this one, then what this one itself captured. A body only being lowered to
+                // find its captures has no parameters yet, so a name two bodies out is found here
+                // and the body between them is asked to carry it.
+                let mut outer_snapshot: Vec<HashMap<String, Binding>> =
+                    self.outer.clone().unwrap_or_default();
+                outer_snapshot.extend(self.locals.clone());
+                if !self.captured.is_empty() {
+                    let mut scope = HashMap::new();
+                    for (captured_name, ty, _, value) in &self.captured {
+                        scope.insert(
+                            captured_name.clone(),
+                            Binding {
+                                value: *value,
+                                ty: ty.clone(),
+                                mutable: false,
+                            },
+                        );
                     }
+                    outer_snapshot.push(scope);
                 }
-                // In one order whatever order the scopes are held in, so the module a program lowers
-                // to is the same module every time.
-                captured.sort_by(|left, right| left.0.cmp(&right.0));
                 let name = lifted(self.lift.next.get());
                 self.lift.next.set(self.lift.next.get() + 1);
+                // What the body reads is what is captured, so the reads are found before the
+                // function is built: a first pass lowers the body and keeps only the names it took
+                // from the scopes around it, and a second pass lowers it again with those names
+                // bound as parameters. The first pass lifts its own nested lambdas into a lift of
+                // its own, which is dropped: a lambda inside a lambda is lifted once, by the pass
+                // that counts.
+                let mut probe = Body::new(
+                    self.source,
+                    self.signatures,
+                    self.structs,
+                    self.enums,
+                    result.clone(),
+                    self.lift.clone(),
+                );
+                probe.outer = Some(outer_snapshot.clone());
+                for (position, param) in lambda.params.iter().enumerate() {
+                    let value = probe.value();
+                    probe.bind(param.name.clone(), value, params[position].clone(), false);
+                }
+                probe.lower_block(&lambda.body)?;
+                // What this lambda must carry is what its body read and what a lambda written
+                // inside it needs from beyond: a name two bodies out is copied into the body
+                // between them first, or the inner block would name a value its own function does
+                // not have (part 08 §8.5).
+                let mut wanted: Vec<(String, Type)> = std::mem::take(&mut probe.captured)
+                    .into_iter()
+                    .map(|(name, ty, _, _)| (name, ty))
+                    .collect();
+                for (name, ty) in std::mem::take(&mut probe.needs) {
+                    if !wanted.iter().any(|(other, _)| *other == name) {
+                        wanted.push((name, ty));
+                    }
+                }
+                // In one order whatever order the body read them in, so the module a program lowers
+                // to is the same module every time.
+                wanted.sort_by(|left, right| left.0.cmp(&right.0));
+                // Whatever this body cannot see itself is captured by the body around it, which is
+                // the one that will bind it.
+                for (name, ty) in &wanted {
+                    if self.lookup(name).is_none()
+                        && !self.needs.iter().any(|(other, _)| other == name)
+                    {
+                        self.needs.push((name.clone(), ty.clone()));
+                    }
+                }
                 let mut body = Body::new(
                     self.source,
                     self.signatures,
@@ -2531,7 +2644,8 @@ impl<'a> Body<'a> {
                 // the lambda's own parameters after them: a call through the value passes its own
                 // arguments to the parameters that are left.
                 let mut lifted_params: Vec<Type> = Vec::new();
-                for (position, (captured_name, ty, _)) in captured.iter().enumerate() {
+                let mut copied_from: Vec<ValueId> = Vec::new();
+                for (position, (captured_name, ty)) in wanted.iter().enumerate() {
                     let value = body.value();
                     body.emit(Inst::Param {
                         dst: value,
@@ -2539,12 +2653,22 @@ impl<'a> Body<'a> {
                     });
                     body.bind(captured_name.clone(), value, ty.clone(), false);
                     lifted_params.push(ty.clone());
+                    // The copy is taken from this body's own binding, or from the one around it
+                    // when this body is itself only being lowered to find its captures.
+                    copied_from.push(
+                        self.lookup(captured_name)
+                            .map(|binding| binding.value)
+                            .or_else(|| {
+                                self.outer_value(captured_name).map(|binding| binding.value)
+                            })
+                            .unwrap_or_else(|| self.value()),
+                    );
                 }
                 for (position, param) in lambda.params.iter().enumerate() {
                     let value = body.value();
                     body.emit(Inst::Param {
                         dst: value,
-                        index: captured.len() + position,
+                        index: wanted.len() + position,
                     });
                     body.bind(param.name.clone(), value, params[position].clone(), false);
                     lifted_params.push(params[position].clone());
@@ -2562,7 +2686,7 @@ impl<'a> Body<'a> {
                     dst,
                     ty: Type::Function(params, Box::new(result)),
                     name,
-                    captures: captured.into_iter().map(|(_, _, value)| value).collect(),
+                    captures: copied_from,
                 });
                 Ok(dst)
             }
@@ -2835,6 +2959,19 @@ impl<'a> Body<'a> {
             Expr::Var { name, .. } => match self.lookup(name) {
                 Some(binding) => Some(binding.ty),
                 None => {
+                    // A name this body read from the scopes around it, or one it is about to read,
+                    // has the type the enclosing body binds it with.
+                    if let Some((_, ty, _, _)) =
+                        self.captured.iter().find(|(other, _, _, _)| other == name)
+                    {
+                        return Some(ty.clone());
+                    }
+                    if let Some(outer) = self.outer.as_ref() {
+                        if let Some(binding) = outer.iter().rev().find_map(|scope| scope.get(name))
+                        {
+                            return Some(binding.ty.clone());
+                        }
+                    }
                     // A name that is not a `let` may be a function the module declares, which is a
                     // value of its own function type (part 08 §8.5).
                     if let Some(signature) =

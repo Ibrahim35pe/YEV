@@ -1,0 +1,11 @@
+// The middle body reads nothing the inner one reads, so a copy that travels one hop would not
+// reach the reader: it is carried through the body that does not read it (part 08 §8.5).
+let a = 11;
+let f = fn () -> Int64 {
+    let skip = fn () -> Int64 {
+        let inner = fn () -> Int64 { return a; };
+        return inner();
+    };
+    return skip();
+};
+print(f());

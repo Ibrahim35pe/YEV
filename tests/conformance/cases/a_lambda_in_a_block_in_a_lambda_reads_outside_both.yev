@@ -1,0 +1,10 @@
+// The body between the reader and the name is a block, and the name is carried the same way.
+let a = 3;
+let f = fn () -> Int64 {
+    let g = 1;
+    {
+        let h = fn () -> Int64 { return a + g; };
+        return h();
+    }
+};
+print(f());

@@ -16,7 +16,10 @@ case a_float_that_leaves_its_range_stops.yev
 case a_guard_leaves_the_function_when_it_fails.yev
 case a_hint_does_not_change_what_a_program_does.yev
 case a_key_written_twice_keeps_its_place.yev
+case a_lambda_in_a_block_in_a_lambda_reads_outside_both.yev
 case a_lambda_that_panics_reports_its_own_frame.yev
+case a_lambda_three_bodies_deep_reads_a_name_outside_all.yev
+case a_lambda_two_bodies_deep_reads_a_name_outside_both.yev
 case a_lambda_written_in_a_loop_captures_that_turn.yev
 case a_local_in_a_nested_block_shadows_a_deprecated_function.yev
 case a_local_shadows_a_deprecated_function.yev
@@ -111,6 +114,7 @@ case text_equality_after_a_choice.yev
 case text_equality_reads_every_byte.yev
 case text_equality_through_a_parameter.yev
 case text_keeps_whitespace.yev
+case the_body_between_reads_nothing_the_inner_one_reads.yev
 case tuple_literal_and_elements.yev
 case two_positions_in_a_row.yev
 case var_reassignment.yev
@@ -127,6 +131,9 @@ uncited a_generic_function_passes_its_clause_on.yev
 uncited a_handle_is_not_moved_into_a_for_body.yev
 uncited a_handle_is_not_moved_into_a_loop_body.yev
 uncited a_hint_needs_a_function.yev
+uncited a_lambda_in_a_block_in_a_lambda_reads_outside_both.yev
+uncited a_lambda_three_bodies_deep_reads_a_name_outside_all.yev
+uncited a_lambda_two_bodies_deep_reads_a_name_outside_both.yev
 uncited a_map_and_a_set_are_compared_by_what_they_hold.yev
 uncited a_map_literal_of_pairs.yev
 uncited a_method_cannot_be_generic.yev
@@ -368,6 +375,7 @@ uncited text_byte_needs_a_string.yev
 uncited text_keeps_whitespace.yev
 uncited text_length_of_a_number.yev
 uncited text_slice_needs_a_string.yev
+uncited the_body_between_reads_nothing_the_inner_one_reads.yev
 uncited trait_declared_twice.yev
 uncited trait_method_call.yev
 uncited trait_method_missing.yev

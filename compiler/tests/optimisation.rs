@@ -137,6 +137,65 @@ fn every_corpus_program_answers_the_same_with_the_passes_on_and_off() {
     }
 }
 
+/// A module a run is about to use, checked before it runs: a module that is not a YIR module is
+/// named as that, with the diagnostic, rather than being read as an answer that changed.
+fn checked(module: &yev::yir::Module, which: &str) -> Result<(), String> {
+    match yev::yir::validate(module) {
+        Ok(()) => Ok(()),
+        Err(violation) => Err(format!(
+            "the module {which} is not a YIR module: {}: {}",
+            violation.code(),
+            violation.message
+        )),
+    }
+}
+
+#[test]
+fn a_module_that_is_not_a_yir_module_is_named_and_not_read_as_a_changed_answer() {
+    // The comparison reads a run with the passes against a run without them, and a module the
+    // validator refuses is not a second answer: named as an answer that changed, it sends a reader
+    // into the passes when the fault is in the lowering or in a pass's own rewrite. This is the
+    // mutation that keeps the naming: a valid module is broken by moving an instruction in front of
+    // the ones that define what it uses, and `checked` must say what it is and quote the rule.
+    let source = yev::source::Source::new(
+        "case.yev",
+        "var i = 0;\nwhile (i < 3) { i = i + 1; }\nprint(i);\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    assert!(
+        checked(&module, "as the lowering writes it").is_ok(),
+        "the module the lowering writes is a YIR module"
+    );
+    let block = module
+        .functions
+        .iter_mut()
+        .find(|function| function.name == "main")
+        .expect("the module declares `main`")
+        .blocks
+        .first_mut()
+        .expect("a function has an entry block");
+    let last = block
+        .insts
+        .pop()
+        .expect("the entry block computes something");
+    block.insts.insert(0, last);
+    let words = checked(&module, "after one instruction moved")
+        .expect_err("the validator refuses an instruction that reads a value defined after it");
+    assert!(
+        words.contains("is not a YIR module"),
+        "the message says the module is not a YIR module: {words}"
+    );
+    assert!(
+        words.contains("after one instruction moved"),
+        "the message says which module it is: {words}"
+    );
+    assert!(
+        words.len() > "is not a YIR module".len() + 40,
+        "the message carries the diagnostic and not only the verdict: {words}"
+    );
+}
+
 fn compare_the_corpus() {
     let cases = cases();
     assert!(
@@ -149,6 +208,10 @@ fn compare_the_corpus() {
     let mut compilable = 0;
     let mut reached_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut differed = Vec::new();
+    // A module that is not a YIR module is a defect of its own, named as that: read as an answer
+    // that changed, it sends a reader into the passes when the fault is in the lowering or in a
+    // pass's own rewrite (part 16 §16.3).
+    let mut invalid: Vec<String> = Vec::new();
     for path in &cases {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let text = std::fs::read_to_string(path).expect("a case is readable");
@@ -177,10 +240,18 @@ fn compare_the_corpus() {
         let interpreted_stopped = yev::execute(&compiled, &mut interpreted)
             .err()
             .map(|diagnostic| diagnostic.message);
+        if let Err(words) = checked(&plain, "without the passes") {
+            invalid.push(format!("{name}: {words}"));
+            continue;
+        }
         let mut plain_out = Vec::new();
         let plain_stopped = yev::run_module(&plain, &source, &mut plain_out)
             .err()
             .map(|fault| fault.report());
+        if let Err(words) = checked(&optimised, "with the passes") {
+            invalid.push(format!("{name}: {words}"));
+            continue;
+        }
         let mut optimised_out = Vec::new();
         let optimised_stopped = yev::run_module(&optimised, &source, &mut optimised_out)
             .err()
@@ -205,6 +276,12 @@ fn compare_the_corpus() {
             differed.push(format!("{name}: the module and the interpreter disagree"));
         }
     }
+    assert!(
+        invalid.is_empty(),
+        "{} of {compared} programs lowered to a module the validator refuses, which is not an \
+         answer that changed: {invalid:?}",
+        invalid.len()
+    );
     assert!(
         differed.is_empty(),
         "{} of {compared} programs did not answer the same: {differed:?}",

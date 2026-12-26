@@ -1,0 +1,5 @@
+// A lambda written inside a lambda reads a name bound outside both, and the body between them
+// carries the copy (part 08 §8.5).
+let a = 7;
+let f = fn () -> Int64 { if (true) { let g = fn () -> Int64 { return a; }; return g(); } return 0; };
+print(f());

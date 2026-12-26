@@ -604,6 +604,103 @@ fn a_conversion_that_happens_at_run_time_is_an_instruction_and_not_a_folded_cons
 }
 
 #[test]
+fn a_closure_captures_only_the_names_its_body_reads() {
+    // A capture is the name the body reads, not every name in scope where the lambda is written
+    // (part 08 §8.5), and the arena is where that becomes a number rather than a reading of the
+    // code: the block is 32 bytes plus one slot per capture (part 16 §16.5). This program writes a
+    // lambda whose body reads nothing, where two locals are live, once a turn and keeps none, so the
+    // arena fills at a turn count that says what one costs: 8,388,608 / 32 = 262,144 turns fit and
+    // the next one does not. A wider capture set - the two locals in scope, 48 bytes - fills it at
+    // 174,762 and this test names that instead of passing quietly.
+    let program = |turns: u32| {
+        format!(
+            "var total = 0;\n\
+             var i = 0;\n\
+             while (i < {turns}) {{\n    \
+                 let f = fn () -> Int64 {{ return 1; }};\n    \
+                 if (i < 0) {{ total = total + f(); }}\n    \
+                 i = i + 1;\n\
+             }}\n\
+             print(total);\n"
+        )
+    };
+    let answer = |turns: u32| {
+        let source = Source::new("case.yev", program(turns));
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("it lowers");
+        let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+        match built("closure-capture-cost", &assembly).expect("the host builds it") {
+            Built::Ran(answer) => answer,
+            Built::Refused(words) => panic!("the host refused the module: {words}"),
+        }
+    };
+    let last = answer(262_144);
+    assert_eq!(
+        (last.status, last.output.as_str(), last.stopped.as_str()),
+        (0, "0\n", ""),
+        "262,144 closures of 32 bytes fill 8,388,608 bytes exactly, so the last one fits"
+    );
+    let past = answer(262_145);
+    assert_eq!(
+        past.stopped,
+        yev::native::MEMORY,
+        "one turn more stops at the arena, which is 32 bytes a closure and not 48"
+    );
+    let source = Source::new("case.yev", program(262_145));
+    let interpreted = interpreted(&source, "closure-capture-cost");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, "0\n"),
+        "the interpreter has no arena, so the same program runs to its end"
+    );
+}
+
+#[test]
+fn a_capture_is_copied_from_the_callers_slot_and_not_its_address() {
+    // The block a closure is built in carries a copy of each name its body read (part 08 §8.5,
+    // part 16 §16.5), so the write reads the caller's slot and pushes the value it holds. Reading
+    // the slot's address instead shares the capture with the caller, which the interpreter never
+    // does. `a_closure_captures_a_copy` answers that, but only once the whole corpus has run, and a
+    // shared capture is reached through a program that loops: this names the shape in the assembly
+    // itself, so the defect fails here by what it is rather than by timing out.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/conformance/cases/a_closure_captures_a_copy.yev");
+    let text = std::fs::read_to_string(&path).expect("the case is readable");
+    let source = Source::new("a_closure_captures_a_copy.yev", &text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    let lines: Vec<&str> = assembly.lines().collect();
+    // The pair is what matters, not the register it goes through: an address pushed through any
+    // register shares the capture just as well as one pushed through `%rax`.
+    let mut from_an_address = 0;
+    let mut from_a_value = 0;
+    for pair in lines.windows(2) {
+        let (written, pushed) = (pair[0].trim(), pair[1].trim());
+        let Some((_, destination)) = written.rsplit_once(", ") else {
+            continue;
+        };
+        if pushed != format!("push {destination}") {
+            continue;
+        }
+        if written.starts_with("lea ") && written.contains("(%rbp)") {
+            from_an_address += 1;
+        }
+        if written.starts_with("mov ") && written.contains("(%rbp)") {
+            from_a_value += 1;
+        }
+    }
+    assert_eq!(
+        from_an_address, 0,
+        "a capture is copied by value, so the block never pushes the address of the caller's slot"
+    );
+    assert!(
+        from_a_value > 0,
+        "the closure reads the caller's slot and pushes the value it copied"
+    );
+}
+
+#[test]
 fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
     // A comparison of one slot is not a comparison of a value that takes more than one, and this back
     // end answers neither from the first slot nor from a guess: it refuses by name and carries the
