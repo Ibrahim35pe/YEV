@@ -390,6 +390,18 @@ them mean something.
 | Sanitized | Runtime memory and concurrency checks in the supported environments. |
 | Reproducible | Locked sources, tools and fingerprints to produce identical outputs where possible. |
 
+Two of the five are built, and `yev build --profile <name>` takes them. `debug` lowers the checked
+program and emits it without the passes of §16.3; `release` lowers it and then runs them, and is what
+`yev build` does when no profile is asked for. What the two share is everything else: the same target,
+the same emitter, the same arena, and the same answer for a program, which
+`a_build_takes_a_profile_and_the_two_built_ones_differ_where_the_passes_do` holds by building one
+program both ways, running both binaries, and counting the multiplication the folder removes. The other
+three are not built, and a build asked for one is refused by name along with the ones that are:
+`profile`, `sanitized` and `reproducible` each need something this back end does not have yet, an
+instrumented runtime, a sanitizer, or a fingerprint of the toolchain, and naming one as built would be
+the one thing a profile may not be. `a_profile_this_back_end_does_not_build_is_refused_by_name` is the
+case that holds the refusal.
+
 ## 16.5 The implemented subset
 
 The bootstrap compiler implements the pipeline as far as the typed tree: lexer, parser, the

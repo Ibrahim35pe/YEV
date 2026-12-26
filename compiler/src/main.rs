@@ -4,6 +4,7 @@
 //! yev run <file>    compile and run a program
 //! yev run <dir>     compile and run a project: every module its `yev.toml` names
 //! yev build <file>  compile a program to a machine-code executable
+//! yev build <file> --profile <name>  build it for `debug` or `release` (part 16 §16.4)
 //! yev check <file>  compile a program without running it
 //! yev check <dir>   compile a project without running it
 //! yev derive <file> print the source `@derive` generates, and nothing else
@@ -64,14 +65,64 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
-        Some("build") => match args.get(1) {
-            Some(path) => build(path, args.get(3).map(String::as_str)),
-            None => {
-                eprintln!("error: `yev build` needs a file to work on");
-                eprintln!("usage: yev build <file> [-o <path>]");
-                ExitCode::from(EXIT_USAGE)
+        Some("build") => {
+            let mut path: Option<&str> = None;
+            let mut output: Option<&str> = None;
+            // What `yev build` builds when nothing is asked for: the profile that runs the
+            // optimisation passes, which is what this command has always done (part 16 §16.4).
+            let mut profile = Profile::Release;
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "-o" | "--output" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) => output = Some(value.as_str()),
+                            None => {
+                                eprintln!("error: `{}` needs a path", args[position - 1]);
+                                eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--profile" => {
+                        position += 1;
+                        match args.get(position).map(String::as_str) {
+                            Some("debug") => profile = Profile::Debug,
+                            Some("release") => profile = Profile::Release,
+                            Some(other) => {
+                                eprintln!(
+                                    "error: `{other}` is not a profile this back end builds: `debug` \
+                                     and `release` are, and the `profile`, `sanitized` and \
+                                     `reproducible` profiles of part 16 §16.4 are not built yet"
+                                );
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                            None => {
+                                eprintln!("error: `--profile` needs a name");
+                                eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other if path.is_none() => path = Some(other),
+                    other => {
+                        eprintln!("error: `{other}` is not an argument `yev build` takes");
+                        eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                }
+                position += 1;
             }
-        },
+            match path {
+                Some(path) => build(path, output, profile),
+                None => {
+                    eprintln!("error: `yev build` needs a file to work on");
+                    eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                    ExitCode::from(EXIT_USAGE)
+                }
+            }
+        }
         Some(command @ ("run" | "check")) => match args.get(1) {
             Some(path) => execute(command, path),
             None => {
@@ -148,7 +199,15 @@ fn execute(command: &str, path: &str) -> ExitCode {
 /// the emitted assembly into the file, and that is a stopgap rather than the design — part 31
 /// §31.3 to §31.6 give YEV its own assembler and linker, and this command is where they will plug
 /// in.
-fn build(path: &str, output: Option<&str>) -> ExitCode {
+/// The profile a build is made for (part 16 §16.4). Two of the five are built: `debug` lowers
+/// without the optimisation passes, and `release` lowers and then runs them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    Debug,
+    Release,
+}
+
+fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
         Err(diagnostic) => {
@@ -164,7 +223,11 @@ fn build(path: &str, output: Option<&str>) -> ExitCode {
         }
     };
     report_warnings(compiled.warnings(), &source);
-    let module = match yev::lower_optimised(&compiled) {
+    let lowered = match profile {
+        Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
+        Profile::Release => yev::lower_optimised(&compiled),
+    };
+    let module = match lowered {
         Ok(module) => module,
         Err(diagnostic) => {
             report(&diagnostic, &source);

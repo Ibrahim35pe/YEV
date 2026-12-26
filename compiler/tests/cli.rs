@@ -171,3 +171,78 @@ fn build_refuses_a_construct_the_back_end_cannot_emit() {
     );
     fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+#[test]
+fn a_build_takes_a_profile_and_the_two_built_ones_differ_where_the_passes_do() {
+    // Part 16 §16.4 names five profiles and this back end builds two of them: `debug` lowers
+    // without the optimisation passes and `release` lowers and runs them. The difference is not a
+    // comment in a header, it is the code: a program whose answer the folder can know costs an
+    // instruction in `debug` and none in `release`, and both binaries answer the same thing.
+    let directory = std::env::temp_dir().join("yev-profile-test");
+    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let program = directory.join("folds.yev");
+    fs::write(&program, "var n = 2;\nprint(n * 3);\n").expect("the program is written");
+    let debug = directory.join("folds-debug");
+    let release = directory.join("folds-release");
+    for (profile, binary) in [("debug", &debug), ("release", &release)] {
+        let output = yev(&[
+            "build",
+            &program.to_string_lossy(),
+            "-o",
+            &binary.to_string_lossy(),
+            "--profile",
+            profile,
+        ]);
+        assert!(
+            output.status.success(),
+            "the {profile} build should succeed, stderr: {}",
+            stderr(&output)
+        );
+        let ran = Command::new(binary).output().expect("the program runs");
+        assert_eq!(
+            stdout(&ran),
+            "6\n",
+            "the {profile} build answers what the interpreter answers"
+        );
+    }
+    let assembly = |binary: &PathBuf| {
+        fs::read_to_string(binary.with_extension("s")).expect("the assembly is left beside it")
+    };
+    let multiplied = |text: &str| {
+        text.lines()
+            .filter(|line| line.trim_start().starts_with("imul"))
+            .count()
+    };
+    // The count is over the whole file, and the runtime routines carry multiplies of their own, so
+    // what the profiles are held to is the difference: the program's own multiplication is an
+    // instruction in `debug` and a constant in `release`, one instruction either way.
+    let debug_multiplies = multiplied(&assembly(&debug));
+    let release_multiplies = multiplied(&assembly(&release));
+    assert_eq!(
+        debug_multiplies,
+        release_multiplies + 1,
+        "the release build folded the program's multiplication and the debug build did not: \
+         {debug_multiplies} against {release_multiplies}"
+    );
+}
+
+#[test]
+fn a_profile_this_back_end_does_not_build_is_refused_by_name() {
+    // Three of the five profiles of part 16 §16.4 have no implementation in this back end, and a
+    // build asked for one is refused by name rather than quietly built as another profile.
+    let output = yev(&["build", &fixture("hello.yev"), "--profile", "sanitized"]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "a profile that is not built is a mistake in how `yev` was called"
+    );
+    let words = stderr(&output);
+    assert!(
+        words.contains("`sanitized` is not a profile this back end builds"),
+        "the message names the profile: {words}"
+    );
+    assert!(
+        words.contains("`profile`, `sanitized` and `reproducible`"),
+        "the message names the ones that are not built: {words}"
+    );
+}
