@@ -1,0 +1,17 @@
+// The name that resolves to the deprecated function is refused where it is written, while the
+// parameter of the same name beside it is not (part 14 §14.1).
+@deprecated("use load_v2")
+fn load() -> Int64 {
+    return 1;
+}
+
+fn takes(load: Int64) -> Int64 {
+    return load;
+}
+
+fn uses() -> Int64 {
+    return load();
+}
+
+print(takes(7));
+print(uses());

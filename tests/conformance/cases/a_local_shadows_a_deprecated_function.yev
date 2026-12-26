@@ -1,0 +1,9 @@
+// The deprecation rule is about the declaration the name resolves to: a local of the same name is
+// a different name, so a program may take it and use it (part 14 §14.1).
+@deprecated("use load_v2")
+fn load() -> Int64 {
+    return 1;
+}
+
+let load = 5;
+print(load);

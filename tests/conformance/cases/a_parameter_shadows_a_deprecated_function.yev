@@ -1,0 +1,12 @@
+// A parameter of the same name as a deprecated function is the parameter, and reading it is not a
+// use of the function's name (part 14 §14.1).
+@deprecated("use load_v2")
+fn load() -> Int64 {
+    return 1;
+}
+
+fn other(load: Int64) -> Int64 {
+    return load;
+}
+
+print(other(7));

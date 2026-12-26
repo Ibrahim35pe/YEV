@@ -1,0 +1,13 @@
+// A local in a nested block shadows the function's name for that block alone, and the local in the
+// block around it is its own name too (part 14 §14.1).
+@deprecated("use run")
+fn run() -> Int64 {
+    return 1;
+}
+
+let run = 2;
+{
+    let run = 3;
+    print(run);
+}
+print(run);

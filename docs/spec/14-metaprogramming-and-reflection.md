@@ -27,7 +27,9 @@ wherever it appears (`YEV3152`), and the diagnostic is the message the attribute
 program that calls it learns what to call instead. A use is a call, a binding that takes the name
 (`let f = load;`), the name passed as an argument (`call(load)`), the name returned, a field
 initialised with it: each is refused at the name's own position, so a program cannot pass the name
-on and call it under another name. The attribute is written once on a declaration, and a second
+on and call it under another name. A use is a use of the declaration the name resolves to, so a
+local or a parameter that shadows the deprecated function is a different name and is not refused.
+The attribute is written once on a declaration, and a second
 one on the same declaration is refused (`YEV3153`), because a refusal carries one message and two
 would leave the compiler to choose. A deprecated function whose name is never used is not refused
 for existing, and the name inside the deprecated function itself is not a use, so a function that

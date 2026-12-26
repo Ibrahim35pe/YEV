@@ -132,7 +132,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2046` | `sealed` is written before a `trait`, and this is not one | Part 09 YEV-OBJ-14: `sealed` says who may implement a trait, so it is written before a `trait` and before nothing else. |
 | `YEV2047` | the module `<path>` could not be read: `<reason>` | Part 05 §5.6: every module of the project is read before it is parsed, and one that cannot be read is named. |
 | `YEV2048` | an attribute is written before a function or a type declaration that reads it, and this one is written where nothing reads it | Part 14 §14.1: an attribute applies to a declaration that reads it, so one written anywhere else, before a statement, a field or a closing brace included, is refused rather than carried where nothing reads it. |
-| `YEV2049` | an attribute's argument is a text, written between double quotes | Part 14 §14.1: the argument is the message a call is refused with, so it is a text and not an expression. |
+| `YEV2049` | an attribute's argument is a text between double quotes or a name | Part 14 §14.1: the argument is the message a use of the name is refused with, or the name of a comparison to generate, so it is a text or a name and not an expression. |
 | `YEV2037` | two sources answer to the module name `<name>`, and a name resolves to one file | Part 05 §5.6: a name resolves to one file, so two sources with one name are refused before an order is decided. |
 | `YEV2038` | `entry` names `<path>`, and it is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds, and an entry file that is not under the source root is not one of them. |
 

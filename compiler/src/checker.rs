@@ -493,6 +493,12 @@ impl Checker {
         if self.function.as_deref() == Some(name) {
             return Ok(());
         }
+        // The rule is about the declaration the identifier resolves to, not about the letters
+        // in it: a local or a parameter of the same name is a different name, and the language's
+        // own scoping says so (part 14 §14.1).
+        if self.lookup(name).is_some() {
+            return Ok(());
+        }
         Err(Diagnostic::new(
             Phase::Resolve,
             "YEV3152",
