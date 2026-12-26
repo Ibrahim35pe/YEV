@@ -1,8 +1,10 @@
 # The codes each file of the specification quotes, one line per file.
-# Generated from docs/spec by the test in compiler/tests/diagnostics_doc.rs: do not edit it
-# by hand. A code that stops being quoted is usually a paragraph that was deleted rather
-# than edited, so the test regenerates this file and compares it with what is here, and a
-# code that went missing is named in the diff.
+# Generated from docs/spec, never edited by hand: run
+#   YEV_BLESS=1 cargo test --test diagnostics_doc the_quoted_codes_file
+# to write it. A code that stops being quoted is usually a paragraph that was deleted
+# rather than edited, so the test regenerates this file and compares it with what is here,
+# and a code that went missing is named in the diff. A commit that moves this file says
+# which codes left and why.
 01-vision-and-scope.md
 02-prior-art.md
 03-design-principles.md

@@ -67,10 +67,12 @@ fn parts() -> Vec<String> {
 fn generated(parts: &[String]) -> String {
     let mut out = String::from(
         "# The codes each file of the specification quotes, one line per file.\n\
-         # Generated from docs/spec by the test in compiler/tests/diagnostics_doc.rs: do not edit it\n\
-         # by hand. A code that stops being quoted is usually a paragraph that was deleted rather\n\
-         # than edited, so the test regenerates this file and compares it with what is here, and a\n\
-         # code that went missing is named in the diff.\n",
+         # Generated from docs/spec, never edited by hand: run\n\
+         #   YEV_BLESS=1 cargo test --test diagnostics_doc the_quoted_codes_file\n\
+         # to write it. A code that stops being quoted is usually a paragraph that was deleted\n\
+         # rather than edited, so the test regenerates this file and compares it with what is here,\n\
+         # and a code that went missing is named in the diff. A commit that moves this file says\n\
+         # which codes left and why.\n",
     );
     for part in parts {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -203,6 +205,13 @@ fn the_parts_still_quote_the_codes_they_quote() {
 fn the_quoted_codes_file_is_what_the_specification_quotes() {
     let parts = parts();
     let expected = generated(&parts);
+    // One command regenerates the file, so it is never hand-edited: the header names this one.
+    if std::env::var_os("YEV_BLESS").is_some() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/spec/quoted-codes.txt");
+        std::fs::write(&path, &expected).expect("the data file is writable");
+        return;
+    }
     if expected == QUOTED_FILE {
         return;
     }
@@ -231,7 +240,8 @@ fn the_quoted_codes_file_is_what_the_specification_quotes() {
     );
     panic!(
         "docs/spec/quoted-codes.txt differs from what the specification generates in its header or \
-         order, and no code moved: replace it with the output of the generator in this file"
+         order, and no code moved: write it with `YEV_BLESS=1 cargo test --test diagnostics_doc \
+         the_quoted_codes_file`"
     );
 }
 
