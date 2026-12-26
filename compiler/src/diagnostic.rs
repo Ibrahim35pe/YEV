@@ -33,8 +33,49 @@ impl Phase {
     }
 }
 
-/// A single error, from any phase of the compiler.
-#[derive(Clone, Debug)]
+/// The name a report gives a call through a value: the program's author wrote an anonymous
+/// function, not the function the lift made of it, and a report names what the author wrote. Both
+/// paths take the name from here, so the interpreter and a module cannot drift apart on it
+/// (part 08 §8.5, part 12 §12.8).
+pub const ANONYMOUS: &str = "an anonymous function";
+
+/// A call in progress in a report: the function that was called and the line its call is written on.
+///
+/// A report names the calls innermost first, and the rendering of that is one function below so both
+/// layers say the same sentence and a back end that produces frames from a line table does not have
+/// to write the punctuation again (part 12 §12.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The function that was called.
+    pub function: String,
+    /// The line its call is written on, when the layer knows the program's text.
+    pub line: Option<usize>,
+    /// The file it is written in, named only when the program is made of more than one: a line
+    /// number without a file cannot be followed in a project.
+    pub file: Option<String>,
+}
+
+/// A report's headline with its calls appended, innermost first.
+pub fn render_report(headline: &str, frames: &[Frame]) -> String {
+    let mut text = headline.to_string();
+    for frame in frames {
+        match (&frame.line, &frame.file) {
+            (Some(line), Some(file)) => {
+                text.push_str(&format!(
+                    " (at `{}`, line {line} in {file})",
+                    frame.function
+                ));
+            }
+            (Some(line), None) => {
+                text.push_str(&format!(" (at `{}`, line {line})", frame.function));
+            }
+            (None, _) => text.push_str(&format!(" (at `{}`)", frame.function)),
+        }
+    }
+    text
+}
+
+#[derive(Debug)]
 pub struct Diagnostic {
     /// The phase that raised the error.
     pub phase: Phase,

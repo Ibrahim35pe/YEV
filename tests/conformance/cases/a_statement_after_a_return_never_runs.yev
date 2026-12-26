@@ -1,0 +1,8 @@
+// part 12
+// A statement after a `return` cannot run, so a function whose first statement returns does not
+// reach its end, and what follows is dead (part 12 §12.8).
+fn f() -> Int64 {
+    return 1;
+    print(2);
+}
+print(f());

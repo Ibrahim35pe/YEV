@@ -195,6 +195,10 @@ pub enum Inst {
         dst: ValueId,
         function: String,
         args: Vec<ValueId>,
+        /// Where the call is written, as a byte offset into the program's text: a report that names
+        /// the calls in progress names this position, so the module says what the interpreter says
+        /// (part 12 §12.8).
+        offset: u32,
     },
     /// Write the values to the program's output, separated by a space, and end the line.
     Print { values: Vec<ValueId> },
@@ -274,6 +278,9 @@ pub enum Inst {
         ty: Type,
         callee: ValueId,
         args: Vec<ValueId>,
+        /// Where the call is written, as a byte offset into the program's text: a report names the
+        /// calls in progress, and a call through a value is one of them (part 12 §12.8).
+        offset: u32,
     },
     /// Whether a set holds a value.
     SetHas {
@@ -380,6 +387,9 @@ pub enum Inst {
     /// and cannot continue from. `reason` says what the source was doing there, so a run that
     /// arrives reports the construct rather than a number.
     Trap { reason: String },
+    /// Stop the run the way `panic` does: the message the program built, and where it is written, so
+    /// the report names the position and every call in progress (part 12 §12.8).
+    Panic { message: ValueId, offset: u32 },
     /// Leave the function with a value, or with nothing.
     Return { value: Option<ValueId> },
 }
@@ -429,6 +439,7 @@ impl Inst {
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Trap { .. }
+            | Inst::Panic { .. }
             | Inst::Return { .. } => None,
             Inst::Phi { dst, .. } => Some(*dst),
         }
@@ -438,7 +449,11 @@ impl Inst {
     pub fn is_terminator(&self) -> bool {
         matches!(
             self,
-            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Trap { .. } | Inst::Return { .. }
+            Inst::Jump { .. }
+                | Inst::Branch { .. }
+                | Inst::Trap { .. }
+                | Inst::Panic { .. }
+                | Inst::Return { .. }
         )
     }
 
@@ -448,6 +463,7 @@ impl Inst {
             Inst::Const { .. } | Inst::Param { .. } => Vec::new(),
             Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
             Inst::Call { args, .. } => args.clone(),
+            Inst::Panic { message, .. } => vec![*message],
             Inst::Print { values } => values.clone(),
             Inst::Copy { value, .. } => vec![*value],
             Inst::Build { fields, .. } => fields.clone(),
@@ -765,6 +781,17 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 }
             }
             match inst {
+                Inst::Panic { message, .. } => {
+                    let found = types[message.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", message.0, found.written()),
+                        ));
+                    }
+                }
                 Inst::Const { dst, value } => {
                     push_value(
                         &mut types,
@@ -811,6 +838,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     dst,
                     function: callee,
                     args,
+                    ..
                 } => {
                     let Some(target) = module.functions.iter().find(|other| &other.name == callee)
                     else {
@@ -1064,6 +1092,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     ty,
                     callee,
                     args,
+                    offset: _,
                 } => {
                     let found = types[callee.0 as usize].clone();
                     let Type::Function(inputs, output) = found else {
@@ -2169,6 +2198,7 @@ mod tests {
                                 dst: ValueId(2),
                                 function: "add".to_string(),
                                 args: vec![ValueId(0), ValueId(1)],
+                                offset: 0,
                             },
                             Inst::Print {
                                 values: vec![ValueId(2)],
@@ -2444,6 +2474,7 @@ mod tests {
             dst: ValueId(2),
             function: "subtract".to_string(),
             args: vec![ValueId(0), ValueId(1)],
+            offset: 0,
         };
         assert_eq!(validate(&broken).unwrap_err().rule, CALL);
     }
@@ -2455,6 +2486,7 @@ mod tests {
             dst: ValueId(2),
             function: "add".to_string(),
             args: vec![ValueId(0)],
+            offset: 0,
         };
         assert_eq!(validate(&broken).unwrap_err().rule, CALL);
     }
@@ -3138,6 +3170,7 @@ mod tests {
                 ty: Type::I64,
                 callee: ValueId(0),
                 args: vec![ValueId(0)],
+                offset: 0,
             },
         ]);
         assert_eq!(
@@ -3164,6 +3197,7 @@ mod tests {
                 ty: Type::I64,
                 callee: ValueId(2),
                 args: vec![ValueId(0)],
+                offset: 0,
             },
         ]);
         module.functions.push(add_function());
@@ -3194,6 +3228,7 @@ mod tests {
                 ty: Type::I64,
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
+                offset: 0,
             },
         ]);
         module.functions.push(add_function());
@@ -3249,6 +3284,7 @@ mod tests {
                 ty: Type::I64,
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
+                offset: 0,
             },
             Inst::Print {
                 values: vec![ValueId(3)],
@@ -3273,6 +3309,7 @@ mod tests {
                 ty: Type::I64,
                 callee: ValueId(2),
                 args: vec![ValueId(0), ValueId(1)],
+                offset: 0,
             },
             Inst::Print {
                 values: vec![ValueId(3)],

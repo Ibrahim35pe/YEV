@@ -7,6 +7,7 @@
 //! YEV-CMP-05). When the native back end arrives it takes this evaluator's place, and the
 //! comparison stays the same test.
 
+use crate::source::Source;
 use crate::yir::{validate, BlockId, Constant, Function, Inst, Module, Op, Type, ValueId};
 use std::io::Write;
 
@@ -178,8 +179,20 @@ fn lookup<'a>(entries: &'a [(Value, Value)], key: &Value) -> Option<&'a Value> {
 pub struct Fault {
     /// The code of the fault.
     pub code: &'static str,
-    /// Where it happened and what it was.
+    /// What happened, as one sentence: what stopped the run.
     pub message: String,
+    /// The calls that led to it, innermost first, when the fault is a report a program asked for
+    /// rather than a rule the module broke (part 12 §12.8). A module does not punctuate its own
+    /// reports: it hands the sentence and the calls to the one renderer both paths use, so a
+    /// report reads the same whichever path made it.
+    pub frames: Vec<crate::diagnostic::Frame>,
+}
+
+impl Fault {
+    /// The fault as one line of text: the sentence, then the calls that led to it.
+    pub fn report(&self) -> String {
+        crate::diagnostic::render_report(&self.message, &self.frames)
+    }
 }
 
 /// Every fault a run raises, with the sentence that states the condition it reports.
@@ -250,6 +263,9 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5026",
         "the value `{value}` is outside the range of `{type}`, which holds {range}",
     ),
+    // The report a panic carries is built where the panic is, with the interpreter's sentence, so
+    // the fault holds it whole (part 12 §12.8).
+    ("YEV5027", "{report}"),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -280,12 +296,15 @@ pub const SUBSEQUENCE_OUTSIDE: usize = 11;
 pub const DEPTH: usize = 12;
 /// The index of the fault for a `Float64` that leaves the range the type holds.
 pub const FLOAT_RANGE: usize = 13;
+/// The index of the fault for a run that reaches a `panic`.
+pub const PANIC: usize = 14;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
     Fault {
         code: FAULTS[kind].0,
         message: format!("{where_}: {}", FAULTS[kind].1),
+        frames: Vec::new(),
     }
 }
 
@@ -313,6 +332,7 @@ pub fn run(
     module: &Module,
     entry: &str,
     args: &[Value],
+    source: Option<&Source>,
     out: &mut (dyn Write + Send),
 ) -> Result<Value, Fault> {
     // The run gets the stack the compiler gives it, so the depth the language documents is reached
@@ -323,7 +343,7 @@ pub fn run(
         let handle = std::thread::Builder::new()
             .name("yev-module".to_string())
             .stack_size(crate::interp::RUN_STACK_BYTES)
-            .spawn_scoped(scope, || run_here(module, entry, args, out))
+            .spawn_scoped(scope, || run_here(module, entry, args, source, out))
             .expect("the module thread starts");
         match handle.join() {
             Ok(answer) => answer,
@@ -337,12 +357,15 @@ fn run_here(
     module: &Module,
     entry: &str,
     args: &[Value],
+    source: Option<&Source>,
     out: &mut dyn Write,
 ) -> Result<Value, Fault> {
     if let Err(violation) = validate(module) {
         return Err(Fault {
             code: violation.code(),
             message: violation.message,
+
+            frames: Vec::new(),
         });
     }
     let Some(function) = module.functions.iter().find(|other| other.name == entry) else {
@@ -362,7 +385,22 @@ fn run_here(
         ));
     }
     let mut steps = 0usize;
-    call(module, function, args, out, &mut steps, 0)
+    // The calls in progress, innermost last, each with the position its call is written at: what a
+    // report names (part 12 §12.8).
+    let mut context = Context {
+        frames: Vec::new(),
+        source,
+    };
+    call(module, function, args, out, &mut steps, 0, &mut context)
+}
+
+/// What a run carries beside its values: the calls in progress and the text they are written in.
+struct Context<'a> {
+    /// The calls in progress, innermost last, each with the position its call is written at.
+    frames: Vec<(String, u32)>,
+    /// The program's text, which turns an offset into a line. A module built without one names the
+    /// calls and not the lines.
+    source: Option<&'a Source>,
 }
 
 fn call(
@@ -372,6 +410,7 @@ fn call(
     out: &mut dyn Write,
     steps: &mut usize,
     depth: usize,
+    context: &mut Context,
 ) -> Result<Value, Fault> {
     if depth > MAX_CALL_DEPTH {
         return Err(Fault {
@@ -380,6 +419,8 @@ fn call(
                 .1
                 .replace("{depth}", &MAX_CALL_DEPTH.to_string())
                 .replace("{name}", &function.name),
+
+            frames: Vec::new(),
         });
     }
     // One slot per value the function defines, in the numbering the validator checked, so a block
@@ -432,6 +473,7 @@ fn call(
                     dst,
                     function: callee,
                     args: passed,
+                    offset,
                 } => {
                     let callee = module
                         .functions
@@ -442,7 +484,14 @@ fn call(
                         .iter()
                         .map(|arg| values[arg.0 as usize].clone())
                         .collect();
-                    let value = call(module, callee, &arguments, out, steps, depth + 1)?;
+                    // The callee's name with the position its call is written at is what a report
+                    // names, innermost first, exactly as the interpreter's frames do (part 12 §12.8).
+                    context
+                        .frames
+                        .push((crate::link::written_name(&callee.name).to_string(), *offset));
+                    let answer = call(module, callee, &arguments, out, steps, depth + 1, context);
+                    context.frames.pop();
+                    let value = answer?;
                     define(&mut values, *dst, value);
                 }
                 Inst::Phi { dst, incoming, .. } => {
@@ -491,6 +540,7 @@ fn call(
                     ty: _,
                     callee,
                     args,
+                    offset,
                 } => {
                     let found = values[callee.0 as usize].clone();
                     let Value::Closure { name, captures, .. } = found else {
@@ -505,7 +555,20 @@ fn call(
                     // order the lifted function takes them in.
                     let mut arguments: Vec<Value> = captures.as_ref().clone();
                     arguments.extend(args.iter().map(|arg| values[arg.0 as usize].clone()));
-                    let value = call(module, target, &arguments, out, steps, depth + 1)?;
+                    // A call through a value is a call in progress like any other, so it pushes a
+                    // frame, and the name is the one the program's author wrote: the function's own
+                    // name when the value wraps a function the program declared, and `an anonymous
+                    // function` when it wraps a body the lift made, which the lift's own naming
+                    // marks (part 08 §8.5, part 12 §12.8).
+                    let frame = if crate::lower::is_lifted(&name) {
+                        crate::diagnostic::ANONYMOUS.to_string()
+                    } else {
+                        crate::link::written_name(&name).to_string()
+                    };
+                    context.frames.push((frame, *offset));
+                    let value = call(module, target, &arguments, out, steps, depth + 1, context);
+                    context.frames.pop();
+                    let value = value?;
                     define(&mut values, *dst, value);
                 }
                 Inst::Set {
@@ -681,6 +744,8 @@ fn call(
                                 .replace("{from}", &first.to_string())
                                 .replace("{to}", &last.to_string())
                                 .replace("{length}", &items.len().to_string()),
+
+                            frames: Vec::new(),
                         });
                     }
                     let copy = items[first as usize..last as usize].to_vec();
@@ -862,6 +927,39 @@ fn call(
                     next = Some(*target);
                     break;
                 }
+                Inst::Panic { message, offset: _ } => {
+                    let Value::Str(text) = values[message.0 as usize].clone() else {
+                        unreachable!("validated: a panic's message is a String");
+                    };
+                    // The text is the sentence the lowering built, in the interpreter's words:
+                    // `panic: <message>` or `an assertion failed: <message>` (part 12 §12.8). The
+                    // calls that led there are handed over as frames, innermost first, and the one
+                    // renderer both paths use turns them into the rest of the line: a module does
+                    // not punctuate a report of its own, so a native back end cannot render it
+                    // differently (part 12 §12.8).
+                    let frames: Vec<crate::diagnostic::Frame> = context
+                        .frames
+                        .iter()
+                        .rev()
+                        .map(|(name, at)| crate::diagnostic::Frame {
+                            function: name.clone(),
+                            // A module with no source names the calls and not the lines: it is a
+                            // module built without a program's text, not a different language.
+                            line: context.source.map(|source| source.line_col(*at as usize).0),
+                            // A line number without a file cannot be followed in a project, so the
+                            // file is named when the program is made of more than one.
+                            file: context
+                                .source
+                                .filter(|source| source.regions().len() > 1)
+                                .map(|source| source.name_at(*at as usize).to_string()),
+                        })
+                        .collect();
+                    return Err(Fault {
+                        code: FAULTS[PANIC].0,
+                        message: text,
+                        frames,
+                    });
+                }
                 Inst::Trap { reason } => {
                     return Err(fault(
                         TRAP,
@@ -905,6 +1003,8 @@ fn convert(value: Value, to: Type) -> Result<Value, Fault> {
         message: format!(
             "the value `{written}` is outside the range of `Int64`, which holds {INT64_RANGE}"
         ),
+
+        frames: Vec::new(),
     };
     match (&value, &to) {
         (Value::Int(number), Type::F64) => Ok(Value::Float(*number as f64)),
@@ -934,6 +1034,7 @@ fn outside(items: &[Value], position: i64) -> Fault {
             .replace("{what}", "this list")
             .replace("{length}", &items.len().to_string())
             .replace("{position}", &position.to_string()),
+        frames: Vec::new(),
     }
 }
 
@@ -1017,6 +1118,8 @@ fn finite(number: f64) -> Result<Value, Fault> {
                 .replace("{value}", &number.to_string())
                 .replace("{type}", "Float64")
                 .replace("{range}", &range),
+
+            frames: Vec::new(),
         });
     }
     Ok(Value::Float(number))
@@ -1134,6 +1237,7 @@ mod tests {
             &module(),
             "add",
             &[Value::Int(2), Value::Int(3)],
+            None,
             &mut Vec::new(),
         )
         .unwrap();
@@ -1144,18 +1248,25 @@ mod tests {
     fn a_branch_goes_to_the_block_its_condition_chooses() {
         let module = module();
         assert_eq!(
-            run(&module, "pick", &[Value::Bool(true)], &mut Vec::new()).unwrap(),
+            run(&module, "pick", &[Value::Bool(true)], None, &mut Vec::new()).unwrap(),
             Value::Int(1)
         );
         assert_eq!(
-            run(&module, "pick", &[Value::Bool(false)], &mut Vec::new()).unwrap(),
+            run(
+                &module,
+                "pick",
+                &[Value::Bool(false)],
+                None,
+                &mut Vec::new()
+            )
+            .unwrap(),
             Value::Int(2)
         );
     }
 
     #[test]
     fn a_call_to_a_function_the_module_lacks_is_a_fault() {
-        let fault = run(&module(), "missing", &[], &mut Vec::new()).unwrap_err();
+        let fault = run(&module(), "missing", &[], None, &mut Vec::new()).unwrap_err();
         assert_eq!(fault.code, FAULTS[NO_ENTRY].0);
     }
 
@@ -1167,6 +1278,7 @@ mod tests {
             &doubled,
             "add",
             &[Value::Int(2), Value::Int(3)],
+            None,
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1182,7 +1294,7 @@ mod tests {
 
     #[test]
     fn arguments_that_are_not_the_parameters_are_a_fault() {
-        let fault = run(&module(), "add", &[Value::Int(2)], &mut Vec::new()).unwrap_err();
+        let fault = run(&module(), "add", &[Value::Int(2)], None, &mut Vec::new()).unwrap_err();
         assert_eq!(fault.code, FAULTS[ARGUMENTS].0);
     }
 
@@ -1199,6 +1311,7 @@ mod tests {
             &broken,
             "add",
             &[Value::Int(1), Value::Int(0)],
+            None,
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1313,11 +1426,11 @@ mod tests {
             functions: vec![sum_function()],
         };
         assert_eq!(
-            run(&module, "sum", &[Value::Int(10)], &mut Vec::new()).unwrap(),
+            run(&module, "sum", &[Value::Int(10)], None, &mut Vec::new()).unwrap(),
             Value::Int(45)
         );
         assert_eq!(
-            run(&module, "sum", &[Value::Int(0)], &mut Vec::new()).unwrap(),
+            run(&module, "sum", &[Value::Int(0)], None, &mut Vec::new()).unwrap(),
             Value::Int(0),
             "the loop is entered and left without a turn"
         );
@@ -1376,7 +1489,7 @@ mod tests {
     fn a_case_is_built_tested_and_read() {
         let module = shapes();
         assert_eq!(
-            run(&module, "which", &[Value::Int(7)], &mut Vec::new()).unwrap(),
+            run(&module, "which", &[Value::Int(7)], None, &mut Vec::new()).unwrap(),
             Value::Int(7)
         );
         assert_eq!(Value::Int(7).written(), "7");
@@ -1398,6 +1511,7 @@ mod tests {
             },
             "show",
             &[Value::Int(7), Value::Bool(true)],
+            None,
             &mut out,
         )
         .unwrap();
@@ -1415,6 +1529,7 @@ mod tests {
             },
             "show",
             &[Value::Int(3), Value::Bool(false)],
+            None,
             &mut out,
         )
         .unwrap();
@@ -1451,6 +1566,7 @@ mod tests {
             },
             "show",
             &[Value::Int(1), Value::Bool(true)],
+            None,
             &mut Broken,
         )
         .unwrap_err();
@@ -1471,6 +1587,7 @@ mod tests {
             },
             "pick",
             &[Value::Bool(true)],
+            None,
             &mut Vec::new(),
         )
         .unwrap_err();

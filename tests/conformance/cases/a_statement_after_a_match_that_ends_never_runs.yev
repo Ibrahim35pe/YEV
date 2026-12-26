@@ -1,0 +1,6 @@
+// part 12
+// A statement after a match whose every arm ends cannot run: the run stops where the arm
+// stopped, and the module lowers the statement into a block nothing enters (part 12 §12.8).
+let n = 3;
+match (n) { when _ { panic("stop"); } }
+print("after");

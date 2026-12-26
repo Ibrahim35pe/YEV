@@ -219,6 +219,18 @@ something that is not a function, and a call whose arguments are not the functio
 construct named: a generic function, an `as?`, a `where` clause and a `requires` or `ensures`
 clause, each until the phase that carries it.
 
+A `panic` is an instruction, and so is the stop an `assert` reaches when its condition does not hold:
+`panic` ends the block with the message the program built, and the report it produces is the
+interpreter's sentence, word for word — what failed, what the program said, and every call in
+progress with the line its call is written on (part 12 §12.8). That is why `call` carries the position
+it is written at, and a call through a value carries it for the same reason: a report that named the calls but not their lines would be a different report from
+the one the interpreter gives for the same program. The calls travel as frames — a function and a
+line, innermost first — and one renderer turns them into that sentence, the same function the
+interpreter's own stop calls: the punctuation of a report belongs to the language, so a back end that
+emits native code calls that renderer instead of writing the parentheses again (part 12 §12.8). A
+module built without a program's text names the calls and not the lines, and that is a module without
+a source rather than a language that reports less.
+
 A run of either layer happens on a thread with the stack the compiler gives it, so the call depth the
 language documents is reached before the host's stack is: the documented depth is the language's
 number, and the host's stack is not a limit the language has. That raises the ceiling rather than

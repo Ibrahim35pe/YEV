@@ -1,0 +1,7 @@
+// part 12
+// A call through a value is a call in progress, and a report names it the way its author wrote
+// it: an anonymous function, not the name the lift gave it (part 12 §12.8, part 08 §8.5).
+let f = fn () {
+    panic("inside");
+};
+f();

@@ -15,7 +15,7 @@ fn both_ways(text: &str) -> (String, String) {
     yev::execute(&compiled, &mut interpreted).expect("the program runs");
     let module = yev::lower::lower(compiled.program()).expect("the program lowers");
     let mut evaluated = Vec::new();
-    yev::run_module(&module, &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &source, &mut evaluated).expect("the module runs");
     (
         String::from_utf8(interpreted).expect("what the interpreter wrote is UTF-8"),
         String::from_utf8(evaluated).expect("what the evaluator wrote is UTF-8"),
@@ -333,7 +333,7 @@ fn a_negative_float_lowers_as_the_subtraction_it_means() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower::lower(compiled.program()).expect("it lowers");
     let mut evaluated = Vec::new();
-    yev::run_module(&module, &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &source, &mut evaluated).expect("the module runs");
     assert_eq!(String::from_utf8(evaluated).unwrap(), "-0.5\n");
     let subtracts_from_zero = module
         .functions
@@ -365,10 +365,10 @@ fn stops_both_ways(text: &str) -> (String, String) {
     let stopped = yev::execute(&compiled, &mut interpreted).expect_err("the interpreter stops");
     let module = yev::lower::lower(compiled.program()).expect("the program lowers");
     let mut evaluated = Vec::new();
-    let fault = yev::run_module(&module, &mut evaluated).expect_err("the module stops");
+    let fault = yev::run_module(&module, &source, &mut evaluated).expect_err("the module stops");
     (
         format!("{}: {}", stopped.code, stopped.message),
-        format!("{}: {}", fault.code, fault.message),
+        format!("{}: {}", fault.code, fault.report()),
     )
 }
 
@@ -969,7 +969,7 @@ fn an_anonymous_function_is_lifted_into_a_function_of_the_module() {
         });
     assert!(carries, "main builds the closure with the one copy it took");
     let mut evaluated = Vec::new();
-    yev::run_module(&module, &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &source, &mut evaluated).expect("the module runs");
     assert_eq!(String::from_utf8(evaluated).unwrap(), "6\n");
 }
 
@@ -1400,5 +1400,155 @@ fn a_recursion_the_language_allows_answers_in_a_debug_build() {
     agree(
         "fn down(n: Int64) -> Int64 {\n  if (n == 0) { return 0; }\n  return down(n - 1);\n}\nprint(down(150));",
         "0\n",
+    );
+}
+
+#[test]
+fn a_panic_reports_where_it_happened_the_same_both_ways() {
+    // The module names the calls in progress and the line each call is written on, as the
+    // interpreter does: the report is the language's, not the layer's (part 12 §12.8).
+    let program = "fn inner(n: Int64) -> Int64 {\n  if (n > 3) {\n    panic(\"the count is too large\");\n  }\n  return n;\n}\nfn outer(n: Int64) -> Int64 {\n  return inner(n);\n}\nprint(outer(5));";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    assert!(
+        interpreted.starts_with(
+            "YEV4043: panic: the count is too large (at `inner`, line 8) (at `outer`, line 10)"
+        ),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with(
+            "YEV5027: panic: the count is too large (at `inner`, line 8) (at `outer`, line 10)"
+        ),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_panic_inside_an_anonymous_function_reports_the_same_frame_both_ways() {
+    // A call through a value is a call in progress, and the name in the report is the one the
+    // author wrote: the lift gave the body a name of its own, and a report that used it would
+    // name a function the program does not have (part 08 §8.5, part 12 §12.8).
+    let program = "let f = fn () {\n  panic(\"inside\");\n};\nf();";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    assert!(
+        interpreted.starts_with("YEV4043: panic: inside (at `an anonymous function`, line 4)"),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5027: panic: inside (at `an anonymous function`, line 4)"),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_panic_inside_an_anonymous_function_passed_to_a_function_names_both_frames() {
+    // The frame of the call through the value, and then the frame of the call that passed it:
+    // innermost first, which is the order the interpreter reports (part 12 §12.8).
+    let program = "fn apply(g: () -> Unit) {\n  g();\n}\nlet f = fn () {\n  panic(\"inside\");\n};\napply(f);";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    let expected = "panic: inside (at `an anonymous function`, line 2) (at `apply`, line 7)";
+    assert!(
+        interpreted.starts_with(&format!("YEV4043: {expected}")),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with(&format!("YEV5027: {expected}")),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_statement_after_a_match_that_ends_is_lowered_and_never_runs() {
+    // The statement cannot run, and the module says what the interpreter says rather than
+    // refusing a program the language accepts (part 12 §12.8).
+    let program = "let n = 3;\nmatch (n) { when _ { panic(\"stop\"); } }\nprint(\"after\");";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    assert!(
+        interpreted.starts_with("YEV4043: panic: stop"),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5027: panic: stop"),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_named_function_passed_as_a_value_is_named_in_the_report_both_ways() {
+    // The value wraps a function the program wrote, so the frame names that function and not the
+    // lift: three calls deep, innermost first (part 12 §12.8).
+    let program = "fn top(n: Int64) -> Int64 {\n  panic(\"at the top\");\n}\nfn middle(g: (Int64) -> Int64) -> Int64 {\n  return g(1);\n}\nfn outer(g: (Int64) -> Int64) -> Int64 {\n  return middle(g);\n}\nouter(top);";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    let expected =
+        "panic: at the top (at `top`, line 5) (at `middle`, line 8) (at `outer`, line 10)";
+    assert!(
+        interpreted.starts_with(&format!("YEV4043: {expected}")),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with(&format!("YEV5027: {expected}")),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_named_function_held_in_a_list_is_named_in_the_report_both_ways() {
+    // A function value read out of a list is still the function the program wrote, and a call
+    // through it names that function (part 12 §12.8).
+    let program = "fn top(n: Int64) -> Int64 {\n  panic(\"in the list\");\n}\nlet fs = [top];\nprint(fs[0](1));";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    let expected = "panic: in the list (at `top`, line 5)";
+    assert!(
+        interpreted.starts_with(&format!("YEV4043: {expected}")),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with(&format!("YEV5027: {expected}")),
+        "the module stops: {evaluated}"
+    );
+}
+
+#[test]
+fn a_statement_after_a_return_is_dead_on_both_paths() {
+    // The function returns on its first statement, so the `print` cannot run: the checker does not
+    // report that it can reach the function's end, and the module runs it rather than refusing it
+    // (part 12 §12.8).
+    let program = "fn f() -> Int64 {\n  return 1;\n  print(2);\n}\nprint(f());";
+    agree(program, "1\n");
+}
+
+#[test]
+fn a_statement_after_a_match_that_ends_is_dead_on_both_paths() {
+    // The same rule for a `match` whose every arm leaves: the statement after it cannot run, and
+    // the checker does not treat the match as a way to reach the end (part 12 §12.8).
+    let program = "fn f(n: Int64) -> Int64 {\n  match (n) { when _ { return 1; } }\n  print(2);\n}\nprint(f(3));";
+    agree(program, "1\n");
+}
+
+#[test]
+fn an_assertion_stops_the_run_the_same_both_ways() {
+    let program = "fn check(age: Int64) {\n  assert(age >= 0, \"an age is not negative\");\n  print(age);\n}\ncheck(3);\ncheck(0 - 1);";
+    let (interpreted, evaluated) = stops_both_ways(program);
+    assert!(
+        interpreted.starts_with("YEV4044: an assertion failed"),
+        "{interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5027: an assertion failed"),
+        "{evaluated}"
+    );
+    for answer in [&interpreted, &evaluated] {
+        assert!(
+            answer.contains("(at `check`, line 6)"),
+            "the call that led there is named: {answer}"
+        );
+    }
+}
+
+#[test]
+fn an_assertion_that_holds_runs_the_rest_the_same_both_ways() {
+    agree(
+        "fn check(age: Int64) {\n  assert(age >= 0, \"an age is not negative\");\n  print(age);\n}\ncheck(3);",
+        "3\n",
     );
 }

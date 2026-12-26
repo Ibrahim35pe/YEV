@@ -106,6 +106,12 @@ impl Compiled {
         &self.program
     }
 
+    /// The text the program came from: a report names the line each call in its stack is written
+    /// on, and a project's text names the file too (part 12 §12.8).
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
     /// What the checker decided about it.
     pub fn checked(&self) -> &checker::Checked {
         &self.checked
@@ -151,11 +157,15 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
 
 /// Run a lowered module's entry. The entry point gives the run a thread with the stack it needs, so
 /// this is the whole of what a caller has to do (part 16 §16.2).
-pub fn run_module<W>(module: &yir::Module, out: &mut W) -> Result<(), yir_eval::Fault>
+pub fn run_module<W>(
+    module: &yir::Module,
+    source: &Source,
+    out: &mut W,
+) -> Result<(), yir_eval::Fault>
 where
     W: Write + Send,
 {
-    yir_eval::run(module, "main", &[], out).map(|_| ())
+    yir_eval::run(module, "main", &[], Some(source), out).map(|_| ())
 }
 
 /// Lower a checked program to YIR and apply the optimisation passes of part 16 §16.3: what a module

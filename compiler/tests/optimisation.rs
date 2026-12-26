@@ -178,13 +178,13 @@ fn compare_the_corpus() {
             .err()
             .map(|diagnostic| diagnostic.message);
         let mut plain_out = Vec::new();
-        let plain_stopped = yev::run_module(&plain, &mut plain_out)
+        let plain_stopped = yev::run_module(&plain, &source, &mut plain_out)
             .err()
-            .map(|fault| fault.message);
+            .map(|fault| fault.report());
         let mut optimised_out = Vec::new();
-        let optimised_stopped = yev::run_module(&optimised, &mut optimised_out)
+        let optimised_stopped = yev::run_module(&optimised, &source, &mut optimised_out)
             .err()
-            .map(|fault| fault.message);
+            .map(|fault| fault.report());
         let with = Answer {
             output: String::from_utf8(optimised_out).expect("UTF-8"),
             stopped: optimised_stopped,

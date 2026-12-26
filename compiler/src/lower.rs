@@ -95,6 +95,19 @@ impl Lift {
     }
 }
 
+/// The name the lift gives the body of an anonymous function: `$lambda<n>`, which a program cannot
+/// write, because `$` does not start an identifier. A report reads it: a call through a value names
+/// the function the program wrote when the value wraps one, and an anonymous function when it wraps
+/// a lifted body (part 08 §8.5, part 12 §12.8).
+pub fn lifted(n: u32) -> String {
+    format!("$lambda{n}")
+}
+
+/// Whether a function's name is one the lift gave a body, rather than one the program wrote.
+pub fn is_lifted(name: &str) -> bool {
+    name.starts_with("$lambda")
+}
+
 /// A function's name, the types of its parameters and the type it returns.
 #[derive(Clone, Debug)]
 struct Signature {
@@ -542,10 +555,12 @@ impl<'a> Body<'a> {
 
     fn lower_statement(&mut self, statement: &Stmt) -> Result<(), Diagnostic> {
         if self.terminated {
-            return Err(not_lowered(
-                "a statement after one that ends the block",
-                statement.span(),
-            ));
+            // A statement after one that ends the block cannot run: a `return`, a `panic` or a
+            // match whose every arm ends has already left the block, so the interpreter never
+            // reaches what follows. Nothing is lowered for it, which answers what the interpreter
+            // answers — the run stops at the earlier statement — instead of refusing a program the
+            // language accepts, and the block keeps the terminator that ends it (part 12 §12.8).
+            return Ok(());
         }
         match statement {
             Stmt::Let {
@@ -1954,6 +1969,7 @@ impl<'a> Body<'a> {
                             ty: (*output).clone(),
                             callee: binding.value,
                             args: lowered,
+                            offset: span.start as u32,
                         });
                         return Ok(dst);
                     }
@@ -2186,6 +2202,70 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::PANIC {
+                    // A stop with a report: the message the program built, and where it is written,
+                    // so the run names the position and the calls in progress (part 12 §12.8).
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`panic` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if self.type_of(&args[0].value) != Some(Type::String) {
+                        return Err(not_lowered(
+                            "a `panic` whose message is not a `String`",
+                            *span,
+                        ));
+                    }
+                    // The value the expression answers is defined before the stop, because a
+                    // block that has ended defines nothing more, and a `panic` in a match arm
+                    // still has to answer the arm's type.
+                    let unit = self.constant(Constant::Unit);
+                    let prefix = self.constant(Constant::Str("panic: ".to_string()));
+                    let message = self.binary(Op::Add, prefix, lowered[0]);
+                    self.run_defers(0)?;
+                    self.terminate(Inst::Panic {
+                        message,
+                        offset: span.start as u32,
+                    });
+                    return Ok(unit);
+                }
+                if callee == crate::checker::ASSERT {
+                    // `assert(condition, message)` is a panic with a condition in front of it: the
+                    // condition decides whether the run reaches the stop, and the block that does
+                    // not is the one that carries on (part 12 §12.8).
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`assert` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let stop = self.reserve_block();
+                    let carry_on = self.reserve_block();
+                    self.terminate(Inst::Branch {
+                        cond: lowered[0],
+                        then_block: carry_on,
+                        else_block: stop,
+                    });
+                    self.open_block(stop);
+                    // The report says what failed and what the program said about it, in the
+                    // interpreter's words (part 12 §12.8).
+                    let prefix = self.constant(Constant::Str("an assertion failed: ".to_string()));
+                    let message = self.binary(Op::Add, prefix, lowered[1]);
+                    self.terminate(Inst::Panic {
+                        message,
+                        offset: span.start as u32,
+                    });
+                    self.open_block(carry_on);
+                    return Ok(self.constant(Constant::Unit));
+                }
+
                 if callee == crate::checker::SUBSEQUENCE {
                     // A copy of a range of a list: the bounds are checked when the program runs,
                     // because they may be computed, and the copy is a list of its own (part 07 §7.2).
@@ -2305,6 +2385,7 @@ impl<'a> Body<'a> {
                     dst,
                     function: callee.clone(),
                     args: lowered,
+                    offset: span.start as u32,
                 });
                 Ok(dst)
             }
@@ -2419,7 +2500,7 @@ impl<'a> Body<'a> {
                 // In one order whatever order the scopes are held in, so the module a program lowers
                 // to is the same module every time.
                 captured.sort_by(|left, right| left.0.cmp(&right.0));
-                let name = format!("$lambda{}", self.lift.next.get());
+                let name = lifted(self.lift.next.get());
                 self.lift.next.set(self.lift.next.get() + 1);
                 let mut body = Body::new(
                     self.signatures,
@@ -2503,6 +2584,7 @@ impl<'a> Body<'a> {
                     ty: (*output).clone(),
                     callee: value,
                     args: lowered,
+                    offset: span.start as u32,
                 });
                 Ok(dst)
             }

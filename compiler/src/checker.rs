@@ -1745,7 +1745,7 @@ impl Checker {
                 let saved_returns = self.returns.clone();
                 let saved_function = self.function.clone();
                 self.returns = Some(output.clone());
-                self.function = Some("an anonymous function".to_string());
+                self.function = Some(crate::diagnostic::ANONYMOUS.to_string());
                 // An anonymous function's body is a body a frame can keep: it is what a
                 // task body is written as (part 13 §13.4.1). Whether it may suspend is
                 // what its body turns out to do, and its type says so, so a call through
@@ -1769,7 +1769,7 @@ impl Checker {
                         "YEV3024",
                         format!(
                             "`{}` declares `-> {output}` but can reach its end without a `return`",
-                            "an anonymous function"
+                            crate::diagnostic::ANONYMOUS
                         ),
                         lambda.span,
                     ));
@@ -4208,25 +4208,36 @@ fn leaves_otherwise(statements: &[Stmt]) -> bool {
 }
 
 fn always_returns(statements: &[Stmt], matches: &HashMap<usize, bool>) -> bool {
-    match statements.last() {
-        Some(Stmt::Return { .. }) => true,
+    // A statement after one that leaves the block cannot run: the ones after it are dead, and the
+    // lowering puts them in a block nothing enters rather than refusing the program (part 12
+    // §12.8). So a sequence leaves when any statement in it leaves, not only its last one — and a
+    // function whose first statement returns does not reach its end.
+    statements
+        .iter()
+        .any(|statement| leaves_the_block(statement, matches))
+}
+
+/// Whether a statement leaves the block it is in, so nothing after it in that block runs.
+fn leaves_the_block(statement: &Stmt, matches: &HashMap<usize, bool>) -> bool {
+    match statement {
+        Stmt::Return { .. } => true,
         // A call that ends the run never comes back, so the function does not reach its
         // end after one (part 12 §12.8).
-        Some(statement) if ends_the_run(statement) => true,
+        statement if ends_the_run(statement) => true,
         // A bare block leaves when what it holds leaves.
-        Some(Stmt::Block { stmts, .. }) => always_returns(stmts, matches),
+        Stmt::Block { stmts, .. } => always_returns(stmts, matches),
         // A `match` leaves when its arms cover every case and every arm returns. That
         // is what the exhaustiveness check computes, so the answer is read from there
         // rather than guessed from the last arm's guard.
-        Some(Stmt::Match { span, .. }) => matches.get(&span.start).copied().unwrap_or(false),
+        Stmt::Match { span, .. } => matches.get(&span.start).copied().unwrap_or(false),
         // A `loop` cannot fall through: the only ways out are `return`, which leaves,
         // or `break`, which does not.
-        Some(Stmt::Loop { body, .. }) => !contains_break(body),
-        Some(Stmt::If {
+        Stmt::Loop { body, .. } => !contains_break(body),
+        Stmt::If {
             then_branch,
             else_branch: Some(branch),
             ..
-        }) => {
+        } => {
             always_returns(then_branch, matches)
                 && match branch {
                     ElseBranch::Block(statements) => always_returns(statements, matches),

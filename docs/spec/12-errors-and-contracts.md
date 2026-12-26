@@ -100,27 +100,40 @@ part that does not need them, and it builds that in this order.
 
 What the module path reaches today, said once here rather than claimed paragraph by paragraph: the
 interpreter stops on `panic`, on an `assert` that does not hold, and on a `requires` or an `ensures`
-clause that does not hold, and the lowering refuses all four with `YEV5016`, because YIR carries no
-instruction for them yet. `?` on a `Result` is the interpreter's too, and the lowering refuses it
-earlier still, because `Result` is not a type a module carries. Each paragraph below therefore says
-which path it describes, and the increment that lowers one of them moves that paragraph with it.
+clause that does not hold. Two of those four reach a module: `panic` and the stop an `assert` reaches
+are lowered into YIR's `panic` instruction, and a module that reaches one stops with the interpreter's
+report under `YEV5027`. A `requires` or an `ensures` clause does not reach a module, and the lowering
+refuses both with `YEV5016`, because YIR carries no instruction for a check at the call and at the
+return. `?` on a `Result` is the interpreter's too, and the lowering refuses it earlier still, because
+`Result` is not a type a module carries. Each paragraph below therefore says which path it describes,
+and the increment that lowers one of them moves that paragraph with it.
 
 **A failure that stops the program reports where it stopped.** `panic(message: String)` ends the run
 with a report: the message, and the calls in progress innermost first, each naming the function that
-was called and the line its call is written on. A panic at the top level of a file has no call in
+was called and the line its call is written on. A call through a value is a call in progress like any
+other, and its frame is named the way the program named what it called: the function's own name when
+the value holds a function the program declared, and `an anonymous function` when it holds a body the
+lift made, because the name the lift gave that body is not a name the program has (part 08 §8.5). A panic at the top level of a file has no call in
 progress, so its report is the message and the position the diagnostic already carries, and it does
 not invent a frame for a function nothing called. A programming defect that cannot be recovered from
 is the one case YEV-ERR-05 allows a panic for, and a report that does not say where the defect was
 found is not a report.
 
-What the two layers do about it is stated here rather than left to be found: the interpreter stops
-with that report today, and the lowering of `panic` into YIR is the increment that follows it, so a
-program that panics runs in the interpreter and is refused by the module until it lands. A section
-that described the destination as if it were the build is what this paragraph replaces.
+Both layers stop with that report, and neither builds it on its own. The lowering hands the run a
+fault that carries the code, the sentence the program built, and the calls in progress as frames: a
+function and the line its call is written on, innermost first. One renderer turns those frames into
+the text, the same function the interpreter's own stop calls, so a back end that emits native code
+calls that renderer rather than writing the parentheses a second time. That is also why a module is
+given the program's text: without it the frames name the calls and not the lines, which is a module
+built without a source rather than a language that reports less. A statement after the one that stops
+cannot run, so the checker does not treat it as a way to reach the function's end and the module
+lowers nothing for it: the two paths stop at the same statement, instead of one of them refusing a
+program the other runs.
 
 **`assert(condition: Bool, message: String)`** is a panic with a condition in front of it: it stops
 the run the same way when the condition does not hold, and does nothing when it does. Like `panic` it
-is built in the interpreter and refused by the module until the increment that lowers the stop. YEV-ERR-05 forbids using an assert to validate input from a network, a
+is built in the interpreter and lowered into the same instruction, so a module that reaches the stop
+reports it under `YEV5027` with the interpreter's sentence. YEV-ERR-05 forbids using an assert to validate input from a network, a
 file or an external system, and no compiler can see where a value came from, so the
 rule is carried where it can be: the section says it, the diagnostic says that this is
 a programming defect, and the code that validates input returns a `Result` instead.

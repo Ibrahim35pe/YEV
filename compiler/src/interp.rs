@@ -986,7 +986,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         scope,
                         None,
                         Statements::Closure(body),
-                        "an anonymous function".to_string(),
+                        crate::diagnostic::ANONYMOUS.to_string(),
                         sink,
                         call_span,
                     ),
@@ -1747,27 +1747,28 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         message: &str,
         span: Span,
     ) -> Diagnostic {
-        let mut text = format!("{what}: {message}");
+        let headline = format!("{what}: {message}");
         // One line, because a diagnostic's message is one line everywhere else and the
         // stack is a fact about the same report (part 12 §12.8).
         // A line number without a file cannot be followed in a project, so the file is
         // named when the program is made of more than one.
         let many_files = self.source.regions().len() > 1;
-        for (name, call_span) in self.frames.iter().rev() {
-            let (line, _) = self.source.line_col(call_span.start);
-            if many_files {
-                let file = self.source.name_at(call_span.start);
-                text.push_str(&format!(
-                    " (at `{}`, line {line} in {file})",
-                    crate::link::written_name(name)
-                ));
-            } else {
-                text.push_str(&format!(
-                    " (at `{}`, line {line})",
-                    crate::link::written_name(name)
-                ));
-            }
-        }
+        let frames: Vec<crate::diagnostic::Frame> = self
+            .frames
+            .iter()
+            .rev()
+            .map(|(name, call_span)| {
+                let (line, _) = self.source.line_col(call_span.start);
+                // A line number without a file cannot be followed in a project, so the file is
+                // named when the program is made of more than one.
+                crate::diagnostic::Frame {
+                    function: crate::link::written_name(name).to_string(),
+                    line: Some(line),
+                    file: many_files.then(|| self.source.name_at(call_span.start).to_string()),
+                }
+            })
+            .collect();
+        let text = crate::diagnostic::render_report(&headline, &frames);
         Diagnostic::new(Phase::Runtime, code, text, span)
     }
 
@@ -2597,13 +2598,13 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 "YEV4005",
                 format!(
                     "maximum call depth ({MAX_CALL_DEPTH}) reached in `{}`; is a recursive call missing its base case?",
-                    "an anonymous function"
+                    crate::diagnostic::ANONYMOUS
                 ),
                 span,
             ));
         }
         self.frames
-            .push(("an anonymous function".to_string(), span));
+            .push((crate::diagnostic::ANONYMOUS.to_string(), span));
         let outcome = self.exec_block(&body.body);
         self.frames.pop();
         self.depth -= 1;

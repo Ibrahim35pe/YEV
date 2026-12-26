@@ -350,6 +350,40 @@ fn project_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
 }
 
 #[test]
+fn a_report_in_a_project_names_the_file_each_call_is_written_in() {
+    // A line number without a file cannot be followed in a project, so the report names the file
+    // too, and both paths name it: the interpreter and the module read the same merged text
+    // (part 12 §12.8).
+    let directory = project_directory(
+        "yev-project-report",
+        &[
+            ("main.yev", "import domain.Util;\nprint(Util.boom(1));\n"),
+            (
+                "domain/Util.yev",
+                "pub fn boom(n: Int64) -> Int64 {\n    panic(\"the util failed\");\n}\n",
+            ),
+        ],
+    );
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut interpreted = Vec::new();
+    let stopped = yev::execute(&compiled, &mut interpreted).expect_err("the interpreter stops");
+    assert_eq!(stopped.code, "YEV4043");
+    let module = yev::lower::lower(compiled.program()).expect("the project lowers");
+    let mut evaluated = Vec::new();
+    let fault =
+        yev::run_module(&module, compiled.source(), &mut evaluated).expect_err("the module stops");
+    assert_eq!(fault.code, "YEV5027");
+    // The frame names the function that was called and the file the call is written in, and both
+    // paths name it the same way: the module's report is the interpreter's, file and all.
+    for answer in [&stopped.message, &fault.report()] {
+        assert!(answer.contains("(at `boom`, line 2 in "), "{answer}");
+        assert!(answer.contains("src/main.yev)"), "{answer}");
+    }
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn a_statement_in_a_module_other_than_the_entry_is_refused() {
     let directory = project_directory(
         "yev-project-module-statement",
