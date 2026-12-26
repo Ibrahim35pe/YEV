@@ -433,7 +433,10 @@ zeros, the powers of ten from 1e-320 to 1e308, the whole-number boundaries, the 
 widening decides, and a seeded sweep of two thousand bit patterns.
 `two_hundred_thousand_patterns_are_written_as_the_host_writes_them` is the long sweep, marked
 `#[ignore]` and run once per increment with `--ignored`: it is slow because assembling and linking is
-slow, and the property does not change between increments. Each mutation of the routine is caught by a
+slow, and the property does not change between increments. The interpreter's own seeded sweep is the
+same: `a_seeded_sweep_of_bit_patterns_agrees` keeps two thousand patterns in the gate and
+`two_hundred_thousand_patterns_agree` is the ignored long one, so `tools/check.sh` stays a command
+that runs in one sitting — it takes about half a minute on a warm tree. Each mutation of the routine is caught by a
 value chosen for it: a lower bound moved by one names `0.30000000000000004`, the even/odd closure
 inverted names `1e23`, the widening below a binade bottom dropped names the binade bottom itself, the
 search one digit early names `-2.5` and one digit late names `1.0`.

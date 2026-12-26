@@ -83,6 +83,26 @@ fn the_ends_of_the_type_are_written_exactly() {
 
 #[test]
 fn a_seeded_sweep_of_bit_patterns_agrees() {
+    // The gate's share of the seeded sweep: two thousand patterns, which costs a fraction of a
+    // second. The long sweep is `two_hundred_thousand_patterns_agree`, marked `#[ignore]` and run
+    // once per increment with `--ignored`, because the property does not change between increments
+    // and a gate nobody can run in one command is a gate that gets skipped.
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    for _ in 0..2_000 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let value = f64::from_bits(state);
+        if !value.is_finite() {
+            continue;
+        }
+        check(value);
+    }
+}
+
+#[test]
+#[ignore = "the long sweep: two hundred thousand patterns, run once per increment with --ignored"]
+fn two_hundred_thousand_patterns_agree() {
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
     for _ in 0..200_000 {
         state ^= state << 13;
