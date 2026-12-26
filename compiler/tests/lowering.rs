@@ -862,3 +862,22 @@ fn an_optional_in_a_condition_a_guard_and_a_loop_is_the_same_both_ways() {
         "3\n",
     );
 }
+
+#[test]
+fn a_tuple_is_the_same_both_ways() {
+    agree("let t = (1, true);\nprint(t.0, t.1);", "1 true\n");
+    agree("let t = (1, 2, 3);\nprint(t.2, t.0);", "3 1\n");
+    agree("let t = (\"a\", 2.5);\nprint(t.0, t.1);", "a 2.5\n");
+    agree(
+        "fn pair(a: Int64) -> (Int64, Int64) { return (a, a + 1); }\nlet t = pair(4);\nprint(t.0, t.1);",
+        "4 5\n",
+    );
+    agree(
+        "let t: (Int64, Bool) = (7, false);\nprint(t.0, t.1);",
+        "7 false\n",
+    );
+    agree(
+        "let inner = (1, 2);\nlet outer = (inner, 3);\nprint(outer.0.1, outer.1);",
+        "2 3\n",
+    );
+}

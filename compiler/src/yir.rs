@@ -32,6 +32,8 @@ pub enum Type {
     Enum(String),
     /// `?T`: either a `T` or nothing.
     Optional(Box<Type>),
+    /// `(A, B)`: values in order, each with its own type.
+    Tuple(Vec<Type>),
 }
 
 impl Type {
@@ -46,6 +48,10 @@ impl Type {
             Type::Struct(name) => name.clone(),
             Type::Enum(name) => name.clone(),
             Type::Optional(inner) => format!("?{}", inner.written()),
+            Type::Tuple(elements) => {
+                let written: Vec<String> = elements.iter().map(Type::written).collect();
+                format!("({})", written.join(", "))
+            }
         }
     }
 }
@@ -186,6 +192,14 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// A tuple built from its values, in order.
+    Tuple { dst: ValueId, values: Vec<ValueId> },
+    /// One element of a tuple, by its position.
+    Element {
+        dst: ValueId,
+        value: ValueId,
+        index: usize,
+    },
     /// A value of an optional type that is there.
     Some { dst: ValueId, value: ValueId },
     /// A value of an optional type that is not there.
@@ -263,7 +277,9 @@ impl Inst {
             | Inst::Some { dst, .. }
             | Inst::None { dst, .. }
             | Inst::IsSome { dst, .. }
-            | Inst::Unwrap { dst, .. } => Some(*dst),
+            | Inst::Unwrap { dst, .. }
+            | Inst::Tuple { dst, .. }
+            | Inst::Element { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -297,6 +313,8 @@ impl Inst {
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
+            Inst::Tuple { values, .. } => values.clone(),
+            Inst::Element { value, .. } => vec![*value],
             Inst::None { .. } => Vec::new(),
             Inst::IsSome { value, .. } | Inst::Unwrap { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
@@ -672,7 +690,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     // value the source could not.
                     for used in printed {
                         let found = types[used.0 as usize].clone();
-                        if matches!(found, Type::Optional(_)) {
+                        if !matches!(found, Type::I64 | Type::F64 | Type::Bool | Type::String) {
                             return Err(Violation::at(
                                 OPERAND_TYPE,
                                 function,
@@ -770,6 +788,45 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         function,
                         block,
                     )?;
+                }
+                Inst::Tuple { dst, values } => {
+                    let elements: Vec<Type> = values
+                        .iter()
+                        .map(|value| types[value.0 as usize].clone())
+                        .collect();
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Tuple(elements),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Element { dst, value, index } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Tuple(elements) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    };
+                    let Some(ty) = elements.get(*index) else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!(
+                                "`%{}` has {} values and this reads position {index}",
+                                value.0,
+                                elements.len()
+                            ),
+                        ));
+                    };
+                    let ty = ty.clone();
+                    push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
                 }
                 Inst::Some { dst, value } => {
                     let found = types[value.0 as usize].clone();

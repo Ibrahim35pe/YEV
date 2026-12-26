@@ -23,6 +23,8 @@ pub enum Value {
     Unit,
     /// A UTF-8 text.
     Str(String),
+    /// A tuple: its values, in order.
+    Tuple(Vec<Value>),
     /// An optional that is there.
     Some(Box<Value>),
     /// An optional that is not there.
@@ -46,6 +48,7 @@ impl Value {
             Value::Bool(_) => Type::Bool,
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
+            Value::Tuple(items) => Type::Tuple(items.iter().map(Value::ty).collect()),
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -68,6 +71,9 @@ impl Value {
             Value::Float(value) => crate::value::Value::Float(*value),
             Value::Bool(value) => crate::value::Value::Bool(*value),
             Value::Unit => crate::value::Value::Unit,
+            Value::Tuple(items) => {
+                crate::value::Value::Tuple(items.iter().map(Value::as_language_value).collect())
+            }
             Value::Some(inner) => crate::value::Value::Some(Box::new(inner.as_language_value())),
             Value::None => crate::value::Value::None,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
@@ -294,6 +300,20 @@ fn call(
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
+                }
+                Inst::Tuple { dst, values: built } => {
+                    let items: Vec<Value> = built
+                        .iter()
+                        .map(|value| values[value.0 as usize].clone())
+                        .collect();
+                    define(&mut values, *dst, Value::Tuple(items));
+                }
+                Inst::Element { dst, value, index } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Tuple(items) = found else {
+                        unreachable!("validated: an element is read from a tuple");
+                    };
+                    define(&mut values, *dst, items[*index].clone());
                 }
                 Inst::Some { dst, value } => {
                     let found = values[value.0 as usize].clone();

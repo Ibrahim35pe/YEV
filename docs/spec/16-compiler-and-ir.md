@@ -35,10 +35,10 @@ Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
-`Bool`, `String` and `Unit`, together with a struct, an enum the module declares, and an optional of
-one of those; and the instructions are a
+`Bool`, `String` and `Unit`, together with a struct, an enum the module declares, an optional of
+one of those, and a tuple of them; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
-its fields, in order), `field` (one field of a struct, by its position in the declaration), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -84,7 +84,8 @@ step limit a run may execute, `YEV5015` for output that could not be written, `Y
 read from a case the value is not, and `YEV5019` for a run that reaches a `trap`.
 
 What is lowered today, and nothing more: a function whose parameters and return type are written
-and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module declares; integer, float, boolean and string
+and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module declares, an
+optional of one of those, or a tuple of them; integer, float, boolean and string
 literals; `+ - * /` on `Int64` and `Float64`, `%` on `Int64`, and `+` on two strings, which joins
 them; `==` and `!=` on two values of one type, and `<`, `<=`, `>` and `>=` on two numbers, with `>`
 and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`; `&&` and `||`, which read the left
@@ -139,6 +140,10 @@ A `case_field` names the case it reads, because a validator cannot know which ca
 what it can check is that the named case declares that field with that type, and that the value has
 the enum's type. Whether the value really is that case is known only when the program runs, so the
 run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
+
+A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
+by position: the position is checked against the tuple's type, so a module that reads a position a
+tuple does not have is refused by the validator rather than reading past its values.
 
 An optional is a type of its own, `?T`, and the lowering reaches `some(x)`, a `none` whose type the
 place it is written gives it (a binding of an optional type, or an argument to a parameter of one),

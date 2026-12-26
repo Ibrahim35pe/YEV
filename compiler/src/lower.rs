@@ -2,11 +2,14 @@
 //!
 //! What this reaches today, and nothing more: a function whose parameters and return type are
 //! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
-//! declares, an optional of one of them; integer, float, boolean and string literals; `+ - * /` on `Int64` and `Float64`, `%`
+//! declares, an optional of one of them, or a tuple of them; integer, float, boolean and string
+//! literals; `+ - * /` on `Int64` and `Float64`, `%`
 //! on `Int64`, and `+` on two strings; `==` and `!=` on two values of one type, `<` and `<=` on two
 //! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`, and `&&` and
-//! `||`, which read the right side only when the left does not decide the answer; `print`; a call to
-//! a function of the module; `as` between `Int64` and `Float64`; `return`;
+//! `||`, which read the right side only when the left does not decide the answer; `some`, a `none`
+//! whose type the place gives it, and `??` on an optional; a tuple built and its positions read;
+//! `print`; a call to a function of the
+//! module; `as` between `Int64` and `Float64`; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
 //! cases; `defer`, whose blocks run where the scope they were written in exits; and a bare block. The statements of the file become `main`. Everything else is refused at
@@ -92,7 +95,7 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
                 for field in &decl.fields {
                     let Some(ty) = yir_type(&field.annotation, &structs, &enums) else {
                         return Err(not_lowered(
-                            &format!("a field of type `{}`", field.annotation.name),
+                            &format!("a field of type `{}`", written_type(&field.annotation)),
                             field.annotation.span,
                         ));
                     };
@@ -112,7 +115,8 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
                             return Err(not_lowered(
                                 &format!(
                                     "a field of case `{}` of type `{}`",
-                                    case.name, field.annotation.name
+                                    case.name,
+                                    written_type(&field.annotation)
                                 ),
                                 field.annotation.span,
                             ));
@@ -206,6 +210,13 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         inner.optional = false;
         return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
     }
+    if let Some(elements) = &syntax.tuple {
+        let mut types = Vec::new();
+        for element in elements {
+            types.push(yir_type(element, structs, enums)?);
+        }
+        return Some(Type::Tuple(types));
+    }
     if syntax.borrow.is_some()
         || syntax.tuple.is_some()
         || syntax.length.is_some()
@@ -262,7 +273,7 @@ fn signature(
         };
         let Some(ty) = yir_type(annotation, structs, enums) else {
             return Err(not_lowered(
-                &format!("a parameter of type `{}`", annotation.name),
+                &format!("a parameter of type `{}`", written_type(annotation)),
                 annotation.span,
             ));
         };
@@ -273,7 +284,7 @@ fn signature(
             Some(ty) => ty,
             None => {
                 return Err(not_lowered(
-                    &format!("a result of type `{}`", annotation.name),
+                    &format!("a result of type `{}`", written_type(annotation)),
                     annotation.span,
                 ))
             }
@@ -1718,6 +1729,42 @@ impl<'a> Body<'a> {
                 self.emit(Inst::Field { dst, value, index });
                 Ok(dst)
             }
+            Expr::Tuple(items, _) => {
+                let mut values = Vec::new();
+                for item in items {
+                    values.push(self.lower_expression(item)?);
+                }
+                let dst = self.value();
+                self.emit(Inst::Tuple { dst, values });
+                Ok(dst)
+            }
+            Expr::Element {
+                value,
+                index,
+                index_span,
+                ..
+            } => {
+                let Some(Type::Tuple(elements)) = self.type_of(value) else {
+                    return Err(not_lowered(
+                        "a position read from something that is not a tuple",
+                        *index_span,
+                    ));
+                };
+                if elements.len() <= *index {
+                    return Err(not_lowered(
+                        &format!("position {index} of a tuple with {} values", elements.len()),
+                        *index_span,
+                    ));
+                }
+                let lowered = self.lower_expression(value)?;
+                let dst = self.value();
+                self.emit(Inst::Element {
+                    dst,
+                    value: lowered,
+                    index: *index,
+                });
+                Ok(dst)
+            }
             Expr::Fallback {
                 value,
                 fallback,
@@ -1891,6 +1938,17 @@ impl<'a> Body<'a> {
                         }
                     })
             }
+            Expr::Tuple(items, _) => {
+                let mut elements = Vec::new();
+                for item in items {
+                    elements.push(self.type_of(item)?);
+                }
+                Some(Type::Tuple(elements))
+            }
+            Expr::Element { value, index, .. } => match self.type_of(value) {
+                Some(Type::Tuple(elements)) => elements.get(*index).cloned(),
+                _ => None,
+            },
             Expr::Fallback { value, .. } => match self.type_of(value) {
                 Some(Type::Optional(inner)) => Some(*inner),
                 _ => None,
