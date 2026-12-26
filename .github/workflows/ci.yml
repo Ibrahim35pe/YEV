@@ -40,3 +40,25 @@ jobs:
 
       - name: Run the examples against their expected output
         run: bash tools/run-examples.sh
+
+  long-sweeps:
+    name: the long sweeps, once per push to main
+    # The gate above skips `#[ignore]`d tests, and the sweeps that are ignored are the ones too slow
+    # to run on every change: two hundred thousand float patterns through the interpreter's formatter
+    # and two hundred thousand through the emitted one. "Run once per increment" is a discipline, and
+    # a discipline is not a mechanism; this job is the mechanism, and it is why the gate can stay
+    # short without the sweeps being forgotten (part 16 §16.5).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the long sweeps
+        run: cargo test -- --ignored

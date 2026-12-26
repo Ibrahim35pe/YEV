@@ -448,7 +448,10 @@ widening decides, and a seeded sweep of two thousand bit patterns.
 slow, and the property does not change between increments. The interpreter's own seeded sweep is the
 same: `a_seeded_sweep_of_bit_patterns_agrees` keeps two thousand patterns in the gate and
 `two_hundred_thousand_patterns_agree` is the ignored long one, so `tools/check.sh` stays a command
-that runs in one sitting — it takes about half a minute on a warm tree. Each mutation of the routine is caught by a
+that runs in one sitting — it takes about half a minute on a warm tree. The ignored ones are run by a
+job of their own: continuous integration runs `cargo test -- --ignored` on every push to main, which
+is the mechanism and not an intention, and it is why the gate can stay short without the sweeps being
+forgotten. Each mutation of the routine is caught by a
 value chosen for it: a lower bound moved by one names `0.30000000000000004`, the even/odd closure
 inverted names `1e23`, the widening below a binade bottom dropped names the binade bottom itself, the
 search one digit early names `-2.5` and one digit late names `1.0`.
