@@ -98,6 +98,15 @@ point does not change what the anonymous function sees, and a captured name cann
 assigned to inside the body, because it is a copy and the assignment would be lost. A
 function value is still not comparable and not printable (`YEV3057`).
 
+The two programs a reader writes to find out which of the two a capture is are answered here, and
+one of them is measured: `var n = 1; let f = fn () -> Int64 { return n; }; n = 5; print(f(), n);`
+prints `1 5`, so the copy is the one taken where the lambda was written and a later assignment to the
+original does not reach it; and a lambda that assigns a name it captured is refused where it assigns,
+with `YEV3093`, because the assignment would be lost. The second is not an error and the first is, so
+both are stated rather than left to the reader. What follows from the two together is what a lambda
+written in a loop means: every turn of the loop writes a new lambda, and each captures that turn's
+values.
+
 A name written on an argument is a field name in a construction, `Point(x: 3)`, and
 nothing at all in a call: the bootstrap binds a call's arguments by position and has no
 parameter names to fill, so a named argument at a call is refused (`YEV3098`) rather than

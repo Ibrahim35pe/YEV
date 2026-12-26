@@ -69,8 +69,9 @@ interfaces.
   is correct under it, so it is stated here to be held to.
 
   A set keeps the order its values were first written in, and that order is what a `for` loop over
-  it and `set_values` answer; its equality ignores the order, because two sets that hold the same
-  values are equal however they were written. The two are not in conflict and both are promises: the
+  it and `set_values` answer — the loop is the surface form that reaches it, since `values` is a
+  map's and `has` answers only whether a value is there; its equality ignores the order, because two
+  sets that hold the same values are equal however they were written. The two are not in conflict and both are promises: the
   order is one a program may read, and equality is one about content. It is stated here because a set
   is the first type where a change to how storage is arranged would change what a program prints,
   and because a reader who takes "equal whatever the order" to mean "order does not matter" would be

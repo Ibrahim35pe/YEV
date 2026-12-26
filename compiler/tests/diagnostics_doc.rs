@@ -28,43 +28,28 @@ const SOURCES: [(&str, &str); 15] = [
 
 const DOC: &str = include_str!("../../docs/diagnostics.md");
 
-/// The codes the parts of the specification quote, one per line, in `docs/spec/quoted-codes.txt`.
+/// The codes each part of the specification quotes, in `docs/spec/quoted-codes.txt`.
 ///
 /// The list lives in a data file rather than in this test so that trimming it is a visible change to
-/// a file whose header says when it was generated, rather than an edit inside the check that reads
-/// it. The file is not the only guard: `FLOORS` below holds, for each part, how many codes it quotes
-/// today, so a commit that deletes a paragraph and trims the list in the same change still fails.
+/// a file whose header says when it was generated, and it is a floor per part rather than a count:
+/// a code listed for a part has to stay quoted by that part, so a deleted paragraph names the codes
+/// it took with it. The file and the parts have to agree exactly, in both directions, so a floor
+/// cannot be lowered without the file changing, and a part cannot gain a code without the file
+/// changing either.
 const QUOTED_FILE: &str = include_str!("../../docs/spec/quoted-codes.txt");
 
-/// How many codes each part quotes today, as a floor.
-///
-/// A part may quote more as it grows; quoting fewer means a code left the part, which is either a
-/// paragraph deleted or a rule that moved, and both are worth a failing test and a sentence in the
-/// commit that does it.
-const FLOORS: [(&str, usize); 14] = [
-    ("05-projects-modules-and-imports.md", 13),
-    ("06-lexical-structure.md", 11),
-    ("07-types-and-values.md", 20),
-    ("08-functions-and-expressions.md", 3),
-    ("09-object-model.md", 15),
-    ("10-control-flow-and-patterns.md", 8),
-    ("11-memory-and-ownership.md", 7),
-    ("12-errors-and-contracts.md", 3),
-    ("13-concurrency.md", 29),
-    ("14-metaprogramming-and-reflection.md", 16),
-    ("16-compiler-and-ir.md", 27),
-    ("17-core-and-runtime.md", 1),
-    ("20-standard-library.md", 4),
-    ("28-risks-and-open-decisions.md", 2),
-];
-
-/// The codes `quoted-codes.txt` lists.
-fn quoted_codes() -> Vec<String> {
+/// The floors: each part, and the codes it quotes.
+fn floors() -> Vec<(String, BTreeSet<String>)> {
     QUOTED_FILE
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_string)
+        .map(|line| {
+            let mut fields = line.split_whitespace();
+            let part = fields.next().expect("a line names a part").to_string();
+            let codes: BTreeSet<String> = fields.map(str::to_string).collect();
+            (part, codes)
+        })
         .collect()
 }
 
@@ -111,21 +96,42 @@ fn the_parts_still_quote_the_codes_they_quote() {
     );
     let documented: BTreeSet<String> = codes_in(DOC).into_iter().collect();
     let quoted: BTreeSet<String> = codes_in(&spec).into_iter().collect();
-    let listed = quoted_codes();
+    let floors = floors();
     assert!(
-        listed.len() > 100,
-        "quoted-codes.txt lists {} codes, so this test would pass on an empty list",
-        listed.len()
+        floors.len() >= 10,
+        "quoted-codes.txt lists {} parts, so this test would pass on an empty file",
+        floors.len()
     );
-    let missing: Vec<&String> = listed
+    // Each part quotes every code the file lists for it.
+    let mut lost = Vec::new();
+    for (part, codes) in &floors {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/spec")
+            .join(part);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let here: BTreeSet<String> = codes_in(&text).into_iter().collect();
+        for code in codes {
+            if !here.contains(code) {
+                lost.push(format!("{part}: {code}"));
+            }
+        }
+    }
+    assert!(
+        lost.is_empty(),
+        "these parts quote fewer codes than the file lists for them, and a part that lost one has \
+         probably lost the paragraph it was in: {lost:?}"
+    );
+    // The file and the parts agree exactly, so a floor cannot be lowered without the file changing.
+    let listed: BTreeSet<String> = floors
         .iter()
-        .filter(|code| !quoted.contains(*code))
+        .flat_map(|(_, codes)| codes.iter().cloned())
         .collect();
+    let unlisted: Vec<&String> = quoted.difference(&listed).collect();
     assert!(
-        missing.is_empty(),
-        "these codes are quoted by no part any more, and a part that lost one has probably lost the \
-         paragraph it was in: {missing:?}"
+        unlisted.is_empty(),
+        "these codes are quoted by a part and are not in docs/spec/quoted-codes.txt: {unlisted:?}"
     );
+    // Every code a part quotes is one the document lists.
     let undocumented: Vec<&String> = quoted
         .iter()
         .filter(|code| !documented.contains(*code))
@@ -133,22 +139,6 @@ fn the_parts_still_quote_the_codes_they_quote() {
     assert!(
         undocumented.is_empty(),
         "these codes are quoted by a part and are not in docs/diagnostics.md: {undocumented:?}"
-    );
-    // The floor, per part, so trimming the list in the same commit does not hide a deleted paragraph.
-    let mut below = Vec::new();
-    for (part, floor) in FLOORS {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../docs/spec")
-            .join(part);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let here: BTreeSet<String> = codes_in(&text).into_iter().collect();
-        if here.len() < floor {
-            below.push(format!("{part}: {} codes, floor {floor}", here.len()));
-        }
-    }
-    assert!(
-        below.is_empty(),
-        "these parts quote fewer codes than they did when the floor was written: {below:?}"
     );
 }
 
