@@ -10,7 +10,7 @@
 //! YIR module at all, and every rule it enforces has a code of its own, so a module a lowering
 //! produced and a module a test built by hand are held to the same rules.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// A type in YIR. The set is closed and small on purpose: a type arrives here only after the
 /// checker has decided what it is.
@@ -44,7 +44,7 @@ impl Type {
 pub struct ValueId(pub u32);
 
 /// The number of a block, in the function's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 
 /// A constant a `const` instruction defines.
@@ -111,8 +111,8 @@ impl Op {
     }
 }
 
-/// One instruction. The first four define a value, `print` writes values and defines nothing,
-/// and the last three end a block.
+/// One instruction. The first four define a value, `print` writes values and defines nothing, `phi`
+/// chooses a value by the block the block was entered from, and the last three end a block.
 #[derive(Clone, Debug)]
 pub enum Inst {
     /// A constant.
@@ -134,6 +134,12 @@ pub enum Inst {
     },
     /// Write the values to the program's output, separated by a space, and end the line.
     Print { values: Vec<ValueId> },
+    /// The value the block was entered with: one incoming value per block that can enter it.
+    Phi {
+        dst: ValueId,
+        ty: Type,
+        incoming: Vec<(BlockId, ValueId)>,
+    },
     /// Go to a block.
     Jump { target: BlockId },
     /// Go to one of two blocks, by a condition.
@@ -157,6 +163,7 @@ impl Inst {
             Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
                 None
             }
+            Inst::Phi { dst, .. } => Some(*dst),
         }
     }
 
@@ -175,6 +182,7 @@ impl Inst {
             Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
             Inst::Call { args, .. } => args.clone(),
             Inst::Print { values } => values.clone(),
+            Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
             Inst::Return { value } => value.iter().copied().collect(),
@@ -243,6 +251,10 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     ("YEV5007", "a return has the type the function returns"),
     ("YEV5008", "two functions do not share a name"),
+    (
+        "YEV5009",
+        "a phi names one incoming value per block that enters it, defined in that block, and the phis come first",
+    ),
 ];
 
 /// The terminator rule.
@@ -261,6 +273,8 @@ pub const ARGUMENT_TYPE: usize = 5;
 pub const RETURN: usize = 6;
 /// The one-name rule.
 pub const NAME: usize = 7;
+/// The phi rule.
+pub const PHI: usize = 8;
 
 /// Why a module is not a YIR module.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -328,8 +342,11 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
             "no blocks".to_string(),
         ));
     }
-    // The type of every value the function defines, in definition order.
+    // The type of every value the function defines, in definition order, and the block it is
+    // defined in, which is what a phi's incoming value has to be.
     let mut types: Vec<Type> = Vec::new();
+    let mut defined_in: Vec<BlockId> = Vec::new();
+    let mut phis: Vec<Phi> = Vec::new();
     let mut parameters = 0usize;
     for block in &function.blocks {
         if block.insts.is_empty() {
@@ -341,6 +358,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
             ));
         }
         let mut ended = false;
+        let mut seen_non_phi = false;
         for (position, inst) in block.insts.iter().enumerate() {
             if ended {
                 return Err(Violation::at(
@@ -368,19 +386,40 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 ));
             }
             ended = inst.is_terminator();
-            for used in inst.uses() {
-                if (used.0 as usize) >= types.len() {
+            if matches!(inst, Inst::Phi { .. }) {
+                if seen_non_phi {
                     return Err(Violation::at(
-                        DEFINED,
+                        PHI,
                         function,
                         Some(block),
-                        format!("`%{}`", used.0),
+                        "a phi comes after an instruction that is not one".to_string(),
                     ));
+                }
+            } else {
+                seen_non_phi = true;
+                // A phi's incoming values are read from the block that entered, so they are
+                // checked against their own block below rather than against this position.
+                for used in inst.uses() {
+                    if (used.0 as usize) >= types.len() {
+                        return Err(Violation::at(
+                            DEFINED,
+                            function,
+                            Some(block),
+                            format!("`%{}`", used.0),
+                        ));
+                    }
                 }
             }
             match inst {
                 Inst::Const { dst, value } => {
-                    push_value(&mut types, *dst, value.ty(), function, block)?;
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        value.ty(),
+                        function,
+                        block,
+                    )?;
                 }
                 Inst::Param { dst, index } => {
                     let Some(ty) = function.params.get(*index).copied() else {
@@ -392,7 +431,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         ));
                     };
                     parameters += 1;
-                    push_value(&mut types, *dst, ty, function, block)?;
+                    push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
                 }
                 Inst::Bin { dst, op, lhs, rhs } => {
                     let (operand, result) = op.types();
@@ -407,7 +446,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             ));
                         }
                     }
-                    push_value(&mut types, *dst, result, function, block)?;
+                    push_value(&mut types, &mut defined_in, *dst, result, function, block)?;
                 }
                 Inst::Call {
                     dst,
@@ -443,9 +482,25 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             ));
                         }
                     }
-                    push_value(&mut types, *dst, target.result, function, block)?;
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        target.result,
+                        function,
+                        block,
+                    )?;
                 }
                 Inst::Print { .. } => {}
+                Inst::Phi { dst, ty, incoming } => {
+                    phis.push(Phi {
+                        block,
+                        dst: *dst,
+                        ty: *ty,
+                        incoming,
+                    });
+                    push_value(&mut types, &mut defined_in, *dst, *ty, function, block)?;
+                }
                 Inst::Jump { target } => {
                     check_block(*target, function, block)?;
                 }
@@ -483,6 +538,60 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
             }
         }
     }
+    // Which blocks can enter each block, which is what a phi must answer for.
+    let mut predecessors: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    for block in &function.blocks {
+        for target in successors(block) {
+            predecessors.entry(target).or_default().push(block.id);
+        }
+    }
+    for Phi {
+        block,
+        dst,
+        ty,
+        incoming,
+    } in phis
+    {
+        let mut from: Vec<BlockId> = incoming.iter().map(|(from, _)| *from).collect();
+        let mut wanted = predecessors.get(&block.id).cloned().unwrap_or_default();
+        from.sort_by_key(|id| id.0);
+        wanted.sort_by_key(|id| id.0);
+        if from != wanted {
+            return Err(Violation::at(
+                PHI,
+                function,
+                Some(block),
+                format!(
+                    "`%{}` is entered from {} blocks and names {}",
+                    dst.0,
+                    wanted.len(),
+                    from.len()
+                ),
+            ));
+        }
+        for (from, value) in incoming {
+            if defined_in.get(value.0 as usize) != Some(from) {
+                return Err(Violation::at(
+                    PHI,
+                    function,
+                    Some(block),
+                    format!(
+                        "`%{}` from block {}, where it is not defined",
+                        value.0, from.0
+                    ),
+                ));
+            }
+            let found = types[value.0 as usize];
+            if found != ty {
+                return Err(Violation::at(
+                    PHI,
+                    function,
+                    Some(block),
+                    format!("`%{}` is a {}", value.0, found.written()),
+                ));
+            }
+        }
+    }
     if parameters != function.params.len() {
         return Err(Violation::at(
             DEFINED,
@@ -498,8 +607,30 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
     Ok(())
 }
 
+/// A `phi` the validator has read and has yet to check against the blocks that enter its block.
+struct Phi<'a> {
+    block: &'a Block,
+    dst: ValueId,
+    ty: Type,
+    incoming: &'a Vec<(BlockId, ValueId)>,
+}
+
+/// The blocks a block can go to, in order.
+fn successors(block: &Block) -> Vec<BlockId> {
+    match block.insts.last() {
+        Some(Inst::Jump { target }) => vec![*target],
+        Some(Inst::Branch {
+            then_block,
+            else_block,
+            ..
+        }) => vec![*then_block, *else_block],
+        _ => Vec::new(),
+    }
+}
+
 fn push_value(
     types: &mut Vec<Type>,
+    defined_in: &mut Vec<BlockId>,
     dst: ValueId,
     ty: Type,
     function: &Function,
@@ -514,6 +645,7 @@ fn push_value(
         ));
     }
     types.push(ty);
+    defined_in.push(block.id);
     Ok(())
 }
 
@@ -571,6 +703,83 @@ mod tests {
         }
     }
 
+    /// A loop that carries two variables, written in YIR: the source is
+    /// `fn sum(n: Int64) -> Int64` with `total = 0`, `i = 0` and `while (i < n)` adding `i` to
+    /// `total`, and the header's two phis are those two variables, each naming the value the block
+    /// was entered with.
+    fn sum_function() -> Function {
+        Function {
+            name: "sum".to_string(),
+            params: vec![Type::I64],
+            result: Type::I64,
+            blocks: vec![
+                Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        Inst::Param {
+                            dst: ValueId(0),
+                            index: 0,
+                        },
+                        constant(1, 0),
+                        constant(2, 0),
+                        Inst::Jump { target: BlockId(1) },
+                    ],
+                },
+                Block {
+                    id: BlockId(1),
+                    insts: vec![
+                        Inst::Phi {
+                            dst: ValueId(3),
+                            ty: Type::I64,
+                            incoming: vec![(BlockId(0), ValueId(1)), (BlockId(2), ValueId(7))],
+                        },
+                        Inst::Phi {
+                            dst: ValueId(4),
+                            ty: Type::I64,
+                            incoming: vec![(BlockId(0), ValueId(2)), (BlockId(2), ValueId(8))],
+                        },
+                        Inst::Bin {
+                            dst: ValueId(5),
+                            op: Op::Lt,
+                            lhs: ValueId(4),
+                            rhs: ValueId(0),
+                        },
+                        Inst::Branch {
+                            cond: ValueId(5),
+                            then_block: BlockId(2),
+                            else_block: BlockId(3),
+                        },
+                    ],
+                },
+                Block {
+                    id: BlockId(2),
+                    insts: vec![
+                        constant(6, 1),
+                        Inst::Bin {
+                            dst: ValueId(7),
+                            op: Op::Add,
+                            lhs: ValueId(3),
+                            rhs: ValueId(4),
+                        },
+                        Inst::Bin {
+                            dst: ValueId(8),
+                            op: Op::Add,
+                            lhs: ValueId(4),
+                            rhs: ValueId(6),
+                        },
+                        Inst::Jump { target: BlockId(1) },
+                    ],
+                },
+                Block {
+                    id: BlockId(3),
+                    insts: vec![Inst::Return {
+                        value: Some(ValueId(3)),
+                    }],
+                },
+            ],
+        }
+    }
+
     /// `fn main() -> Unit { print(add(1, 2)); }`, written in YIR: the shape a lowering produces.
     fn module() -> Module {
         Module {
@@ -604,6 +813,91 @@ mod tests {
     #[test]
     fn a_module_the_lowering_would_produce_is_valid() {
         assert_eq!(validate(&module()), Ok(()));
+    }
+
+    #[test]
+    fn a_loop_that_carries_a_value_is_valid() {
+        assert_eq!(
+            validate(&Module {
+                functions: vec![sum_function()],
+            }),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_phi_after_another_instruction_is_refused() {
+        let mut broken = Module {
+            functions: vec![sum_function()],
+        };
+        broken.functions[0].blocks[2].insts.insert(
+            1,
+            Inst::Phi {
+                dst: ValueId(9),
+                ty: Type::I64,
+                incoming: Vec::new(),
+            },
+        );
+        assert_eq!(validate(&broken).unwrap_err().rule, PHI);
+    }
+
+    #[test]
+    fn a_phi_that_does_not_answer_every_block_that_enters_it_is_refused() {
+        let mut broken = Module {
+            functions: vec![sum_function()],
+        };
+        broken.functions[0].blocks[1].insts[0] = Inst::Phi {
+            dst: ValueId(3),
+            ty: Type::I64,
+            incoming: vec![(BlockId(0), ValueId(1))],
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, PHI);
+    }
+
+    #[test]
+    fn a_phi_whose_value_is_not_defined_where_it_says_is_refused() {
+        let mut broken = Module {
+            functions: vec![sum_function()],
+        };
+        broken.functions[0].blocks[1].insts[0] = Inst::Phi {
+            dst: ValueId(3),
+            ty: Type::I64,
+            incoming: vec![(BlockId(0), ValueId(1)), (BlockId(2), ValueId(2))],
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, PHI);
+    }
+
+    #[test]
+    fn a_phi_of_a_type_its_values_are_not_is_refused() {
+        // `fn flag() -> Bool`: a phi that says it is a Bool over an Int64 value, and nothing else
+        // in the function disagrees, so the phi's own rule is what refuses it.
+        let broken = Module {
+            functions: vec![Function {
+                name: "flag".to_string(),
+                params: Vec::new(),
+                result: Type::Bool,
+                blocks: vec![
+                    Block {
+                        id: BlockId(0),
+                        insts: vec![constant(0, 1), Inst::Jump { target: BlockId(1) }],
+                    },
+                    Block {
+                        id: BlockId(1),
+                        insts: vec![
+                            Inst::Phi {
+                                dst: ValueId(1),
+                                ty: Type::Bool,
+                                incoming: vec![(BlockId(0), ValueId(0))],
+                            },
+                            Inst::Return {
+                                value: Some(ValueId(1)),
+                            },
+                        ],
+                    },
+                ],
+            }],
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, PHI);
     }
 
     #[test]

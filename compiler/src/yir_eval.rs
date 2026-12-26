@@ -7,7 +7,7 @@
 //! YEV-CMP-05). When the native back end arrives it takes this evaluator's place, and the
 //! comparison stays the same test.
 
-use crate::yir::{validate, Constant, Function, Inst, Module, Op, Type, ValueId};
+use crate::yir::{validate, BlockId, Constant, Function, Inst, Module, Op, Type, ValueId};
 use std::io::Write;
 
 /// A value a YIR program computes.
@@ -174,6 +174,8 @@ fn call(
         .unwrap_or(0);
     let mut values: Vec<Value> = vec![Value::Unit; slots];
     let mut block = function.blocks[0].id;
+    // The block the current one was entered from, which is what a phi chooses by.
+    let mut came_from: Option<BlockId> = None;
     loop {
         let current = function
             .blocks
@@ -220,6 +222,16 @@ fn call(
                     let value = call(module, callee, &arguments, out, steps)?;
                     define(&mut values, *dst, value);
                 }
+                Inst::Phi { dst, incoming, .. } => {
+                    let from = came_from
+                        .expect("validated: a block that has a phi is entered from another one");
+                    let value = incoming
+                        .iter()
+                        .find(|(block, _)| *block == from)
+                        .map(|(_, value)| values[value.0 as usize])
+                        .expect("validated: a phi names a value for every block that enters it");
+                    define(&mut values, *dst, value);
+                }
                 Inst::Print { values: printed } => {
                     let rendered: Vec<String> = printed
                         .iter()
@@ -253,6 +265,7 @@ fn call(
                 }
             }
         }
+        came_from = Some(current.id);
         block = next.expect("validated: a block ends with a terminator");
     }
 }
@@ -475,6 +488,96 @@ mod tests {
                 ],
             }],
         }
+    }
+
+    /// `fn sum(n: Int64) -> Int64`, a loop that carries two values through its header's phis.
+    fn sum_function() -> Function {
+        Function {
+            name: "sum".to_string(),
+            params: vec![Type::I64],
+            result: Type::I64,
+            blocks: vec![
+                Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        Inst::Param {
+                            dst: ValueId(0),
+                            index: 0,
+                        },
+                        constant(1, 0),
+                        constant(2, 0),
+                        Inst::Jump { target: BlockId(1) },
+                    ],
+                },
+                Block {
+                    id: BlockId(1),
+                    insts: vec![
+                        Inst::Phi {
+                            dst: ValueId(3),
+                            ty: Type::I64,
+                            incoming: vec![(BlockId(0), ValueId(1)), (BlockId(2), ValueId(7))],
+                        },
+                        Inst::Phi {
+                            dst: ValueId(4),
+                            ty: Type::I64,
+                            incoming: vec![(BlockId(0), ValueId(2)), (BlockId(2), ValueId(8))],
+                        },
+                        Inst::Bin {
+                            dst: ValueId(5),
+                            op: Op::Lt,
+                            lhs: ValueId(4),
+                            rhs: ValueId(0),
+                        },
+                        Inst::Branch {
+                            cond: ValueId(5),
+                            then_block: BlockId(2),
+                            else_block: BlockId(3),
+                        },
+                    ],
+                },
+                Block {
+                    id: BlockId(2),
+                    insts: vec![
+                        constant(6, 1),
+                        Inst::Bin {
+                            dst: ValueId(7),
+                            op: Op::Add,
+                            lhs: ValueId(3),
+                            rhs: ValueId(4),
+                        },
+                        Inst::Bin {
+                            dst: ValueId(8),
+                            op: Op::Add,
+                            lhs: ValueId(4),
+                            rhs: ValueId(6),
+                        },
+                        Inst::Jump { target: BlockId(1) },
+                    ],
+                },
+                Block {
+                    id: BlockId(3),
+                    insts: vec![Inst::Return {
+                        value: Some(ValueId(3)),
+                    }],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn a_loop_carries_its_values_through_a_phi() {
+        let module = Module {
+            functions: vec![sum_function()],
+        };
+        assert_eq!(
+            run(&module, "sum", &[Value::Int(10)], &mut Vec::new()).unwrap(),
+            Value::Int(45)
+        );
+        assert_eq!(
+            run(&module, "sum", &[Value::Int(0)], &mut Vec::new()).unwrap(),
+            Value::Int(0),
+            "the loop is entered and left without a turn"
+        );
     }
 
     #[test]

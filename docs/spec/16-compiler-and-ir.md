@@ -36,7 +36,7 @@ What YIR is here, exactly. A module is a list of functions; a function has a nam
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
-`print`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
+`print`, `phi`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
 they are defined, which is the SSA form this subset carries: a value is defined once, and an operand
@@ -54,13 +54,17 @@ The validator is the stage's verifiable output (YEV-CMP-01), and every rule has 
 | A call passes an argument of the type the parameter has | `YEV5006` |
 | A `return` has the type the function returns | `YEV5007` |
 | Two functions do not share a name | `YEV5008` |
+| A `phi` names one incoming value per block that enters it, defined in that block, and the phis come first | `YEV5009` |
 
 A module that passes is a YIR module; one that does not is refused with the code of the rule it
 breaks and the function and block it breaks it in.
 
-The representation as built has no `phi`: a value is defined once, so a block that runs more than
-once cannot carry a value out of itself, and a loop that changes a variable is the increment that
-adds one. What runs a module in the meantime is an evaluator over YIR, not a back end, and it is
+A value is defined once, so a block that runs more than once carries a value out of itself through a
+`phi`: the first instructions of a block, each naming one incoming value for every block that can
+enter it, and the incoming value has to be defined in the block it comes from. That is the SSA form
+this stage carries without a dominance check: it is what lets a loop change a variable, and the
+lowering arranges the copies it needs so that the block a value comes from is the block that
+defines it. What runs a module in the meantime is an evaluator over YIR, not a back end, and it is
 the reference the lowering is measured against: the interpreter that runs the tree defines what a
 program means, and a case whose output differs between the two is a defect in the lowering rather
 than a new expectation (YEV-CMP-05). A module that is not a YIR module is refused by the validator, with the
