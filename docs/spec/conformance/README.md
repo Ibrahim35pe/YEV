@@ -94,6 +94,7 @@ contract this page holds itself to.
 | YEV-TYPE-19 | A generic body is checked once, against the parameter | case: generic_identity | case: generic_body_is_rigid |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
 | YEV-TYPE-23 | A collection is a value: nothing changes one in place, and growing a list answers a new list | case: list_is_a_value | case: list_held_by_let_cannot_be_rebound |
+| YEV-TYPE-24 | A `Range` is a value with two bounds, walked as often as a program walks it | case: a_range_is_a_value, case: a_range_a_loop_was_given_does_not_change | case: a_range_held_by_let_cannot_be_rebound |
 
 ## The rules of part 08, and their checks
 

@@ -25,6 +25,8 @@ pub enum Value {
     Str(String),
     /// A tuple: its values, in order.
     Tuple(Vec<Value>),
+    /// The numbers between two bounds, exclusive at the top.
+    Range(i64, i64),
     /// A list: storage holding values of one type in order. The module never changes storage it has
     /// handed out, so a list can be shared and copied as the handle it is.
     List(std::rc::Rc<Vec<Value>>),
@@ -55,6 +57,7 @@ impl Value {
             Value::List(items) => {
                 Type::List(Box::new(items.first().map(Value::ty).unwrap_or(Type::Unit)))
             }
+            Value::Range(..) => Type::Range,
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -83,6 +86,10 @@ impl Value {
             Value::List(items) => {
                 crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
             }
+            Value::Range(from, to) => crate::value::Value::Range {
+                from: i128::from(*from),
+                to: i128::from(*to),
+            },
             Value::Some(inner) => crate::value::Value::Some(Box::new(inner.as_language_value())),
             Value::None => crate::value::Value::None,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
@@ -318,6 +325,27 @@ fn call(
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
+                }
+                Inst::Range { dst, from, to } => {
+                    let (Value::Int(from), Value::Int(to)) = (
+                        values[from.0 as usize].clone(),
+                        values[to.0 as usize].clone(),
+                    ) else {
+                        unreachable!("validated: a range's bounds are Int64")
+                    };
+                    define(&mut values, *dst, Value::Range(from, to));
+                }
+                Inst::RangeFrom { dst, value } => {
+                    let Value::Range(from, _) = values[value.0 as usize].clone() else {
+                        unreachable!("validated: a range's start is read from a range")
+                    };
+                    define(&mut values, *dst, Value::Int(from));
+                }
+                Inst::RangeTo { dst, value } => {
+                    let Value::Range(_, to) = values[value.0 as usize].clone() else {
+                        unreachable!("validated: a range's end is read from a range")
+                    };
+                    define(&mut values, *dst, Value::Int(to));
                 }
                 Inst::List {
                     dst, values: built, ..

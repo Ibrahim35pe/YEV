@@ -36,11 +36,12 @@ What YIR is here, exactly. A module is a list of functions; a function has a nam
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool`, `String` and `Unit`, together with a struct, an enum the module declares, an optional of
-one of those, a tuple of them, or a list of one of them; and the instructions are a
+one of those, a tuple of them, a list of one of them, or a `Range`; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
 its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `list` (its values, in order),
 `length` (how many values a list holds), `at` (one value, by a position the run checks) and `append`
-(a list with one more value, which is new storage), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+(a list with one more value, which is new storage), `range` (the numbers between two bounds),
+`range_from` and `range_to` (the two bounds of one), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -167,12 +168,13 @@ refused; `length` from `len(items)`; `at` from `items[i]`; and `append` from `pu
 which answers a handle to new storage and leaves the list it was given as it was (the rule part 07
 §7.2 states as YEV-TYPE-23). A `for (item in items)` loop is not an instruction of its own: it is
 written as the `while` it is, over `length` and `at`, with the iterable read once before the first
-turn and the counter advanced at the top of the body, so a `continue` advances it. A `for (i in range(from, to))` is written the same way, with the two
-bounds read once before the first turn and the counter starting one below `from`, so the loop counts
-the numbers themselves rather than positions of storage. A `Range` is not yet one of the IR's types,
-so a range held as a value, in a `let` or in a parameter, is refused where it is made (`YEV5016`),
-and what else is not reached is refused the same way with the construct named: `subsequence`, and
-the builtins that build a map or a set, until the phases that carry them.
+turn and the counter advanced at the top of the body, so a `continue` advances it. A `Range` is a value of the IR's own, built by `range` from its two
+bounds and read by `range_from` and `range_to`, so a program that holds a range in a `let` or takes
+one as a parameter walks it the same way a loop head does: `for (i in range(from, to))` and
+`for (i in r)` are the same loop, with the bounds read once before the first turn and the counter
+starting one below `from`, so the loop counts the numbers themselves rather than positions of
+storage. What is not reached is refused at the place it appears (`YEV5016`) with the construct named:
+`subsequence`, and the builtins that build a map or a set, until the phases that carry them.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

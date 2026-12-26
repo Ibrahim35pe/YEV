@@ -36,6 +36,8 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// `[T]`: a handle to storage the module owns, holding values of one type in order.
     List(Box<Type>),
+    /// `Range`: the numbers between two bounds, produced one at a time.
+    Range,
 }
 
 impl Type {
@@ -55,6 +57,7 @@ impl Type {
                 format!("({})", written.join(", "))
             }
             Type::List(element) => format!("[{}]", element.written()),
+            Type::Range => "Range".to_string(),
         }
     }
 }
@@ -219,6 +222,16 @@ pub enum Inst {
         value: ValueId,
         element: ValueId,
     },
+    /// The numbers from `from` up to `to`, exclusive at the top: a value a loop walks.
+    Range {
+        dst: ValueId,
+        from: ValueId,
+        to: ValueId,
+    },
+    /// The number a range starts at.
+    RangeFrom { dst: ValueId, value: ValueId },
+    /// The number a range stops below.
+    RangeTo { dst: ValueId, value: ValueId },
     /// A tuple built from its values, in order.
     Tuple { dst: ValueId, values: Vec<ValueId> },
     /// One element of a tuple, by its position.
@@ -305,6 +318,9 @@ impl Inst {
             | Inst::None { dst, .. }
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
+            | Inst::Range { dst, .. }
+            | Inst::RangeFrom { dst, .. }
+            | Inst::RangeTo { dst, .. }
             | Inst::Tuple { dst, .. }
             | Inst::Element { dst, .. }
             | Inst::List { dst, .. }
@@ -344,6 +360,8 @@ impl Inst {
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
+            Inst::Range { from, to, .. } => vec![*from, *to],
+            Inst::RangeFrom { value, .. } | Inst::RangeTo { value, .. } => vec![*value],
             Inst::Tuple { values, .. } => values.clone(),
             Inst::List { values, .. } => values.clone(),
             Inst::Length { value, .. } => vec![*value],
@@ -820,6 +838,46 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Range { dst, from, to } => {
+                    for used in [from, to] {
+                        let found = types[used.0 as usize].clone();
+                        if found != Type::I64 {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Range,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::RangeFrom { dst, value } | Inst::RangeTo { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    if found != Type::Range {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::I64,
                         function,
                         block,
                     )?;
@@ -2033,6 +2091,12 @@ mod tests {
     // of their own for a bad operand (`build`, `field`, `case`, `case_field`, a call, a return, a
     // phi) are checked under theirs.
 
+    /// The rule a module breaks and the sentence it reports.
+    fn refusal(module: &Module) -> (usize, String) {
+        let violation = validate(module).expect_err("the module is refused");
+        (violation.rule, violation.message)
+    }
+
     #[test]
     fn a_not_of_something_that_is_not_a_bool_is_refused() {
         let module = unit_function(vec![
@@ -2042,7 +2106,10 @@ mod tests {
                 value: ValueId(0),
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2058,7 +2125,10 @@ mod tests {
                 to: Type::I64,
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a String and the conversion is to Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2070,7 +2140,10 @@ mod tests {
                 value: ValueId(0),
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2082,7 +2155,10 @@ mod tests {
                 value: ValueId(0),
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64, and a value is read from an optional): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2091,7 +2167,10 @@ mod tests {
             dst: ValueId(0),
             ty: Type::I64,
         }]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (a `none` of Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2104,7 +2183,10 @@ mod tests {
                 index: 0,
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2119,7 +2201,10 @@ mod tests {
                 values: vec![ValueId(1)],
             },
         ]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%1` is a (Int64)): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2128,7 +2213,10 @@ mod tests {
             dst: ValueId(0),
             values: Vec::new(),
         }]);
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (a tuple of no values): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
     }
 
     #[test]
@@ -2159,7 +2247,70 @@ mod tests {
                 ],
             }],
         };
-        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
+    }
+
+    #[test]
+    fn a_range_of_something_that_is_not_a_number_is_refused() {
+        let module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Bool(true),
+            },
+            constant(1, 2),
+            Inst::Range {
+                dst: ValueId(2),
+                from: ValueId(0),
+                to: ValueId(1),
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Bool): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
+    }
+
+    #[test]
+    fn a_bound_read_from_something_that_is_not_a_range_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::RangeFrom {
+                dst: ValueId(1),
+                value: ValueId(0),
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (OPERAND_TYPE, "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool" .to_string())
+        );
+    }
+
+    #[test]
+    fn a_range_and_its_two_bounds_are_valid() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 3),
+            Inst::Range {
+                dst: ValueId(2),
+                from: ValueId(0),
+                to: ValueId(1),
+            },
+            Inst::RangeFrom {
+                dst: ValueId(3),
+                value: ValueId(2),
+            },
+            Inst::RangeTo {
+                dst: ValueId(4),
+                value: ValueId(2),
+            },
+            Inst::Print {
+                values: vec![ValueId(3), ValueId(4)],
+            },
+        ]);
+        assert_eq!(validate(&module), Ok(()));
     }
 
     #[test]

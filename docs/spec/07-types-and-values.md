@@ -67,6 +67,15 @@ interfaces.
   has to change. This is a rule about the language rather than about one compiler's
   storage: a later stage that made a list change in place would break a program that
   is correct under it, so it is stated here to be held to.
+
+  **YEV-TYPE-24.** A `Range` is a value with two bounds, and it is walked as often as a
+  program walks it. `range(from, to)` is the numbers from `from` up to `to`; a loop over
+  a range reads the value it was given once and walks that, so a body that rebinds the
+  name the loop was given keeps walking the same numbers, and a second loop over the same
+  range walks the same numbers again. A range is not a cursor that its first loop uses up.
+  This is YEV-TYPE-23's decision applied to the other type a loop walks, and for the same
+  reason: a program that passes a range to a function and then walks it itself is
+  correct, and a range consumed by its first loop would make that program silently empty.
 - `value[i]` reads a `List<T>`, a `Vector<T>` or an `Array<T, N>` by position. A
   position written as a number in the source is checked when the program is compiled
   against an array's length; a position computed while the program runs is checked

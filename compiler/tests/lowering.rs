@@ -977,20 +977,26 @@ fn a_for_over_a_range_is_the_same_both_ways() {
 }
 
 #[test]
-fn a_range_held_as_a_value_is_refused_and_named() {
-    // The loop head is what this lowering walks. A `Range` as a value of its own is not one of the
-    // IR's types yet, and the refusal says so at the place the value is made.
-    let source = Source::new(
-        "case.yev",
+fn a_range_held_as_a_value_is_the_same_both_ways() {
+    // A range is a value of its own, so a program holds one in a `let`, takes one as a parameter and
+    // passes one to a function, and a loop walks whichever it is given.
+    agree(
         "let r = range(0, 3);\nfor (i in r) { print(i); }",
+        "0\n1\n2\n",
     );
-    let compiled = yev::compile(&source).expect("the program is accepted");
-    let refusal = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
-    assert_eq!(refusal.code, yev::lower::NOT_LOWERED);
-    assert!(
-        refusal.message.contains("a call to `range`"),
-        "{}",
-        refusal.message
+    agree(
+        "fn count(r: Range) -> Int64 { var n = 0; for (x in r) { n = n + 1; } return n; }\nprint(count(range(0, 3)));",
+        "3\n",
+    );
+    // The loop walks the range it was given, so a body that rebinds the name keeps walking the same
+    // numbers (part 07 §7.2, YEV-TYPE-24).
+    agree(
+        "var r = range(0, 3);\nfor (i in r) { print(i); r = range(0, 1); }",
+        "0\n1\n2\n",
+    );
+    agree(
+        "fn walk(r: Range) -> Int64 {\n  var t = 0;\n  for (x in r) { t = t + x; }\n  return t;\n}\nlet r = range(1, 4);\nprint(walk(r), walk(range(0, 2)));",
+        "6 1\n",
     );
 }
 

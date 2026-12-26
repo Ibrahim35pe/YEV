@@ -244,6 +244,7 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         "Bool" => Some(Type::Bool),
         "String" => Some(Type::String),
         "Unit" => Some(Type::Unit),
+        "Range" => Some(Type::Range),
         _ => None,
     }
 }
@@ -1188,15 +1189,15 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
-    /// `for (item in iterable) { .. }` over a list.
+    /// `for (item in iterable) { .. }` over a list or a range.
     ///
     /// A list's length is known only when the program runs, so the loop is written as the `while`
     /// it is: the iterable is bound to a name of the lowering's own before the first turn, its
-    /// length is read once, and a counter walks the positions. The counter is advanced at the top of
-    /// the body rather than at its end, so a `continue` advances it too, which is what the
-    /// interpreter does. The iterable is read once and the loop walks that value, so a body that
-    /// rebinds the variable the loop was given keeps walking the list it was given, which is what
-    /// the interpreter does with the same program.
+    /// length is read once, and a counter walks the positions. A range is the numbers themselves, so
+    /// its two bounds are read out of the value once and the counter walks them. In both cases the
+    /// counter is advanced at the top of the body rather than at its end, so a `continue` advances
+    /// it too, which is what the interpreter does, and the iterable is read once, so a body that
+    /// rebinds the variable the loop was given keeps walking what the loop was given.
     fn lower_for(
         &mut self,
         item: &str,
@@ -1205,105 +1206,16 @@ impl<'a> Body<'a> {
         body: &[Stmt],
         span: Span,
     ) -> Result<(), Diagnostic> {
-        // A `range(from, to)` in the loop head is the numbers themselves, so the loop counts them
-        // rather than walking positions of storage: both bounds are read once, before the first
-        // turn, and the counter starts one below `from`.
-        if let Expr::Call { callee, args, .. } = iterable {
-            if callee == crate::checker::RANGE {
-                if args.len() != 2 {
-                    return Err(not_lowered(
-                        &format!(
-                            "a `for` over a `range` with {} arguments, where it takes two",
-                            args.len()
-                        ),
-                        span,
-                    ));
-                }
-                let nth = self.for_count;
-                self.for_count += 1;
-                let from = format!("#for{nth}.from");
-                let to = format!("#for{nth}.to");
-                let index = format!("#for{nth}.index");
-                let var = |name: &str| Expr::Var {
-                    name: name.to_string(),
-                    span,
-                };
-                let bind = |kind: BindKind, name: &str, value: Expr| Stmt::Let {
-                    kind,
-                    name: name.to_string(),
-                    name_span: span,
-                    annotation: None,
-                    value,
-                    span,
-                };
-                let one = || Expr::Int(1, span);
-                let mut inner = vec![
-                    Stmt::Assign {
-                        name: index.clone(),
-                        name_span: span,
-                        value: Expr::Binary {
-                            op: BinOp::Add,
-                            lhs: Box::new(var(&index)),
-                            rhs: Box::new(one()),
-                            span,
-                        },
-                        span,
-                    },
-                    Stmt::Let {
-                        kind: BindKind::Let,
-                        name: item.to_string(),
-                        name_span: item_span,
-                        annotation: None,
-                        value: var(&index),
-                        span: item_span,
-                    },
-                ];
-                inner.extend(body.iter().cloned());
-                let statements = vec![
-                    bind(BindKind::Let, &from, args[0].value.clone()),
-                    bind(BindKind::Let, &to, args[1].value.clone()),
-                    bind(
-                        BindKind::Var,
-                        &index,
-                        Expr::Binary {
-                            op: BinOp::Sub,
-                            lhs: Box::new(var(&from)),
-                            rhs: Box::new(one()),
-                            span,
-                        },
-                    ),
-                    Stmt::While {
-                        cond: Expr::Binary {
-                            op: BinOp::Lt,
-                            lhs: Box::new(Expr::Binary {
-                                op: BinOp::Add,
-                                lhs: Box::new(var(&index)),
-                                rhs: Box::new(one()),
-                                span,
-                            }),
-                            rhs: Box::new(var(&to)),
-                            span,
-                        },
-                        body: inner,
-                        span,
-                    },
-                ];
-                for statement in &statements {
-                    self.lower_statement(statement)?;
-                }
-                return Ok(());
-            }
-        }
         let Some(ty) = self.type_of(iterable) else {
             return Err(not_lowered(
-                "a `for` over a value whose type this lowering does not carry: a `Range` is not a value the IR has yet, so only `range(from, to)` written in the loop head is walked",
+                "a `for` over a value whose type this lowering does not read",
                 span,
             ));
         };
-        if !matches!(ty, Type::List(_)) {
+        if !matches!(ty, Type::List(_) | Type::Range) {
             return Err(not_lowered(
                 &format!(
-                    "a `for` over {}, where a list is what this lowering walks",
+                    "a `for` over {}, where a list or a range is what this lowering walks",
                     ty.written()
                 ),
                 span,
@@ -1311,8 +1223,6 @@ impl<'a> Body<'a> {
         }
         let nth = self.for_count;
         self.for_count += 1;
-        let items = format!("#for{nth}.items");
-        let count = format!("#for{nth}.count");
         let index = format!("#for{nth}.index");
         let var = |name: &str| Expr::Var {
             name: name.to_string(),
@@ -1327,6 +1237,67 @@ impl<'a> Body<'a> {
             span,
         };
         let one = || Expr::Int(1, span);
+        let mut setup = Vec::new();
+        // What the counter is compared against, and what the item is on each turn.
+        let (limit, item_value) = match ty {
+            Type::List(_) => {
+                let items = format!("#for{nth}.items");
+                let count = format!("#for{nth}.count");
+                // `let #items = <iterable>;` — the loop walks the value it was given, once.
+                setup.push(bind(BindKind::Let, &items, iterable.clone()));
+                // `let #count = len(#items);` — the length is read before the first turn.
+                setup.push(bind(
+                    BindKind::Let,
+                    &count,
+                    Expr::Call {
+                        callee: crate::checker::LEN.to_string(),
+                        callee_span: span,
+                        args: vec![Arg {
+                            name: None,
+                            name_span: None,
+                            value: var(&items),
+                        }],
+                        span,
+                    },
+                ));
+                // `var #index = -1;` — the counter counts the turn the body is on, one behind it.
+                setup.push(bind(BindKind::Var, &index, Expr::Int(-1, span)));
+                (
+                    var(&count),
+                    Expr::Index {
+                        value: Box::new(var(&items)),
+                        index: Box::new(var(&index)),
+                        span: item_span,
+                    },
+                )
+            }
+            Type::Range => {
+                // The range is read once, and its two bounds are read out of the value: a range is a
+                // value of its own, so a program that holds one in a `let` or takes one as a
+                // parameter walks it the same way a loop head does.
+                let value = self.lower_expression(iterable)?;
+                let from = format!("#for{nth}.from");
+                let to = format!("#for{nth}.to");
+                let start = self.value();
+                self.emit(Inst::RangeFrom { dst: start, value });
+                let end = self.value();
+                self.emit(Inst::RangeTo { dst: end, value });
+                self.bind(from.clone(), start, Type::I64, false);
+                self.bind(to.clone(), end, Type::I64, false);
+                setup.push(bind(
+                    BindKind::Var,
+                    &index,
+                    Expr::Binary {
+                        op: BinOp::Sub,
+                        lhs: Box::new(var(&from)),
+                        rhs: Box::new(one()),
+                        span,
+                    },
+                ));
+                (var(&to), var(&index))
+            }
+            _ => unreachable!("the type is checked above"),
+        };
         let mut inner = vec![
             // `#index = #index + 1;` first, so a `continue` in the body still moves the counter.
             Stmt::Assign {
@@ -1340,59 +1311,34 @@ impl<'a> Body<'a> {
                 },
                 span,
             },
-            // `let item = #items[#index];`
+            // `let item = <the value of this turn>;`
             Stmt::Let {
                 kind: BindKind::Let,
                 name: item.to_string(),
                 name_span: item_span,
                 annotation: None,
-                value: Expr::Index {
-                    value: Box::new(var(&items)),
-                    index: Box::new(var(&index)),
-                    span: item_span,
-                },
+                value: item_value,
                 span: item_span,
             },
         ];
         inner.extend(body.iter().cloned());
-        let statements = vec![
-            // `let #items = <iterable>;` — the loop walks the value it was given, once.
-            bind(BindKind::Let, &items, iterable.clone()),
-            // `let #count = len(#items);` — the length is read before the first turn.
-            bind(
-                BindKind::Let,
-                &count,
-                Expr::Call {
-                    callee: crate::checker::LEN.to_string(),
-                    callee_span: span,
-                    args: vec![Arg {
-                        name: None,
-                        name_span: None,
-                        value: var(&items),
-                    }],
+        // `while (#index + 1 < <limit>) { .. }`
+        setup.push(Stmt::While {
+            cond: Expr::Binary {
+                op: BinOp::Lt,
+                lhs: Box::new(Expr::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(var(&index)),
+                    rhs: Box::new(one()),
                     span,
-                },
-            ),
-            // `var #index = -1;` — the counter counts the turn the body is on, one behind it.
-            bind(BindKind::Var, &index, Expr::Int(-1, span)),
-            // `while (#index + 1 < #count) { .. }`
-            Stmt::While {
-                cond: Expr::Binary {
-                    op: BinOp::Lt,
-                    lhs: Box::new(Expr::Binary {
-                        op: BinOp::Add,
-                        lhs: Box::new(var(&index)),
-                        rhs: Box::new(one()),
-                        span,
-                    }),
-                    rhs: Box::new(var(&count)),
-                    span,
-                },
-                body: inner,
+                }),
+                rhs: Box::new(limit),
                 span,
             },
-        ];
-        for statement in &statements {
+            body: inner,
+            span,
+        });
+        for statement in &setup {
             self.lower_statement(statement)?;
         }
         Ok(())
@@ -1864,6 +1810,24 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::RANGE {
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`range` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Range {
+                        dst,
+                        from: lowered[0],
+                        to: lowered[1],
+                    });
+                    return Ok(dst);
+                }
                 if callee == crate::checker::LEN {
                     if lowered.len() != 1 {
                         return Err(not_lowered(
@@ -2277,6 +2241,9 @@ impl<'a> Body<'a> {
                         .first()
                         .and_then(|arg| self.type_of(&arg.value))
                         .map(|inner| Type::Optional(Box::new(inner)));
+                }
+                if callee == crate::checker::RANGE {
+                    return Some(Type::Range);
                 }
                 if callee == crate::checker::LEN {
                     return Some(Type::I64);
