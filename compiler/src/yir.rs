@@ -420,6 +420,20 @@ pub fn validate(module: &Module) -> Result<(), Violation> {
             });
         }
     }
+    for enumeration in &module.enums {
+        let mut cases: HashSet<&str> = HashSet::new();
+        for (case, _) in &enumeration.cases {
+            if !cases.insert(case.as_str()) {
+                return Err(Violation {
+                    rule: ENUM,
+                    message: format!(
+                        "enum `{}` declares case `{case}` twice: {}",
+                        enumeration.name, RULES[ENUM].1
+                    ),
+                });
+            }
+        }
+    }
     for function in &module.functions {
         validate_function(function, module)?;
     }
@@ -560,7 +574,11 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             CALL,
                             function,
                             Some(block),
-                            format!("`{callee}` takes {}", target.params.len()),
+                            format!(
+                                "`{callee}` takes {} {}",
+                                target.params.len(),
+                                plural_argument(target.params.len())
+                            ),
                         ));
                     }
                     for (position, used) in args.iter().enumerate() {
@@ -725,10 +743,11 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             function,
                             Some(block),
                             format!(
-                                "`{case}` is built from {} {}, and it declares {}",
+                                "`{case}` is built from {} {}, and it declares {} {}",
                                 fields.len(),
                                 plural(fields.len()),
-                                wanted.len()
+                                wanted.len(),
+                                plural(wanted.len())
                             ),
                         ));
                     }
@@ -838,8 +857,9 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             function,
                             Some(block),
                             format!(
-                                "`{enumeration}` case `{case}` has no field at position {index}, and it declares {}",
-                                declared.len()
+                                "`{enumeration}` case `{case}` has no field at position {index}, and it declares {} {}",
+                                declared.len(),
+                                plural(declared.len())
                             ),
                         ));
                     };
@@ -958,6 +978,15 @@ struct Phi<'a> {
     dst: ValueId,
     ty: Type,
     incoming: &'a Vec<(BlockId, ValueId)>,
+}
+
+/// `argument` or `arguments`, by the count.
+fn plural_argument(count: usize) -> &'static str {
+    if count == 1 {
+        "argument"
+    } else {
+        "arguments"
+    }
 }
 
 /// `field` or `fields`, by the count, so a message a person reads is a sentence.
@@ -1219,6 +1248,17 @@ mod tests {
     #[test]
     fn a_case_built_tested_and_read_is_valid() {
         assert_eq!(validate(&enum_module()), Ok(()));
+    }
+
+    #[test]
+    fn an_enum_that_declares_a_case_twice_is_refused() {
+        // A case is reached by its name, so a second declaration of one name would be answered by
+        // the first and never be seen again.
+        let mut broken = enum_module();
+        broken.enums[0]
+            .cases
+            .push(("Circle".to_string(), vec![Type::Bool]));
+        assert_eq!(validate(&broken).unwrap_err().rule, ENUM);
     }
 
     #[test]

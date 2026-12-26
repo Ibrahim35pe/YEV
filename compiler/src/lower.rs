@@ -850,9 +850,19 @@ impl<'a> Body<'a> {
                     if definition.fields.len() != lowered.len() {
                         return Err(not_lowered(
                             &format!(
-                                "`{callee}` built with {} fields, where it declares {}",
+                                "`{callee}` is built with {} {}, and it declares {} {}",
                                 lowered.len(),
-                                definition.fields.len()
+                                if lowered.len() == 1 {
+                                    "field"
+                                } else {
+                                    "fields"
+                                },
+                                definition.fields.len(),
+                                if definition.fields.len() == 1 {
+                                    "field"
+                                } else {
+                                    "fields"
+                                }
                             ),
                             *span,
                         ));
@@ -884,9 +894,19 @@ impl<'a> Body<'a> {
                 if signature.params.len() != lowered.len() {
                     return Err(not_lowered(
                         &format!(
-                            "a call to `{callee}` with {} arguments, where it takes {}",
+                            "a call to `{callee}` with {} {}, where it takes {} {}",
                             lowered.len(),
-                            signature.params.len()
+                            if lowered.len() == 1 {
+                                "argument"
+                            } else {
+                                "arguments"
+                            },
+                            signature.params.len(),
+                            if signature.params.len() == 1 {
+                                "argument"
+                            } else {
+                                "arguments"
+                            }
                         ),
                         *span,
                     ));
