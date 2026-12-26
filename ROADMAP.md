@@ -867,6 +867,7 @@ here is a promise of a phase, not of a date.
 
 | What | Why it waits | Where it belongs |
 | --- | --- | --- |
+| A send-only handle on a channel, so an actor can hand out the right to send without the right to take | A `Channel<T>` is one handle with two ends, so a task given the mailbox of an actor can also receive from it (part [13](docs/spec/13-concurrency.md) §13.5.8). Closing it needs a capability on one end, which §13.1 does not have and which touches the type rules for every handle the language carries | the phase that gives channels two types, one per end |
 | A function that cannot suspend is assignable where a function that may suspend is expected | It is sound and the language refuses it today, because two function types are the same type only when their effects agree (part [07](docs/spec/07-types-and-values.md) §7.2). Widening that rule touches every inference and every case that has a function value in it, so it wants its own commit and its own review rather than a fix inside Phase 9B | the phase that next touches function types and inference |
 
 ## How a phase is finished

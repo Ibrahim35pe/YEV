@@ -478,7 +478,13 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
 4. `Channel`: capacity, close, `send` and `receive` as waits (§13.5.7).
 5. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
    message (§13.5.8).
-6. `Stream` and `withTimeout` on the same machinery.
+6. `Stream` and `withTimeout` on the same machinery. A `Stream<T>` is the receive-only view of a
+   channel: `stream(queue)` makes one from a `Channel<T>`, `next(stream)` is the wait `receive` is
+   and answers `Option<T>`, and a program that holds the stream cannot send on it or close it,
+   which is what closes the gap §13.5.8 records about a mailbox a second task can take from.
+   `withTimeout(milliseconds, operation)` is the same wait with a deadline: the operation runs as
+   a task of its own, and the caller answers its result, or `none` when the time is out and the
+   task has been asked to stop.
 
 ### 13.5.6 The clock
 
@@ -559,6 +565,15 @@ enforce; what the shape gives is a boundary the program cannot cross anyway, bec
 in a body is not reachable from outside it. The word `actor` stays reserved (§6.2) for the phase
 that decides whether the keyword is ever worth it, so a program cannot come to depend on it as a
 name.
+
+What the mailbox does not enforce is who may take from it. A `Channel<T>` is one handle with two
+ends, so a task the actor's body passes the mailbox to can `receive` from it and take a message
+meant for the actor; the reviewer of this phase ran exactly that and the program was accepted.
+The boundary an actor's mailbox gives is the boundary a name gives, not one a type gives. A
+send-only handle would close it, and that is a capability on one end of a channel, which §13.1
+does not have and which is recorded for a later phase rather than built here; a `Stream` is not
+it either, because a stream is a sequence of values and giving it a send end would be a channel
+under another name.
 
 What the shape costs is the end of the loop: an actor waits for a message, so it finishes when a
 sender closes the mailbox and `receive` answers `none`. A mailbox nobody closes is a task waiting
