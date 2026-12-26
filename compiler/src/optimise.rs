@@ -138,6 +138,12 @@ fn dead_in(function: &Function) -> Function {
     }
     // A value is defined once and in order (part 16 §16.2), so the numbers are closed up after the
     // removals: what is left keeps its order and loses the gaps.
+    close_numbers(function, blocks)
+}
+
+/// The function with its value numbers closed up: every value it defines takes the next number in
+/// the order it is defined, and every use names the new number.
+fn close_numbers(function: &Function, mut blocks: Vec<Block>) -> Function {
     let mut moved: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     let mut next = 0u32;
     for block in &blocks {
@@ -159,6 +165,202 @@ fn dead_in(function: &Function) -> Function {
         result: function.result.clone(),
         blocks,
     }
+}
+
+/// Inline a call to a function whose body is small, cannot stop the run and has no effect, and then
+/// remove the functions nothing calls any more.
+///
+/// Inlining moves a report one frame up, so a function that can stop the run is not inlined: a
+/// `panic`, a `trap`, a division by zero, an overflow, an index outside a list and the rest are all
+/// reports that name the call chain, and a call that is gone from the chain is a different answer
+/// (YEV-CMP-05). What is left to inline is a function of one block whose instructions all answer
+/// without stopping the program, up to the size limit below, and the value it returns becomes the
+/// value the call defined.
+pub fn inline(module: &Module) -> Module {
+    let functions: Vec<Function> = module
+        .functions
+        .iter()
+        .map(|function| inline_in(function, &module.functions))
+        .collect();
+    Module {
+        structs: module.structs.clone(),
+        enums: module.enums.clone(),
+        functions: uncalled(&functions),
+    }
+}
+
+/// How many instructions a function may have and still be inlined: past this the copy costs more
+/// than the call it replaces, and the pass is about the calls a program writes in a loop rather than
+/// about moving every body into its caller.
+const INLINE_LIMIT: usize = 8;
+
+/// Inline the calls one function makes.
+fn inline_in(caller: &Function, module: &[Function]) -> Function {
+    let mut blocks = caller.blocks.clone();
+    let mut next = blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter_map(Inst::defined)
+        .map(|defined| defined.0 + 1)
+        .max()
+        .unwrap_or(0);
+    let mut inlined = false;
+    for block in &mut blocks {
+        let mut insts: Vec<Inst> = Vec::with_capacity(block.insts.len());
+        for inst in &block.insts {
+            let Inst::Call {
+                dst,
+                function,
+                args,
+                ..
+            } = inst
+            else {
+                insts.push(inst.clone());
+                continue;
+            };
+            let Some(target) = module.iter().find(|other| &other.name == function) else {
+                insts.push(inst.clone());
+                continue;
+            };
+            if target.name == caller.name || !inlinable(target) || args.len() != target.params.len()
+            {
+                insts.push(inst.clone());
+                continue;
+            }
+            // Every value the body defines takes a number above the caller's last one, so the
+            // insertion cannot collide with a value the caller already has; the numbering is closed
+            // up once the function is whole.
+            let body = &target.blocks[0];
+            let mut moved: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+            let mut params: std::collections::HashMap<usize, u32> =
+                std::collections::HashMap::new();
+            for instruction in &body.insts {
+                if let Some(defined) = instruction.defined() {
+                    moved.insert(defined.0, next);
+                    if let Inst::Param { index, .. } = instruction {
+                        params.insert(*index, next);
+                    }
+                    next += 1;
+                }
+            }
+            for (index, arg) in args.iter().enumerate() {
+                if let Some(fresh) = params.get(&index) {
+                    insts.push(Inst::Copy {
+                        dst: ValueId(*fresh),
+                        value: *arg,
+                    });
+                }
+            }
+            for instruction in &body.insts {
+                match instruction {
+                    Inst::Param { .. } => {}
+                    Inst::Return { value } => match value {
+                        Some(returned) => {
+                            // Only the value the body returns is renamed: the call's own value
+                            // number belongs to the caller, and the callee's numbering says nothing
+                            // about it.
+                            let value = moved
+                                .get(&returned.0)
+                                .map(|moved| ValueId(*moved))
+                                .unwrap_or(*returned);
+                            insts.push(Inst::Copy { dst: *dst, value });
+                        }
+                        None => insts.push(Inst::Const {
+                            dst: *dst,
+                            value: Constant::Unit,
+                        }),
+                    },
+                    other => {
+                        let mut copy = other.clone();
+                        copy.remap(&moved);
+                        insts.push(copy);
+                    }
+                }
+            }
+            inlined = true;
+        }
+        block.insts = insts;
+    }
+    if inlined {
+        close_numbers(caller, blocks)
+    } else {
+        caller.clone()
+    }
+}
+
+/// Whether a function may be inlined: one block, small, and every instruction in it answers without
+/// stopping the run and without an effect.
+fn inlinable(function: &Function) -> bool {
+    if function.name == "main" || function.blocks.len() != 1 {
+        return false;
+    }
+    let body = &function.blocks[0];
+    if body.insts.len() > INLINE_LIMIT {
+        return false;
+    }
+    if !matches!(body.insts.last(), Some(Inst::Return { .. })) {
+        return false;
+    }
+    body.insts.iter().all(|inst| {
+        matches!(
+            inst,
+            Inst::Const { .. }
+                | Inst::Param { .. }
+                | Inst::Copy { .. }
+                | Inst::Build { .. }
+                | Inst::Field { .. }
+                | Inst::List { .. }
+                | Inst::Length { .. }
+                | Inst::Func { .. }
+                | Inst::Closure { .. }
+                | Inst::SetHas { .. }
+                | Inst::SetValues { .. }
+                | Inst::Map { .. }
+                | Inst::MapHas { .. }
+                | Inst::MapKeys { .. }
+                | Inst::MapValues { .. }
+                | Inst::Range { .. }
+                | Inst::RangeFrom { .. }
+                | Inst::RangeTo { .. }
+                | Inst::Tuple { .. }
+                | Inst::Element { .. }
+                | Inst::Some { .. }
+                | Inst::None { .. }
+                | Inst::IsSome { .. }
+                | Inst::Case { .. }
+                | Inst::IsCase { .. }
+                | Inst::Phi { .. }
+                | Inst::Not { .. }
+                | Inst::Return { .. }
+        ) || matches!(inst, Inst::Bin { op, .. } if matches!(op, Op::Eq | Op::NotEq | Op::Lt | Op::Le))
+    })
+}
+
+/// The functions a run can still reach: `main`, a function something names, and a function the
+/// program published. A function nothing names is a body no run reaches, and inlining is what leaves
+/// them behind (part 16 §16.3).
+fn uncalled(functions: &[Function]) -> Vec<Function> {
+    let mut named: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for function in functions {
+        for block in &function.blocks {
+            for inst in &block.insts {
+                match inst {
+                    Inst::Call { function, .. } => {
+                        named.insert(function.as_str());
+                    }
+                    Inst::Func { name, .. } | Inst::Closure { name, .. } => {
+                        named.insert(name.as_str());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    functions
+        .iter()
+        .filter(|function| function.name == "main" || named.contains(function.name.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Whether an instruction nothing reads can be removed: it must have no effect on the program, and

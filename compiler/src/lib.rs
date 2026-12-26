@@ -179,6 +179,12 @@ pub fn lower_optimised(program: &ast::Program) -> Result<yir::Module, Diagnostic
     let module = optimise::fold(&lower::lower(program)?);
     let module = optimise::propagate(&module);
     let module = optimise::fold(&module);
+    // A call whose callee is small, pure and cannot stop the run becomes the callee's body, and the
+    // function it left behind goes when nothing else calls it; the folds and the propagation run
+    // once more, because an inlined body brings constants of its own.
+    let module = optimise::inline(&module);
+    let module = optimise::propagate(&module);
+    let module = optimise::fold(&module);
     Ok(optimise::dead_code(&module))
 }
 

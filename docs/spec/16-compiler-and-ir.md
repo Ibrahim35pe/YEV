@@ -312,12 +312,12 @@ expectation is moved to match what the lowering printed.
 program, and a mismatch between an optimised and an unoptimised build is a
 compiler defect, not a language difference.
 
-**What a pass may do, and what it must show.** This build has three passes, and they run in this order
-over the YIR the lowering produces: constant folding, constant propagation, folding again, and dead
-code elimination. Folding replaces an instruction whose operands are all constants with the constant
-it computes. Propagation replaces a `phi` whose incoming values are all the same constant, and a copy
-of a constant, with that constant, which is what lets the second fold see a value a `phi` and a copy
-had hidden. Dead code elimination removes an instruction nothing reads, and only when that instruction
+**What a pass may do, and what it must show.** This build has four passes, and they run in this order
+over the YIR the lowering produces: constant folding, constant propagation, folding again, inlining,
+and dead code elimination. Folding replaces an instruction whose operands are all constants with the
+constant it computes. Propagation replaces a `phi` whose incoming values are all the same constant,
+and a copy of a constant, with that constant, which is what lets the second fold see a value a `phi`
+and a copy had hidden. Dead code elimination removes an instruction nothing reads, and only when that instruction
 has no effect and cannot fault: a value nothing reads is a value no program can observe, while a
 fault is part of what a program answers, so an instruction that could overflow, divide by zero or
 leave the range a float holds stays even when its value is thrown away. A parameter's instruction
@@ -333,7 +333,17 @@ of a case field and a map key: each of those can stop a run, and where a run sto
 answers. A later pass that moves one of them onto the list is tightening a decision taken here, not
 correcting an oversight, and the corpus is what says whether it may.
 
-The three passes obey four rules, and every later pass is held to the same four. A fold runs only where it can show the module answers the same program, and a fold that cannot
+**Inlining moves a report, so it inlines nothing that can report.** A call is replaced by the body of
+its callee only when the callee is a function of one block of at most eight instructions, none of
+which can stop the run and none of which has an effect, and only when the callee is not the caller
+itself. The size limit is what keeps the copy smaller than the call it replaces; the rest is the rule
+this part is about. A `panic`, a `trap`, a division by zero, an overflow, an index outside a list and
+every other stop name the calls in progress, so a body that can stop the run reports a different
+chain once the call that reached it is gone: that body stays behind a call. A function nothing names
+any more is removed once its callers are inlined, because a body no run can reach is not part of what
+the program answers; `main` stays whatever happens to it, since it is where a run starts.
+
+The four passes obey four rules, and every later pass is held to the same four. A fold runs only where it can show the module answers the same program, and a fold that cannot
 show that leaves the instruction alone. A fold must not change which faults happen or where they are
 reported, so an instruction that could fault is left to the run. An `Int64` operation that could
 overflow, and a division or a remainder that could be by zero, on a float as well, are exactly those

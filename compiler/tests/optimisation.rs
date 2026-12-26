@@ -416,3 +416,84 @@ fn a_constant_through_a_phi_is_propagated_and_the_answer_is_the_same() {
     assert_eq!(String::from_utf8(with).unwrap(), "5\n");
     assert_eq!(without_stopped, with_stopped);
 }
+
+#[test]
+fn a_small_pure_function_is_inlined_and_the_answer_is_the_same() {
+    // The body is one constant and a return, so the call becomes the constant and the function it
+    // left behind has no caller: it goes, and the program answers what it answered before
+    // (part 16 §16.3).
+    let text = "fn one() -> Int64 {\n  return 1;\n}\nprint(one());";
+    let source = yev::source::Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    assert!(
+        plain
+            .functions
+            .iter()
+            .any(|function| function.name == "one"),
+        "the program declares the function the call names"
+    );
+    assert!(
+        !optimised
+            .functions
+            .iter()
+            .any(|function| function.name == "one"),
+        "the function nothing calls any more is still there"
+    );
+    assert_eq!(
+        count_of(&optimised, |inst| matches!(
+            inst,
+            yev::yir::Inst::Call { .. }
+        )),
+        0,
+        "the call was not inlined"
+    );
+    let mut without = Vec::new();
+    yev::run_module(&plain, &source, &mut without).expect("the module runs");
+    let mut with = Vec::new();
+    yev::run_module(&optimised, &source, &mut with).expect("the module runs");
+    assert_eq!(String::from_utf8(without).unwrap(), "1\n");
+    assert_eq!(String::from_utf8(with).unwrap(), "1\n");
+}
+
+#[test]
+fn a_function_that_can_fault_is_not_inlined_and_the_report_is_the_same() {
+    // Inlining moves a report one frame up, and the report names the call chain: a division that
+    // can be by zero is not inlined, so both paths stop naming `divide` (YEV-CMP-05).
+    let text =
+        "fn divide(a: Int64, b: Int64) -> Int64 {\n  return a / b;\n}\nprint(divide(10, 0));";
+    let source = yev::source::Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers");
+    assert_eq!(
+        count_of(&optimised, |inst| matches!(
+            inst,
+            yev::yir::Inst::Call { function, .. } if function == "divide"
+        )),
+        1,
+        "a function that can fault was inlined"
+    );
+    assert!(
+        optimised
+            .functions
+            .iter()
+            .any(|function| function.name == "divide"),
+        "the function the call names is still there"
+    );
+    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let mut without = Vec::new();
+    let without_stopped = yev::run_module(&plain, &source, &mut without)
+        .err()
+        .map(|fault| fault.report());
+    let mut with = Vec::new();
+    let with_stopped = yev::run_module(&optimised, &source, &mut with)
+        .err()
+        .map(|fault| fault.report());
+    assert_eq!(without_stopped, with_stopped);
+    let report = with_stopped.expect("the run stops");
+    assert!(
+        report.contains("divide"),
+        "the report names the call chain: {report}"
+    );
+}
