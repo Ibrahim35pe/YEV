@@ -85,6 +85,9 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 - `YEV1020` is retired: it said a value that fits its suffix type is still too
   large for this compiler. That is the same condition as `YEV3014`, and one condition gets one
   code, so `YEV3014` reported both.
+- `YEV1025` is retired: it refused `sealed` outright while one file was one unit and there was no
+  module system to seal against. Part 05 §5.3 builds modules, so `sealed` is a rule of the module
+  system now rather than a refusal, and the part says so where it states it.
 - `YEV2011` is retired: it refused the trait form of `extension` while `trait` was not built. Phase 4 builds `trait`, so `extension Type: Trait` is an implementation now, and a missing trait name is `YEV2013`.
 - `YEV2003` is retired: it refused a call whose callee was not a name, because the language had no function values. Phase 4 gives a function a value and a type, so a field, a position or a parenthesised expression is called the same way a variable is, and the type of the callee decides whether it can be called (`YEV3058`).
 - `YEV3008` is retired: it refused a call through a variable, because the language had no function values. Phase 4 gives a function a value and a type, so a call through a variable is checked by its type (`YEV3056`) and the resolver no longer decides it.

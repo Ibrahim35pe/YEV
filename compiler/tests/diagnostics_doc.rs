@@ -28,6 +28,97 @@ const SOURCES: [(&str, &str); 15] = [
 
 const DOC: &str = include_str!("../../docs/diagnostics.md");
 
+/// The codes the parts of the specification quote today.
+///
+/// A part names a code where a rule has one, and the specification is the normative statement: a code
+/// that stops being quoted is usually a paragraph that was deleted rather than edited, which is what
+/// happened to `YEV4032` and the five paragraphs around it in part 07. Nothing in this repository
+/// noticed, because every check here reads the compiler's sources and `docs/diagnostics.md`, and none
+/// reads the specification. A part that stops quoting one of these fails this test, and putting a code
+/// back in the list is a deliberate act with the reason in the same commit.
+const QUOTED: [&str; 140] = [
+    "YEV1003", "YEV1010", "YEV1016", "YEV1021", "YEV1023", "YEV1025", "YEV2005", "YEV2007",
+    "YEV2008", "YEV2009", "YEV2019", "YEV2022", "YEV2023", "YEV2024", "YEV2027", "YEV2028",
+    "YEV2030", "YEV2033", "YEV2035", "YEV2046", "YEV2048", "YEV3010", "YEV3011", "YEV3012",
+    "YEV3013", "YEV3015", "YEV3016", "YEV3017", "YEV3020", "YEV3023", "YEV3024", "YEV3026",
+    "YEV3035", "YEV3036", "YEV3037", "YEV3039", "YEV3042", "YEV3043", "YEV3046", "YEV3047",
+    "YEV3054", "YEV3057", "YEV3060", "YEV3064", "YEV3065", "YEV3067", "YEV3071", "YEV3073",
+    "YEV3078", "YEV3079", "YEV3080", "YEV3081", "YEV3082", "YEV3083", "YEV3087", "YEV3095",
+    "YEV3096", "YEV3097", "YEV3098", "YEV3099", "YEV3100", "YEV3102", "YEV3108", "YEV3125",
+    "YEV3126", "YEV3127", "YEV3128", "YEV3129", "YEV3130", "YEV3131", "YEV3135", "YEV3137",
+    "YEV3140", "YEV3143", "YEV3144", "YEV3146", "YEV3147", "YEV3148", "YEV3149", "YEV3150",
+    "YEV3151", "YEV3152", "YEV3153", "YEV3154", "YEV3157", "YEV3158", "YEV3160", "YEV3161",
+    "YEV3162", "YEV3163", "YEV3164", "YEV3165", "YEV4005", "YEV4017", "YEV4021", "YEV4026",
+    "YEV4032", "YEV4042", "YEV4047", "YEV4048", "YEV4050", "YEV4051", "YEV4052", "YEV4055",
+    "YEV4058", "YEV4059", "YEV4060", "YEV4061", "YEV4062", "YEV4063", "YEV4064", "YEV4066",
+    "YEV4068", "YEV4071", "YEV4072", "YEV4074", "YEV4077", "YEV4078", "YEV5001", "YEV5002",
+    "YEV5003", "YEV5004", "YEV5005", "YEV5006", "YEV5007", "YEV5008", "YEV5009", "YEV5010",
+    "YEV5011", "YEV5012", "YEV5013", "YEV5014", "YEV5015", "YEV5016", "YEV5017", "YEV5018",
+    "YEV5019", "YEV5020", "YEV5021", "YEV5022",
+];
+
+/// Every `.md` and `.txt` under `docs/spec`, joined, so a code can be looked for in the whole
+/// specification rather than in one part.
+fn specification_text() -> String {
+    fn walk(directory: &std::path::Path, out: &mut String) {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+                continue;
+            }
+            let wanted = matches!(
+                path.extension().and_then(|other| other.to_str()),
+                Some("md") | Some("txt")
+            );
+            if wanted {
+                out.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+                out.push('\n');
+            }
+        }
+    }
+    let mut text = String::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/spec"),
+        &mut text,
+    );
+    text
+}
+
+/// The codes the parts quote have to keep being quoted, and every code a part quotes has to be one
+/// the document lists.
+#[test]
+fn the_parts_still_quote_the_codes_they_quote() {
+    let spec = specification_text();
+    assert!(
+        spec.len() > 100_000,
+        "the specification was read as {} bytes, so this test would pass on nothing",
+        spec.len()
+    );
+    let documented: BTreeSet<String> = codes_in(DOC).into_iter().collect();
+    let quoted: BTreeSet<String> = codes_in(&spec).into_iter().collect();
+    let missing: Vec<&&str> = QUOTED
+        .iter()
+        .filter(|code| !quoted.contains(**code))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "these codes are quoted by no part any more, and a part that lost one has probably lost the \
+         paragraph it was in: {missing:?}"
+    );
+    let undocumented: Vec<&String> = quoted
+        .iter()
+        .filter(|code| !documented.contains(*code))
+        .collect();
+    assert!(
+        undocumented.is_empty(),
+        "these codes are quoted by a part and are not in docs/diagnostics.md: {undocumented:?}"
+    );
+}
+
 /// Every `YEVnnnn` in a piece of text.
 fn codes_in(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
