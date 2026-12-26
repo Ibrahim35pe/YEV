@@ -44,6 +44,8 @@ pub enum Type {
     /// `Set<T>`: a handle to storage the module owns, holding values of one type in the order they
     /// were first written, each value once.
     Set(Box<Type>),
+    /// `(A, B) -> R`: a function value, which is a named function of that type.
+    Function(Vec<Type>, Box<Type>),
 }
 
 impl Type {
@@ -66,6 +68,10 @@ impl Type {
             Type::Range => "Range".to_string(),
             Type::Map(key, value) => format!("Map<{}, {}>", key.written(), value.written()),
             Type::Set(element) => format!("Set<{}>", element.written()),
+            Type::Function(inputs, output) => {
+                let written: Vec<String> = inputs.iter().map(Type::written).collect();
+                format!("({}) -> {}", written.join(", "), output.written())
+            }
         }
     }
 }
@@ -237,6 +243,19 @@ pub enum Inst {
         ty: Type,
         values: Vec<ValueId>,
     },
+    /// A named function of the module as a value of its function type.
+    Func {
+        dst: ValueId,
+        ty: Type,
+        name: String,
+    },
+    /// A call through a value: the callee is a function value, and the arguments are its own.
+    CallValue {
+        dst: ValueId,
+        ty: Type,
+        callee: ValueId,
+        args: Vec<ValueId>,
+    },
     /// Whether a set holds a value.
     SetHas {
         dst: ValueId,
@@ -366,6 +385,8 @@ impl Inst {
             | Inst::None { dst, .. }
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
+            | Inst::Func { dst, .. }
+            | Inst::CallValue { dst, .. }
             | Inst::Set { dst, .. }
             | Inst::SetHas { dst, .. }
             | Inst::SetValues { dst, .. }
@@ -416,6 +437,12 @@ impl Inst {
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
+            Inst::Func { .. } => Vec::new(),
+            Inst::CallValue { callee, args, .. } => {
+                let mut uses = vec![*callee];
+                uses.extend(args.iter().copied());
+                uses
+            }
             Inst::Set { values, .. } => values.clone(),
             Inst::SetHas { set, value, .. } => vec![*set, *value],
             Inst::SetValues { set, .. } => vec![*set],
@@ -900,6 +927,101 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             ),
                         ));
                     };
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Func { dst, ty, name } => {
+                    let Type::Function(inputs, output) = ty else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a function of {}", ty.written()),
+                        ));
+                    };
+                    let Some(declared) = module.functions.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`{name}`, which the module does not declare"),
+                        ));
+                    };
+                    if declared.params != *inputs || declared.result != **output {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!(
+                                "`{name}`, whose signature is ({}) -> {}",
+                                declared
+                                    .params
+                                    .iter()
+                                    .map(Type::written)
+                                    .collect::<Vec<String>>()
+                                    .join(", "),
+                                declared.result.written()
+                            ),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::CallValue {
+                    dst,
+                    ty,
+                    callee,
+                    args,
+                } => {
+                    let found = types[callee.0 as usize].clone();
+                    let Type::Function(inputs, output) = found else {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", callee.0, found.written()),
+                        ));
+                    };
+                    if inputs.len() != args.len() {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("{} arguments and {} parameters", args.len(), inputs.len()),
+                        ));
+                    }
+                    for (position, used) in args.iter().enumerate() {
+                        let found = types[used.0 as usize].clone();
+                        if found != inputs[position] {
+                            return Err(Violation::at(
+                                ARGUMENT_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    if *ty != *output {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a value called as {}", ty.written()),
+                        ));
+                    }
                     push_value(
                         &mut types,
                         &mut defined_in,
@@ -2845,6 +2967,111 @@ mod tests {
                 values: vec![ValueId(3), ValueId(5)],
             },
         ]);
+        assert_eq!(validate(&module), Ok(()));
+    }
+
+    #[test]
+    fn a_function_value_of_a_signature_the_function_does_not_have_is_refused() {
+        // `fn add(a: Int64, b: Int64) -> Int64` named as a `(Bool) -> Int64`.
+        let mut module = unit_function(vec![Inst::Func {
+            dst: ValueId(0),
+            ty: Type::Function(vec![Type::Bool], Box::new(Type::I64)),
+            name: "add".to_string(),
+        }]);
+        module.functions.push(add_function());
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`add`, whose signature is (Int64, Int64) -> Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_function_value_of_a_name_the_module_does_not_declare_is_refused() {
+        let module = unit_function(vec![Inst::Func {
+            dst: ValueId(0),
+            ty: Type::Function(vec![Type::I64, Type::I64], Box::new(Type::I64)),
+            name: "subtract".to_string(),
+        }]);
+        assert_eq!(
+            refusal(&module),
+            (
+                CALL,
+                "function `one`, block 0 (`subtract`, which the module does not declare): a call names a function the module declares and passes the number of arguments it takes".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_call_through_a_value_that_is_not_a_function_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::CallValue {
+                dst: ValueId(1),
+                ty: Type::I64,
+                callee: ValueId(0),
+                args: vec![ValueId(0)],
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                CALL,
+                "function `one`, block 0 (`%0` is a Int64): a call names a function the module declares and passes the number of arguments it takes".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_call_through_a_value_with_the_wrong_number_of_arguments_is_refused() {
+        let mut module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 2),
+            Inst::Func {
+                dst: ValueId(2),
+                ty: Type::Function(vec![Type::I64, Type::I64], Box::new(Type::I64)),
+                name: "add".to_string(),
+            },
+            Inst::CallValue {
+                dst: ValueId(3),
+                ty: Type::I64,
+                callee: ValueId(2),
+                args: vec![ValueId(0)],
+            },
+        ]);
+        module.functions.push(add_function());
+        assert_eq!(
+            refusal(&module),
+            (
+                CALL,
+                "function `one`, block 0 (1 arguments and 2 parameters): a call names a function the module declares and passes the number of arguments it takes".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_function_value_passed_and_called_is_valid() {
+        let mut module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 2),
+            Inst::Func {
+                dst: ValueId(2),
+                ty: Type::Function(vec![Type::I64, Type::I64], Box::new(Type::I64)),
+                name: "add".to_string(),
+            },
+            Inst::CallValue {
+                dst: ValueId(3),
+                ty: Type::I64,
+                callee: ValueId(2),
+                args: vec![ValueId(0), ValueId(1)],
+            },
+            Inst::Print {
+                values: vec![ValueId(3)],
+            },
+        ]);
+        module.functions.push(add_function());
         assert_eq!(validate(&module), Ok(()));
     }
 

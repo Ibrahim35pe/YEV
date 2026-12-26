@@ -907,6 +907,46 @@ fn a_list_is_the_same_both_ways() {
 }
 
 #[test]
+fn a_function_value_is_the_same_both_ways() {
+    // A function the module declares, named as a value, is a value of its own type: stored, passed
+    // and called through whatever holds it (part 08 §8.5).
+    agree(
+        "fn add(a: Int64, b: Int64) -> Int64 { return a + b; }\nlet g = add;\nprint(g(1, 2), add(3, 4));",
+        "3 7\n",
+    );
+    agree(
+        "fn double(x: Int64) -> Int64 { return x * 2; }\nfn apply(f: (Int64) -> Int64, x: Int64) -> Int64 { return f(x); }\nprint(apply(double, 4));",
+        "8\n",
+    );
+    agree(
+        "fn inc(x: Int64) -> Int64 { return x + 1; }\nvar total = 0;\nlet f = inc;\nfor (i in range(0, 3)) { total = total + f(i); }\nprint(total);",
+        "6\n",
+    );
+    agree(
+        "fn greet() -> String { return \"hi\"; }\nlet g = greet;\nprint(g());",
+        "hi\n",
+    );
+}
+
+#[test]
+fn an_anonymous_function_is_refused_and_named() {
+    // The lift a lambda needs is the next increment: until it exists, a lambda is refused where it
+    // is written rather than lowered into something that is not a closure.
+    let source = Source::new(
+        "case.yev",
+        "let f = fn (x: Int64) -> Int64 { return x + 1; };\nprint(f(2));",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let refusal = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    assert_eq!(refusal.code, yev::lower::NOT_LOWERED);
+    assert!(
+        refusal.message.contains("an anonymous function"),
+        "{}",
+        refusal.message
+    );
+}
+
+#[test]
 fn a_set_is_the_same_both_ways() {
     // A bracket literal written where a set is wanted is a set: a value written twice is kept once,
     // in the position it was first written.

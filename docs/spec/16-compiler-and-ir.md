@@ -37,7 +37,7 @@ parameters, the type it returns, and a list of blocks whose first block is where
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool`, `String` and `Unit`, together with a struct, an enum the module declares, an optional of
 one of those, a tuple of them, a list of one of them, a `Range`, a map of a key type and a value
-type, or a set of one of them; and the instructions are a
+type, a set of one of them, or a function type of them; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
 its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `list` (its values, in order),
 `length` (how many values a list holds), `at` (one value, by a position the run checks) and `append`
@@ -46,7 +46,8 @@ its fields, in order), `field` (one field of a struct, by its position in the de
 (the value a key holds, as an optional), `map_has` (whether a map holds a key), `map_keys` and
 `map_values` (a map's keys and values as a list, in the order the keys were first written), `set` (its
 values in order, each value once), `set_has` (whether a set holds a value) and `set_values` (a set's
-values as a list, in the order they were first written), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+values as a list, in the order they were first written), `func` (a function the module declares, as a
+value of its type) and `call_value` (a call through a value), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -191,8 +192,13 @@ key: `set` builds it from its values, a value written twice is kept once in the 
 written, `set_has` asks whether it holds a value, `set_values` answers its values as a list, `length`
 counts them, and two sets are equal when they hold the same values whatever order they were written
 in. The surface reaches it through a bracket literal written where a set is wanted, `has`, `len` and a
-`for (v in set)` loop, which walks `set_values`. What is not reached is refused at the place it
-appears (`YEV5016`) with the construct named: `subsequence`, until the phase that carries it.
+`for (v in set)` loop, which walks `set_values`. A function type is a type of the IR's own, `(A, B) -> R`, and a value of it is a
+function the module declares: `func` names it, `call_value` calls through the value it is held in, and
+the validator refuses a name the module does not declare, a function whose signature is not the type
+the value states, a call through something that is not a function, and a call whose arguments are not
+the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the
+construct named: a lambda, whose lift into a module function is the next increment, and `subsequence`,
+until the phase that carries it.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

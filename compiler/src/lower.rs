@@ -212,6 +212,14 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         inner.optional = false;
         return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
     }
+    if syntax.output.is_some() {
+        let mut inputs = Vec::new();
+        for arg in &syntax.args {
+            inputs.push(yir_type(arg, structs, enums)?);
+        }
+        let output = yir_type(syntax.output.as_deref()?, structs, enums)?;
+        return Some(Type::Function(inputs, Box::new(output)));
+    }
     if syntax.name == "Set" && syntax.args.len() == 1 {
         return yir_type(&syntax.args[0], structs, enums)
             .map(|element| Type::Set(Box::new(element)));
@@ -1725,6 +1733,22 @@ impl<'a> Body<'a> {
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(binding) => Ok(binding.value),
                 None => {
+                    // A function the module declares, named as a value: the function itself, not a
+                    // call of it.
+                    if let Some(signature) =
+                        self.signatures.iter().find(|other| &other.name == name)
+                    {
+                        let dst = self.value();
+                        self.emit(Inst::Func {
+                            dst,
+                            ty: Type::Function(
+                                signature.params.clone(),
+                                Box::new(signature.result.clone()),
+                            ),
+                            name: name.clone(),
+                        });
+                        return Ok(dst);
+                    }
                     // A case that carries no fields is written without parentheses and is a
                     // value rather than a name: `None` builds `None` of the only enum that
                     // declares a case by that name.
@@ -1867,6 +1891,34 @@ impl<'a> Body<'a> {
                     }
                     let wanted = expected.get(position).cloned();
                     lowered.push(self.lower_wanted(&arg.value, wanted.as_ref())?);
+                }
+                // A call of a name the block bound to a function value is a call through the value.
+                if let Some(binding) = self.lookup(callee) {
+                    if let Type::Function(inputs, output) = binding.ty.clone() {
+                        if inputs.len() != lowered.len() {
+                            return Err(not_lowered(
+                                &format!(
+                                    "a call through `{callee}` with {} {}, where it takes {}",
+                                    lowered.len(),
+                                    if lowered.len() == 1 {
+                                        "argument"
+                                    } else {
+                                        "arguments"
+                                    },
+                                    inputs.len()
+                                ),
+                                *span,
+                            ));
+                        }
+                        let dst = self.value();
+                        self.emit(Inst::CallValue {
+                            dst,
+                            ty: (*output).clone(),
+                            callee: binding.value,
+                            args: lowered,
+                        });
+                        return Ok(dst);
+                    }
                 }
                 if let Some(definition) = self.structs.iter().find(|other| &other.name == callee) {
                     if definition.fields.len() != lowered.len() {
@@ -2248,6 +2300,45 @@ impl<'a> Body<'a> {
                 });
                 Ok(dst)
             }
+            Expr::CallValue { callee, args, span } => {
+                let Some(Type::Function(inputs, output)) = self.type_of(callee) else {
+                    return Err(not_lowered(
+                        "a call through a value that is not a function",
+                        *span,
+                    ));
+                };
+                if inputs.len() != args.len() {
+                    return Err(not_lowered(
+                        &format!(
+                            "a call through a value that takes {} {}, where the call passes {}",
+                            inputs.len(),
+                            if inputs.len() == 1 {
+                                "argument"
+                            } else {
+                                "arguments"
+                            },
+                            args.len()
+                        ),
+                        *span,
+                    ));
+                }
+                let value = self.lower_expression(callee)?;
+                let mut lowered = Vec::new();
+                for (position, arg) in args.iter().enumerate() {
+                    if arg.name.is_some() {
+                        return Err(not_lowered("a named argument", *span));
+                    }
+                    lowered.push(self.lower_wanted(&arg.value, Some(&inputs[position]))?);
+                }
+                let dst = self.value();
+                self.emit(Inst::CallValue {
+                    dst,
+                    ty: (*output).clone(),
+                    callee: value,
+                    args: lowered,
+                });
+                Ok(dst)
+            }
             Expr::List(items, span) => {
                 let Some(element) = items.first().and_then(|item| self.type_of(item)) else {
                     return Err(not_lowered(
@@ -2459,6 +2550,16 @@ impl<'a> Body<'a> {
             Expr::Var { name, .. } => match self.lookup(name) {
                 Some(binding) => Some(binding.ty),
                 None => {
+                    // A name that is not a `let` may be a function the module declares, which is a
+                    // value of its own function type (part 08 §8.5).
+                    if let Some(signature) =
+                        self.signatures.iter().find(|other| &other.name == name)
+                    {
+                        return Some(Type::Function(
+                            signature.params.clone(),
+                            Box::new(signature.result.clone()),
+                        ));
+                    }
                     let owners = self.cases_named(name);
                     match owners.as_slice() {
                         [(enumeration, _)] => Some(Type::Enum(enumeration.clone())),
@@ -2477,6 +2578,13 @@ impl<'a> Body<'a> {
             Expr::Call { callee, args, .. } => {
                 if callee == "print" {
                     return Some(Type::Unit);
+                }
+                // A name the block bound to a function value is called through the value it holds,
+                // and the call answers what that function answers.
+                if let Some(binding) = self.lookup(callee) {
+                    if let Type::Function(_, output) = &binding.ty {
+                        return Some((**output).clone());
+                    }
                 }
                 if callee == "some" {
                     return args

@@ -27,6 +27,8 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// The numbers between two bounds, exclusive at the top.
     Range(i64, i64),
+    /// A function value: the name of the function it is, and its type.
+    Function { ty: Type, name: String },
     /// A set: its type, and its values in the order they were first written, each value once.
     Set {
         ty: Type,
@@ -70,6 +72,7 @@ impl Value {
             Value::Range(..) => Type::Range,
             Value::Map { ty, .. } => ty.clone(),
             Value::Set { ty, .. } => ty.clone(),
+            Value::Function { ty, .. } => ty.clone(),
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -97,6 +100,9 @@ impl Value {
             }
             Value::List(items) => {
                 crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
+            }
+            Value::Function { name, .. } => {
+                unreachable!("validated: a function value is never printed, and `{name}` is not")
             }
             Value::Set { entries, .. } => {
                 crate::value::Value::Set(crate::value::SetValue::from_values(
@@ -379,6 +385,38 @@ fn call(
                         .find(|(block, _)| *block == from)
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
+                    define(&mut values, *dst, value);
+                }
+                Inst::Func { dst, ty, name } => {
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Function {
+                            ty: ty.clone(),
+                            name: name.clone(),
+                        },
+                    );
+                }
+                Inst::CallValue {
+                    dst,
+                    ty: _,
+                    callee,
+                    args,
+                } => {
+                    let found = values[callee.0 as usize].clone();
+                    let Value::Function { name, .. } = found else {
+                        unreachable!("validated: a call through a value names a function")
+                    };
+                    let target = module
+                        .functions
+                        .iter()
+                        .find(|other| other.name == name)
+                        .expect("validated: the function a value names is declared");
+                    let arguments: Vec<Value> = args
+                        .iter()
+                        .map(|arg| values[arg.0 as usize].clone())
+                        .collect();
+                    let value = call(module, target, &arguments, out, steps)?;
                     define(&mut values, *dst, value);
                 }
                 Inst::Set {
