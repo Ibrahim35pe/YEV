@@ -1,0 +1,25 @@
+// A child that finishes inside the time is work that happened: the file it wrote is there, and
+// the answer is its result (part 13 §13.5.10).
+let setup = spawn(fn () -> Unit {
+    let out = create("/tmp/yev-conformance-early.txt");
+    write_text(out, "empty");
+});
+join(setup);
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(5000, fn () -> Int64 {
+        let child = spawn(fn () -> Int64 {
+            let file = create("/tmp/yev-conformance-early.txt");
+            write_text(file, "written");
+            return 4;
+        });
+        let value = join(child);
+        return value;
+    });
+    print(answer ?? -1);
+});
+join(outer);
+let reader = spawn(fn () -> Unit {
+    let file = open("/tmp/yev-conformance-early.txt");
+    print(read_text(file));
+});
+join(reader);

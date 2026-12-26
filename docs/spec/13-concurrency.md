@@ -640,6 +640,15 @@ neither would ever finish. So the waiting task is put aside with the task it sta
 moment it is due, and comes back on the queue when that task finishes, or at the moment it is due
 with the task asked to stop.
 
+A deadline stops the work and not only the answer. When the time is out the operation is asked
+to stop, and every task it spawned is asked to stop with it, down the tree it started: a task
+that is asleep or waiting on a channel is woken and stopped before it runs its next statement,
+and a task spawned by one already asked to stop is born stopped. So a program cannot leave a task
+behind an operation and have it write after the answer, and the answer `none` means the work
+stopped rather than that the caller stopped listening. What it cannot do is stop a task in the
+middle of a statement: that task stops at its next one, which is where every stop in this part is
+observed (§13.4.5).
+
 What it costs is that the operation cannot read the caller's names: it is a task body, and a task
 body is a closure that carries what it captured (§13.5.1). What it does not do is raise: a
 time-out is `none`, not an error, so a program that needs to tell "finished" from "did not

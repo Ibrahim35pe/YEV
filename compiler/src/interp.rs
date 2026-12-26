@@ -717,6 +717,33 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if let Some(count) = self.live_children.get_mut(parent as usize) {
                 *count += 1;
             }
+            // A task spawned by one that has been asked to stop is asked to stop as well: it is
+            // part of the work the stop is meant to end (part 13 §13.5.10).
+            if self.cancelled.contains(&parent) {
+                let child = (self.parents.len() - 1) as u64;
+                self.cancelled.push(child);
+            }
+        }
+    }
+
+    /// Ask a task to stop, and every task it spawned with it: a stopped task takes its own work
+    /// with it, so a deadline does not answer while a task it started keeps writing
+    /// (part 13 §13.4.5, §13.5.10).
+    fn cancel_tree(&mut self, id: u64) {
+        if !self.cancelled.contains(&id) {
+            self.cancelled.push(id);
+        }
+        let children: Vec<u64> = self
+            .parents
+            .iter()
+            .enumerate()
+            .filter(|(child, parent)| {
+                **parent == Some(id) && !self.finished.contains(&(*child as u64))
+            })
+            .map(|(child, _)| child as u64)
+            .collect();
+        for child in children {
+            self.cancel_tree(child);
         }
     }
 
@@ -1485,15 +1512,16 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // started is asked to stop, so a deadline is kept even when the operation is inside a
             // call that cannot be interrupted (part 13 §13.5.10).
             let now = std::time::Instant::now();
-            let mut due: Vec<usize> = Vec::new();
+            let mut due: Vec<(usize, u64)> = Vec::new();
             for (index, (_, child, deadline)) in self.timeout_waiters.iter().enumerate() {
                 if now >= *deadline && !self.finished.contains(child) {
-                    if !self.cancelled.contains(child) {
-                        self.cancelled.push(*child);
-                    }
-                    due.push(index);
+                    due.push((index, *child));
                 }
             }
+            for (_, child) in &due {
+                self.cancel_tree(*child);
+            }
+            let due: Vec<usize> = due.into_iter().map(|(index, _)| index).collect();
             for index in due.into_iter().rev() {
                 let (task, _, _) = self.timeout_waiters.remove(index);
                 self.tasks.push_back(task);
@@ -3055,9 +3083,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     // answer does not wait for it to stop, because a task that is inside a call
                     // cannot be interrupted and waiting for it is what a deadline is for
                     // (part 13 §13.5.10).
-                    if !self.cancelled.contains(&child) {
-                        self.cancelled.push(child);
-                    }
+                    self.cancel_tree(child);
                     self.timeouts.retain(|(where_, _, _)| *where_ != key);
                     return Ok(Value::None);
                 }
@@ -3307,6 +3333,16 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                             .to_string(),
                         span,
                     ));
+                }
+                // A task that was asked to stop is stopped, not refused: a task whose own
+                // child was stopped with it does not end the run with a diagnostic about the
+                // child's answer (part 13 §13.4.5, §13.5.10). It stops at its next statement.
+                if self.cancelled.contains(&id)
+                    && self
+                        .current_task
+                        .is_some_and(|me| self.cancelled.contains(&me))
+                {
+                    return Ok(Value::Unit);
                 }
                 // A cancelled task never ran, so it answers nothing: there is no value for
                 // `join` to answer (part 13 §13.4.3).

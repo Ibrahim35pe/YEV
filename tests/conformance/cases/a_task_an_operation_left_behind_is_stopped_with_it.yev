@@ -1,0 +1,27 @@
+// An operation that leaves a task behind does not keep it: when the deadline stops the operation,
+// the task it spawned and did not join is stopped too, rather than left to write after the answer
+// (part 13 §13.5.10).
+let setup = spawn(fn () -> Unit {
+    let out = create("/tmp/yev-conformance-behind.txt");
+    write_text(out, "empty");
+});
+join(setup);
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(20, fn () -> Int64 {
+        let left = spawn(fn () -> Unit {
+            sleep(200);
+            let file = create("/tmp/yev-conformance-behind.txt");
+            write_text(file, "left wrote");
+            print("left wrote");
+        });
+        sleep(100);
+        return 1;
+    });
+    print(answer ?? -1);
+});
+join(outer);
+let reader = spawn(fn () -> Unit {
+    let file = open("/tmp/yev-conformance-behind.txt");
+    print(read_text(file));
+});
+join(reader);

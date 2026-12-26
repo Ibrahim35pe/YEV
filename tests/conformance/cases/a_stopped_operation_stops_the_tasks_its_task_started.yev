@@ -1,0 +1,29 @@
+// The stop travels down the tree the operation started: a task its task spawned is stopped too,
+// so nothing of the operation writes after the deadline (part 13 §13.5.10).
+let setup = spawn(fn () -> Unit {
+    let out = create("/tmp/yev-conformance-deep.txt");
+    write_text(out, "empty");
+});
+join(setup);
+let outer = spawn(fn () -> Unit {
+    let answer = with_timeout(20, fn () -> Int64 {
+        let middle = spawn(fn () -> Unit {
+            let leaf = spawn(fn () -> Unit {
+                sleep(200);
+                let file = create("/tmp/yev-conformance-deep.txt");
+                write_text(file, "leaf wrote");
+                print("leaf wrote");
+            });
+            join(leaf);
+        });
+        join(middle);
+        return 1;
+    });
+    print(answer ?? -1);
+});
+join(outer);
+let reader = spawn(fn () -> Unit {
+    let file = open("/tmp/yev-conformance-deep.txt");
+    print(read_text(file));
+});
+join(reader);
