@@ -25,6 +25,7 @@ pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
 pub mod link;
+pub mod lower;
 pub mod macros;
 pub mod modules;
 pub mod parser;
@@ -102,6 +103,11 @@ impl Compiled {
     /// The program, as the parser produced it.
     pub fn program(&self) -> &ast::Program {
         &self.program
+    }
+
+    /// What the checker decided about it.
+    pub fn checked(&self) -> &checker::Checked {
+        &self.checked
     }
 
     /// What the checker reported without refusing the program (part 10

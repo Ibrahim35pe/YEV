@@ -14,6 +14,8 @@ pub enum Phase {
     Parse,
     /// Checking names and arities before anything runs.
     Resolve,
+    /// Turning the checked tree into YIR.
+    Lower,
     /// A program that was accepted but failed while running.
     Runtime,
 }
@@ -25,6 +27,7 @@ impl Phase {
             Phase::Lex => "lex",
             Phase::Parse => "parse",
             Phase::Resolve => "check",
+            Phase::Lower => "lower",
             Phase::Runtime => "runtime",
         }
     }

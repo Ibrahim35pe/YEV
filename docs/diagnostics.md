@@ -313,6 +313,7 @@ the message names the function and block it is in.
 | `YEV5013` | division by zero is a fault and not a value | Part 16 §16.2: a run that divides by zero stops and names the function it happened in. |
 | `YEV5014` | a run executes at most the number of instructions a run may execute | Part 16 §16.2: a module that does not finish is stopped rather than running until the process is killed. |
 | `YEV5015` | a run writes what the program printed, and the output could not be written | Part 16 §16.2: a run writes the program's output to the stream it was given, and a stream that refuses it stops the run with the function it happened in. |
+| `YEV5016` | a construct the lowering does not reach yet is refused where it appears | Part 16 §16.1: the lowering from the checked tree to YIR reaches a subset of the language, and a construct outside it is refused at the place it appears rather than lowered into something that means less than the source says. |
 
 ## Runtime (YEV4xxx)
 

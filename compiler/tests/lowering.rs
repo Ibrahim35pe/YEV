@@ -1,0 +1,149 @@
+//! The lowering and the interpreter answer the same thing (part 16 §16.3, YEV-CMP-05).
+//!
+//! Every program here is accepted by the checker, run by the interpreter and lowered to YIR and
+//! run by the evaluator, and the two outputs are compared. The interpreter is the reference: a
+//! difference is a defect in the lowering, and no expectation in this file is ever moved to match
+//! what the lowering printed.
+
+use yev::source::Source;
+
+/// Run a program both ways, and answer what each of them printed.
+fn both_ways(text: &str) -> (String, String) {
+    let source = Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut interpreted = Vec::new();
+    yev::interp::run(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        &mut interpreted,
+    )
+    .expect("the program runs");
+    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let mut evaluated = Vec::new();
+    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    (
+        String::from_utf8(interpreted).expect("what the interpreter wrote is UTF-8"),
+        String::from_utf8(evaluated).expect("what the evaluator wrote is UTF-8"),
+    )
+}
+
+/// Assert that the two agree, and that they agree on what the program is supposed to print.
+fn agree(text: &str, expected: &str) {
+    let (interpreted, evaluated) = both_ways(text);
+    assert_eq!(interpreted, expected, "the interpreter is the reference");
+    assert_eq!(
+        evaluated, interpreted,
+        "the lowering answers the same thing"
+    );
+}
+
+#[test]
+fn a_print_of_arithmetic_is_the_same_both_ways() {
+    agree("print(1 + 2 * 3);", "7\n");
+    agree("print((1 + 2) * 3);", "9\n");
+    agree("print(7 / 2, -7 / 2);", "3 -3\n");
+    agree("print(10 - 4 - 3);", "3\n");
+}
+
+#[test]
+fn a_comparison_is_the_same_both_ways() {
+    agree("print(1 < 2, 3 == 3, 5 > 4);", "true true true\n");
+    agree("print(1 > 2, 3 == 4);", "false false\n");
+}
+
+#[test]
+fn a_float_prints_the_same_both_ways() {
+    agree("print(2.5);", "2.5\n");
+    agree("print(3.0);", "3\n");
+}
+
+#[test]
+fn a_call_is_the_same_both_ways() {
+    agree(
+        "fn add(a: Int64, b: Int64) -> Int64 { return a + b; }\nprint(add(2, 3));",
+        "5\n",
+    );
+    agree("fn noop() {}\nnoop();\nprint(9);", "9\n");
+}
+
+#[test]
+fn a_let_and_a_branch_are_the_same_both_ways() {
+    agree("let x = 4;\nprint(x * x);", "16\n");
+    agree(
+        "if (1 < 2) { print(1); } else { print(2); }\nif (2 < 1) { print(3); } else { print(4); }",
+        "1\n4\n",
+    );
+    agree(
+        "fn sign(n: Int64) -> Int64 {\n  if (n < 0) { return -1; }\n  return 1;\n}\nprint(sign(-5), sign(5));",
+        "-1 1\n",
+    );
+}
+
+#[test]
+fn a_branch_binding_shadows_without_changing_the_outer_one() {
+    // A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the
+    // path that did not take the branch, and it comes back unchanged after the branch is done.
+    agree(
+        "let r = 0;\nif (1 < 2) { let r = 10; print(r); } else { let r = 20; print(r); }\nprint(r);",
+        "10\n0\n",
+    );
+    agree(
+        "let r = 0;\nif (1 < 2) { let r = 10; print(r); }\nprint(r);",
+        "10\n0\n",
+    );
+    agree(
+        "fn f(n: Int64) -> Int64 {\n  let x = 1;\n  if (n < 0) { let x = 2; print(x); }\n  print(x);\n  return x;\n}\nprint(f(0 - 1));",
+        "2\n1\n1\n",
+    );
+    agree(
+        "let r = 0;\nif (1 < 2) {\n  let r = 1;\n  if (1 < 2) {\n    let r = 2;\n    if (1 < 2) { let r = 3; print(r); }\n    print(r);\n  }\n  print(r);\n}\nprint(r);",
+        "3\n2\n1\n0\n",
+    );
+    agree(
+        "let a = 1;\nif (1 < 2) { let b = 2; print(a, b); }\nprint(a);",
+        "1 2\n1\n",
+    );
+}
+
+#[test]
+fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
+    // The interpreter runs it, so the refusal is the lowering's, and it names the construct
+    // instead of lowering it into something that means less than the source does.
+    let source = Source::new(
+        "case.yev",
+        "var i = 0;\nwhile (i < 3) { i = i + 1; }\nprint(i);",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut interpreted = Vec::new();
+    yev::interp::run(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        &mut interpreted,
+    )
+    .expect("the program runs");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "3\n");
+    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
+    assert_eq!(error.code, "YEV5016");
+}
+
+#[test]
+fn a_negative_float_is_refused_rather_than_lowered_as_an_int64() {
+    // `-0.5` is a prefix `-` on a `Float64`, and the subset carries `-` on `Int64` only: the
+    // interpreter prints it and the lowering refuses it, which is the stated limitation and not a
+    // wrong answer.
+    let source = Source::new("case.yev", "print(-0.5);");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut interpreted = Vec::new();
+    yev::interp::run(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        &mut interpreted,
+    )
+    .expect("the program runs");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "-0.5\n");
+    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
+    assert_eq!(error.code, "YEV5016");
+}
