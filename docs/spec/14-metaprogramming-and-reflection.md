@@ -15,14 +15,23 @@ verified at compile time wherever that is possible.
 An attribute is written `@name` or `@name("text")` on the line before the function or the type it
 applies to. The registry of names is closed: a name the language does not have is refused where it
 is written (`YEV3150`), because an attribute nobody reads is a comment that looks like a rule.
+Placement is one rule, enforced one way: an attribute is written before a declaration that reads
+it, and one written anywhere else is refused with `YEV2048` rather than read and dropped. That is
+the same code whether the attribute stands before a top-level statement, before a field, before a
+declaration the registry has no meaning for, or before the closing brace of a block.
 
 YEV writes no warnings — a diagnostic either refuses the program or is not written — so an
 attribute whose meaning would be a warning in another language is a rule here. The one this
-subset implements is `@deprecated("use load_v2")`: a call to that function is refused where it is
-written (`YEV3152`) and the diagnostic is the message the attribute carries, so a program that
-calls it learns what to call instead. A deprecated function that is never called is not refused
-for existing, and a call from inside the deprecated function itself is not refused, so a function
-that calls itself still compiles.
+subset implements is `@deprecated("use load_v2")`: the name of that function may not be used,
+wherever it appears (`YEV3152`), and the diagnostic is the message the attribute carries, so a
+program that calls it learns what to call instead. A use is a call, a binding that takes the name
+(`let f = load;`), the name passed as an argument (`call(load)`), the name returned, a field
+initialised with it: each is refused at the name's own position, so a program cannot pass the name
+on and call it under another name. The attribute is written once on a declaration, and a second
+one on the same declaration is refused (`YEV3153`), because a refusal carries one message and two
+would leave the compiler to choose. A deprecated function whose name is never used is not refused
+for existing, and the name inside the deprecated function itself is not a use, so a function that
+calls itself still compiles.
 
 ## 14.2 Macros
 
@@ -90,9 +99,11 @@ what the next hangs off:
 
 1. Attributes: `@name` and `@name(...)`, written on the line before a function or a type, with a
    closed registry whose meaning is a rule the checker enforces (YEV-META-01). Built: the
-   registry, the refusal of a name it does not have (`YEV3150`), and `@deprecated` with its
-   message (`YEV3151`, `YEV3152`). Not built: an attribute on a field, and every other standard
-   attribute, which the phase that gives one a meaning adds to the registry.
+   registry, the refusal of a name it does not have (`YEV3150`), `@deprecated` with its message
+   (`YEV3151`, `YEV3152`, `YEV3153`), and the placement rule (`YEV2048`) enforced at every place
+   an attribute can stand without a declaration that reads it. Not built: an attribute on a
+   field, and every other standard attribute, which the phase that gives one a meaning adds to
+   the registry.
 2. `derive`: `@derive(Eq)` on a type generates the comparison, and the generated source is written
    where a person and a test can read it, so two builds can be compared byte for byte
    (YEV-META-05).

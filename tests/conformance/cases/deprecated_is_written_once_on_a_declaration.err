@@ -1,0 +1,4 @@
+code: YEV3153
+line: 4
+column: 1
+message: a declaration carries one `@deprecated`, and this one carries two: a use is refused with one message, and two would leave the choice to the compiler

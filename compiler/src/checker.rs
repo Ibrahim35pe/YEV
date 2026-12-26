@@ -405,8 +405,9 @@ struct Checker {
     matches_that_leave: HashMap<usize, bool>,
     /// The functions whose body may suspend (part 13 §13.5.1).
     may_suspend: std::collections::HashSet<String>,
-    /// The functions written `@deprecated("...")`, with the message the attribute carries: a call
-    /// to one of them is refused where it is written (part 14 §14.1).
+    /// The functions written `@deprecated("...")`, with the message the attribute carries: the
+    /// name of one of them may not be used, and every use is refused where it is written
+    /// (part 14 §14.1).
     deprecated: std::collections::HashMap<String, String>,
     /// The functions declared `async`, which may be called only from a function that may
     /// suspend itself (part 13 §13.5).
@@ -477,6 +478,26 @@ impl Checker {
     // ------------------------------------------------------------- the program
 
     /// Read a declaration's attributes: a name the language does not know is refused, and
+    /// Every use of a deprecated function's name is refused where the name is written, and the
+    /// diagnostic is the message the attribute carries: this language writes no warnings, so a
+    /// deprecation is a refusal and says what to use instead (part 14 §14.1). The name inside the
+    /// deprecated function itself is not a use, so a function that calls or returns itself is not
+    /// refused for doing so.
+    fn deprecated_use(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        let Some(message) = self.deprecated.get(name) else {
+            return Ok(());
+        };
+        if self.function.as_deref() == Some(name) {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            Phase::Resolve,
+            "YEV3152",
+            format!("`{name}` is deprecated: {message}"),
+            span,
+        ))
+    }
+
     /// `@deprecated("...")` answers the message it carries so a call can name it. Every other
     /// attribute in the registry is refused for now with the phase that will give it a meaning,
     /// rather than accepted and ignored (part 14 §14.1, §14.6).
@@ -485,11 +506,20 @@ impl Checker {
         for attribute in attributes {
             match attribute.name.as_str() {
                 "deprecated" => {
+                    if message.is_some() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3153",
+                            "a declaration carries one `@deprecated`, and this one carries two: a use is refused with one message, and two would leave the choice to the compiler"
+                                .to_string(),
+                            attribute.span,
+                        ));
+                    }
                     let Some(text) = attribute.argument.clone() else {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3151",
-                            "`@deprecated` carries the message a call is refused with, written between the parentheses: `@deprecated(\"use load_v2\")`"
+                            "`@deprecated` carries the message a use of the name is refused with, written between the parentheses: `@deprecated(\"use load_v2\")`"
                                 .to_string(),
                             attribute.span,
                         ));
@@ -1757,21 +1787,8 @@ impl Checker {
             Expr::Call {
                 callee, args, span, ..
             } => {
-                // A call to a function written `@deprecated("...")` is refused where it is
-                // written, and the diagnostic is the message the attribute carries: this
-                // language writes no warnings, so a deprecation is a refusal and says what to
-                // use instead (part 14 §14.1). A call from inside the deprecated function is not
-                // one of them, so a function that calls itself is not refused for doing so.
-                if let Some(message) = self.deprecated.get(callee.as_str()) {
-                    if self.function.as_deref() != Some(callee.as_str()) {
-                        return Err(Diagnostic::new(
-                            Phase::Resolve,
-                            "YEV3152",
-                            format!("`{callee}` is deprecated: {message}"),
-                            *span,
-                        ));
-                    }
-                }
+                // A call is one use of the name, refused like every other use of it.
+                self.deprecated_use(callee, *span)?;
                 // A call that may suspend pushes a frame, and the frame below resumes at the
                 // statement after it: the call is a statement of its own and cannot be part
                 // of a bigger expression (part 13 §13.5.2). The property belongs to the
@@ -2414,7 +2431,11 @@ impl Checker {
                 }
             }
             Expr::Bool(_, _) => Ok(Type::Bool),
-            Expr::Var { name, span } => match self.lookup(name) {
+            Expr::Var { name, span } => {
+                // The name of a deprecated function is a use wherever it appears, so a program
+                // cannot take the name and call it under another one (part 14 §14.1).
+                self.deprecated_use(name, *span)?;
+                match self.lookup(name) {
                 Some(found) => {
                     // A handle has one owner, and a move is what changes it: the name
                     // it left is dead until it is bound again (part 11 §11.5).
@@ -2483,8 +2504,9 @@ impl Checker {
                             *span,
                         )),
                     },
-                },
-            },
+                    },
+                }
+            }
             Expr::Field {
                 value,
                 name,

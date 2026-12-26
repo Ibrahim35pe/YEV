@@ -1,4 +1,4 @@
 code: YEV3151
 line: 3
 column: 1
-message: `@deprecated` carries the message a call is refused with, written between the parentheses: `@deprecated("use load_v2")`
+message: `@deprecated` carries the message a use of the name is refused with, written between the parentheses: `@deprecated("use load_v2")`

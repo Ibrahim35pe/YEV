@@ -1,0 +1,9 @@
+// A declaration carries one `@deprecated`: the message is the whole of the refusal, and two of them
+// would leave the compiler to choose (part 14 §14.1).
+@deprecated("use load_v2")
+@deprecated("use load_v3")
+fn load() -> Int64 {
+    return 1;
+}
+
+print(1);

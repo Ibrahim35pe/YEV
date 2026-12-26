@@ -156,6 +156,9 @@ impl Parser {
                 // A stray `;` at the top level is harmless.
                 continue;
             } else {
+                // A statement is not a declaration an attribute applies to, and the attribute
+                // is refused here rather than parsed and dropped (part 14 §14.1).
+                self.no_attributes(&attributes)?;
                 Item::Stmt(self.statement()?)
             };
             if let (Some(span), false) = (sealed_span, matches!(declaration, Item::Trait(_))) {
@@ -379,7 +382,7 @@ impl Parser {
             Some(attribute) => Err(Diagnostic::new(
                 Phase::Parse,
                 "YEV2048",
-                "an attribute is written before a function or a type declaration, and this one is written before a declaration it has no meaning for".to_string(),
+                "an attribute is written before a function or a type declaration that reads it, and this one is written where nothing reads it".to_string(),
                 attribute.span,
             )),
             None => Ok(()),
@@ -454,6 +457,10 @@ impl Parser {
 
     /// `name: Type`
     fn field_decl(&mut self) -> Result<FieldDecl, Diagnostic> {
+        // A field carries no attribute in this subset, and one written there is refused with the
+        // same code an attribute anywhere else without a declaration is (part 14 §14.1).
+        let attributes = self.attributes()?;
+        self.no_attributes(&attributes)?;
         let (name, name_span) = self.identifier("a field name")?;
         self.expect(&TokenKind::Colon, "`:` and the field's type")?;
         let annotation = self.type_syntax()?;
@@ -594,6 +601,11 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+        // A statement is not a declaration an attribute applies to, wherever the statement is
+        // written, so an attribute before one is refused here with the code every misplaced
+        // attribute gets (part 14 §14.1).
+        let attributes = self.attributes()?;
+        self.no_attributes(&attributes)?;
         match self.peek().kind {
             TokenKind::Let => self.let_stmt(BindKind::Let),
             TokenKind::Var => self.let_stmt(BindKind::Var),
