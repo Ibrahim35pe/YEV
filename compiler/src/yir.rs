@@ -2011,6 +2011,157 @@ mod tests {
         assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
     }
 
+    /// `fn one() -> Unit` whose one block is the instructions given, then a `return`.
+    fn unit_function(mut insts: Vec<Inst>) -> Module {
+        insts.push(Inst::Return { value: None });
+        Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![Function {
+                name: "one".to_string(),
+                params: Vec::new(),
+                result: Type::Unit,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts,
+                }],
+            }],
+        }
+    }
+
+    // The shapes the operand rule covers and no other code does: the instructions that carry a code
+    // of their own for a bad operand (`build`, `field`, `case`, `case_field`, a call, a return, a
+    // phi) are checked under theirs.
+
+    #[test]
+    fn a_not_of_something_that_is_not_a_bool_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Not {
+                dst: ValueId(1),
+                value: ValueId(0),
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_conversion_from_a_value_it_does_not_carry_is_refused() {
+        let module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Str("x".to_string()),
+            },
+            Inst::Convert {
+                dst: ValueId(1),
+                value: ValueId(0),
+                to: Type::I64,
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn an_is_some_of_something_that_is_not_an_optional_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::IsSome {
+                dst: ValueId(1),
+                value: ValueId(0),
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn an_unwrap_of_something_that_is_not_an_optional_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Unwrap {
+                dst: ValueId(1),
+                value: ValueId(0),
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_none_of_a_type_that_is_not_an_optional_is_refused() {
+        let module = unit_function(vec![Inst::None {
+            dst: ValueId(0),
+            ty: Type::I64,
+        }]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn an_element_of_something_that_is_not_a_tuple_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Element {
+                dst: ValueId(1),
+                value: ValueId(0),
+                index: 0,
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_print_of_a_value_it_cannot_write_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Tuple {
+                dst: ValueId(1),
+                values: vec![ValueId(0)],
+            },
+            Inst::Print {
+                values: vec![ValueId(1)],
+            },
+        ]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_tuple_of_no_values_is_refused() {
+        let module = unit_function(vec![Inst::Tuple {
+            dst: ValueId(0),
+            values: Vec::new(),
+        }]);
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_branch_on_something_that_is_not_a_bool_is_refused() {
+        let module = Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![Function {
+                name: "one".to_string(),
+                params: Vec::new(),
+                result: Type::Unit,
+                blocks: vec![
+                    Block {
+                        id: BlockId(0),
+                        insts: vec![
+                            constant(0, 1),
+                            Inst::Branch {
+                                cond: ValueId(0),
+                                then_block: BlockId(1),
+                                else_block: BlockId(1),
+                            },
+                        ],
+                    },
+                    Block {
+                        id: BlockId(1),
+                        insts: vec![Inst::Return { value: None }],
+                    },
+                ],
+            }],
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
     #[test]
     fn two_functions_with_one_name_are_refused() {
         let mut broken = module();

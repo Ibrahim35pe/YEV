@@ -146,13 +146,16 @@ run checks it and stops with `YEV5018` where a hand-built module reads a case th
 A list is a type of its own, written `List<T>`: `[1, 2, 3]` is a value of `List<Int64>`, and `[T]` is
 not a type the surface accepts (`YEV2007`). What it is in YIR is decided here rather than left to the
 back end: **a list is a handle to storage the module owns, and the module never changes storage it
-has handed out.** A value of a list type is a number that names a block of storage holding a length
-and the elements in order; an instruction that adds an element answers a handle to new storage, so
-two names that hold "the same" list cannot see each other's changes, which is the value semantics
-the language gives a list (part 08 §8.4). The alternative — a list as a value with its length and
-elements in a register — was rejected because its size is not known when the module is written, and
-a first-class aggregate of unknown size is a target's decision forced into the IR. A map is the same
-shape with a key beside each value. The storage is what the back end allocates and frees, and the
+has handed out.** What a handle is at run time is the target's and not the IR's: the reference
+evaluator holds a shared handle to storage it never changes, and a target that encodes a handle as a
+number naming a block of storage is free to, because the contract is the immutability rather than the
+representation. An instruction that adds an element answers a handle to new storage, so two names
+that hold "the same" list cannot see each other's changes, which is the value semantics the language
+states as a rule a program may rely on (part 07 §7.2, YEV-TYPE-23). The alternative — a list as a
+value with its length and elements in a register — was rejected because its size is not known when
+the module is written, and a first-class aggregate of unknown size is a target's decision forced into
+the IR. A map is the same shape with a key beside each value. The storage is what the target allocates
+and frees, and the
 lifetime of a handle is a property of the values the module defines, which is what the validator
 can check: a handle is used only where a list of that element type is wanted, and a position is read
 only from a list, with the run stopping where the position is past the end.
