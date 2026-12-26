@@ -1,0 +1,11 @@
+// Three templates, each forwarding its parameter to the next, expand to the program the caller
+// wrote (part 14 §14.2).
+macro inc($v) {
+    $v + 1
+}
+
+macro three($v) {
+    inc!(inc!(inc!($v)))
+}
+
+print(three!(1));

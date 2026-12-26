@@ -1,0 +1,11 @@
+// Two templates may forward to each other as long as the forwarding ends: the depth limit is what
+// an expansion that does not end is stopped by (part 14 §14.2).
+macro ping($v) {
+    $v
+}
+
+macro pong($v) {
+    ping!($v)
+}
+
+print(pong!(9));

@@ -1,0 +1,11 @@
+// A template may forward an expression built from its parameter, and the argument goes where the
+// parameter is at every depth (part 14 §14.2).
+macro inc($v) {
+    $v + 1
+}
+
+macro incTwice($v) {
+    inc!($v + 1)
+}
+
+print(incTwice!(1));

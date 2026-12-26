@@ -419,6 +419,20 @@ fn substitute(expr: &Expr, bindings: &HashMap<&str, Expr>) -> Expr {
                 .collect(),
             span: *span,
         },
+        // A call inside a template is substituted through: a parameter forwarded to another macro
+        // is the argument the caller wrote, so the inner expansion sees it rather than a `$name`
+        // that reached the checker (part 14 §14.2).
+        Expr::MacroCall {
+            name,
+            name_span,
+            args,
+            span,
+        } => Expr::MacroCall {
+            name: name.clone(),
+            name_span: *name_span,
+            args: args.iter().map(|arg| substitute(arg, bindings)).collect(),
+            span: *span,
+        },
         // A lambda in a template carries its own parameters, so its body is substituted as
         // written: the argument goes where the parameter is, and the lambda's own names are
         // untouched.
@@ -571,4 +585,53 @@ fn expand_arm(
         expand_expr(guard, macros, depth, steps)?;
     }
     expand_stmts(&mut arm.body, macros, depth, steps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::BinOp;
+    use crate::lexer;
+    use crate::parser;
+    use crate::source::Source;
+
+    fn template(text: &str) -> Expr {
+        let source = Source::new("test.yev", text);
+        let tokens = lexer::tokenize(&source).expect("the template lexes");
+        let program = parser::parse(tokens).expect("the template parses");
+        let Item::Macro(declaration) = &program.items[0] else {
+            panic!("the first item is the macro");
+        };
+        declaration.body.clone()
+    }
+
+    /// The substitution puts the argument where the parameter is, including inside a call to
+    /// another macro: `add!($v, 1)` with `$v` bound to `2` is `add!(2, 1)` (part 14 §14.2).
+    #[test]
+    fn a_parameter_inside_a_call_is_substituted() {
+        let body = template("macro t($v) { add!($v, 1) }");
+        let argument = Expr::Int(2, crate::span::Span::new(0, 1));
+        let mut bindings = HashMap::new();
+        bindings.insert("v", argument);
+        let substituted = substitute(&body, &bindings);
+        let Expr::MacroCall { name, args, .. } = &substituted else {
+            panic!("the substitution keeps the call: {substituted:?}");
+        };
+        assert_eq!(name, "add");
+        assert_eq!(args.len(), 2);
+        assert!(
+            matches!(args[0], Expr::Int(2, _)),
+            "the first argument is the value: {substituted:?}"
+        );
+        assert!(
+            matches!(args[1], Expr::Int(1, _)),
+            "the second argument is as written"
+        );
+        // Nothing of the template's own parameter is left in the tree.
+        assert!(
+            !format!("{substituted:?}").contains("MacroParam"),
+            "no parameter survives: {substituted:?}"
+        );
+        let _ = BinOp::Eq;
+    }
 }

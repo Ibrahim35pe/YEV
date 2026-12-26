@@ -1,0 +1,11 @@
+// A parameter forwarded to another macro is the argument the caller wrote, so the inner expansion
+// sees it rather than a `$name` that reaches the checker (part 14 §14.2).
+macro add($a, $b) {
+    $a + $b
+}
+
+macro t($v) {
+    add!($v, 1)
+}
+
+print(t!(2));

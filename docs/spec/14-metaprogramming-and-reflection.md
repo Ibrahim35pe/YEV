@@ -37,19 +37,29 @@ calls itself still compiles.
 
 ## 14.2 Macros
 
-**YEV-META-02.** The language MUST support hygienic macros that run at compile
-time, with limits on time and memory and an isolated name context that prevents
-accidental collisions.
+**YEV-META-02.** The language MUST support macros that expand at compile time, with limits on time
+and memory, and an isolated name context: a template binds no name, so it cannot capture or be
+captured by the names an argument carries, and a free name in a template is resolved where the call
+is written. The stronger form, a template that resolves its free names where it is declared, is not
+built and is recorded in the roadmap's table of what is left.
 **YEV-META-03.** A macro MUST NOT reach the network or the machine's files freely
 during the build without a declared permission inside a build plugin.
 
 The macros this subset implements are rewrites and nothing else, which is what makes that rule
 hold by construction: `macro name($a, $b) { <expression> }` declares a template, and `name!(x, y)`
 is replaced by the template with the argument trees in place of `$a` and `$b`. Nothing in a macro
-runs while the program is built, so the build cannot read a file or open a socket through one. The
-expansion is hygienic in the sense that matters here: an argument is inserted as the tree it is,
-never as text, so a name in an argument keeps the meaning it had where the call was written, and a
-template binds nothing, so there is no name for an argument to be captured by.
+runs while the program is built, so the build cannot read a file or open a socket through one. A
+template forwards its parameters as far as it likes: `add!($v, 1)` inside a template puts the
+caller's argument where `$v` was, at every depth, so one macro can be written in terms of another.
+
+What isolation means here, exactly. A template binds no name, so it cannot capture an argument's
+names, and an argument is inserted as the tree it is, never as text, so a name in an argument keeps
+the meaning it had where the call was written. A free name in a template, though, is resolved where
+the call is written: `macro plusG($v) { $v + g }` reads the `g` that is in scope at the call site,
+so a caller's local is visible to the template. That is the boundary of this subset: the stronger
+form, a template that resolves its free names where it is declared, needs a compile-time name
+context of its own, and it is recorded in the roadmap's table of what is left rather than claimed
+here.
 
 A template may not carry `open`, `create`, `send`, `receive`, `sleep` or `with_timeout`
 (`YEV3163`): a rewrite that carried a handle, a wait or the clock would hide that effect at every
