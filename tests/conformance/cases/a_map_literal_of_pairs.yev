@@ -1,0 +1,3 @@
+// A map is written as pairs, and a bracket literal of plain values where a map is wanted is refused.
+let m: Map<String, Int64> = [1, 2];
+print(len(m));

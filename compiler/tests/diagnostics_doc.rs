@@ -28,34 +28,45 @@ const SOURCES: [(&str, &str); 15] = [
 
 const DOC: &str = include_str!("../../docs/diagnostics.md");
 
-/// The codes the parts of the specification quote today.
+/// The codes the parts of the specification quote, one per line, in `docs/spec/quoted-codes.txt`.
 ///
-/// A part names a code where a rule has one, and the specification is the normative statement: a code
-/// that stops being quoted is usually a paragraph that was deleted rather than edited, which is what
-/// happened to `YEV4032` and the five paragraphs around it in part 07. Nothing in this repository
-/// noticed, because every check here reads the compiler's sources and `docs/diagnostics.md`, and none
-/// reads the specification. A part that stops quoting one of these fails this test, and putting a code
-/// back in the list is a deliberate act with the reason in the same commit.
-const QUOTED: [&str; 140] = [
-    "YEV1003", "YEV1010", "YEV1016", "YEV1021", "YEV1023", "YEV1025", "YEV2005", "YEV2007",
-    "YEV2008", "YEV2009", "YEV2019", "YEV2022", "YEV2023", "YEV2024", "YEV2027", "YEV2028",
-    "YEV2030", "YEV2033", "YEV2035", "YEV2046", "YEV2048", "YEV3010", "YEV3011", "YEV3012",
-    "YEV3013", "YEV3015", "YEV3016", "YEV3017", "YEV3020", "YEV3023", "YEV3024", "YEV3026",
-    "YEV3035", "YEV3036", "YEV3037", "YEV3039", "YEV3042", "YEV3043", "YEV3046", "YEV3047",
-    "YEV3054", "YEV3057", "YEV3060", "YEV3064", "YEV3065", "YEV3067", "YEV3071", "YEV3073",
-    "YEV3078", "YEV3079", "YEV3080", "YEV3081", "YEV3082", "YEV3083", "YEV3087", "YEV3095",
-    "YEV3096", "YEV3097", "YEV3098", "YEV3099", "YEV3100", "YEV3102", "YEV3108", "YEV3125",
-    "YEV3126", "YEV3127", "YEV3128", "YEV3129", "YEV3130", "YEV3131", "YEV3135", "YEV3137",
-    "YEV3140", "YEV3143", "YEV3144", "YEV3146", "YEV3147", "YEV3148", "YEV3149", "YEV3150",
-    "YEV3151", "YEV3152", "YEV3153", "YEV3154", "YEV3157", "YEV3158", "YEV3160", "YEV3161",
-    "YEV3162", "YEV3163", "YEV3164", "YEV3165", "YEV4005", "YEV4017", "YEV4021", "YEV4026",
-    "YEV4032", "YEV4042", "YEV4047", "YEV4048", "YEV4050", "YEV4051", "YEV4052", "YEV4055",
-    "YEV4058", "YEV4059", "YEV4060", "YEV4061", "YEV4062", "YEV4063", "YEV4064", "YEV4066",
-    "YEV4068", "YEV4071", "YEV4072", "YEV4074", "YEV4077", "YEV4078", "YEV5001", "YEV5002",
-    "YEV5003", "YEV5004", "YEV5005", "YEV5006", "YEV5007", "YEV5008", "YEV5009", "YEV5010",
-    "YEV5011", "YEV5012", "YEV5013", "YEV5014", "YEV5015", "YEV5016", "YEV5017", "YEV5018",
-    "YEV5019", "YEV5020", "YEV5021", "YEV5022",
+/// The list lives in a data file rather than in this test so that trimming it is a visible change to
+/// a file whose header says when it was generated, rather than an edit inside the check that reads
+/// it. The file is not the only guard: `FLOORS` below holds, for each part, how many codes it quotes
+/// today, so a commit that deletes a paragraph and trims the list in the same change still fails.
+const QUOTED_FILE: &str = include_str!("../../docs/spec/quoted-codes.txt");
+
+/// How many codes each part quotes today, as a floor.
+///
+/// A part may quote more as it grows; quoting fewer means a code left the part, which is either a
+/// paragraph deleted or a rule that moved, and both are worth a failing test and a sentence in the
+/// commit that does it.
+const FLOORS: [(&str, usize); 14] = [
+    ("05-projects-modules-and-imports.md", 13),
+    ("06-lexical-structure.md", 11),
+    ("07-types-and-values.md", 20),
+    ("08-functions-and-expressions.md", 3),
+    ("09-object-model.md", 15),
+    ("10-control-flow-and-patterns.md", 8),
+    ("11-memory-and-ownership.md", 7),
+    ("12-errors-and-contracts.md", 3),
+    ("13-concurrency.md", 29),
+    ("14-metaprogramming-and-reflection.md", 16),
+    ("16-compiler-and-ir.md", 27),
+    ("17-core-and-runtime.md", 1),
+    ("20-standard-library.md", 4),
+    ("28-risks-and-open-decisions.md", 2),
 ];
+
+/// The codes `quoted-codes.txt` lists.
+fn quoted_codes() -> Vec<String> {
+    QUOTED_FILE
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
 
 /// Every `.md` and `.txt` under `docs/spec`, joined, so a code can be looked for in the whole
 /// specification rather than in one part.
@@ -100,9 +111,15 @@ fn the_parts_still_quote_the_codes_they_quote() {
     );
     let documented: BTreeSet<String> = codes_in(DOC).into_iter().collect();
     let quoted: BTreeSet<String> = codes_in(&spec).into_iter().collect();
-    let missing: Vec<&&str> = QUOTED
+    let listed = quoted_codes();
+    assert!(
+        listed.len() > 100,
+        "quoted-codes.txt lists {} codes, so this test would pass on an empty list",
+        listed.len()
+    );
+    let missing: Vec<&String> = listed
         .iter()
-        .filter(|code| !quoted.contains(**code))
+        .filter(|code| !quoted.contains(*code))
         .collect();
     assert!(
         missing.is_empty(),
@@ -116,6 +133,22 @@ fn the_parts_still_quote_the_codes_they_quote() {
     assert!(
         undocumented.is_empty(),
         "these codes are quoted by a part and are not in docs/diagnostics.md: {undocumented:?}"
+    );
+    // The floor, per part, so trimming the list in the same commit does not hide a deleted paragraph.
+    let mut below = Vec::new();
+    for (part, floor) in FLOORS {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/spec")
+            .join(part);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let here: BTreeSet<String> = codes_in(&text).into_iter().collect();
+        if here.len() < floor {
+            below.push(format!("{part}: {} codes, floor {floor}", here.len()));
+        }
+    }
+    assert!(
+        below.is_empty(),
+        "these parts quote fewer codes than they did when the floor was written: {below:?}"
     );
 }
 

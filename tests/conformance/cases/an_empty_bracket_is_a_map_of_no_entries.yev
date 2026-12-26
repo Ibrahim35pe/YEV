@@ -1,0 +1,3 @@
+// A bracket literal of no values takes its type from the place, so this is a map of no entries.
+let m: Map<String, Int64> = [];
+print(len(m), has(m, "a"), get(m, "a") ?? 7);

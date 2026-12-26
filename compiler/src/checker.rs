@@ -2041,12 +2041,22 @@ impl Checker {
                 // A bracket literal is a `List<T>` unless the context wants an
                 // `Array<T, N>`, and then its length has to be the array's.
                 // A bracket literal written where a map is wanted is a map, and it has to be one of
-                // no entries: a literal with entries in that place is a list of pairs, not a map.
+                // no entries: a map with entries is written as pairs, which is a different literal.
                 if let Some(Type::Map(key, value)) = expected {
                     if items.is_empty() {
                         self.literal_kinds.insert(span.start, Literal::Map);
                         return Ok(Type::Map(key.clone(), value.clone()));
                     }
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3166",
+                        format!(
+                            "a bracket literal written where `Map<{}, {}>` is wanted is a map of no \
+                             entries, and a map with entries is written as pairs: `[key: value, ...]`",
+                            key, value
+                        ),
+                        *span,
+                    ));
                 }
                 let wanted = match expected {
                     Some(Type::List(element)) => Some((**element).clone()),

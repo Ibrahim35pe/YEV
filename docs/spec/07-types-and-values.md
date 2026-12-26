@@ -68,6 +68,14 @@ interfaces.
   storage: a later stage that made a list change in place would break a program that
   is correct under it, so it is stated here to be held to.
 
+  A set keeps the order its values were first written in, and that order is what a `for` loop over
+  it and `set_values` answer; its equality ignores the order, because two sets that hold the same
+  values are equal however they were written. The two are not in conflict and both are promises: the
+  order is one a program may read, and equality is one about content. It is stated here because a set
+  is the first type where a change to how storage is arranged would change what a program prints,
+  and because a reader who takes "equal whatever the order" to mean "order does not matter" would be
+  surprised by the loop.
+
   **YEV-TYPE-24.** A `Range` is a value with two bounds, and it is walked as often as a
   program walks it. `range(from, to)` is the numbers from `from` up to `to`; a loop over
   a range reads the value it was given once and walks that, so a body that rebinds the
