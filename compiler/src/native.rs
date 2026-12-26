@@ -80,6 +80,44 @@ fn label(name: &str) -> String {
     out
 }
 
+/// The distinct reasons a function's traps carry, in the order they appear.
+fn trap_reasons(function: &Function) -> Vec<String> {
+    let mut reasons: Vec<String> = Vec::new();
+    for block in &function.blocks {
+        for inst in &block.insts {
+            if let Inst::Trap { reason } = inst {
+                if !reasons.contains(reason) {
+                    reasons.push(reason.clone());
+                }
+            }
+        }
+    }
+    reasons
+}
+
+/// Where a trap's reason sits in that list.
+fn trap_index(function: &Function, reason: &str) -> usize {
+    trap_reasons(function)
+        .iter()
+        .position(|other| other == reason)
+        .unwrap_or(0)
+}
+
+/// The label a trap's sentence is emitted under.
+fn trap_label(function: &str, index: usize) -> String {
+    format!("yev_trap_{function}_{index}")
+}
+
+/// What a run says when it reaches a trap: the module's own sentence for it, which is the one the
+/// evaluator gives (part 12 §12.8).
+fn trap_message(function: &Function, reason: &str) -> String {
+    format!(
+        "error[{}]: function `{}`: {reason}\n",
+        crate::yir_eval::FAULTS[crate::yir_eval::TRAP].0,
+        function.name
+    )
+}
+
 /// The label a program's text is emitted under, so a `String` constant is a handle to it.
 fn text_label(function: &str, index: usize) -> String {
     format!("yev_text_{function}_{index}")
@@ -105,9 +143,67 @@ fn text_index(function: &Function, dst: ValueId) -> usize {
     index
 }
 
-/// The slot a value lives in, counted down from the frame pointer.
-fn slot(value: ValueId) -> String {
-    format!("{}(%rbp)", -8 * (value.0 as i64 + 1))
+/// Where every value of a function lives in its frame. A value that holds a tag and its fields takes
+/// the slots its fields need, so a case of an enum is one contiguous run of slots with its tag first
+/// (part 16 §16.5).
+struct Layout {
+    offsets: Vec<i64>,
+    frame: usize,
+}
+
+impl Layout {
+    fn of(module: &Module, types: &[Type]) -> Layout {
+        let mut offsets = Vec::with_capacity(types.len());
+        let mut used = 0usize;
+        for ty in types {
+            used += slots_of(module, ty);
+            offsets.push(-(used as i64) * 8);
+        }
+        // The frame is a whole number of 16-byte units, so the stack stays where the target's own
+        // convention puts it when a call is made.
+        let frame = (used * 8).div_ceil(16) * 16;
+        Layout { offsets, frame }
+    }
+
+    /// The slot a value starts at, counted down from the frame pointer.
+    fn slot(&self, value: ValueId) -> String {
+        format!("{}(%rbp)", self.offsets[value.0 as usize])
+    }
+
+    /// The slot a field of a value lives in, counted on from the value's own slot.
+    fn field(&self, value: ValueId, index: usize) -> String {
+        format!(
+            "{}(%rbp)",
+            self.offsets[value.0 as usize] + 8 * (index as i64 + 1)
+        )
+    }
+}
+
+/// How many slots a value of a type takes.
+fn slots_of(module: &Module, ty: &Type) -> usize {
+    match ty {
+        Type::Enum(name) => module
+            .enums
+            .iter()
+            .find(|other| &other.name == name)
+            .map(|other| {
+                1 + other
+                    .cases
+                    .iter()
+                    .map(|(_, fields)| fields.len())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(1),
+        Type::Struct(name) => module
+            .structs
+            .iter()
+            .find(|other| &other.name == name)
+            .map(|other| other.fields.len())
+            .unwrap_or(1),
+        Type::Tuple(elements) => elements.len(),
+        _ => 1,
+    }
 }
 
 /// The type of every value a function defines, in the order the instructions define them.
@@ -135,6 +231,38 @@ fn types_of(
                     set(*dst, op.result(&types[lhs.0 as usize]), &mut types)
                 }
                 Inst::Not { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::Case {
+                    dst, enumeration, ..
+                } => set(*dst, Type::Enum(enumeration.clone()), &mut types),
+                Inst::IsCase { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::CaseField {
+                    dst,
+                    value,
+                    case,
+                    index,
+                } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Enum(name) = found else {
+                        return Err(refuse(
+                            &Inst::CaseField {
+                                dst: *dst,
+                                value: *value,
+                                case: case.clone(),
+                                index: *index,
+                            },
+                            function,
+                        ));
+                    };
+                    let field = module
+                        .enums
+                        .iter()
+                        .find(|other| other.name == name)
+                        .and_then(|other| other.cases.iter().find(|(named, _)| named == case))
+                        .and_then(|(_, fields)| fields.get(*index))
+                        .cloned()
+                        .unwrap_or(Type::Unit);
+                    set(*dst, field, &mut types);
+                }
                 Inst::Phi { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Call { dst, function, .. } => {
                     let callee = module
@@ -249,10 +377,8 @@ fn emit_function(
     function: &Function,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
-    let slots = types.len().max(function.params.len());
-    // The frame is a whole number of 16-byte units, so the stack stays where the target's own
-    // convention puts it when a call is made.
-    let frame = (slots * 8).div_ceil(16) * 16;
+    let layout = Layout::of(module, &types);
+    let frame = layout.frame;
     let name = label(&function.name);
     out.push_str(&format!("    .globl {name}\n{name}:\n"));
     out.push_str("    push %rbp\n    mov %rsp, %rbp\n");
@@ -296,19 +422,27 @@ fn emit_function(
                         }
                         out.push_str(&format!(
                             "    mov {}, %rax\n    mov %rax, {}\n",
-                            slot(*value),
-                            slot(*phi)
+                            layout.slot(*value),
+                            layout.slot(*phi)
                         ));
                     }
                 }
             }
-            emit_inst(out, module, function, &types, inst, &done)?;
+            emit_inst(out, module, function, &types, &layout, inst, &done)?;
         }
     }
     out.push_str(&format!(
         "{done}:\n    mov yev_depth(%rip), %rcx\n    sub $1, %rcx\n    mov %rcx, yev_depth(%rip)\n    \
          mov %rbp, %rsp\n    pop %rbp\n    ret\n"
     ));
+    // The sentence of every trap in this function, where a stop would be reached (part 12 §12.8).
+    for (index, reason) in trap_reasons(function).iter().enumerate() {
+        let trap = trap_message(function, reason);
+        out.push_str(&format!(
+            "    .section .rodata\n{}:\n    .ascii {trap:?}\n    .text\n",
+            trap_label(&name, index)
+        ));
+    }
     // What a run says when it is entered past the limit, naming the function it was entering.
     let written = crate::link::written_name(&function.name);
     let message = format!(
@@ -329,6 +463,7 @@ fn emit_inst(
     module: &Module,
     function: &Function,
     types: &[Type],
+    layout: &Layout,
     inst: &Inst,
     done: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
@@ -338,18 +473,18 @@ fn emit_inst(
             Constant::Int(number) => {
                 out.push_str(&format!(
                     "    mov ${number}, %rax\n    mov %rax, {}\n",
-                    slot(*dst)
+                    layout.slot(*dst)
                 ));
             }
             Constant::Bool(answer) => {
                 out.push_str(&format!(
                     "    mov ${}, %rax\n    mov %rax, {}\n",
                     i32::from(*answer),
-                    slot(*dst)
+                    layout.slot(*dst)
                 ));
             }
             Constant::Unit => {
-                out.push_str(&format!("    movq $0, {}\n", slot(*dst)));
+                out.push_str(&format!("    movq $0, {}\n", layout.slot(*dst)));
             }
             Constant::Str(_) => {
                 // The bytes live in `.rodata` with their length in front of them, and the value is a
@@ -359,7 +494,7 @@ fn emit_inst(
                 out.push_str(&format!(
                     "    lea {}+8(%rip), %rax\n    mov %rax, {}\n",
                     text_label(&label(&function.name), index),
-                    slot(*dst)
+                    layout.slot(*dst)
                 ));
             }
             other => {
@@ -373,17 +508,31 @@ fn emit_inst(
             }
         },
         Inst::Param { dst, index } => {
-            out.push_str(&format!(
-                "    mov {}(%rbp), %rax\n    mov %rax, {}\n",
-                16 + 8 * index,
-                slot(*dst)
-            ));
+            // A parameter takes the slots its type needs, and the caller pushed them in order, so the
+            // value arrives as one run of slots at the position the arguments before it ended at
+            // (part 16 §16.5).
+            let offset: usize = function.params[..*index]
+                .iter()
+                .map(|earlier| slots_of(module, earlier))
+                .sum();
+            let size = slots_of(module, &function.params[*index]);
+            for slot in 0..size {
+                out.push_str(&format!(
+                    "    mov {}(%rbp), %rax\n    mov %rax, {}\n",
+                    16 + 8 * (offset + slot),
+                    if slot == 0 {
+                        layout.slot(*dst)
+                    } else {
+                        layout.field(*dst, slot - 1)
+                    }
+                ));
+            }
         }
         Inst::Copy { dst, value } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    mov %rax, {}\n",
-                slot(*value),
-                slot(*dst)
+                layout.slot(*value),
+                layout.slot(*dst)
             ));
         }
         // The block that enters wrote the value into the slot already.
@@ -391,11 +540,11 @@ fn emit_inst(
         Inst::Not { dst, value } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    xor $1, %rax\n    mov %rax, {}\n",
-                slot(*value),
-                slot(*dst)
+                layout.slot(*value),
+                layout.slot(*dst)
             ));
         }
-        Inst::Bin { dst, op, lhs, rhs } => emit_bin(out, op, *dst, *lhs, *rhs, types),
+        Inst::Bin { dst, op, lhs, rhs } => emit_bin(out, layout, op, *dst, *lhs, *rhs, types)?,
         Inst::Call {
             dst,
             function: callee,
@@ -411,14 +560,42 @@ fn emit_inst(
             // address, and cleans them up when the call answers. That is this stage's convention,
             // written here rather than assumed: the target's own ABI arrives with the object format
             // of part 31 §31.5.
+            // An argument takes the slots its type needs, and the push order is the reverse of the
+            // order they are read in, so the first slot of the first argument is nearest the return
+            // address (part 16 §16.5).
+            let mut pushed = 0;
             for arg in args.iter().rev() {
-                out.push_str(&format!("    mov {}, %rax\n    push %rax\n", slot(*arg)));
+                let size = slots_of(module, &types[arg.0 as usize]);
+                for slot in (0..size).rev() {
+                    let from = if slot == 0 {
+                        layout.slot(*arg)
+                    } else {
+                        layout.field(*arg, slot - 1)
+                    };
+                    out.push_str(&format!("    mov {from}, %rax\n    push %rax\n"));
+                    pushed += 1;
+                }
             }
             out.push_str(&format!("    call {}\n", label(&callee.name)));
-            if !args.is_empty() {
-                out.push_str(&format!("    add ${}, %rsp\n", 8 * args.len()));
+            if pushed > 0 {
+                out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
             }
-            out.push_str(&format!("    mov %rax, {}\n", slot(*dst)));
+            let result = slots_of(module, &callee.result);
+            if result > 1 {
+                // A result wider than one slot has no convention yet, so it is refused by name rather
+                // than read from a register that holds only its first slot.
+                return Err(crate::diagnostic::Diagnostic::new(
+                    crate::diagnostic::Phase::Lower,
+                    NOT_COMPILED,
+                    format!(
+                        "a `{}` returned from a function is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
+                        callee.result.written(),
+                        function.name
+                    ),
+                    crate::span::Span { start: 0, end: 0 },
+                ));
+            }
+            out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
         }
         Inst::Print { values } => {
             for (position, value) in values.iter().enumerate() {
@@ -429,13 +606,13 @@ fn emit_inst(
                     Type::I64 => {
                         out.push_str(&format!(
                             "    mov {}, %rdi\n    call yev_print_i64\n",
-                            slot(*value)
+                            layout.slot(*value)
                         ));
                     }
                     Type::Bool => {
                         out.push_str(&format!(
                             "    mov {}, %rdi\n    call yev_print_bool\n",
-                            slot(*value)
+                            layout.slot(*value)
                         ));
                     }
                     Type::String => {
@@ -443,7 +620,7 @@ fn emit_inst(
                         // length.
                         out.push_str(&format!(
                             "    mov {}, %rsi\n    mov -8(%rsi), %rdx\n    mov $1, %rdi\n    call yev_write\n",
-                            slot(*value)
+                            layout.slot(*value)
                         ));
                     }
                     other => {
@@ -462,6 +639,90 @@ fn emit_inst(
             }
             out.push_str("    call yev_print_newline\n");
         }
+        Inst::Case {
+            dst,
+            enumeration,
+            case,
+            fields,
+        } => {
+            // A case is its tag in the value's first slot and its fields in the slots after it, so a
+            // match reads the tag and a field is one load (part 16 §16.5).
+            let tag = module
+                .enums
+                .iter()
+                .find(|other| &other.name == enumeration)
+                .and_then(|other| other.cases.iter().position(|(named, _)| named == case))
+                .ok_or_else(|| {
+                    refuse(
+                        &Inst::Case {
+                            dst: *dst,
+                            enumeration: enumeration.clone(),
+                            case: case.clone(),
+                            fields: fields.clone(),
+                        },
+                        function,
+                    )
+                })?;
+            out.push_str(&format!(
+                "    mov ${tag}, %rax\n    mov %rax, {}\n",
+                layout.slot(*dst)
+            ));
+            for (index, field) in fields.iter().enumerate() {
+                out.push_str(&format!(
+                    "    mov {}, %rax\n    mov %rax, {}\n",
+                    layout.slot(*field),
+                    layout.field(*dst, index)
+                ));
+            }
+        }
+        Inst::IsCase { dst, value, case } => {
+            let enumeration = match &types[value.0 as usize] {
+                Type::Enum(name) => name.clone(),
+                other => {
+                    return Err(crate::diagnostic::Diagnostic::new(
+                        crate::diagnostic::Phase::Lower,
+                        NOT_COMPILED,
+                        format!(
+                            "a case test of a `{}` is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
+                            other.written(),
+                            function.name
+                        ),
+                        crate::span::Span { start: 0, end: 0 },
+                    ))
+                }
+            };
+            let tag = module
+                .enums
+                .iter()
+                .find(|other| other.name == enumeration)
+                .and_then(|other| other.cases.iter().position(|(named, _)| named == case))
+                .unwrap_or(0);
+            out.push_str(&format!(
+                "    mov {}, %rax\n    cmp ${tag}, %rax\n    sete %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::CaseField {
+            dst, value, index, ..
+        } => {
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov %rax, {}\n",
+                layout.field(*value, *index),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::Trap { reason } => {
+            // A trap is a path the source says the program does not take, so the stop is written where
+            // it would be reached and says so in the module's words (part 12 §12.8).
+            let index = trap_index(function, reason);
+            let message = trap_message(function, reason);
+            out.push_str(&format!(
+                "    lea {}(%rip), %rsi\n    mov ${}, %rdx\n    jmp yev_fault\n",
+                trap_label(&label(&function.name), index),
+                message.len()
+            ));
+        }
         Inst::Jump { target } => {
             out.push_str(&format!("    jmp {name}_b{}\n", target.0));
         }
@@ -472,14 +733,14 @@ fn emit_inst(
         } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    test %rax, %rax\n    jne {name}_b{}\n    jmp {name}_b{}\n",
-                slot(*cond),
+                layout.slot(*cond),
                 then_block.0,
                 else_block.0
             ));
         }
         Inst::Return { value } => {
             match value {
-                Some(value) => out.push_str(&format!("    mov {}, %rax\n", slot(*value))),
+                Some(value) => out.push_str(&format!("    mov {}, %rax\n", layout.slot(*value))),
                 None => out.push_str("    xor %eax, %eax\n"),
             }
             out.push_str(&format!("    jmp {done}\n"));
@@ -663,7 +924,15 @@ fn successors(inst: &Inst) -> Vec<u32> {
 }
 
 /// An arithmetic operation or a comparison, with the fault it can raise.
-fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId, types: &[Type]) {
+fn emit_bin(
+    out: &mut String,
+    layout: &Layout,
+    op: &Op,
+    dst: ValueId,
+    lhs: ValueId,
+    rhs: ValueId,
+    types: &[Type],
+) -> Result<(), crate::diagnostic::Diagnostic> {
     let ty = &types[lhs.0 as usize];
     if matches!(ty, Type::I64) {
         match op {
@@ -675,11 +944,11 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
                 };
                 out.push_str(&format!(
                     "    mov {}, %rax\n    {instruction} {}, %rax\n    jo yev_fault_overflow\n    mov %rax, {}\n",
-                    slot(lhs),
-                    slot(rhs),
-                    slot(dst)
+                    layout.slot(lhs),
+                    layout.slot(rhs),
+                    layout.slot(dst)
                 ));
-                return;
+                return Ok(());
             }
             Op::Div | Op::Rem => {
                 // A divisor of zero stops the run for both, and a division whose quotient leaves
@@ -690,9 +959,9 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
                          mov {}, %rax\n    cmp $-1, %rcx\n    jne 1f\n    \
                          mov $-9223372036854775808, %rdx\n    cmp %rdx, %rax\n    je yev_fault_overflow\n1:\n    \
                          cqto\n    idiv %rcx\n    mov %rax, {}\n",
-                        slot(rhs),
-                        slot(lhs),
-                        slot(dst)
+                        layout.slot(rhs),
+                        layout.slot(lhs),
+                        layout.slot(dst)
                     ));
                 } else {
                     // `Int64::MIN % -1` is 0: the quotient would leave the range and the remainder
@@ -702,12 +971,12 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
                         "    mov {}, %rcx\n    test %rcx, %rcx\n    je yev_fault_division\n    \
                          cmp $-1, %rcx\n    je 2f\n    mov {}, %rax\n    cqto\n    idiv %rcx\n    \
                          mov %rdx, %rax\n    jmp 3f\n2:\n    xor %eax, %eax\n3:\n    mov %rax, {}\n",
-                        slot(rhs),
-                        slot(lhs),
-                        slot(dst)
+                        layout.slot(rhs),
+                        layout.slot(lhs),
+                        layout.slot(dst)
                     ));
                 }
-                return;
+                return Ok(());
             }
             Op::Eq | Op::NotEq | Op::Lt | Op::Le => {}
         }
@@ -716,17 +985,17 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
         // Two texts are equal when their bytes are, and each handle names its own length.
         out.push_str(&format!(
             "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_equal\n",
-            slot(lhs),
-            slot(rhs)
+            layout.slot(lhs),
+            layout.slot(rhs)
         ));
         if matches!(op, Op::NotEq) {
             out.push_str("    xor $1, %al\n");
         }
         out.push_str(&format!(
             "    movzbq %al, %rax\n    mov %rax, {}\n",
-            slot(dst)
+            layout.slot(dst)
         ));
-        return;
+        return Ok(());
     }
     let condition = match op {
         Op::Eq => "e",
@@ -737,10 +1006,11 @@ fn emit_bin(out: &mut String, op: &Op, dst: ValueId, lhs: ValueId, rhs: ValueId,
     };
     out.push_str(&format!(
         "    mov {}, %rax\n    cmp {}, %rax\n    set{condition} %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
-        slot(lhs),
-        slot(rhs),
-        slot(dst)
+        layout.slot(lhs),
+        layout.slot(rhs),
+        layout.slot(dst)
     ));
+    Ok(())
 }
 
 /// The runtime every program links: writing to the two streams, and the stops a run can reach.

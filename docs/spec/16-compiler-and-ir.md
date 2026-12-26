@@ -411,7 +411,10 @@ its range stopping under the interpreter's codes and in its words. A text is a h
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
 bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need a
-heap and stay refused by name until one exists. Every other construct is refused with `YEV5028` by
+heap and stay refused by name until one exists. A value of an enum takes one slot for its case and one
+for each field of that case, so building a case writes its tag and then its fields, a `match` compares
+the tag, and a field is one load; a value wider than one slot is passed as its whole run of slots, and
+a function that returns one is refused by name until a convention for that exists. Every other construct is refused with `YEV5028` by
 name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
@@ -438,7 +441,7 @@ conformance suite runs a case, so a program that writes a relative path writes i
 source tree nor another case can see it (part 11 §11.5).
 
 The corpus holds 523 cases, and the back end's share of it is measured against the 95 that reach a
-module: 46 it emits, and 49 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
+module: 52 it emits, and 43 it refuses by name with `YEV5028`. Of the rest, 258 are programs the
 checker must reject, and the conformance suite holds each to the diagnostic in its `.err` file; 170
 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and not a gap in the
 back end. `every_case_the_corpus_holds_is_accounted_for` walks all 523 and requires each to be one of
