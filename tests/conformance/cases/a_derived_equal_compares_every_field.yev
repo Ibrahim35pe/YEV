@@ -1,0 +1,13 @@
+// `@derive(Eq)` generates the comparison as a method of the type, over every field in the order
+// they are declared, and the method answers whether the two values agree (part 14 §14.4).
+@derive(Eq)
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+let p = Point(1, 2);
+let same = Point(1, 2);
+let other = Point(1, 3);
+print(p.equal(same));
+print(p.equal(other));

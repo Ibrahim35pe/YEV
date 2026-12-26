@@ -7,9 +7,9 @@
 use std::mem::discriminant;
 
 use crate::ast::{
-    Arg, Attribute, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl,
-    FieldDecl, FnDecl, ImportDecl, Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program,
-    Stmt, StructDecl, TraitDecl, TypeSyntax, UnOp, WhereClause,
+    Arg, Attribute, AttributeArgument, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr,
+    ExtensionDecl, FieldDecl, FnDecl, ImportDecl, Item, Lambda, MatchArm, MethodSig, Param,
+    Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax, UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -350,21 +350,25 @@ impl Parser {
             let mut span = at.span.merge(name_span);
             if self.eat(&TokenKind::LParen).is_some() {
                 let token = self.peek();
-                let TokenKind::Str(ref text) = token.kind else {
-                    return Err(Diagnostic::new(
-                        Phase::Parse,
-                        "YEV2049",
-                        "an attribute's argument is a text, written between double quotes"
-                            .to_string(),
-                        token.span,
-                    ));
+                // An attribute carries a text or a name between its parentheses, and which
+                // one is the registry's business rather than the parser's (part 14 §14.1).
+                let (value, value_span) = match &token.kind {
+                    TokenKind::Str(text) => (AttributeArgument::Text(text.clone()), token.span),
+                    TokenKind::Ident(name) => (AttributeArgument::Name(name.clone()), token.span),
+                    _ => {
+                        return Err(Diagnostic::new(
+                            Phase::Parse,
+                            "YEV2049",
+                            "an attribute's argument is a text between double quotes or a name"
+                                .to_string(),
+                            token.span,
+                        ));
+                    }
                 };
-                let text = text.clone();
-                let text_span = token.span;
                 self.advance();
                 let close = self.expect(&TokenKind::RParen, "`)` to close the attribute")?;
-                argument = Some(text);
-                span = span.merge(text_span).merge(close.span);
+                argument = Some(value);
+                span = span.merge(value_span).merge(close.span);
             }
             attributes.push(Attribute {
                 name,

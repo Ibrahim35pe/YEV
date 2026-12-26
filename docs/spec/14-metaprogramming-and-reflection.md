@@ -57,6 +57,20 @@ serialisation, comparison and documentation.
 **YEV-META-05.** Generated results MUST be inspectable, cacheable and
 reproducible.
 
+The one derivation this subset implements is `@derive(Eq)` on a `struct`. It generates `equal`, a
+method of the type it is written on: `a.equal(b)` answers whether the two values agree on every
+field, compared in the order the fields are declared. The generated declaration is an ordinary
+extension of the type, so what runs is what a person reads, and `yev derive <file>` prints exactly
+that source and nothing else. The text depends on the declaration alone, so two builds of the same
+file print the same bytes and a build can be cached by them.
+
+A field that has no equality is refused where the field is declared, because the generated
+comparison would compare it (`YEV3057`). A comparison the subset does not generate is refused where
+`@derive` is written (`YEV3154`), and one derivation generates one method, so a second
+`@derive(Eq)` on the same type is refused too (`YEV3156`). Not built: a derivation for an `enum`,
+for serialisation or for documentation, which the phase that gives each of them a meaning adds to
+the registry.
+
 ## 14.5 The mobile requirements
 
 The mobile extension document adds requirements that bind the mobile pipeline and
@@ -106,7 +120,11 @@ what the next hangs off:
    the registry.
 2. `derive`: `@derive(Eq)` on a type generates the comparison, and the generated source is written
    where a person and a test can read it, so two builds can be compared byte for byte
-   (YEV-META-05).
+   (YEV-META-05). Built: `@derive(Eq)` on a `struct`, generating `equal` as an extension of the
+   type over every field in declaration order, printed by `yev derive <file>`, with `YEV3154` for
+   a comparison the subset does not generate, `YEV3156` for a second derivation of the same
+   comparison and `YEV3057` at a field that has no equality. Not built: a derivation for an
+   `enum`, and the derivations for serialisation and documentation.
 3. Reflection: metadata emitted only for what asks for it, so a build that asks for nothing
    carries nothing (YEV-META-04).
 4. Macros: hygienic expansion with limits on time and memory, and no file or network access

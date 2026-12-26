@@ -20,6 +20,7 @@
 
 pub mod ast;
 pub mod checker;
+pub mod derive;
 pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
@@ -109,7 +110,11 @@ impl Compiled {
 /// Lex, parse and check a program without running it.
 pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     let tokens = lexer::tokenize(source)?;
-    let program = parser::parse(tokens)?;
+    let mut program = parser::parse(tokens)?;
+    // `@derive(Eq)` is expanded here, before anything reads the program: the function it names
+    // is an ordinary function from this point on, and the source the build prints is the
+    // function that runs (part 14 §14.4).
+    derive::expand(&mut program.items)?;
     // A file on its own has no other file to import: a name from another module arrives
     // in a project, where the build reads every module and resolves the import.
     if let Some(import) = program.imports().next() {
@@ -138,7 +143,8 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
 /// checked the way a single file is: a module is a unit of compilation, and what runs is
 /// the entry module's statements with every module's declarations in scope.
 pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnostic> {
-    let program = project.program()?;
+    let mut program = project.program()?;
+    derive::expand(&mut program.items)?;
     resolver::resolve(&program)?;
     let checked = checker::check_in(&program, project.modules_of_declarations(), &project.entry)?;
     Ok(Compiled {

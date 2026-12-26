@@ -8,12 +8,13 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 10] = [
+const SOURCES: [(&str, &str); 11] = [
     ("source.rs", include_str!("../src/source.rs")),
     ("lexer.rs", include_str!("../src/lexer.rs")),
     ("parser.rs", include_str!("../src/parser.rs")),
     ("resolver.rs", include_str!("../src/resolver.rs")),
     ("checker.rs", include_str!("../src/checker.rs")),
+    ("derive.rs", include_str!("../src/derive.rs")),
     ("interp.rs", include_str!("../src/interp.rs")),
     ("project.rs", include_str!("../src/project.rs")),
     ("modules.rs", include_str!("../src/modules.rs")),
@@ -215,7 +216,7 @@ fn every_code_carries_its_phase_prefix() {
         let expected = match file {
             "source.rs" | "lexer.rs" => '1',
             "parser.rs" | "project.rs" | "modules.rs" => '2',
-            "resolver.rs" | "checker.rs" | "link.rs" | "lib.rs" => '3',
+            "resolver.rs" | "checker.rs" | "derive.rs" | "link.rs" | "lib.rs" => '3',
             "interp.rs" => '4',
             other => panic!("unknown source {other}"),
         };

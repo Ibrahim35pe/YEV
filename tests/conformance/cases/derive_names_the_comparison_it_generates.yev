@@ -1,0 +1,8 @@
+// `@derive` names the comparison to generate, and the one this subset generates is `Eq`, so a name
+// it does not have is refused where it is written (part 14 §14.4).
+@derive(Hash)
+struct Point {
+    x: Int64,
+}
+
+print(1);

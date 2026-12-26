@@ -1,0 +1,15 @@
+// Each type that derives `Eq` has its own comparison, reached through the value it compares, so
+// two types with a field of the same name are not compared by one function (part 14 §14.4).
+@derive(Eq)
+struct Left {
+    value: Int64,
+}
+
+@derive(Eq)
+struct Right {
+    value: Int64,
+}
+
+print(Left(1).equal(Left(1)));
+print(Left(1).equal(Left(2)));
+print(Right(7).equal(Right(7)));

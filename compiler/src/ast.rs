@@ -231,10 +231,21 @@ pub struct StructDecl {
 pub struct Attribute {
     /// The attribute's name, without the `@`.
     pub name: String,
-    /// The text between the parentheses, when the attribute is written with one.
-    pub argument: Option<String>,
+    /// What stands between the parentheses, when the attribute is written with one: the
+    /// registry says which form each attribute takes, and the checker refuses the other
+    /// (part 14 §14.1).
+    pub argument: Option<AttributeArgument>,
     /// Where the attribute is written.
     pub span: Span,
+}
+
+/// What an attribute carries between its parentheses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttributeArgument {
+    /// A text, written between double quotes: `@deprecated("use load_v2")`.
+    Text(String),
+    /// A name, written bare: `@derive(Eq)`.
+    Name(String),
 }
 
 /// One field of a case or of a struct.

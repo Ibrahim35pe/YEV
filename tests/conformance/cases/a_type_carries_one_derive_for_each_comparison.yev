@@ -1,0 +1,9 @@
+// One derivation generates one method, so a second `@derive(Eq)` on the same type is refused
+// (part 14 §14.4).
+@derive(Eq)
+@derive(Eq)
+struct Point {
+    x: Int64,
+}
+
+print(1);

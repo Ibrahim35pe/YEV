@@ -1,0 +1,8 @@
+// The generated comparison compares every field, so a field that has no equality is refused where
+// the field is declared (part 14 §14.4).
+@derive(Eq)
+struct Holder {
+    f: (Int64) -> Int64,
+}
+
+print(1);

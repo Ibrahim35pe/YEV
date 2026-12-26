@@ -5,6 +5,7 @@
 //! yev run <dir>     compile and run a project: every module its `yev.toml` names
 //! yev check <file>  compile a program without running it
 //! yev check <dir>   compile a project without running it
+//! yev derive <file> print the source `@derive` generates, and nothing else
 //! ```
 
 use std::io::{self, Write};
@@ -45,6 +46,14 @@ fn main() -> ExitCode {
             print_help();
             ExitCode::from(EXIT_OK)
         }
+        Some("derive") => match args.get(1) {
+            Some(path) => print_derived(path),
+            None => {
+                eprintln!("error: `yev derive` needs a file to work on");
+                eprintln!("usage: yev derive <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some(command @ ("run" | "check")) => match args.get(1) {
             Some(path) => execute(command, path),
             None => {
@@ -181,6 +190,32 @@ fn print_usage() {
     eprintln!("       yev --help");
 }
 
+/// `yev derive <file>`: the source the program's `@derive` attributes generate, printed as YEV
+/// source and nothing else, so a build can be compared with another byte for byte
+/// (part 14 §14.4, YEV-META-05).
+fn print_derived(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let generated = yev::lexer::tokenize(&source)
+        .and_then(yev::parser::parse)
+        .and_then(|program| yev::derive::generated(&program.items));
+    match generated {
+        Ok(functions) => {
+            print!("{}", yev::derive::source(&functions));
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_help() {
     println!(
         "yev - the YEV programming language bootstrap compiler (language {LANGUAGE_VERSION}, edition {LANGUAGE_EDITION})"
@@ -189,6 +224,7 @@ fn print_help() {
     println!("USAGE:");
     println!("    yev run <file>      compile and run a YEV program");
     println!("    yev check <file>    compile a YEV program without running it");
+    println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");
     println!();

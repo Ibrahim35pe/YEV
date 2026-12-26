@@ -10,7 +10,10 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Attribute, BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp};
+use crate::ast::{
+    Attribute, AttributeArgument, BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp,
+};
+use crate::derive::DERIVED_EQUALITY;
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
 use crate::span::Span;
@@ -515,7 +518,7 @@ impl Checker {
                             attribute.span,
                         ));
                     }
-                    let Some(text) = attribute.argument.clone() else {
+                    let Some(AttributeArgument::Text(text)) = attribute.argument.clone() else {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
                             "YEV3151",
@@ -526,12 +529,28 @@ impl Checker {
                     };
                     message = Some(text);
                 }
+                // `@derive(Eq)` is expanded into a function before the program is checked, so
+                // the registry's part is that the comparison it names is one this subset
+                // generates and that it is written as a name (part 14 §14.4).
+                "derive" => match attribute.argument.clone() {
+                    Some(AttributeArgument::Name(name)) if name == DERIVED_EQUALITY => {}
+                    _ => {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3154",
+                            format!(
+                                "`@derive` names the comparison it generates, and the one this subset generates is `{DERIVED_EQUALITY}`: write `@derive({DERIVED_EQUALITY})`"
+                            ),
+                            attribute.span,
+                        ));
+                    }
+                },
                 other => {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3150",
                         format!(
-                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated`; an attribute nobody reads is a comment that looks like a rule"
+                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated` and `derive`; an attribute nobody reads is a comment that looks like a rule"
                         ),
                         attribute.span,
                     ));

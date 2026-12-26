@@ -1,4 +1,4 @@
 code: YEV3150
 line: 3
 column: 1
-message: `@faster` is not an attribute this language has, and the ones it has are `deprecated`; an attribute nobody reads is a comment that looks like a rule
+message: `@faster` is not an attribute this language has, and the ones it has are `deprecated` and `derive`; an attribute nobody reads is a comment that looks like a rule
