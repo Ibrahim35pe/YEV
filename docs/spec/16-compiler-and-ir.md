@@ -312,16 +312,28 @@ expectation is moved to match what the lowering printed.
 program, and a mismatch between an optimised and an unoptimised build is a
 compiler defect, not a language difference.
 
-**What a pass may do, and what it must show.** This build has two passes, and they run in this order
-over the YIR the lowering produces: constant folding, then dead code elimination. Folding replaces an
-instruction whose operands are all constants with the constant it computes. Dead code elimination
-removes an instruction nothing reads, and only when that instruction has no effect and cannot fault: a
-value nothing reads is a value no program can observe, while a fault is part of what a program
-answers, so an instruction that could overflow, divide by zero or leave the range a float holds stays
-even when its value is thrown away. A parameter's instruction stays whatever happens to it, because a
-function's parameters are all defined, and removing an instruction closes the numbering behind it,
-because a value is defined once and in order (§16.2). Both passes obey four rules, and every later
-pass is held to the same four. A fold runs only where it can show the module answers the same program, and a fold that cannot
+**What a pass may do, and what it must show.** This build has three passes, and they run in this order
+over the YIR the lowering produces: constant folding, constant propagation, folding again, and dead
+code elimination. Folding replaces an instruction whose operands are all constants with the constant
+it computes. Propagation replaces a `phi` whose incoming values are all the same constant, and a copy
+of a constant, with that constant, which is what lets the second fold see a value a `phi` and a copy
+had hidden. Dead code elimination removes an instruction nothing reads, and only when that instruction
+has no effect and cannot fault: a value nothing reads is a value no program can observe, while a
+fault is part of what a program answers, so an instruction that could overflow, divide by zero or
+leave the range a float holds stays even when its value is thrown away. A parameter's instruction
+stays whatever happens to it, because a function's parameters are all defined, and removing an
+instruction closes the numbering behind it, because a value is defined once and in order (§16.2).
+
+Which instructions the last pass may remove is a deliberate list rather than a proof, and the list is
+narrower than it could be. Every comparison YIR carries is on it, because a comparison answers and
+cannot fault; a program's `>` and `>=` reach YIR as `<` and `<=` with the operands swapped (§16.2), so
+they are covered by the same rule and no comparison is left out. What the list keeps is the
+arithmetic, the indexing, the unwrapping, the conversion that can leave the float range, and the reads
+of a case field and a map key: each of those can stop a run, and where a run stops is part of what it
+answers. A later pass that moves one of them onto the list is tightening a decision taken here, not
+correcting an oversight, and the corpus is what says whether it may.
+
+The three passes obey four rules, and every later pass is held to the same four. A fold runs only where it can show the module answers the same program, and a fold that cannot
 show that leaves the instruction alone. A fold must not change which faults happen or where they are
 reported, so an instruction that could fault is left to the run. An `Int64` operation that could
 overflow, and a division or a remainder that could be by zero, on a float as well, are exactly those

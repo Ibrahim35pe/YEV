@@ -358,3 +358,61 @@ fn a_sum_nothing_reads_stays_because_the_fault_is_the_answer() {
         with.output
     );
 }
+
+/// The instructions of a kind a module holds, so a test can see what a pass propagated.
+fn count_of(module: &yev::yir::Module, wanted: fn(&yev::yir::Inst) -> bool) -> usize {
+    module
+        .functions
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .flat_map(|block| &block.insts)
+        .filter(|inst| wanted(inst))
+        .count()
+}
+
+#[test]
+fn a_constant_through_a_phi_is_propagated_and_the_answer_is_the_same() {
+    // Both paths bring the same constant, so the `phi` answers it, and the division it feeds is a
+    // division of two constants: the pass folds it and the program answers what it answered before
+    // (part 16 §16.3).
+    let text = "fn divide(c: Bool) -> Int64 {\n  var d = 2;\n  if (c) { d = 2; } else { d = 2; }\n  return 10 / d;\n}\nprint(divide(true));";
+    let source = yev::source::Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    assert_eq!(
+        count_of(&plain, |inst| matches!(inst, yev::yir::Inst::Phi { .. })),
+        1,
+        "the program has a phi to propagate through"
+    );
+    assert_eq!(
+        count_of(&optimised, |inst| matches!(
+            inst,
+            yev::yir::Inst::Phi { .. }
+        )),
+        0,
+        "the phi was not propagated"
+    );
+    assert_eq!(
+        count_of(&optimised, |inst| matches!(
+            inst,
+            yev::yir::Inst::Bin {
+                op: yev::yir::Op::Div,
+                ..
+            }
+        )),
+        0,
+        "the division of two constants was not folded"
+    );
+    let mut without = Vec::new();
+    let without_stopped = yev::run_module(&plain, &source, &mut without)
+        .err()
+        .map(|fault| fault.report());
+    let mut with = Vec::new();
+    let with_stopped = yev::run_module(&optimised, &source, &mut with)
+        .err()
+        .map(|fault| fault.report());
+    assert_eq!(String::from_utf8(without).unwrap(), "5\n");
+    assert_eq!(String::from_utf8(with).unwrap(), "5\n");
+    assert_eq!(without_stopped, with_stopped);
+}

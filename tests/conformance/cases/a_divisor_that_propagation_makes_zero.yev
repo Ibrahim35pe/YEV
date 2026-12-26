@@ -1,0 +1,9 @@
+// part 16
+// A constant a pass propagates into a divisor makes the divisor zero, and a division by zero is a
+// fault: the pass leaves the division alone, because the fault is the answer (part 16 §16.3).
+fn divide(c: Bool) -> Int64 {
+    var d = 0;
+    if (c) { d = 0; } else { d = 0; }
+    return 10 / d;
+}
+print(divide(true));

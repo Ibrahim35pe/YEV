@@ -21,6 +21,78 @@ pub fn fold(module: &Module) -> Module {
     }
 }
 
+/// Propagate a value that is known to be a constant to the places that name it.
+///
+/// A `phi` whose incoming values are all the same constant answers that constant on every path, and
+/// a copy of a constant is that constant under another name: both are replaced by the constant
+/// itself, in the same place and with the same value number, so nothing else has to change. What
+/// the propagation enables is folding, which runs again after it, and what it must not do is remove
+/// a fault: a constant that reaches a divisor, a sum or a position does not fold into one, because
+/// the fault is the answer (YEV-CMP-05, part 16 §16.3).
+pub fn propagate(module: &Module) -> Module {
+    Module {
+        structs: module.structs.clone(),
+        enums: module.enums.clone(),
+        functions: module.functions.iter().map(propagate_in).collect(),
+    }
+}
+
+/// Propagate the constants of one function, until nothing more is known.
+fn propagate_in(function: &Function) -> Function {
+    let mut blocks = function.blocks.clone();
+    loop {
+        let mut known: std::collections::HashMap<u32, Constant> = std::collections::HashMap::new();
+        for block in &blocks {
+            for inst in &block.insts {
+                if let Inst::Const { dst, value } = inst {
+                    known.insert(dst.0, value.clone());
+                }
+            }
+        }
+        let mut changed = false;
+        for block in &mut blocks {
+            for inst in &mut block.insts {
+                let replacement = match inst {
+                    Inst::Copy { dst, value } => known.get(&value.0).map(|constant| Inst::Const {
+                        dst: *dst,
+                        value: constant.clone(),
+                    }),
+                    // A phi answers one value only when every path brings the same one: a phi whose
+                    // incoming values are all the same constant answers that constant.
+                    Inst::Phi { dst, incoming, .. } => {
+                        let first = incoming
+                            .first()
+                            .and_then(|(_, value)| known.get(&value.0))
+                            .cloned();
+                        let all_the_same = first.is_some()
+                            && incoming
+                                .iter()
+                                .all(|(_, value)| known.get(&value.0) == first.as_ref());
+                        all_the_same.then(|| Inst::Const {
+                            dst: *dst,
+                            value: first.expect("every incoming value is the same constant"),
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(replacement) = replacement {
+                    *inst = replacement;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Function {
+        name: function.name.clone(),
+        params: function.params.clone(),
+        result: function.result.clone(),
+        blocks,
+    }
+}
+
 /// Remove the instructions nothing reads, where removing one cannot change what the program
 /// answers.
 ///

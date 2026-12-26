@@ -1,0 +1,9 @@
+// part 16
+// A constant a pass propagates into a sum can make it overflow, and the overflow is a fault: the
+// pass leaves the sum alone, because the fault is the answer (part 16 §16.3).
+fn add(c: Bool) -> Int64 {
+    var big = 9223372036854775807;
+    if (c) { big = 9223372036854775807; } else { big = 9223372036854775807; }
+    return big + 1;
+}
+print(add(true));

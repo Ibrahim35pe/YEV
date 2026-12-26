@@ -10,6 +10,7 @@ case a_break_stops_a_bounded_while_at_once.yev
 case a_closure_captures_a_copy.yev
 case a_closure_is_a_function_value.yev
 case a_deprecated_function_that_is_never_called_runs.yev
+case a_divisor_that_propagation_makes_zero.yev
 case a_float_that_leaves_its_range_stops.yev
 case a_guard_leaves_the_function_when_it_fails.yev
 case a_hint_does_not_change_what_a_program_does.yev
@@ -30,11 +31,13 @@ case a_range_is_a_value.yev
 case a_recursion_at_the_depth_the_language_allows_answers.yev
 case a_statement_after_a_match_that_ends_never_runs.yev
 case a_statement_after_a_return_never_runs.yev
+case a_sum_that_propagation_makes_overflow.yev
 case a_type_that_asks_for_its_description_runs.yev
 case an_anonymous_function_changes_its_own_names.yev
 case an_assertion_stops_the_run.yev
 case an_assertion_that_holds_does_nothing.yev
 case an_empty_bracket_is_a_map_of_no_entries.yev
+case an_index_that_propagation_puts_past_the_end.yev
 case an_optional_of_a_function_type.yev
 case arabic_identifiers.yev
 case booleans.yev

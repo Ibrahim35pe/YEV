@@ -1,0 +1,10 @@
+// part 16
+// A constant a pass propagates into a position can put it past the end of the list, and reading
+// there is a fault: the pass leaves the read alone, because the fault is the answer
+// (part 16 §16.3).
+fn pick(c: Bool) -> Int64 {
+    var i = 5;
+    if (c) { i = 5; } else { i = 5; }
+    return [1, 2, 3][i];
+}
+print(pick(true));
