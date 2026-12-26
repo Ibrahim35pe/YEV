@@ -202,6 +202,9 @@ fn slots_of(module: &Module, ty: &Type) -> usize {
             .map(|other| other.fields.len())
             .unwrap_or(1),
         Type::Tuple(elements) => elements.len(),
+        // A range holds the two bounds it was written with, so walking it again walks it again
+        // (part 07 §7.2).
+        Type::Range => 2,
         _ => 1,
     }
 }
@@ -235,6 +238,10 @@ fn types_of(
                     dst, enumeration, ..
                 } => set(*dst, Type::Enum(enumeration.clone()), &mut types),
                 Inst::IsCase { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
+                Inst::RangeFrom { dst, .. } | Inst::RangeTo { dst, .. } => {
+                    set(*dst, Type::I64, &mut types)
+                }
                 Inst::CaseField {
                     dst,
                     value,
@@ -709,6 +716,31 @@ fn emit_inst(
             out.push_str(&format!(
                 "    mov {}, %rax\n    mov %rax, {}\n",
                 layout.field(*value, *index),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::Range { dst, from, to } => {
+            // The two bounds in the value's own slots, so a second walk reads them again rather than
+            // consuming them (part 07 §7.2).
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov %rax, {}\n    mov {}, %rax\n    mov %rax, {}\n",
+                layout.slot(*from),
+                layout.field(*dst, 0),
+                layout.slot(*to),
+                layout.field(*dst, 1)
+            ));
+        }
+        Inst::RangeFrom { dst, value } => {
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov %rax, {}\n",
+                layout.field(*value, 0),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::RangeTo { dst, value } => {
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov %rax, {}\n",
+                layout.field(*value, 1),
                 layout.slot(*dst)
             ));
         }
