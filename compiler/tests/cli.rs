@@ -334,15 +334,21 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
         .output()
         .expect("readelf runs");
     let table = String::from_utf8_lossy(&decoded.stdout).into_owned();
-    let rows: Vec<(&str, &str)> = table
+    // `readelf` prints the address of a row at the start of a section as a bare `0`, not `0x0`, so
+    // the parser takes the address field as hex with or without the prefix and keeps every row whose
+    // line number is a number. The row at address 0 is the one that matters most here, and a filter
+    // for `0x` would drop exactly it.
+    let rows: Vec<(&str, u64)> = table
         .lines()
-        .filter(|line| line.contains("lines.yev") && line.contains("0x"))
+        .filter(|line| line.contains("lines.yev"))
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let _file = fields.next()?;
             let number = fields.next()?;
             let address = fields.next()?;
-            Some((number, address))
+            number.parse::<u32>().ok()?;
+            let value = u64::from_str_radix(address.trim_start_matches("0x"), 16).ok()?;
+            Some((number, value))
         })
         .collect();
     let lines: Vec<&str> = rows.iter().map(|(number, _)| *number).collect();
@@ -357,9 +363,7 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     let address_of = |wanted: &str| {
         rows.iter()
             .find(|(number, _)| *number == wanted)
-            .map(|(_, address)| {
-                u64::from_str_radix(address.trim_start_matches("0x"), 16).unwrap_or(0)
-            })
+            .map(|(_, address)| *address)
             .expect("the line is in the table")
     };
     assert!(
@@ -376,8 +380,8 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
         .args(["-s", &debug.with_extension("o").to_string_lossy()])
         .output()
         .expect("readelf runs");
-    let listing = String::from_utf8_lossy(&symbols.stdout).into_owned();
-    let main_address = listing
+    let symbols_listing = String::from_utf8_lossy(&symbols.stdout).into_owned();
+    let main_address = symbols_listing
         .lines()
         .find(|line| line.trim_end().ends_with(" yev_main"))
         .and_then(|line| {
@@ -391,7 +395,7 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     // module and before the runtime, whatever order the functions were emitted in.
     let first = rows
         .first()
-        .and_then(|(_, address)| u64::from_str_radix(address.trim_start_matches("0x"), 16).ok())
+        .map(|(_, address)| *address)
         .expect("the table has a first row");
     assert!(
         first <= main_address,
@@ -449,10 +453,33 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
         text_size + runtime_size
     );
     // The program's own code carries lines: a function that opens with a parameter copy still has
-    // its prologue attributed to the line the body opens on, not to line 0.
-    assert!(
-        !rows.iter().any(|(number, _)| *number == "0"),
-        "no instruction of the program is attributed to line 0: {table}"
+    // its prologue attributed to the line the body opens on. `twice` takes a parameter, so the first
+    // instruction of its entry block is the copy of that parameter, which carries no line of its
+    // own. The row at the function's own address must name line 1, where the body is written: that
+    // is the row the emitter's choice of the first line the body carries puts there, and a table
+    // that named line 0 at that address prints no row at all, so this fails when the choice is
+    // reverted.
+    let symbol_address = |wanted: &str| -> u64 {
+        symbols_listing
+            .lines()
+            .find(|line| line.trim_end().ends_with(&format!(" {wanted}")))
+            .and_then(|line| {
+                let mut fields = line.split_whitespace();
+                fields.next()?;
+                u64::from_str_radix(fields.next()?, 16).ok()
+            })
+            .unwrap_or_else(|| panic!("the object defines `{wanted}`: {symbols_listing}"))
+    };
+    let twice_address = symbol_address("yev_twice");
+    let at_twice = rows
+        .iter()
+        .find(|(_, address)| *address == twice_address)
+        .map(|(number, _)| *number);
+    assert_eq!(
+        at_twice,
+        Some("1"),
+        "the function that opens with a parameter copy carries the line its body is written on at \
+         its own address {twice_address:#x}, not no row and not line 0: {table}"
     );
     assert!(
         listing.contains(".text.yev_runtime"),
