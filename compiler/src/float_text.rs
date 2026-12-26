@@ -241,6 +241,12 @@ pub fn format(value: f64) -> String {
 /// The exact decimal of a value, the two midpoints that bound what reads back as it, and whether
 /// those bounds are inside the interval (they are when the mantissa is even).
 fn interval(value: f64) -> (Decimal, Decimal, Decimal, bool) {
+    interval_with(value, true)
+}
+
+/// The same, with the widening below a binade bottom either kept or dropped: the search for a
+/// value that tells the two apart needs the second, and so does the mutation test that names it.
+fn interval_with(value: f64, widen: bool) -> (Decimal, Decimal, Decimal, bool) {
     let bits = value.abs().to_bits();
     let exponent = ((bits >> 52) & 0x7ff) as i32;
     let mantissa = bits & ((1u64 << 52) - 1);
@@ -251,7 +257,7 @@ fn interval(value: f64) -> (Decimal, Decimal, Decimal, bool) {
     };
     let exact = Decimal::from_binary(m, e);
     let inclusive = m % 2 == 0;
-    let (low, high) = if mantissa == 0 && exponent > 1 {
+    let (low, high) = if widen && mantissa == 0 && exponent > 1 {
         (
             Decimal::from_binary(4 * m - 1, e - 2),
             Decimal::from_binary(2 * m + 1, e - 1),
@@ -263,6 +269,19 @@ fn interval(value: f64) -> (Decimal, Decimal, Decimal, bool) {
         )
     };
     (exact, low, high, inclusive)
+}
+
+/// The text `print` writes for a value, with the widening below a binade bottom dropped. Only the
+/// search for a value that tells the two apart uses it.
+#[cfg(test)]
+pub fn format_without_widening(value: f64) -> String {
+    if value == 0.0 || !value.is_finite() {
+        return "0".to_string();
+    }
+    let negative = value < 0.0;
+    let (exact, low, high, inclusive) = interval_with(value, false);
+    let (digits, point) = shortest(&exact, &low, &high, inclusive);
+    render(negative, &digits, point)
 }
 
 /// The text for a sign, a digit string and a point: positional, no exponent, no trailing `.0`.
@@ -369,6 +388,35 @@ mod minimality {
         ] {
             holds_no_shorter(value);
         }
+    }
+
+    /// The widening below a binade bottom is a rule that changes an answer, so a value it decides
+    /// must exist and must be named: without one, dropping the widening would change nothing a
+    /// test can see.
+    #[test]
+    fn a_power_of_two_is_written_only_with_the_widening() {
+        let mut found = Vec::new();
+        for exponent in 1..2047u64 {
+            for extra in 0..4u64 {
+                let bits = (exponent << 52) | extra;
+                let value = f64::from_bits(bits);
+                if !value.is_finite() || value == 0.0 {
+                    continue;
+                }
+                if format(value) != super::format_without_widening(value) {
+                    found.push((value.to_bits(), format(value)));
+                    break;
+                }
+            }
+            if found.len() >= 3 {
+                break;
+            }
+        }
+        assert!(
+            !found.is_empty(),
+            "no value is decided by the widening, so the rule is not a rule"
+        );
+        println!("WIDENING {found:?}");
     }
 
     /// The values whose shortest text sits exactly on one of the interval's two midpoints, found

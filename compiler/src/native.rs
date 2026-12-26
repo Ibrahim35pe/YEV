@@ -860,6 +860,12 @@ fn emit_inst(
                             layout.slot(*value)
                         ));
                     }
+                    Type::F64 => {
+                        out.push_str(&format!(
+                            "    mov {}, %rdi\n    call yev_print_float\n",
+                            layout.slot(*value)
+                        ));
+                    }
                     Type::String => {
                         // The handle points at the bytes, and the eight bytes before them are the
                         // length.
@@ -2034,6 +2040,9 @@ yev_false:
     }
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\n");
     out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
+    // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
+    // the three decimals it compares, the candidate and its increment, and the text it writes.
+    out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\n");
     out.push_str(&format!("yev_frames:\n    .space {}\n", 24 * FRAMES));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
@@ -2081,6 +2090,7 @@ yev_false:
     out.push_str(&format!("yev_at_head:\n    .ascii {:?}\n", AT_HEAD));
     out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
+    out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(
@@ -2538,6 +2548,577 @@ yev_fault:
     mov $60, %rax
     mov $1, %rdi
     syscall
+
+# ---- a Float64 written out: the shortest decimal that reads back as the value ----
+#
+# The rule is part 07 §7.1, and `compiler/src/float_text.rs` is the same algorithm in the
+# interpreter: the shortest decimal inside the interval that reads back as this value, positional,
+# no exponent, no trailing `.0`, and `-0.0` written as `0`. Every double is `m * 2^e`, so its
+# expansion terminates and is exact, and the two midpoints that bound the interval are exact the
+# same way. Nothing here is approximate and nothing is transcribed from another implementation.
+
+# decimal: %rdi = m, %esi = e, %rdx = limb buffer, %rcx = digit buffer.
+# Answers %rax = digit count and %r11 = point, so that the value is `0.<digits> * 10^point`.
+yev_ft_decimal:
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rdi, %r12
+    mov %esi, %r13d
+    mov %rdx, %r14
+    mov %rcx, %r15
+    mov %r14, %rdi
+    xor %eax, %eax
+    mov $64, %ecx
+    rep stosq
+    mov %r12d, (%r14)
+    mov %r12, %rax
+    shr $32, %rax
+    mov %eax, 4(%r14)
+    mov $2, %ebx
+    test %r13d, %r13d
+    js yev_ft_dec_mul5
+    jz yev_ft_dec_digits
+    mov %r13d, %r8d
+    mov %r8d, %eax
+    shr $5, %eax
+    and $31, %r8d
+    test %eax, %eax
+    jz yev_ft_dec_bits
+    lea (%rbx,%rax), %r9
+    mov %r9, %rbx
+    mov %rbx, %r10
+yev_ft_dec_lsl:
+    dec %r10
+    cmp %rax, %r10
+    jb yev_ft_dec_lsl_zero
+    mov %r10, %r11
+    sub %rax, %r11
+    mov (%r14,%r11,4), %edx
+    mov %edx, (%r14,%r10,4)
+    jmp yev_ft_dec_lsl
+yev_ft_dec_lsl_zero:
+    xor %r10, %r10
+yev_ft_dec_lslz:
+    cmp %rax, %r10
+    jae yev_ft_dec_bits
+    movl $0, (%r14,%r10,4)
+    inc %r10
+    jmp yev_ft_dec_lslz
+yev_ft_dec_bits:
+    test %r8d, %r8d
+    jz yev_ft_dec_digits
+    xor %r10, %r10
+    xor %r11d, %r11d
+yev_ft_dec_bs:
+    cmp %rbx, %r10
+    jae yev_ft_dec_bs_end
+    mov (%r14,%r10,4), %eax
+    mov %eax, %edx
+    mov %r8d, %ecx
+    shl %cl, %edx
+    or %r11d, %edx
+    mov %edx, (%r14,%r10,4)
+    mov $32, %ecx
+    sub %r8d, %ecx
+    mov %eax, %r11d
+    shr %cl, %r11d
+    inc %r10
+    jmp yev_ft_dec_bs
+yev_ft_dec_bs_end:
+    test %r11d, %r11d
+    jz yev_ft_dec_digits
+    mov %r11d, (%r14,%rbx,4)
+    inc %rbx
+    jmp yev_ft_dec_digits
+yev_ft_dec_mul5:
+    mov %r13d, %ecx
+    neg %ecx
+yev_ft_dec_m5:
+    test %ecx, %ecx
+    jz yev_ft_dec_digits
+    push %rcx
+    xor %r10, %r10
+    xor %r11, %r11
+yev_ft_dec_m5i:
+    cmp %rbx, %r10
+    jae yev_ft_dec_m5e
+    mov (%r14,%r10,4), %eax
+    imul $5, %rax, %rax
+    add %r11, %rax
+    mov %eax, (%r14,%r10,4)
+    shr $32, %rax
+    mov %rax, %r11
+    inc %r10
+    jmp yev_ft_dec_m5i
+yev_ft_dec_m5e:
+    test %r11, %r11
+    jz yev_ft_dec_m5c
+    mov %r11d, (%r14,%rbx,4)
+    inc %rbx
+yev_ft_dec_m5c:
+    pop %rcx
+    dec %ecx
+    jmp yev_ft_dec_m5
+yev_ft_dec_digits:
+    lea 800(%r15), %r9
+    xor %r10d, %r10d
+yev_ft_dec_chunk:
+    xor %r11, %r11
+    mov %rbx, %r8
+    mov $1000000000, %rsi
+yev_ft_dec_div:
+    dec %r8
+    mov %r11, %rax
+    shl $32, %rax
+    mov (%r14,%r8,4), %edx
+    or %rdx, %rax
+    xor %edx, %edx
+    div %rsi
+    mov %eax, (%r14,%r8,4)
+    mov %rdx, %r11
+    test %r8, %r8
+    jnz yev_ft_dec_div
+yev_ft_dec_trim:
+    cmp $1, %rbx
+    jbe yev_ft_dec_emit
+    mov -4(%r14,%rbx,4), %eax
+    test %eax, %eax
+    jnz yev_ft_dec_emit
+    dec %rbx
+    jmp yev_ft_dec_trim
+yev_ft_dec_emit:
+    mov $9, %r8d
+yev_ft_dec_dig:
+    mov %r11, %rax
+    xor %edx, %edx
+    mov $10, %rsi
+    div %rsi
+    mov %rax, %r11
+    add $48, %dl
+    dec %r9
+    mov %dl, (%r9)
+    inc %r10
+    dec %r8d
+    jnz yev_ft_dec_dig
+    xor %r8, %r8
+yev_ft_dec_zero_check:
+    cmp %rbx, %r8
+    jae yev_ft_dec_strip
+    cmpl $0, (%r14,%r8,4)
+    jne yev_ft_dec_chunk
+    inc %r8
+    jmp yev_ft_dec_zero_check
+yev_ft_dec_strip:
+    xor %r8, %r8
+yev_ft_dec_strip_loop:
+    cmp %r10, %r8
+    jae yev_ft_dec_copy
+    cmpb $48, (%r9,%r8)
+    jne yev_ft_dec_copy
+    inc %r8
+    jmp yev_ft_dec_strip_loop
+yev_ft_dec_copy:
+    mov %r10, %rcx
+    sub %r8, %rcx
+    xor %eax, %eax
+yev_ft_dec_cp:
+    cmp %rcx, %rax
+    jae yev_ft_dec_finish
+    mov (%r9,%r8), %dl
+    mov %dl, (%r15,%rax)
+    inc %r8
+    inc %rax
+    jmp yev_ft_dec_cp
+yev_ft_dec_finish:
+    mov %rcx, %rax
+    mov %eax, %r11d
+    test %r13d, %r13d
+    jns yev_ft_dec_ret
+    add %r13d, %r11d
+yev_ft_dec_ret:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    ret
+
+# compare: %rdi and %rsi are one decimal's digits and length, %edx its point; %rcx and %r8 the
+# other's, %r9d its point. Answers -1, 0 or 1 in %rax.
+yev_ft_compare:
+    cmp %r9d, %edx
+    jl yev_ft_cmp_less
+    jg yev_ft_cmp_more
+    xor %r10, %r10
+yev_ft_cmp_loop:
+    mov $48, %eax
+    cmp %rsi, %r10
+    jae yev_ft_cmp_left
+    movzbl (%rdi,%r10), %eax
+yev_ft_cmp_left:
+    mov $48, %r11d
+    cmp %r8, %r10
+    jae yev_ft_cmp_right
+    movzbl (%rcx,%r10), %r11d
+yev_ft_cmp_right:
+    cmp %r11d, %eax
+    jb yev_ft_cmp_less
+    ja yev_ft_cmp_more
+    cmp %rsi, %r10
+    jb yev_ft_cmp_next
+    cmp %r8, %r10
+    jae yev_ft_cmp_equal
+yev_ft_cmp_next:
+    inc %r10
+    jmp yev_ft_cmp_loop
+yev_ft_cmp_less:
+    mov $-1, %rax
+    ret
+yev_ft_cmp_more:
+    mov $1, %rax
+    ret
+yev_ft_cmp_equal:
+    xor %eax, %eax
+    ret
+
+# inside: %rdi and %rsi are a candidate's digits and length, %edx its point. Answers 1 in %al when
+# the candidate reads back as the value, whose interval is in yev_ft_low/high and yev_ft_inclusive.
+yev_ft_inside:
+    push %rbx
+    push %r12
+    push %r13
+    mov %rdi, %rbx
+    mov %rsi, %r12
+    mov %edx, %r13d
+    lea yev_ft_db(%rip), %rcx
+    mov yev_ft_low_len(%rip), %r8
+    mov yev_ft_low_point(%rip), %r9d
+    call yev_ft_compare
+    test %rax, %rax
+    js yev_ft_inside_no
+    jg yev_ft_inside_high
+    cmpl $0, yev_ft_inclusive(%rip)
+    je yev_ft_inside_no
+yev_ft_inside_high:
+    mov %rbx, %rdi
+    mov %r12, %rsi
+    mov %r13d, %edx
+    lea yev_ft_dc(%rip), %rcx
+    mov yev_ft_high_len(%rip), %r8
+    mov yev_ft_high_point(%rip), %r9d
+    call yev_ft_compare
+    test %rax, %rax
+    jg yev_ft_inside_no
+    jl yev_ft_inside_yes
+    cmpl $0, yev_ft_inclusive(%rip)
+    je yev_ft_inside_no
+yev_ft_inside_yes:
+    mov $1, %eax
+    pop %r13
+    pop %r12
+    pop %rbx
+    ret
+yev_ft_inside_no:
+    xor %eax, %eax
+    pop %r13
+    pop %r12
+    pop %rbx
+    ret
+
+# print_float: %rdi is the value's bits, and the text is the interpreter's (part 07 §7.1).
+yev_print_float:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    sub $128, %rsp
+    mov %rdi, %rax
+    mov %rax, %rcx
+    shr $63, %rcx
+    mov %rcx, -48(%rbp)
+    mov %rax, %rdx
+    shr $52, %rdx
+    mov $2047, %ecx
+    and %rcx, %rdx
+    mov %rdx, -64(%rbp)
+    movabs $4503599627370495, %rcx
+    mov %rax, %r8
+    and %rcx, %r8
+    mov %r8, -56(%rbp)
+    test %rdx, %rdx
+    jnz yev_pf_nonzero
+    test %r8, %r8
+    jnz yev_pf_nonzero
+    lea yev_ft_zero(%rip), %rsi
+    mov $1, %edx
+    mov $1, %edi
+    call yev_write
+    jmp yev_pf_done
+yev_pf_nonzero:
+    mov -64(%rbp), %rdx
+    test %rdx, %rdx
+    jnz yev_pf_normal
+    mov -56(%rbp), %r12
+    mov $-1074, %r13d
+    jmp yev_pf_have
+yev_pf_normal:
+    mov -56(%rbp), %r12
+    movabs $4503599627370496, %rcx
+    or %rcx, %r12
+    mov -64(%rbp), %rax
+    lea -1075(%rax), %r13d
+yev_pf_have:
+    mov %r12, -80(%rbp)
+    mov %r13d, -84(%rbp)
+    mov %r12, %rax
+    and $1, %eax
+    xor $1, %eax
+    mov %eax, yev_ft_inclusive(%rip)
+    mov %r12, %rdi
+    mov %r13d, %esi
+    lea yev_ft_limbs(%rip), %rdx
+    lea yev_ft_da(%rip), %rcx
+    call yev_ft_decimal
+    mov %rax, -72(%rbp)
+    mov %r11d, -76(%rbp)
+    mov -56(%rbp), %rax
+    test %rax, %rax
+    jnz yev_pf_low_normal
+    cmpl $1, -64(%rbp)
+    jle yev_pf_low_normal
+    mov %r12, %rdi
+    add %rdi, %rdi
+    add %rdi, %rdi
+    dec %rdi
+    mov %r13d, %esi
+    sub $2, %esi
+    jmp yev_pf_low_go
+yev_pf_low_normal:
+    lea (%r12,%r12), %rdi
+    dec %rdi
+    mov %r13d, %esi
+    dec %esi
+yev_pf_low_go:
+    lea yev_ft_limbs(%rip), %rdx
+    lea yev_ft_db(%rip), %rcx
+    call yev_ft_decimal
+    mov %rax, yev_ft_low_len(%rip)
+    mov %r11d, yev_ft_low_point(%rip)
+    lea (%r12,%r12), %rdi
+    inc %rdi
+    mov %r13d, %esi
+    dec %esi
+    lea yev_ft_limbs(%rip), %rdx
+    lea yev_ft_dc(%rip), %rcx
+    call yev_ft_decimal
+    mov %rax, yev_ft_high_len(%rip)
+    mov %r11d, yev_ft_high_point(%rip)
+    mov $1, %r14d
+yev_pf_search:
+    cmp $17, %r14d
+    ja yev_pf_last
+    lea yev_ft_da(%rip), %r10
+    lea yev_ft_out(%rip), %r11
+    mov -72(%rbp), %r9
+    xor %r8, %r8
+yev_pf_fill:
+    cmp %r14, %r8
+    jae yev_pf_filled
+    mov $48, %eax
+    cmp %r9, %r8
+    jae yev_pf_fill_store
+    movzbl (%r10,%r8), %eax
+yev_pf_fill_store:
+    mov %al, (%r11,%r8)
+    inc %r8
+    jmp yev_pf_fill
+yev_pf_filled:
+    lea yev_ft_out(%rip), %rdi
+    mov %r14, %rsi
+    mov -76(%rbp), %edx
+    call yev_ft_inside
+    mov %eax, -88(%rbp)
+    lea yev_ft_out(%rip), %rdi
+    lea yev_ft_up(%rip), %rsi
+    mov %r14, %rcx
+    xor %r8, %r8
+yev_pf_copy_up:
+    cmp %rcx, %r8
+    jae yev_pf_copied
+    mov (%rdi,%r8), %al
+    mov %al, (%rsi,%r8)
+    inc %r8
+    jmp yev_pf_copy_up
+yev_pf_copied:
+    mov %r14, %r8
+    lea yev_ft_up(%rip), %rsi
+    mov -76(%rbp), %r9d
+yev_pf_carry:
+    test %r8, %r8
+    jz yev_pf_carry_new
+    dec %r8
+    cmpb $57, (%rsi,%r8)
+    jne yev_pf_carry_plain
+    movb $48, (%rsi,%r8)
+    jmp yev_pf_carry
+yev_pf_carry_plain:
+    incb (%rsi,%r8)
+    jmp yev_pf_up_inside
+yev_pf_carry_new:
+    lea yev_ft_up(%rip), %rsi
+    movb $49, (%rsi)
+    inc %r9d
+    mov %r9d, -92(%rbp)
+    mov %r9d, %edx
+    jmp yev_pf_up_check
+yev_pf_up_inside:
+    mov %r9d, -92(%rbp)
+    mov %r9d, %edx
+yev_pf_up_check:
+    lea yev_ft_up(%rip), %rdi
+    mov %r14, %rsi
+    mov -92(%rbp), %edx
+    call yev_ft_inside
+    mov %eax, -96(%rbp)
+    mov -88(%rbp), %eax
+    mov -96(%rbp), %ecx
+    test %eax, %eax
+    jz yev_pf_only_up
+    test %ecx, %ecx
+    jz yev_pf_take_down
+    mov -72(%rbp), %r9
+    cmp %r9, %r14
+    jae yev_pf_take_down
+    lea yev_ft_da(%rip), %r10
+    movzbl (%r10,%r14), %eax
+    cmp $53, %eax
+    jb yev_pf_take_down
+    jmp yev_pf_take_up
+yev_pf_only_up:
+    test %ecx, %ecx
+    jz yev_pf_next
+yev_pf_take_up:
+    mov $1, -100(%rbp)
+    jmp yev_pf_render
+yev_pf_take_down:
+    movl $0, -100(%rbp)
+    jmp yev_pf_render
+yev_pf_next:
+    inc %r14d
+    jmp yev_pf_search
+yev_pf_last:
+    mov $1, -100(%rbp)
+    mov $17, %r14d
+    jmp yev_pf_render
+yev_pf_render:
+    lea yev_ft_text(%rip), %rdi
+    xor %r15, %r15
+    cmpq $0, -48(%rbp)
+    je yev_pf_no_sign
+    movb $45, (%rdi)
+    inc %r15
+yev_pf_no_sign:
+    cmpl $0, -100(%rbp)
+    je yev_pf_down_digits
+    lea yev_ft_up(%rip), %r10
+    mov -92(%rbp), %ebx
+    jmp yev_pf_have_digits
+yev_pf_down_digits:
+    lea yev_ft_out(%rip), %r10
+    mov -76(%rbp), %ebx
+yev_pf_have_digits:
+    test %ebx, %ebx
+    jg yev_pf_point_positive
+    movb $48, (%rdi,%r15)
+    inc %r15
+    movb $46, (%rdi,%r15)
+    inc %r15
+    mov %ebx, %ecx
+    neg %ecx
+    xor %r8, %r8
+yev_pf_zero_pad:
+    cmp %ecx, %r8d
+    jae yev_pf_after_zero_pad
+    movb $48, (%rdi,%r15)
+    inc %r15
+    inc %r8d
+    jmp yev_pf_zero_pad
+yev_pf_after_zero_pad:
+    xor %r8, %r8
+yev_pf_frac_digits:
+    cmp %r14, %r8
+    jae yev_pf_written
+    mov (%r10,%r8), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r8
+    jmp yev_pf_frac_digits
+yev_pf_point_positive:
+    cmp %r14, %rbx
+    jl yev_pf_split
+    xor %r8, %r8
+yev_pf_whole_digits:
+    cmp %r14, %r8
+    jae yev_pf_whole_pad
+    mov (%r10,%r8), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r8
+    jmp yev_pf_whole_digits
+yev_pf_whole_pad:
+    mov %ebx, %ecx
+    sub %r14d, %ecx
+    xor %r8, %r8
+yev_pf_whole_zeros:
+    cmp %ecx, %r8d
+    jae yev_pf_written
+    movb $48, (%rdi,%r15)
+    inc %r15
+    inc %r8d
+    jmp yev_pf_whole_zeros
+yev_pf_split:
+    xor %r8, %r8
+yev_pf_split_whole:
+    cmp %rbx, %r8
+    jae yev_pf_split_point
+    mov (%r10,%r8), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r8
+    jmp yev_pf_split_whole
+yev_pf_split_point:
+    movb $46, (%rdi,%r15)
+    inc %r15
+yev_pf_split_frac:
+    cmp %r14, %r8
+    jae yev_pf_written
+    mov (%r10,%r8), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r8
+    jmp yev_pf_split_frac
+yev_pf_written:
+    lea yev_ft_text(%rip), %rsi
+    mov %r15, %rdx
+    mov $1, %edi
+    call yev_write
+yev_pf_done:
+    add $128, %rsp
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
 "#,
         division = DIVISION.len(),
         overflow = OVERFLOW.len(),

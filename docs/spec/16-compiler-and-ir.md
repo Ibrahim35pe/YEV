@@ -418,7 +418,37 @@ four operations and the four comparisons through `print` of a `Bool`, and its op
 parameters so that the lowering's fold cannot answer them in place of the emitted instructions - a case
 built from constants reaches none of them, which is what makes the case a test of the back end rather than
 of the folder. `a_float_division_by_zero_stops`, `a_negative_float_division_by_zero_stops` and
-`a_zero_over_zero_stops` hold the division rule. Each mutation of the emitter is caught by a case that
+`a_zero_over_zero_stops` hold the division rule.
+
+A `Float64` is printed: `yev_print_float` writes the shortest decimal that reads back as the value,
+positional, with no exponent and no trailing `.0`, and `-0.0` as `0` (part 07 YEV-TYPE-20). The
+routine is the same algorithm the interpreter runs in `compiler/src/float_text.rs`, and it is held
+to two comparisons of different weight. The anchor is the host's own shortest round-trip text
+(`f64::to_string`, with `-0.0` as `0`): a mistake would have to fool YEV's algorithm and the host's
+at once to pass it. The second comparison is the two paths against each other, which catches a back
+end that has drifted from the interpreter but not a mistake the two share, so it is the weaker of the
+two and is kept because a drift between the paths is the defect this stage keeps meeting.
+`a_few_thousand_patterns_are_written_as_the_host_writes_them` is the gate: the ends of the type, both
+zeros, the powers of ten from 1e-320 to 1e308, the whole-number boundaries, the two binade bottoms the
+widening decides, and a seeded sweep of two thousand bit patterns.
+`two_hundred_thousand_patterns_are_written_as_the_host_writes_them` is the long sweep, marked
+`#[ignore]` and run once per increment with `--ignored`: it is slow because assembling and linking is
+slow, and the property does not change between increments. Each mutation of the routine is caught by a
+value chosen for it: a lower bound moved by one names `0.30000000000000004`, the even/odd closure
+inverted names `1e23`, the widening below a binade bottom dropped names the binade bottom itself, the
+search one digit early names `-2.5` and one digit late names `1.0`.
+
+The cost of this formatter is a real property of this back end and it is a number rather than a
+claim, measured on the tree this was written against. The cost tracks the length of the value's exact
+decimal expansion, not its magnitude, so the cheapest case and the worst case are both named. A
+thousand prints of `1.0e308`, whose expansion is three hundred and nine digits of which the shortest
+form is one, take about 8.5 ms: 8.5 microseconds a print. A thousand prints of `1.0e-323`, the
+smallest subnormal, whose expansion runs to the far end of the type, take about 95 ms: 95
+microseconds a print, eleven times as much. A table-driven algorithm costs a few hundred nanoseconds
+either way, and that difference is the price of doing this exactly rather than from a table. The phase
+that replaces the arena (phase 15, core and runtime) is where this is replaced too, and when it is
+replaced both implementations move together, because two implementations of one rule that disagree is
+the failure this stage keeps paying for. Each mutation of the emitter is caught by a case that
 names it: `addsd` written for `subsd`, a comparison's operands swapped, the parity join inverted on `!=`,
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so

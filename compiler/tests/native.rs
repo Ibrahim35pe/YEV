@@ -615,15 +615,19 @@ fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
 
 #[test]
 fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
-    // A `Float64` is not part of this stage, and the refusal says which construct and which
-    // function rather than emitting something that runs and is wrong (part 31 §31.2).
-    let source = Source::new("case.yev", "print(1.5);");
+    // A comparison of two lists is not emitted by this stage, and the refusal says which construct
+    // rather than emitting something that runs and is wrong (part 31 §31.2). This test named
+    // `print` of a `Float64` until the formatter landed: the convention of part 16 §16.5 is that a
+    // refusal cannot be lifted without a test failing first, and this is the test that failed, so
+    // it now names a construct that is still refused. The guard for a value wider than one slot
+    // names the type and not the function, which is why no function name is asserted here.
+    let source = Source::new("case.yev", "let xs = [1, 2]; print(xs == xs);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
     assert_eq!(refusal.code, yev::native::NOT_COMPILED);
     assert!(
-        refusal.message.contains("Float64") && refusal.message.contains("`main`"),
+        refusal.message.contains("`==` on a `[Int64]`"),
         "the refusal names the construct and the function: {}",
         refusal.message
     );

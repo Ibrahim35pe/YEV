@@ -158,8 +158,10 @@ fn build_refuses_a_construct_the_back_end_cannot_emit() {
     let directory = std::env::temp_dir().join("yev-build-refusal");
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("a directory");
+    // A comparison of two lists is refused by name; `print` of a `Float64` was the construct this
+    // test named until the formatter landed (part 16 §16.5).
     let source = directory.join("program.yev");
-    fs::write(&source, "print(1.5);\n").expect("a file");
+    fs::write(&source, "let xs = [1, 2];\nprint(xs == xs);\n").expect("a file");
     let output = yev(&["build", source.to_str().expect("a path")]);
     assert!(!output.status.success(), "the build is refused");
     assert!(
