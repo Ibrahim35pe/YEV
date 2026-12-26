@@ -502,6 +502,9 @@ impl<'a> Lexer<'a> {
             ('>', Some('=')) => Some((TokenKind::GtEq, 2)),
             ('&', Some('&')) => Some((TokenKind::AndAnd, 2)),
             ('&', _) => Some((TokenKind::Amp, 1)),
+            // `@name` is an attribute: one character, and the name after it is read as a
+            // name, so `@derive(Eq)` is `@`, `derive`, `(`, `Eq`, `)` (part 14 §14.1).
+            ('@', _) => Some((TokenKind::At, 1)),
             ('|', Some('|')) => Some((TokenKind::OrOr, 2)),
             ('?', Some('?')) => Some((TokenKind::QuestionQuestion, 2)),
             ('-', Some('>')) => Some((TokenKind::Arrow, 2)),
@@ -956,7 +959,9 @@ mod tests {
 
     #[test]
     fn reports_an_unexpected_character() {
-        let diagnostic = error("let x = 1 @ 2;");
+        // `@` is a token now: it writes an attribute (part 14 §14.1), so the character this
+        // test needs is one the language has no use for at all.
+        let diagnostic = error("let x = 1 $ 2;");
         assert!(diagnostic.message.contains("unexpected character"));
     }
 

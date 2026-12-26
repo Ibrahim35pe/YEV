@@ -211,6 +211,8 @@ pub struct CaseDecl {
 /// fields (part 09 §9.1).
 #[derive(Clone, Debug)]
 pub struct StructDecl {
+    /// The attributes written before the declaration (part 14 §14.1).
+    pub attributes: Vec<Attribute>,
     /// Whether the declaration says `pub`, which is what another module may reach
     /// (part 05 §5.6).
     pub public: bool,
@@ -221,6 +223,17 @@ pub struct StructDecl {
     /// Its fields, in the order they are declared.
     pub fields: Vec<FieldDecl>,
     /// The whole declaration.
+    pub span: Span,
+}
+
+/// One attribute written before a declaration: `@name` or `@name("text")` (part 14 §14.1).
+#[derive(Clone, Debug)]
+pub struct Attribute {
+    /// The attribute's name, without the `@`.
+    pub name: String,
+    /// The text between the parentheses, when the attribute is written with one.
+    pub argument: Option<String>,
+    /// Where the attribute is written.
     pub span: Span,
 }
 
@@ -238,6 +251,8 @@ pub struct FieldDecl {
 /// `fn name(params) { body }`
 #[derive(Clone, Debug)]
 pub struct FnDecl {
+    /// The attributes written before the declaration (part 14 §14.1).
+    pub attributes: Vec<Attribute>,
     /// Whether the declaration says `pub`, which is what another module may reach
     /// (part 05 §5.6).
     pub public: bool,

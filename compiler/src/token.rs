@@ -25,6 +25,8 @@ pub enum TokenKind {
     Ident(String),
     /// `&`: a borrow, written before the name it lends (part 11 §11.5).
     Amp,
+    /// `@`: an attribute, written before the declaration it applies to (part 14 §14.1).
+    At,
 
     // Keywords.
     /// `let`
@@ -224,6 +226,7 @@ impl TokenKind {
             TokenKind::True => "true",
             TokenKind::False => "false",
             TokenKind::Amp => "&",
+            TokenKind::At => "@",
             TokenKind::Import => "import",
             TokenKind::Pub => "pub",
             TokenKind::Sealed => "sealed",

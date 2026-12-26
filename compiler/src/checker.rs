@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp};
+use crate::ast::{Attribute, BinOp, ElseBranch, Expr, Pattern, Program, Stmt, TypeSyntax, UnOp};
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
 use crate::span::Span;
@@ -405,6 +405,9 @@ struct Checker {
     matches_that_leave: HashMap<usize, bool>,
     /// The functions whose body may suspend (part 13 §13.5.1).
     may_suspend: std::collections::HashSet<String>,
+    /// The functions written `@deprecated("...")`, with the message the attribute carries: a call
+    /// to one of them is refused where it is written (part 14 §14.1).
+    deprecated: std::collections::HashMap<String, String>,
     /// The functions declared `async`, which may be called only from a function that may
     /// suspend itself (part 13 §13.5).
     asynchronous: std::collections::HashSet<String>,
@@ -462,6 +465,7 @@ impl Checker {
             arithmetic: HashMap::new(),
             matches_that_leave: HashMap::new(),
             may_suspend: std::collections::HashSet::new(),
+            deprecated: std::collections::HashMap::new(),
             asynchronous: std::collections::HashSet::new(),
             statement_call: None,
             body_suspends: false,
@@ -472,6 +476,41 @@ impl Checker {
 
     // ------------------------------------------------------------- the program
 
+    /// Read a declaration's attributes: a name the language does not know is refused, and
+    /// `@deprecated("...")` answers the message it carries so a call can name it. Every other
+    /// attribute in the registry is refused for now with the phase that will give it a meaning,
+    /// rather than accepted and ignored (part 14 §14.1, §14.6).
+    fn attribute(&self, attributes: &[Attribute]) -> Result<Option<String>, Diagnostic> {
+        let mut message = None;
+        for attribute in attributes {
+            match attribute.name.as_str() {
+                "deprecated" => {
+                    let Some(text) = attribute.argument.clone() else {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3151",
+                            "`@deprecated` carries the message a call is refused with, written between the parentheses: `@deprecated(\"use load_v2\")`"
+                                .to_string(),
+                            attribute.span,
+                        ));
+                    };
+                    message = Some(text);
+                }
+                other => {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3150",
+                        format!(
+                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated`; an attribute nobody reads is a comment that looks like a rule"
+                        ),
+                        attribute.span,
+                    ));
+                }
+            }
+        }
+        Ok(message)
+    }
+
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
         // Which functions may suspend is worked out before any body is checked, because a
         // call to one of them pushes a frame and the interpreter needs the whole answer
@@ -479,6 +518,18 @@ impl Checker {
         let (suspends, asynchronous) = may_suspend_set(program);
         self.may_suspend = suspends;
         self.asynchronous = asynchronous;
+        // An attribute is given its meaning here, before any body runs: the registry is closed,
+        // so a name the language does not know is refused rather than ignored, and the one
+        // attribute this subset implements is a rule about calls (part 14 §14.1).
+        for declaration in program.functions() {
+            let message = self.attribute(&declaration.attributes)?;
+            if let Some(message) = message {
+                self.deprecated.insert(declaration.name.clone(), message);
+            }
+        }
+        for declaration in program.structs() {
+            self.attribute(&declaration.attributes)?;
+        }
         // Every type is registered by name first, so a field can name a type the
         // file declares after it.
         for declaration in program.enums() {
@@ -1706,6 +1757,21 @@ impl Checker {
             Expr::Call {
                 callee, args, span, ..
             } => {
+                // A call to a function written `@deprecated("...")` is refused where it is
+                // written, and the diagnostic is the message the attribute carries: this
+                // language writes no warnings, so a deprecation is a refusal and says what to
+                // use instead (part 14 §14.1). A call from inside the deprecated function is not
+                // one of them, so a function that calls itself is not refused for doing so.
+                if let Some(message) = self.deprecated.get(callee.as_str()) {
+                    if self.function.as_deref() != Some(callee.as_str()) {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3152",
+                            format!("`{callee}` is deprecated: {message}"),
+                            *span,
+                        ));
+                    }
+                }
                 // A call that may suspend pushes a frame, and the frame below resumes at the
                 // statement after it: the call is a statement of its own and cannot be part
                 // of a bigger expression (part 13 §13.5.2). The property belongs to the

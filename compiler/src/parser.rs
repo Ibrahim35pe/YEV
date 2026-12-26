@@ -7,9 +7,9 @@
 use std::mem::discriminant;
 
 use crate::ast::{
-    Arg, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl, FieldDecl, FnDecl,
-    ImportDecl, Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program, Stmt, StructDecl,
-    TraitDecl, TypeSyntax, UnOp, WhereClause,
+    Arg, Attribute, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr, ExtensionDecl,
+    FieldDecl, FnDecl, ImportDecl, Item, Lambda, MatchArm, MethodSig, Param, Pattern, Program,
+    Stmt, StructDecl, TraitDecl, TypeSyntax, UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -67,6 +67,10 @@ impl Parser {
     fn program(mut self) -> Result<Program, Diagnostic> {
         let mut items = Vec::new();
         while !self.check(&TokenKind::Eof) {
+            // `@name` and `@name("text")` are attributes: they are read here and carried on
+            // the declaration they precede, which is where the checker gives them a meaning
+            // (part 14 §14.1).
+            let attributes = self.attributes()?;
             // `inline`, `noinline` and `tailrec` are optimisation hints written before a
             // `fn`: the compiler accepts them and the program's meaning is the same
             // with them and without them (part 08 §8.4).
@@ -126,11 +130,15 @@ impl Parser {
                 let mut declaration = self.fn_decl()?;
                 declaration.hints = hints;
                 declaration.asynchronous = asynchronous.is_some();
+                declaration.attributes = attributes;
                 Item::Fn(declaration)
             } else if self.check(&TokenKind::Enum) {
+                self.no_attributes(&attributes)?;
                 Item::Enum(self.enum_decl()?)
             } else if self.check(&TokenKind::Struct) || self.check(&TokenKind::Record) {
-                Item::Struct(self.struct_decl()?)
+                let mut declaration = self.struct_decl()?;
+                declaration.attributes = attributes;
+                Item::Struct(declaration)
             } else if self.check(&TokenKind::Extension) {
                 Item::Extension(self.extension_decl()?)
             } else if self.check(&TokenKind::Trait) {
@@ -311,6 +319,7 @@ impl Parser {
         }
         let (body, body_span) = self.block()?;
         Ok(FnDecl {
+            attributes: Vec::new(),
             public: false,
             asynchronous: false,
             name,
@@ -325,6 +334,56 @@ impl Parser {
             body,
             span: keyword.span.merge(body_span),
         })
+    }
+
+    /// The attributes written before a declaration: `@name` or `@name("text")`, one per `@`
+    /// (part 14 §14.1).
+    fn attributes(&mut self) -> Result<Vec<Attribute>, Diagnostic> {
+        let mut attributes = Vec::new();
+        while let TokenKind::At = self.peek().kind {
+            let at = self.advance();
+            let (name, name_span) = self.identifier("an attribute name")?;
+            let mut argument = None;
+            let mut span = at.span.merge(name_span);
+            if self.eat(&TokenKind::LParen).is_some() {
+                let token = self.peek();
+                let TokenKind::Str(ref text) = token.kind else {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2049",
+                        "an attribute's argument is a text, written between double quotes"
+                            .to_string(),
+                        token.span,
+                    ));
+                };
+                let text = text.clone();
+                let text_span = token.span;
+                self.advance();
+                let close = self.expect(&TokenKind::RParen, "`)` to close the attribute")?;
+                argument = Some(text);
+                span = span.merge(text_span).merge(close.span);
+            }
+            attributes.push(Attribute {
+                name,
+                argument,
+                span,
+            });
+        }
+        Ok(attributes)
+    }
+
+    /// An attribute is written before a function or a type, and nowhere else: a declaration
+    /// that carries none says so rather than dropping what was written (part 14 §14.1).
+    fn no_attributes(&self, attributes: &[Attribute]) -> Result<(), Diagnostic> {
+        match attributes.first() {
+            Some(attribute) => Err(Diagnostic::new(
+                Phase::Parse,
+                "YEV2048",
+                "an attribute is written before a function or a type declaration, and this one is written before a declaration it has no meaning for".to_string(),
+                attribute.span,
+            )),
+            None => Ok(()),
+        }
     }
 
     /// `enum Name { Case(field: T), Other }`
@@ -384,6 +443,7 @@ impl Parser {
         }
         let close = self.expect(&TokenKind::RBrace, "`}` to close the declaration")?;
         Ok(StructDecl {
+            attributes: Vec::new(),
             public: false,
             name,
             name_span,

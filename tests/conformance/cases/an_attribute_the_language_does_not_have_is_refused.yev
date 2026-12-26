@@ -1,0 +1,8 @@
+// The registry of attributes is closed, so a name the language does not know is refused rather
+// than ignored: an attribute nobody reads is a comment that looks like a rule (part 14 §14.1).
+@faster
+fn load() -> Int64 {
+    return 1;
+}
+
+print(load());

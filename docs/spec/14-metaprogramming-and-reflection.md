@@ -12,6 +12,18 @@ resource description.
 **YEV-META-01.** Standard attributes MUST have a defined meaning and MUST be
 verified at compile time wherever that is possible.
 
+An attribute is written `@name` or `@name("text")` on the line before the function or the type it
+applies to. The registry of names is closed: a name the language does not have is refused where it
+is written (`YEV3150`), because an attribute nobody reads is a comment that looks like a rule.
+
+YEV writes no warnings — a diagnostic either refuses the program or is not written — so an
+attribute whose meaning would be a warning in another language is a rule here. The one this
+subset implements is `@deprecated("use load_v2")`: a call to that function is refused where it is
+written (`YEV3152`) and the diagnostic is the message the attribute carries, so a program that
+calls it learns what to call instead. A deprecated function that is never called is not refused
+for existing, and a call from inside the deprecated function itself is not refused, so a function
+that calls itself still compiles.
+
 ## 14.2 Macros
 
 **YEV-META-02.** The language MUST support hygienic macros that run at compile
@@ -76,10 +88,11 @@ silently dropping fields.
 The bootstrap compiler builds this part in four increments, in this order, because each one is
 what the next hangs off:
 
-1. Attributes: `@name` and `@name(...)`, written on the line before a function, a type or a field,
-   with a closed registry of standard attributes whose meaning is a rule the checker enforces
-   (YEV-META-01). An attribute that is not in the registry is refused rather than ignored, because
-   an attribute nobody reads is a comment that looks like a rule.
+1. Attributes: `@name` and `@name(...)`, written on the line before a function or a type, with a
+   closed registry whose meaning is a rule the checker enforces (YEV-META-01). Built: the
+   registry, the refusal of a name it does not have (`YEV3150`), and `@deprecated` with its
+   message (`YEV3151`, `YEV3152`). Not built: an attribute on a field, and every other standard
+   attribute, which the phase that gives one a meaning adds to the registry.
 2. `derive`: `@derive(Eq)` on a type generates the comparison, and the generated source is written
    where a person and a test can read it, so two builds can be compared byte for byte
    (YEV-META-05).
