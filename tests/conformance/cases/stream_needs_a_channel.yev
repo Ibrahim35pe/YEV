@@ -1,0 +1,2 @@
+// `stream` makes a stream from a channel, and a number is not one (part 13 §13.5.9).
+let inbox: Stream<Int64> = stream(5);

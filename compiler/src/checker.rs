@@ -104,6 +104,14 @@ pub const RECEIVE: &str = "receive";
 /// `close(channel)`: says no more values will be sent.
 pub const CLOSE_CHANNEL: &str = "close";
 
+/// `stream(channel)`: the receive-only view of a channel, which a task reads from and cannot
+/// send to or close (part 13 §13.5.9).
+pub const STREAM: &str = "stream";
+
+/// `next(stream)`: takes the next value of a stream, waiting while it has none, and answers
+/// `none` once the channel behind it is closed and empty.
+pub const NEXT: &str = "next";
+
 /// `group()`: an empty group of tasks (part 13 §13.4.7).
 pub const GROUP: &str = "group";
 
@@ -141,7 +149,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         | JOIN_GROUP | CANCEL_GROUP | GROUP_LIVE => Some(Some(1)),
         GROUP => Some(Some(0)),
         SPAWN_IN | SEND => Some(Some(2)),
-        CHANNEL | RECEIVE | CLOSE_CHANNEL => Some(Some(1)),
+        CHANNEL | RECEIVE | CLOSE_CHANNEL | STREAM | NEXT => Some(Some(1)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -1706,7 +1714,7 @@ impl Checker {
                     || through_value
                     // `sleep`, `send` and `receive` are waits with no function behind them, so
                     // they are these whatever the program declares (part 13 §13.5.6, §13.5.7).
-                    || matches!(callee.as_str(), SLEEP | SEND | RECEIVE);
+                    || matches!(callee.as_str(), SLEEP | SEND | RECEIVE | NEXT);
                 if suspends && self.statement_call != Some(span.start) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -2088,8 +2096,9 @@ impl Checker {
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
             Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             // A channel is a handle two tasks share: comparing two of them would compare where
-            // they are, which is not what a program means (part 13 §13.5.7).
-            Type::Channel(_) | Type::TaskGroup => false,
+            // they are, which is not what a program means (part 13 §13.5.7). A stream is the
+            // same handle, read-only (part 13 §13.5.9).
+            Type::Channel(_) | Type::Stream(_) | Type::TaskGroup => false,
             Type::Param(_) => false,
         }
     }
@@ -2152,7 +2161,7 @@ impl Checker {
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
             Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
-            Type::Channel(_) | Type::TaskGroup => false,
+            Type::Channel(_) | Type::Stream(_) | Type::TaskGroup => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -2991,6 +3000,50 @@ impl Checker {
                 }
                 self.require(Type::Unit, expected, span)
             }
+            STREAM => {
+                // A stream is the receive-only view of a channel, so it carries the type of the
+                // values the channel carries, and the place it is made says which: a
+                // `Stream<T>` written nowhere is a stream nobody can read a value out of
+                // (part 13 §13.5.9).
+                let queue = self.check_expr(&args[0].value, None)?;
+                let Type::Channel(item) = &queue else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3146",
+                        format!("`stream` reads from a `Channel<T>`, and `{queue}` is not one"),
+                        args[0].value.span(),
+                    ));
+                };
+                let Some(Type::Stream(wanted)) = expected else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3144",
+                        "`stream` makes a `Stream<T>`, and the type of the values it carries is written where it is made: `let inbox: Stream<Int64> = stream(queue);`".to_string(),
+                        span,
+                    ));
+                };
+                if wanted.as_ref() != item.as_ref() {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3147",
+                        format!("`stream` reads `{item}` from its channel, and this one is written `Stream<{wanted}>`: a stream carries the type its channel carries"),
+                        span,
+                    ));
+                }
+                Ok(Type::Stream(item.clone()))
+            }
+            NEXT => {
+                let stream = self.check_expr(&args[0].value, None)?;
+                let Type::Stream(item) = &stream else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3145",
+                        format!("`{callee}` works on a `Stream<T>`, and `{stream}` is not one"),
+                        args[0].value.span(),
+                    ));
+                };
+                self.require(Type::Option(item.clone()), expected, span)
+            }
             SLEEP => {
                 // A duration is a whole number of milliseconds, and waiting for it is a wait
                 // like any other (part 13 §13.5.6).
@@ -3756,6 +3809,15 @@ impl Checker {
                 }
                 Type::File
             }
+            "Stream" => {
+                // `Stream<T>` is the receive-only view of a channel, written wherever a value is
+                // bound, exactly as `Channel<T>` is (part 13 §13.5.9).
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("Stream", 1, syntax));
+                }
+                let item = self.resolve_type(&syntax.args[0])?;
+                Type::Stream(Box::new(item))
+            }
             "Channel" => {
                 // `Channel<T>` is a handle two tasks share, so it is written wherever a value
                 // can be held and passed, like a `Task` (part 13 §13.5.7).
@@ -3832,6 +3894,7 @@ impl Checker {
                     | "Set"
                     | "Task"
                     | "Channel"
+                    | "Stream"
             )
         {
             return Err(type_arguments(&syntax.name, 0, syntax));
@@ -3991,6 +4054,7 @@ fn mentions(found: &Type, name: &str) -> bool {
         }
         Type::Tuple(elements) => elements.iter().any(|element| mentions(element, name)),
         Type::Channel(item) => mentions(item, name),
+        Type::Stream(item) => mentions(item, name),
         Type::Function(inputs, output, _) => {
             inputs.iter().any(|input| mentions(input, name)) || mentions(output, name)
         }
@@ -4055,6 +4119,7 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
                 .collect(),
         ),
         Type::Channel(item) => Type::Channel(Box::new(substitute(item, bindings))),
+        Type::Stream(item) => Type::Stream(Box::new(substitute(item, bindings))),
         Type::Function(inputs, output, suspends) => Type::Function(
             inputs
                 .iter()
@@ -4142,7 +4207,7 @@ fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) 
         Expr::Call {
             callee, args, span, ..
         } => {
-            if matches!(callee.as_str(), AWAIT | SLEEP | SEND | RECEIVE) {
+            if matches!(callee.as_str(), AWAIT | SLEEP | SEND | RECEIVE | NEXT) {
                 *waits = true;
             } else {
                 callees.push(callee.clone());

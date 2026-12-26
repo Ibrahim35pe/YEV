@@ -1,0 +1,4 @@
+// A stream is the receive-only view of a channel, so it carries the type the channel carries and
+// a written type that disagrees with it is refused (part 13 §13.5.9).
+let queue: Channel<Int64> = channel(2);
+let inbox: Stream<String> = stream(queue);

@@ -10,9 +10,9 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
-    GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT,
-    RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE,
-    VALUES, WRITE_TEXT,
+    GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
+    READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE, TEXT_BYTE,
+    TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -2923,6 +2923,52 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     })
                     .unwrap_or(0);
                 return Ok(Value::Int(live as i128));
+            }
+            STREAM => {
+                // The receive-only view of a channel: the value holds the same number, and what
+                // it cannot do is send or close, which the channel's own builtins refuse
+                // (part 13 §13.5.9).
+                let queue = args.into_iter().next().expect("one argument");
+                let Value::Channel(id) = queue else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4075",
+                        format!(
+                            "`stream` reads from a `Channel<T>`, and {} is not one",
+                            queue.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                return Ok(Value::Stream(id));
+            }
+            NEXT => {
+                self.wait_is_a_statement(NEXT, span)?;
+                let stream = args.into_iter().next().expect("one argument");
+                let Value::Stream(id) = stream else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4076",
+                        format!(
+                            "`next` works on a `Stream<T>`, and {} is not one",
+                            stream.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                let channel = self
+                    .channels
+                    .get_mut(id as usize)
+                    .expect("the channel the number names");
+                if let Some(value) = channel.items.pop_front() {
+                    return Ok(Value::Some(Box::new(value)));
+                }
+                if channel.closed {
+                    return Ok(Value::None);
+                }
+                // An empty stream makes `next` a wait, the way `receive` is (part 13 §13.5.9).
+                self.channel_block = Some((id, false));
+                return Ok(Value::None);
             }
             CHANNEL => {
                 let capacity = expect_int(args.into_iter().next().expect("one argument"), span)?;

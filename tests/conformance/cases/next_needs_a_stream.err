@@ -1,0 +1,4 @@
+code: YEV3145
+line: 5
+column: 22
+message: `next` works on a `Stream<T>`, and `Channel<Int64>` is not one

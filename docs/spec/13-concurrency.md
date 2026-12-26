@@ -331,23 +331,23 @@ outlive the scope that made it.
 ### 13.4.9 What this subset does not do
 
 What remains unbuilt in this part: `task` is still a reserved word with no meaning (`YEV1010`),
-and `Stream` is not a type (`YEV3017`). `sleep` exists and waits on real time (§13.5.6),
-`Channel<T>` is a type with `channel`, `send`, `receive` and `close` (§13.5.7), and an actor is
-the shape those make, a task looping on `receive` (§13.5.8). The word `actor` is still reserved
-and still has no meaning of its own (`YEV1010`), because this subset gives the construct no
-keyword.
-`async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
-§13.4.1 gives it and nothing else does: `withTimeout` is an unknown function (`YEV3009`), and
-`Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
+and `withTimeout` is still an unknown function (`YEV3009`). `sleep` exists and waits on real time
+(§13.5.6), `Channel<T>` is a type with `channel`, `send`, `receive` and `close` (§13.5.7), an
+actor is the shape those make, a task looping on `receive` (§13.5.8), and `Stream<T>` is the
+receive-only view of a channel with `stream` and `next` (§13.5.9). The word `actor` is still
+reserved and still has no meaning of its own (`YEV1010`), because this subset gives the construct
+no keyword.
+`async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn`, `sleep` and `channel` exist in the shapes
+§13.4.1, §13.5.6 and §13.5.7 give them, and `withTimeout` does not: it is an unknown function
+(`YEV3009`). `Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
 
-That is one gap rather than two, and it is the same gap each time: a wait that starts inside
-something a task's state does not hold. `async` on a signature is a call that may suspend, and
+The one gap left is one gap: a wait that starts inside something a task's state does not hold. `async` on a signature is a call that may suspend, and
 phase 9B gave a task's state the frames that makes it legal (§13.5.1); before that, `await` in a
 called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
-call; `Stream` is the same wait over a sequence; `sleep` is that wait on the queue's clock
-(§13.5.6). The loop a mailbox needs is the one §13.5.3 put in the task's state, which is why an
-actor is built and a `Stream` is not.
-`withTimeout` is that wait once more: a call that has to give the queue a turn.
+call; `Stream` is the same wait over a sequence (§13.5.9); `sleep` is that wait on the queue's
+clock (§13.5.6); the loop a mailbox needs is the one §13.5.3 put in the task's state (§13.5.8).
+`withTimeout` is that wait once more: a call that has to give the queue a turn, with a deadline
+beside it.
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
 position, so a task can suspend inside a call and inside an iteration rather than only between
@@ -355,10 +355,11 @@ the statements of its body. That was a different interpreter, not a wider statem
 interpreter before Phase 9B evaluated a body by recursing into calls, and a frame on that stack
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
-increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands the two
-that remain are absent rather than half-built, because a `Stream` that answered before its value
-arrived would be a program that looks concurrent and runs in one fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
-thing this part is waiting for.
+increment §13.5.3 made, so the loop a mailbox needs can suspend. Until it lands `withTimeout` is
+absent rather than half-built, because a timeout that answered before the operation it bounds had
+had a turn would be a program that looks concurrent and runs in one fixed order. That increment
+is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only thing this part is waiting
+for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
 stops at its next statement (§13.4.5), a failure names the task that raised it (§13.4.6), a
@@ -479,9 +480,9 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
 5. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
    message (§13.5.8).
 6. `Stream` and `withTimeout` on the same machinery. A `Stream<T>` is the receive-only view of a
-   channel: `stream(queue)` makes one from a `Channel<T>`, `next(stream)` is the wait `receive` is
-   and answers `Option<T>`, and a program that holds the stream cannot send on it or close it,
-   which is what closes the gap §13.5.8 records about a mailbox a second task can take from.
+   channel (§13.5.9): `stream(queue)` makes one from a `Channel<T>`, `next(stream)` is the wait
+   `receive` is and answers `Option<T>`, and a program that holds the stream cannot send on it or
+   close it, which is the half of the mailbox gap §13.5.8 records that a type can close.
    `withTimeout(milliseconds, operation)` is the same wait with a deadline: the operation runs as
    a task of its own, and the caller answers its result, or `none` when the time is out and the
    task has been asked to stop.
@@ -570,10 +571,10 @@ What the mailbox does not enforce is who may take from it. A `Channel<T>` is one
 ends, so a task the actor's body passes the mailbox to can `receive` from it and take a message
 meant for the actor; the reviewer of this phase ran exactly that and the program was accepted.
 The boundary an actor's mailbox gives is the boundary a name gives, not one a type gives. A
-send-only handle would close it, and that is a capability on one end of a channel, which §13.1
-does not have and which is recorded for a later phase rather than built here; a `Stream` is not
-it either, because a stream is a sequence of values and giving it a send end would be a channel
-under another name.
+`Stream<T>` closes the half of it that a type can (§13.5.9): the body that owns the state is given
+the stream, so it can take from the mailbox and cannot send on it or close it. The other half
+needs a send-only handle, which is a capability on one end of a channel that §13.1 does not have,
+and it is recorded for a later phase rather than built here.
 
 What the shape costs is the end of the loop: an actor waits for a message, so it finishes when a
 sender closes the mailbox and `receive` answers `none`. A mailbox nobody closes is a task waiting
@@ -581,3 +582,27 @@ for a message that never comes, and the queue says so (`YEV4060`). That is why t
 to the sending side: the program's own statements cannot wait (§13.5.2), so a program that
 spawns an actor, joins its senders and only then closes the mailbox has already drained the queue
 to a point where the actor is waiting and nothing else can run.
+
+### 13.5.9 Streams
+
+A `Stream<T>` is the receive-only view of a `Channel<T>`. `stream(queue)` makes one from a
+channel, and `next(stream)` is the wait `receive` is: it answers the next value the channel
+carries, waits while the channel is empty, and answers `none` once the channel is closed and
+empty. The place a stream is made says what it carries, because a stream whose values are written
+nowhere is one nobody can read a value out of (`YEV3144`), and a stream and its channel carry one
+type (`YEV3146`).
+
+What a stream takes away is the other end. A program that holds the stream cannot send on the
+channel and cannot close it: `send` and `close` refuse a stream (`YEV3143`), and `receive` does
+too, because a stream is not the handle both ends hold. What it adds is the boundary an actor's
+mailbox wants (§13.5.8): the body that owns the state is given the stream and the tasks that send
+to it are given the channel, so the body can take and cannot send, and the senders can send and
+cannot take through the stream. A task given the channel can still `receive` from it, which is
+the half of that gap a type cannot close without a send-only handle, and that half is recorded for
+a later phase.
+
+A stream is a handle two tasks share, so it is copied rather than moved, it has no equality and
+no ordering, and it is passed to a task the way a value is. `next` is a wait like the others: it
+is a statement of the frame it is written in (`YEV4074`), it comes back to its own statement when
+the channel has nothing, and a loop at the top level of a body keeps its iteration (§13.5.3), so
+a loop that reads one value a pass reads the next value rather than the one it read before.

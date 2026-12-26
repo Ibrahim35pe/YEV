@@ -63,6 +63,9 @@ pub enum Value {
     /// A channel, by the number `channel` gave it: a handle two tasks share, so copying the
     /// number is what sharing one means (part 13 §13.5.7).
     Channel(u64),
+    /// A `Stream<T>`: the number of the channel it reads from, which the program cannot send to
+    /// or close through it (part 13 §13.5.9).
+    Stream(u64),
     /// A group of tasks, by the number `group` gave it (part 13 §13.4.7). The members
     /// are the interpreter's, and the value holds the number and nothing else.
     Group(u64),
@@ -115,6 +118,7 @@ impl Value {
             Value::File(_) => "File",
             Value::Task(_) => "a task",
             Value::Channel(_) => "a channel",
+            Value::Stream(_) => "a stream",
             Value::Group(_) => "a `TaskGroup`",
             Value::Ref(_) => "a borrowed `File`",
         }
@@ -190,6 +194,7 @@ impl Value {
             Value::File(handle) => format!("File({handle})"),
             Value::Task(id) => format!("Task({id})"),
             Value::Channel(id) => format!("Channel({id})"),
+            Value::Stream(id) => format!("Stream({id})"),
             Value::Group(id) => format!("TaskGroup({id})"),
             Value::Ref(handle) => format!("&File({handle})"),
         }
@@ -412,6 +417,7 @@ pub fn hash_value(value: &Value) -> u64 {
         // A channel is not a key (part 13 §13.5.7), so this arm exists only so that a
         // container can never be built with one: it is refused before it runs.
         Value::Channel(id) => mix(&mut hash, &id.to_le_bytes()),
+        Value::Stream(id) => mix(&mut hash, &id.to_le_bytes()),
         Value::Group(id) => mix(&mut hash, &id.to_le_bytes()),
         Value::Ref(handle) => mix(&mut hash, &handle.to_le_bytes()),
     }

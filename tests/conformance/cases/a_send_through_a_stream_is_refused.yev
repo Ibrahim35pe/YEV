@@ -1,0 +1,8 @@
+// A stream is the receive-only view of a channel, so a program cannot send on it (part 13
+// §13.5.9).
+let queue: Channel<Int64> = channel(2);
+let inbox: Stream<Int64> = stream(queue);
+let worker = spawn(fn () -> Unit {
+    send(inbox, 1);
+});
+join(worker);

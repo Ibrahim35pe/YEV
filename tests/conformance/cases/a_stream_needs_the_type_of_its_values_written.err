@@ -1,0 +1,4 @@
+code: YEV3144
+line: 5
+column: 13
+message: `stream` makes a `Stream<T>`, and the type of the values it carries is written where it is made: `let inbox: Stream<Int64> = stream(queue);`

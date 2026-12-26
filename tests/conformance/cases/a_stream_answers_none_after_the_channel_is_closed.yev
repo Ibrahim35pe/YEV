@@ -1,0 +1,21 @@
+// A stream that has read every value of a closed channel answers `none`, so a loop that reads it
+// ends the way a loop that receives ends (part 13 §13.5.9).
+let queue: Channel<Int64> = channel(2);
+let inbox: Stream<Int64> = stream(queue);
+let reader = spawn(fn () -> Unit {
+    loop {
+        let value = next(inbox);
+        if (value == none) {
+            break;
+        }
+        print(value ?? -1);
+    }
+    print("reader done");
+});
+let sender = spawn(fn () -> Unit {
+    send(queue, 1);
+    send(queue, 2);
+    close(queue);
+});
+join(reader);
+join(sender);

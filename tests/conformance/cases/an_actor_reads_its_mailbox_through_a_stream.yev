@@ -1,0 +1,27 @@
+// The actor holds the stream and the senders hold the channel: the body that owns the state
+// cannot send on its own mailbox or close it, and the tasks that can are the ones that send
+// (part 13 §13.5.8, §13.5.9).
+let mailbox: Channel<Int64> = channel(4);
+let inbox: Stream<Int64> = stream(mailbox);
+let counter = spawn(fn () -> Unit {
+    var total = 0;
+    loop {
+        let message = next(inbox);
+        if (message == none) {
+            break;
+        }
+        total = total + (message ?? 0);
+        print(total);
+    }
+    print("actor done");
+});
+let first = spawn(fn () -> Unit { send(mailbox, 2); });
+let second = spawn(fn () -> Unit { send(mailbox, 5); });
+let closer = spawn(fn () -> Unit {
+    join(first);
+    join(second);
+    close(mailbox);
+});
+join(closer);
+join(counter);
+print("main done");

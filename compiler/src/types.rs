@@ -89,6 +89,9 @@ pub enum Type {
     /// `Channel<T>`: a queue of values with a capacity and a close, which tasks send to and
     /// receive from (part 13 §13.5.7).
     Channel(Box<Type>),
+    /// `Stream<T>`: the receive-only view of a `Channel<T>`, which a task reads a value at a
+    /// time from and cannot send to or close (part 13 §13.5.9).
+    Stream(Box<Type>),
     /// `TaskGroup`: a set of tasks one part of the program owns together, which
     /// `cancel_group` stops and `group_live` counts (part 13 §13.4.7). A handle to the
     /// set, so it stays in the scope that owns it and has no equality.
@@ -335,6 +338,7 @@ impl Type {
             Type::File => "File".to_string(),
             Type::Task(result) => format!("Task<{}>", result.render(qualified)),
             Type::Channel(item) => format!("Channel<{}>", item.render(qualified)),
+            Type::Stream(item) => format!("Stream<{}>", item.render(qualified)),
             Type::TaskGroup => "TaskGroup".to_string(),
             Type::Ref(inner, mutable) => {
                 format!(

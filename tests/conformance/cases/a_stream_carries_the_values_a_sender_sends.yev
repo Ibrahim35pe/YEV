@@ -1,0 +1,16 @@
+// A `Stream<T>` is the receive-only view of a channel: `next` is the wait `receive` is, and it
+// takes the values a sender puts on the channel the stream was made from (part 13 §13.5.9).
+let queue: Channel<Int64> = channel(2);
+let inbox: Stream<Int64> = stream(queue);
+let reader = spawn(fn () -> Unit {
+    let first = next(inbox);
+    print(first ?? -1);
+    let second = next(inbox);
+    print(second ?? -1);
+});
+let sender = spawn(fn () -> Unit {
+    send(queue, 7);
+    send(queue, 8);
+});
+join(reader);
+join(sender);
