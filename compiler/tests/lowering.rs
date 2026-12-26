@@ -620,16 +620,22 @@ fn an_operation_mixes_no_types_by_itself() {
 }
 
 #[test]
-fn an_integer_outside_int64_stops_the_lowered_run() {
-    // The interpreter holds a whole number in 128 bits during the bootstrap, so it prints the sum;
-    // the spec's type is Int64, so the module stops rather than wrapping to a number the program
-    // never computed. That difference is the bootstrap's, and §16.2 records it.
-    let source = Source::new("case.yev", "print(9223372036854775807 + 1);");
-    let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
-    let mut evaluated = Vec::new();
-    let fault = yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect_err("it stops");
-    assert_eq!(fault.code, "YEV5020");
+fn an_integer_outside_int64_stops_both_ways() {
+    // A whole number is Int64, so a sum that does not fit stops the run: the interpreter computes in
+    // 128 bits to see it. The numbers differ because a code's range names the phase that raises it;
+    // the sentence is the same one, which is what makes the interpreter a reference for the module.
+    let (interpreted, evaluated) = stops_both_ways("print(9223372036854775807 + 1);");
+    let sentence = "a run computes an integer outside the range Int64 has";
+    assert!(
+        interpreted.starts_with("YEV4078: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(interpreted.ends_with(sentence), "{interpreted}");
+    assert!(
+        evaluated.starts_with("YEV5020: "),
+        "the module stops: {evaluated}"
+    );
+    assert!(evaluated.ends_with(sentence), "{evaluated}");
 }
 
 #[test]

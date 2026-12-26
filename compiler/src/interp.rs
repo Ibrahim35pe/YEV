@@ -3648,6 +3648,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let bounds = found.integer_bounds().expect("an integer type has bounds");
                 let fits = *number >= bounds.min && (*number < 0 || *number as u128 <= bounds.max);
                 if !fits {
+                    // `Int64` is the width a lowered module computes in, so the two paths stop with
+                    // one code and one sentence there: the reference and the module answer the same
+                    // thing. The narrower widths are the interpreter's own, because YIR carries
+                    // `Int64` and nothing else.
+                    if *found == Type::Int(crate::types::Width::W64) {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4078",
+                            "a run computes an integer outside the range Int64 has",
+                            span,
+                        ));
+                    }
                     let range = format!("{} to {}", bounds.min, bounds.max);
                     return Err(out_of_range(&number.to_string(), found, &range, span));
                 }

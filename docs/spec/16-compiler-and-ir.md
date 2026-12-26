@@ -98,9 +98,13 @@ the interpreter and is refused by the lowering until float arithmetic is lowered
 An operation takes two values of one type, and YIR converts nothing: a program that writes
 `1 + 1.0` is refused by the checker, which is where the conversion it writes instead belongs. Integer
 arithmetic is `Int64` arithmetic, so a result that does not fit stops the run with `YEV5020` rather
-than wrapping to a number the program never computed; the interpreter holds a whole number in 128
-bits while the bootstrap runs, so a program that overflows `Int64` stops in the lowered module and
-not in the interpreter, and `Int64` is what the spec gives and what the back end will do.
+than wrapping to a number the program never computed. The interpreter computes in 128 bits so that
+the overflow is visible rather than wrapped, and stops on the same programs with the same sentence:
+the reference and the module answer the same thing, which is what makes the comparison a test. The
+number it stops with is `YEV4078` and not `YEV5020`, because a code's range names the phase that
+raises it and the interpreter's are the `4xxx` range; the sentence is one because the condition is
+one. A literal
+that does not fit `Int64` is refused by the checker (`YEV3015`) before either of them runs.
 
 A loop carries what its body changes: every name the body assigns gets a `phi` in the loop header,
 one incoming value from before the loop and one from the end of the body, and the value is copied
