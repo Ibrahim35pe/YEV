@@ -6,7 +6,7 @@
 //! on `Int64`, and `+` on two strings; `==` and `!=` on two values of one type, `<` and `<=` on two
 //! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`, and `&&` and
 //! `||`, which read the right side only when the left does not decide the answer; `print`; a call to
-//! a function of the module; `return`;
+//! a function of the module; `as` between `Int64` and `Float64`; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
 //! cases; `defer`, whose blocks run where the scope they were written in exits; and a bare block. The statements of the file become `main`. Everything else is refused at
@@ -39,7 +39,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -1648,6 +1648,53 @@ impl<'a> Body<'a> {
                 self.emit(Inst::Field { dst, value, index });
                 Ok(dst)
             }
+            Expr::Cast {
+                value,
+                fallible,
+                target,
+                span,
+            } => {
+                if *fallible {
+                    return Err(not_lowered("an `as?`", *span));
+                }
+                let Some(to) = yir_type(target, self.structs, self.enums) else {
+                    return Err(not_lowered(
+                        &format!("a conversion to `{}`", target.name),
+                        *span,
+                    ));
+                };
+                if !matches!(to, Type::I64 | Type::F64) {
+                    return Err(not_lowered(
+                        &format!("a conversion to `{}`", target.name),
+                        *span,
+                    ));
+                }
+                let Some(found) = self.type_of(value) else {
+                    return Err(not_lowered(
+                        "a conversion of a value whose type the lowering does not know",
+                        *span,
+                    ));
+                };
+                if !matches!(found, Type::I64 | Type::F64) {
+                    return Err(not_lowered(
+                        &format!("a conversion from a {}", found.written()),
+                        *span,
+                    ));
+                }
+                let lowered = self.lower_expression(value)?;
+                // A conversion to the type the value already has is the value: there is nothing to
+                // convert, and the interpreter answers it the same way.
+                if found == to {
+                    return Ok(lowered);
+                }
+                let dst = self.value();
+                self.emit(Inst::Convert {
+                    dst,
+                    value: lowered,
+                    to: to.clone(),
+                });
+                Ok(dst)
+            }
             other => Err(not_lowered(expression_name(other), other.span())),
         }
     }
@@ -1707,6 +1754,20 @@ impl<'a> Body<'a> {
                             _ => None,
                         }
                     })
+            }
+            // A conversion to a type YIR carries has that type, so an expression written on one
+            // has a type the rest of the lowering can read.
+            Expr::Cast {
+                target, fallible, ..
+            } => {
+                if *fallible {
+                    return None;
+                }
+                match yir_type(target, self.structs, self.enums) {
+                    Some(Type::I64) => Some(Type::I64),
+                    Some(Type::F64) => Some(Type::F64),
+                    _ => None,
+                }
             }
             Expr::Field { value, name, .. } => {
                 let Some(Type::Struct(struct_name)) = self.type_of(value) else {

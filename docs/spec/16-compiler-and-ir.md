@@ -85,7 +85,7 @@ and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module dec
 literals; `+ - * /` on `Int64` and `Float64`, `%` on `Int64`, and `+` on two strings, which joins
 them; `==` and `!=` on two values of one type, and `<`, `<=`, `>` and `>=` on two numbers, with `>`
 and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`; `&&` and `||`, which read the left
-side first and the right side only when the left does not decide the answer; `print`; a call to a
+side first and the right side only when the left does not decide the answer; `as` between `Int64` and `Float64`; `print`; a call to a
 function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
 `continue`; `loop`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
@@ -136,6 +136,12 @@ A `case_field` names the case it reads, because a validator cannot know which ca
 what it can check is that the named case declares that field with that type, and that the value has
 the enum's type. Whether the value really is that case is known only when the program runs, so the
 run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
+
+A conversion is one instruction with the type it converts to, and it is the only conversion YIR
+carries: `Int64` and `Float64`, either way. A float is truncated toward zero, and a number the type
+cannot hold stops the run with `YEV5021` and the sentence the interpreter stops with under
+`YEV4017`, so a program that asks for a conversion the type cannot hold answers the same both ways.
+`as?` is refused, because its answer is an optional and YIR has no optional to answer with.
 
 `&&` and `||` are branches and not one operation, because the right side must not be read when the
 left side already decides the answer: the block the left side is read in branches to the join with

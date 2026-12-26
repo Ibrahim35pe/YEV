@@ -124,6 +124,10 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5020",
         "a run computes an integer outside the range Int64 has",
     ),
+    (
+        "YEV5021",
+        "a run converts a number the type it asks for cannot hold",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -142,6 +146,8 @@ pub const WRONG_CASE: usize = 5;
 pub const TRAP: usize = 6;
 /// The index of the fault for an integer that does not fit the type it is computed in.
 pub const OVERFLOW: usize = 7;
+/// The index of the fault for a conversion the type it asks for cannot hold.
+pub const CONVERSION: usize = 8;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -277,6 +283,11 @@ fn call(
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
+                }
+                Inst::Convert { dst, value, to } => {
+                    let found = values[value.0 as usize].clone();
+                    let converted = convert(found, to.clone())?;
+                    define(&mut values, *dst, converted);
                 }
                 Inst::Not { dst, value } => {
                     let found = values[value.0 as usize].clone();
@@ -414,6 +425,33 @@ fn call(
         }
         came_from = Some(current.id);
         block = next.expect("validated: a block ends with a terminator");
+    }
+}
+
+/// A number converted to the other type, the way the interpreter converts it: a float is truncated
+/// toward zero, and a number the type cannot hold stops the run with the sentence the interpreter
+/// stops with, so the two paths answer the same thing.
+fn convert(value: Value, to: Type) -> Result<Value, Fault> {
+    const INT64_RANGE: &str = "-9223372036854775808 to 9223372036854775807";
+    let outside = |written: &str| Fault {
+        code: FAULTS[CONVERSION].0,
+        message: format!(
+            "the value `{written}` is outside the range of `Int64`, which holds {INT64_RANGE}"
+        ),
+    };
+    match (&value, &to) {
+        (Value::Int(number), Type::F64) => Ok(Value::Float(*number as f64)),
+        (Value::Float(number), Type::I64) => {
+            let truncated = number.trunc();
+            let fits = truncated.is_finite()
+                && truncated >= i64::MIN as f64
+                && truncated <= i64::MAX as f64;
+            if !fits {
+                return Err(outside(&number.to_string()));
+            }
+            Ok(Value::Int(truncated as i64))
+        }
+        _ => unreachable!("validated: a conversion is between Int64 and Float64"),
     }
 }
 

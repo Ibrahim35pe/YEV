@@ -250,10 +250,10 @@ fn a_string_prints_the_same_both_ways() {
 }
 
 #[test]
-fn a_cast_is_refused_rather_than_lowered_as_something_else() {
-    // YIR carries no conversion of its own, so `as` is refused rather than lowered as an operation
-    // it is not.
-    let source = Source::new("case.yev", "print(1 as Float64);");
+fn a_fallible_conversion_is_refused_rather_than_lowered_as_a_conversion() {
+    // `as?` answers an optional, and YIR has no optional to answer with, so it is refused rather
+    // than lowered as the conversion it is not.
+    let source = Source::new("case.yev", "let maybe = 1 as? Float64;\nprint(2);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -263,9 +263,10 @@ fn a_cast_is_refused_rather_than_lowered_as_something_else() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "2\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
+    assert!(error.message.contains("an `as?`"), "{}", error.message);
 }
 
 #[test]
@@ -724,6 +725,18 @@ fn a_condition_that_is_a_chain_is_the_same_both_ways_in_a_while() {
 }
 
 #[test]
+fn a_numeric_conversion_is_the_same_both_ways() {
+    agree("print(1 as Float64, 2.5 as Float64);", "1 2.5\n");
+    agree("print(2.5 as Float64);", "2.5\n");
+    agree("print(2.7 as Int64, (0.0 - 2.7) as Int64);", "2 -2\n");
+    agree("print(0 as Float64);", "0\n");
+    agree(
+        "let n: Int64 = 7;\nprint(n as Float64, (n as Float64) * 2.0);",
+        "7 14\n",
+    );
+}
+
+#[test]
 fn a_condition_chain_reads_its_right_side_only_when_it_has_to_in_a_while() {
     // `3 < i` is false at the start, so the right side is never read: a module that evaluated both
     // sides would divide by zero and stop.
@@ -746,5 +759,39 @@ fn a_condition_chain_in_a_while_inside_a_while_is_the_same_both_ways() {
     agree(
         "var i = 0;\nvar n = 0;\nwhile ((i < 2 || n < 1) && i < 4) { i = i + 1; n = n + 1; }\nprint(i, n);",
         "2 2\n",
+    );
+}
+
+#[test]
+fn a_conversion_the_type_cannot_hold_stops_both_ways() {
+    // A float that truncates outside Int64 is refused by the interpreter and by the module, with
+    // the one sentence: the numbers differ because a code's range names its phase.
+    let (interpreted, evaluated) = stops_both_ways("print(1.0e300 as Int64);");
+    assert!(
+        interpreted.starts_with("YEV4017: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5021: "),
+        "the module stops: {evaluated}"
+    );
+    for answer in [&interpreted, &evaluated] {
+        assert!(
+            answer.contains("is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807"),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn a_conversion_yir_does_not_carry_is_refused_at_the_conversion() {
+    let source = Source::new("case.yev", "print(1 as Int8);");
+    let compiled = yev::compile(&source).expect("the checker accepts it");
+    let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    assert_eq!(error.code, "YEV5016");
+    assert!(
+        error.message.contains("a conversion to `Int8`"),
+        "{}",
+        error.message
     );
 }

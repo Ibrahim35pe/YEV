@@ -183,6 +183,12 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// The value converted to another type, when both are types this instruction carries.
+    Convert {
+        dst: ValueId,
+        value: ValueId,
+        to: Type,
+    },
     /// The opposite of a `Bool`.
     Not { dst: ValueId, value: ValueId },
     /// Build a case of an enum the module declares, from the case's fields in order.
@@ -241,7 +247,8 @@ impl Inst {
             | Inst::Case { dst, .. }
             | Inst::IsCase { dst, .. }
             | Inst::CaseField { dst, .. }
-            | Inst::Not { dst, .. } => Some(*dst),
+            | Inst::Not { dst, .. }
+            | Inst::Convert { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -273,6 +280,7 @@ impl Inst {
             Inst::IsCase { value, .. } => vec![*value],
             Inst::CaseField { value, .. } => vec![*value],
             Inst::Not { value, .. } => vec![*value],
+            Inst::Convert { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -726,6 +734,32 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Convert { dst, value, to } => {
+                    let found = types[value.0 as usize].clone();
+                    let numeric = matches!(found, Type::I64 | Type::F64)
+                        && matches!(to, Type::I64 | Type::F64);
+                    if !numeric || found == *to {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!(
+                                "`%{}` is a {} and the conversion is to {}",
+                                value.0,
+                                found.written(),
+                                to.written()
+                            ),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        to.clone(),
                         function,
                         block,
                     )?;
