@@ -587,8 +587,8 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 537 cases, and the back end's share of it is measured against the 108 that reach a
-module: 107 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
+The corpus holds 541 cases, and the back end's share of it is measured against the 112 that reach a
+module: 111 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
 a loop whose end it cannot prove unreachable because it does not count statements. Of the rest, 259
 are programs the reader or the checker must reject, and the conformance suite holds each to the
 diagnostic in its `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts
