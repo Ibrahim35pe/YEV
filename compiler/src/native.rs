@@ -93,6 +93,10 @@ pub const FRAME_TAIL: &str = ")";
 
 /// How many frames a run can name: one more than the call depth the language allows, so the frame of
 /// the call that would pass the limit still has a place (part 08 §8.5).
+/// What a report calls the body of an anonymous function: the program wrote no name for it, so the
+/// lift's own name for the body is not one a report may print (part 08 §8.5, part 12 §12.8).
+const ANONYMOUS: &str = "an anonymous function";
+
 const FRAMES: usize = crate::interp::MAX_CALL_DEPTH + 2;
 
 /// What a run says when it asks for a range a list does not have. It is the interpreter's sentence,
@@ -839,10 +843,56 @@ fn emit_inst(
         Inst::Func { dst, name, .. } => {
             let written = crate::link::written_name(name);
             out.push_str(&format!(
-                "    mov $24, %rdi\n    call yev_alloc\n    lea {}(%rip), %rcx\n    mov %rcx, (%rax)\n    lea yev_function_name_{}(%rip), %rcx\n    mov %rcx, 8(%rax)\n    movq ${}, 16(%rax)\n    mov %rax, {}\n",
+                "    mov $32, %rdi\n    call yev_alloc\n    lea {}(%rip), %rcx\n    mov %rcx, (%rax)\n    lea yev_function_name_{}(%rip), %rcx\n    mov %rcx, 8(%rax)\n    movq ${}, 16(%rax)\n    movq $0, 24(%rax)\n    mov %rax, {}\n",
                 label(name),
                 label(name),
                 written.len(),
+                layout.slot(*dst)
+            ));
+        }
+        // An anonymous function is the same block with the copies it captured after the count, so a
+        // call through the value can push them without knowing which function the block holds: the
+        // lifted body takes them as its first parameters (part 16 §16.5).
+        Inst::Closure {
+            dst,
+            name,
+            captures,
+            ..
+        } => {
+            let written = crate::link::written_name(name);
+            let mut pushed = 0;
+            for capture in captures.iter().rev() {
+                let size = slots_of(module, &types[capture.0 as usize]);
+                for slot in (0..size).rev() {
+                    let from = if slot == 0 {
+                        layout.slot(*capture)
+                    } else {
+                        layout.field(*capture, slot - 1)
+                    };
+                    out.push_str(&format!("    mov {from}, %rax\n    push %rax\n"));
+                    pushed += 1;
+                }
+            }
+            out.push_str(&format!(
+                "    mov ${}, %rdi\n    call yev_alloc\n    mov %rax, %r11\n",
+                8 * (4 + pushed)
+            ));
+            for position in 0..pushed {
+                out.push_str(&format!(
+                    "    mov {}(%rsp), %rax\n    mov %rax, {}(%r11)\n",
+                    8 * position,
+                    8 * (4 + position)
+                ));
+            }
+            if pushed > 0 {
+                out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
+            }
+            let _ = written;
+            out.push_str(&format!(
+                "    lea {}(%rip), %rax\n    mov %rax, (%r11)\n    lea yev_anonymous(%rip), %rax\n    mov %rax, 8(%r11)\n    movq ${}, 16(%r11)\n    movq ${}, 24(%r11)\n    mov %r11, {}\n",
+                label(name),
+                ANONYMOUS.len(),
+                pushed,
                 layout.slot(*dst)
             ));
         }
@@ -870,10 +920,17 @@ fn emit_inst(
                 }
             }
             out.push_str(&format!("    mov {}, %r10\n", layout.slot(*callee)));
+            out.push_str(
+                "    mov 24(%r10), %rdx\n1:\n    test %rdx, %rdx\n    jz 2f\n    dec %rdx\n    pushq 32(%r10,%rdx,8)\n    jmp 1b\n2:\n",
+            );
             out.push_str(&format!(
                 "    mov yev_depth(%rip), %rax\n    imul $24, %rax\n    lea yev_frames(%rip), %rcx\n    add %rax, %rcx\n    mov 8(%r10), %rax\n    mov %rax, (%rcx)\n    mov 16(%r10), %rax\n    mov %rax, 8(%rcx)\n    movq ${line}, 16(%rcx)\n"
             ));
             out.push_str("    call *(%r10)\n");
+            out.push_str(&format!(
+                "    mov {}, %r10\n    mov 24(%r10), %rdx\n    lea (%rsp,%rdx,8), %rsp\n",
+                layout.slot(*callee)
+            ));
             if pushed > 0 {
                 out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
             }
@@ -2198,6 +2255,7 @@ yev_false:
     out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
     out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
+    out.push_str(&format!("yev_anonymous:\n    .ascii {:?}\n", ANONYMOUS));
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(

@@ -636,3 +636,23 @@ fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
         refusal.message
     );
 }
+
+#[test]
+fn a_call_through_a_value_writes_its_frame_from_the_block() {
+    // The frame a report walks is written from the block the callee names, so the name is the
+    // block's name slot and the length its length slot. Reading them the other way round is caught
+    // by `a_panic_through_a_value_names_the_call`, but only through the harness's stop, which reads
+    // as a hang; this asserts the two loads, so that mutation fails here first and says why.
+    let source = Source::new(
+        "case.yev",
+        "fn f() -> Int64 { return 1; }\nlet g: () -> Int64 = f;\nprint(g());",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the back end emits it");
+    assert!(
+        assembly.contains("mov 8(%r10), %rax\n    mov %rax, (%rcx)")
+            && assembly.contains("mov 16(%r10), %rax\n    mov %rax, 8(%rcx)"),
+        "the frame takes the name from the block's name slot and the length from its length slot"
+    );
+}

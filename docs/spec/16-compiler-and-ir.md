@@ -512,8 +512,23 @@ a call without one. `function_values`, `call_through_a_position` and `an_optiona
 are the cases that moved, and `a_panic_through_a_value_names_the_call` is the guard on the frame -
 a `panic` inside a function called through a value names the callee and the line of the call, and
 taking the name from the block's code slot or writing the line as zero makes it disagree with the
-interpreter. An anonymous function is still refused by name, so a call through a value is emitted
-only when the callee is a named function of the module.
+interpreter. A function value returned from a call through a value is answered like any other: it is
+one handle, and `let g: () -> (Int64) -> Int64 = make; let h = g(); print(h(2));` compiles and
+answers what the interpreter answers. What is refused by name is a value wider than one slot, such as
+a struct of two fields, wherever it is returned from.
+
+An anonymous function is the same block with the copies it captured after the count: the block holds
+`[code, name, name length, capture count, capture 0, ...]`, a call through the value pushes the copies
+after the arguments so they land nearest the return address, and the lifted body reads them as its
+first parameters. A copy is a copy: the value is written into the block when the closure is built, so
+a variable assigned after that changes nothing the closure sees, which is what
+`a_closure_captures_a_copy` asks. The name a report prints for such a body is `an anonymous
+function`, not the name the lift gave it, so the block carries that text.
+`a_lambda_that_panics_reports_its_own_frame` is the case that holds it. Two mutations are caught by
+name: writing the block's capture slots from the address of the caller's slot instead of from its
+value - a capture shared rather than copied - makes `a_closure_captures_a_copy` and
+`a_lambda_written_in_a_loop_captures_that_turn` disagree with the interpreter, and reversing the
+order the copies are written in makes `a_closure_captures_a_copy` disagree.
 
 A map and a set are compared by what they hold: `yev_map_equal` walks one container's entries, looks
 each key up in the other with the same routine a lookup uses, and compares the value by kind - a
