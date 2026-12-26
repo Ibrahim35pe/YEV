@@ -424,7 +424,13 @@ run of slots the program owns, its length first and then its values, and that me
 arena this back end gives the program: a bump allocator over the arena, with nothing ever freed, because
 a list is a value and `push` answers a new one rather than writing into the old. A run that exhausts the
 arena stops with `YEV5029`, and that ceiling is a property of this back end rather than of the language,
-as the interpreter's statement ceiling is a property of the interpreter (part 17 §17.4). Every other construct is refused with `YEV5028` by
+as the interpreter's statement ceiling is a property of the interpreter (part 17 §17.4). The ceiling is a
+stated stopgap with an owner, as the host `as` and `ld` are: phase 15, core and runtime, is where a real
+allocator replaces it, and the arena is what a program has until then. It is proved rather than asserted:
+`a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing` fills the arena, checks that the run
+stops with `YEV5029` and status 1, checks that nothing was printed before the stop, and checks that the
+interpreter runs the same source to its end, and removing the allocator's bound makes that run write past
+the arena and fail the test. Every other construct is refused with `YEV5028` by
 name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count

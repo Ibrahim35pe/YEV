@@ -502,6 +502,56 @@ fn a_loop_that_cannot_leave_is_refused_rather_than_left_to_run() {
 }
 
 #[test]
+fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
+    // The arena is the memory this back end gives a program (part 16 §16.5), and a ceiling that has
+    // never been reached is a number rather than a boundary. This program builds a list on every
+    // turn of a loop and keeps none of them; nothing is freed, so the arena fills part way through
+    // and the run stops there. The values depend on the counter, so no pass can fold the build away
+    // and the allocation really happens. The interpreter has no such ceiling, so the same source
+    // runs to the end and prints its count: the boundary is this back end's, not the language's.
+    let text = "var i = 0;\n\
+                var total = 0;\n\
+                while (i < 400000) {\n    \
+                    var l = [i, i + 1];\n    \
+                    total = total + len(l);\n    \
+                    i = i + 1;\n\
+                }\n\
+                print(total);\n";
+    let source = Source::new("case.yev", text);
+    let interpreted = interpreted(&source, "arena-ceiling");
+    assert_eq!(
+        (
+            interpreted.status,
+            interpreted.output.as_str(),
+            interpreted.stopped.as_str()
+        ),
+        (0, "800000\n", ""),
+        "the interpreter runs the same program to its end, because the language has no arena"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("arena-ceiling", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                answer.status, 1,
+                "a run that exhausts the arena stops, and stops with status 1"
+            );
+            assert_eq!(
+                answer.stopped,
+                yev::native::MEMORY,
+                "it stops with YEV5029 rather than running on past the arena"
+            );
+            assert_eq!(
+                answer.output, "",
+                "nothing is printed before the stop, so no answer is a corrupted one"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
+#[test]
 fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
     // A `Float64` is not part of this stage, and the refusal says which construct and which
     // function rather than emitting something that runs and is wrong (part 31 §31.2).
