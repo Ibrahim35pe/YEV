@@ -95,6 +95,9 @@ pub enum Item {
     Trait(TraitDecl),
     /// A statement that runs when the program starts.
     Stmt(Stmt),
+    /// A `macro` declaration: a rewrite the compiler applies before it checks the program
+    /// (part 14 §14.2).
+    Macro(MacroDecl),
 }
 
 /// `import a.b;`, `import a.b.{X, Y};` or `import a.b as C;` (part 05 §5.6).
@@ -222,6 +225,22 @@ pub struct StructDecl {
     pub name_span: Span,
     /// Its fields, in the order they are declared.
     pub fields: Vec<FieldDecl>,
+    /// The whole declaration.
+    pub span: Span,
+}
+
+/// `macro name($a, $b) { <expression> }`: a rewrite the compiler applies to every call
+/// `name!(x, y)` before anything checks the program (part 14 §14.2).
+#[derive(Clone, Debug)]
+pub struct MacroDecl {
+    /// The macro's name, which a call writes before `!`.
+    pub name: String,
+    /// Where the name appears.
+    pub name_span: Span,
+    /// Its parameters, in order, as the names after `$`.
+    pub params: Vec<(String, Span)>,
+    /// The expression each call is replaced with, with `$name` standing for an argument.
+    pub body: Expr,
     /// The whole declaration.
     pub span: Span,
 }
@@ -680,6 +699,26 @@ pub enum Expr {
         /// Where it appears.
         span: Span,
     },
+    /// `$name`: a macro's parameter, written in the macro's body where an argument goes
+    /// (part 14 §14.2). It never reaches the checker: expansion replaces it.
+    MacroParam {
+        /// The parameter's name, without the `$`.
+        name: String,
+        /// Where it appears.
+        span: Span,
+    },
+    /// `name!(args)`: a call the compiler replaces with the macro's body before anything checks
+    /// the program (part 14 §14.2). It never reaches the checker.
+    MacroCall {
+        /// The macro's name.
+        name: String,
+        /// Where the name appears.
+        name_span: Span,
+        /// The arguments, in order.
+        args: Vec<Expr>,
+        /// The whole expression.
+        span: Span,
+    },
     /// `value?`: the `ok` inside a `Result`, or the error returned at once (part 12 §12.8).
     Try {
         /// The `Result` being unwrapped.
@@ -754,6 +793,8 @@ impl Expr {
             | Expr::Float(_, span)
             | Expr::Str(_, span)
             | Expr::Bool(_, span)
+            | Expr::MacroParam { span, .. }
+            | Expr::MacroCall { span, .. }
             | Expr::None(span)
             | Expr::List(_, span)
             | Expr::Map(_, span)

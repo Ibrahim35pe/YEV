@@ -133,18 +133,11 @@ fn extensions_of(declaration: &StructDecl) -> Result<Vec<ExtensionDecl>, Diagnos
                 attribute.span,
             ));
         }
-        if derived_equality.is_some() {
-            return Err(Diagnostic::new(
-                Phase::Resolve,
-                "YEV3156",
-                format!(
-                    "`{}` carries `@derive({DERIVED_EQUALITY})` twice, and one derivation generates one method: write it once",
-                    declaration.name
-                ),
-                attribute.span,
-            ));
+        // A second `@derive` of the same comparison is refused by the checker's one rule for a
+        // duplicate attribute; the first one is the derivation this build makes.
+        if derived_equality.is_none() {
+            derived_equality = Some(attribute);
         }
-        derived_equality = Some(attribute);
     }
     let Some(attribute) = derived_equality else {
         return Ok(extensions);

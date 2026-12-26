@@ -1,0 +1,4 @@
+code: YEV3163
+line: 4
+column: 5
+message: `open` cannot stand in a macro's body: a macro is a rewrite of the source, so it may not carry a handle, a wait or the clock

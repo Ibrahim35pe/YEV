@@ -8,13 +8,14 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 11] = [
+const SOURCES: [(&str, &str); 12] = [
     ("source.rs", include_str!("../src/source.rs")),
     ("lexer.rs", include_str!("../src/lexer.rs")),
     ("parser.rs", include_str!("../src/parser.rs")),
     ("resolver.rs", include_str!("../src/resolver.rs")),
     ("checker.rs", include_str!("../src/checker.rs")),
     ("derive.rs", include_str!("../src/derive.rs")),
+    ("macros.rs", include_str!("../src/macros.rs")),
     ("interp.rs", include_str!("../src/interp.rs")),
     ("project.rs", include_str!("../src/project.rs")),
     ("modules.rs", include_str!("../src/modules.rs")),
@@ -216,7 +217,7 @@ fn every_code_carries_its_phase_prefix() {
         let expected = match file {
             "source.rs" | "lexer.rs" => '1',
             "parser.rs" | "project.rs" | "modules.rs" => '2',
-            "resolver.rs" | "checker.rs" | "derive.rs" | "link.rs" | "lib.rs" => '3',
+            "resolver.rs" | "checker.rs" | "derive.rs" | "macros.rs" | "link.rs" | "lib.rs" => '3',
             "interp.rs" => '4',
             other => panic!("unknown source {other}"),
         };
@@ -343,4 +344,26 @@ fn a_code_is_filed_under_the_section_of_its_own_range() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A retired code stays in the table with the reason it was retired, and nothing raises it again:
+/// a language that publishes a code table cannot recycle a number, and a code that vanished would
+/// leave a reader of the table at an earlier head with a row they cannot find.
+#[test]
+fn a_retired_code_says_so_and_is_not_raised() {
+    for code in codes_in(DOC) {
+        if !DOC.contains(&format!("`{code}` is retired")) {
+            continue;
+        }
+        for (file, source) in SOURCES {
+            assert!(
+                !codes_in(source).contains(&code),
+                "{code} is retired, and {file} raises it again"
+            );
+        }
+    }
+    assert!(
+        DOC.contains("`YEV3156` is retired"),
+        "YEV3156 was retired and its row says so"
+    );
 }

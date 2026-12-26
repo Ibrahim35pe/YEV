@@ -1,0 +1,6 @@
+// A macro that reaches itself has no end, so the expansion stops at its depth (part 14 §14.2).
+macro again($v) {
+    again!($v)
+}
+
+print(again!(1));

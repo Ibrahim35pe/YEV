@@ -68,6 +68,7 @@ as an undocumented code.
 | `YEV1022` | `<type>` cannot fix the type of a number written with a fraction or an exponent: name Float16, Float32, Float64 or Decimal | A literal with a fractional part cannot be an `Int8`. |
 | `YEV1023` | an exponent needs at least one digit, as in `1e10` or `1e-3` | `1e` on its own. |
 | `YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
+| `YEV1024` | `$` is written before a macro's parameter, and here no name follows it | Part 14 §14.2: a parameter is `$` and a name, so a `$` with no name after it writes no parameter. |
 | `YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | `YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
 
@@ -133,6 +134,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV2047` | the module `<path>` could not be read: `<reason>` | Part 05 §5.6: every module of the project is read before it is parsed, and one that cannot be read is named. |
 | `YEV2048` | an attribute is written before a function or a type declaration that reads it, and this one is written where nothing reads it | Part 14 §14.1: an attribute applies to a declaration that reads it, so one written anywhere else, before a statement, a field or a closing brace included, is refused rather than carried where nothing reads it. |
 | `YEV2049` | an attribute's argument is a text between double quotes or a name | Part 14 §14.1: the argument is the message a use of the name is refused with, or the name of a comparison to generate, so it is a text or a name and not an expression. |
+| `YEV2044` | a macro's parameter is written `$name`, and here the name has no `$` | Part 14 §14.2: a parameter is written with the `$` that marks it, so a bare name would be read as something else. |
+| `YEV2045` | a macro is called by its name, so `!` follows a name | Part 14 §14.2: a macro call is a name and `!`, so an expression followed by `!` names no macro. |
 | `YEV2037` | two sources answer to the module name `<name>`, and a name resolves to one file | Part 05 §5.6: a name resolves to one file, so two sources with one name are refused before an order is decided. |
 | `YEV2038` | `entry` names `<path>`, and it is not one of the project's modules | Part 05 §5.6: the build starts from a module the project holds, and an entry file that is not under the source root is not one of them. |
 
@@ -160,11 +163,17 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3150` | `@<name>` is not an attribute this language has, and the ones it has are `deprecated`, `derive` and `reflect`; an attribute nobody reads is a comment that looks like a rule | Part 14 §14.1: the registry of standard attributes is closed, so a name the language does not know is refused where it is written rather than carried and ignored. |
 | `YEV3151` | `@deprecated` carries the message a use of the name is refused with, written between the parentheses: `@deprecated("<message>")` | Part 14 §14.1: the message is what a use of the function's name is refused with, so an attribute without one says nothing. |
 | `YEV3152` | `<function>` is deprecated: `<message>` | Part 14 §14.1: YEV writes no warnings, so a deprecation is a refusal at every use of the name, which carries the message the attribute names. |
-| `YEV3153` | a declaration carries one `@deprecated`, and this one carries two: a use is refused with one message, and two would leave the choice to the compiler | Part 14 §14.1: the attribute's message is the whole of the refusal, so one declaration carries one of them. |
+| `YEV3153` | `@<name>` is written twice on one declaration, and an attribute written twice is the same attribute written twice | Part 14 §14.1: an attribute is written once on a declaration, whether or not writing it twice would have said the same thing twice. |
 | `YEV3154` | `@derive` names the comparison it generates, and the one this subset generates is `Eq`: write `@derive(Eq)` | Part 14 §14.4: the registry of derivations is closed, so a comparison the language does not generate is refused where it is written rather than generated as something else. |
-| `YEV3156` | `<type>` carries `@derive(Eq)` twice, and one derivation generates one method: write it once | Part 14 §14.4: one derivation generates one method, so a second one on the same type would be the same method written twice. |
 | `YEV3157` | `@<name>` is written on `<the kind it belongs to>`, and this one is written on `<the other kind>`: an attribute that applied to the other kind would say nothing about this declaration | Part 14 §14.1: each attribute in the registry belongs to a kind of declaration, so one written on the other kind is refused rather than read as if it applied. |
+| `YEV3156` | `YEV3156` is retired | It refused a second `@derive(Eq)` on one type with a message of its own. The one rule for a duplicate attribute, `YEV3153`, now covers every attribute in the registry, so the case is refused there and this number is retired rather than reused. |
 | `YEV3158` | `@reflect` carries nothing between its parentheses: what it asks for is the type it is written on | Part 14 §14.3: `@reflect` asks for the description of its own declaration, so an argument would be a rule nothing reads. |
+| `YEV3160` | `<name>!` is a macro call, and `<name>` is not a macro this program declares | Part 14 §14.2: the registry of macros is the program's own declarations, so a call that names none is refused rather than left in the tree. |
+| `YEV3161` | `<name>!` passes `<n>` arguments and the macro takes `<m>`, one for each of `<parameters>` | Part 14 §14.2: a template writes one parameter per argument, so the two counts are the same count. |
+| `YEV3162` | `<name>!` expands into itself past `<n>` levels: a macro that reaches itself has no end, so the expansion stops here | Part 14 §14.2: expansion is bounded, so no source text makes the build run for ever. |
+| `YEV3163` | `<builtin>` cannot stand in a macro's body: a macro is a rewrite of the source, so it may not carry a handle, a wait or the clock | Part 14 §14.2, YEV-META-03: a rewrite that carried a file, a channel or a clock would hide that effect at every call site, and the build may not reach the machine's files. |
+| `YEV3164` | this program expands more than `<n>` macro calls, and the expansion stops there rather than running for ever | Part 14 §14.2: the number of expansions a program may make is bounded, so the build has a limit on the work a macro can ask for. |
+| `YEV3165` | `<name>` is declared as a macro twice, and one name is one rewrite | Part 14 §14.2: a call names one macro, so a name declared twice would leave the choice to the compiler. |
 | `YEV3148` | `<callee>` runs a function, and `<type>` is not one | Part 13 §13.5.10: `with_timeout` runs its operation as a task body, so a value that is not a function has nothing to run. |
 | `YEV3149` | `<callee>` runs a function that takes nothing, and this one takes `<count>` | Part 13 §13.5.10: the operation runs as a task of its own, and a task body takes nothing (§13.4.1), so a function with parameters is refused where it is written. |
 | `YEV3140` | `<callee>` may suspend, and a call that may suspend is a statement of its own: a task suspends between statements, so the value it answers has nowhere to go inside a bigger expression | Part 13 §13.5.2: a call to a function that may suspend pushes a frame, and the frame below resumes at the statement after the call. |
@@ -358,6 +367,8 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV4031` | `subsequence` copies a range of a `List` or an `Array`, and `<type>` is not one | The checker refuses the same call (`YEV3072`); the interpreter refuses it as well. |
 | `YEV4032` | `subsequence` takes positions from `<from>` to `<to>`, and this sequence has `<n>` values | The bounds are checked when the program runs, because they may be computed: a start below zero, an end before the start, or an end past the last value is refused rather than clamped. |
 | `YEV4025` | this tuple has `<n>` values, and this reads position `<i>` | The checker refuses the same read (`YEV3049`); the interpreter refuses it as well. |
+| `YEV4080` | `$<name>` is a macro parameter, and the macro it belongs to was not expanded | Part 14 §14.2: a parameter exists only in a template, so one that reaches the interpreter is a compiler fault and says so rather than running. |
+| `YEV4081` | `<name>!` is a macro call, and the macro it names was not expanded | Part 14 §14.2: a call exists only in the source the expansion reads, so one that reaches the interpreter is a compiler fault and says so rather than running. |
 
 One number in the check range is a hole in the sequence, and it stays a hole because
 a code is never reused: `YEV3018` is retired, never having been assigned to anything.

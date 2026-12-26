@@ -516,7 +516,23 @@ impl Checker {
         on_type: bool,
     ) -> Result<Option<String>, Diagnostic> {
         let mut message = None;
+        let mut written: Vec<&str> = Vec::new();
         for attribute in attributes {
+            // One rule for every attribute in the registry: an attribute written twice on one
+            // declaration is refused, whether or not writing it twice would have said the same
+            // thing twice (part 14 §14.1).
+            if written.contains(&attribute.name.as_str()) {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3153",
+                    format!(
+                        "`@{}` is written twice on one declaration, and an attribute written twice is the same attribute written twice",
+                        attribute.name
+                    ),
+                    attribute.span,
+                ));
+            }
+            written.push(attribute.name.as_str());
             // Each attribute in the registry belongs to a kind of declaration, and one written on
             // the other kind is refused rather than read as if it applied (part 14 §14.1).
             let belongs_to_a_type = matches!(attribute.name.as_str(), "derive" | "reflect");
@@ -539,15 +555,6 @@ impl Checker {
             }
             match attribute.name.as_str() {
                 "deprecated" => {
-                    if message.is_some() {
-                        return Err(Diagnostic::new(
-                            Phase::Resolve,
-                            "YEV3153",
-                            "a declaration carries one `@deprecated`, and this one carries two: a use is refused with one message, and two would leave the choice to the compiler"
-                                .to_string(),
-                            attribute.span,
-                        ));
-                    }
                     let Some(AttributeArgument::Text(text)) = attribute.argument.clone() else {
                         return Err(Diagnostic::new(
                             Phase::Resolve,
@@ -4386,6 +4393,9 @@ fn collect_calls(statements: &[Stmt], callees: &mut Vec<String>, waits: &mut boo
 /// Collect the calls one expression makes, and whether it waits.
 fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) {
     match expr {
+        // A macro call and a macro parameter are replaced before anything is checked, so
+        // there is no call here to collect (part 14 §14.2).
+        Expr::MacroParam { .. } | Expr::MacroCall { .. } => {}
         Expr::Call {
             callee, args, span, ..
         } => {

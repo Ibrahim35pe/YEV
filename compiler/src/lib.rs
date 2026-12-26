@@ -25,6 +25,7 @@ pub mod diagnostic;
 pub mod interp;
 pub mod lexer;
 pub mod link;
+pub mod macros;
 pub mod modules;
 pub mod parser;
 pub mod project;
@@ -112,9 +113,10 @@ impl Compiled {
 pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     let tokens = lexer::tokenize(source)?;
     let mut program = parser::parse(tokens)?;
-    // `@derive(Eq)` is expanded here, before anything reads the program: the function it names
-    // is an ordinary function from this point on, and the source the build prints is the
-    // function that runs (part 14 §14.4).
+    // A macro call is replaced by the macro's template before anything reads the program, and
+    // `@derive(Eq)` is expanded into the function it names: from this point on the program is
+    // the one that runs (part 14 §14.2, §14.4).
+    macros::expand(&mut program)?;
     derive::expand(&mut program.items)?;
     // A file on its own has no other file to import: a name from another module arrives
     // in a project, where the build reads every module and resolves the import.

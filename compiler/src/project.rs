@@ -543,6 +543,10 @@ pub fn read_project_with(
     let mut with_derives = Vec::with_capacity(ordered.len());
     for module in ordered {
         let mut program = module.program.clone();
+        crate::macros::expand(&mut program).map_err(|diagnostic| ProjectError {
+            diagnostic: Box::new(diagnostic),
+            source: Some(Box::new(source.clone())),
+        })?;
         crate::derive::expand(&mut program.items).map_err(|diagnostic| ProjectError {
             diagnostic: Box::new(diagnostic),
             source: Some(Box::new(source.clone())),

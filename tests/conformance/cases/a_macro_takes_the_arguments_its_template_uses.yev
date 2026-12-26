@@ -1,0 +1,7 @@
+// A template writes one parameter per argument, so a call passes as many arguments as the macro
+// takes (part 14 §14.2).
+macro one($a) {
+    $a
+}
+
+print(one!(1, 2));

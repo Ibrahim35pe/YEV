@@ -27,6 +27,13 @@ pub enum TokenKind {
     Amp,
     /// `@`: an attribute, written before the declaration it applies to (part 14 §14.1).
     At,
+    /// `$`: the character before a macro's parameter.
+    Dollar,
+    /// `macro`: a declaration of a rewrite the compiler applies before it checks a program
+    /// (part 14 §14.2).
+    Macro,
+    /// `$name`: a macro's parameter, written where the argument it stands for goes.
+    MacroParam(String),
 
     // Keywords.
     /// `let`
@@ -193,6 +200,7 @@ impl TokenKind {
             "where" => TokenKind::Where,
             "guard" => TokenKind::Guard,
             "defer" => TokenKind::Defer,
+            "macro" => TokenKind::Macro,
             _ => return None,
         })
     }
@@ -207,6 +215,7 @@ impl TokenKind {
             }
             TokenKind::Str(_) => "string literal".to_string(),
             TokenKind::Ident(name) => format!("identifier `{name}`"),
+            TokenKind::MacroParam(name) => format!("macro parameter `${name}`"),
             TokenKind::Eof => "end of file".to_string(),
             other => format!("`{}`", other.symbol()),
         }
@@ -227,6 +236,8 @@ impl TokenKind {
             TokenKind::False => "false",
             TokenKind::Amp => "&",
             TokenKind::At => "@",
+            TokenKind::Dollar => "$",
+            TokenKind::Macro => "macro",
             TokenKind::Import => "import",
             TokenKind::Pub => "pub",
             TokenKind::Sealed => "sealed",
@@ -282,7 +293,8 @@ impl TokenKind {
             | TokenKind::Float(_)
             | TokenKind::FloatTyped(..)
             | TokenKind::Str(_)
-            | TokenKind::Ident(_) => "literal",
+            | TokenKind::Ident(_)
+            | TokenKind::MacroParam(_) => "literal",
             TokenKind::Eof => "end of file",
         }
     }

@@ -495,6 +495,24 @@ impl<'a> Lexer<'a> {
             .expect("operator() is only called on a character");
         self.advance();
         let next = self.peek();
+        // `$name` is a macro's parameter: the `$` and the name after it are one token, so a
+        // template writes `$value` where the argument goes (part 14 §14.2).
+        if ch == '$' {
+            while self.peek().is_some_and(is_ident_continue) {
+                self.advance();
+            }
+            let name = &self.source.text[start + 1..self.pos];
+            if name.is_empty() {
+                return Err(Diagnostic::new(
+                    Phase::Lex,
+                    "YEV1024",
+                    "`$` is written before a macro's parameter, and here no name follows it"
+                        .to_string(),
+                    Span::new(start, self.pos),
+                ));
+            }
+            return Ok(TokenKind::MacroParam(name.to_string()));
+        }
         let kind = match (ch, next) {
             ('=', Some('=')) => Some((TokenKind::EqEq, 2)),
             ('!', Some('=')) => Some((TokenKind::BangEq, 2)),
@@ -756,6 +774,9 @@ pub fn reserved_words() -> Vec<&'static str> {
         "guard",
         "defer",
         "async",
+        // `macro` became a keyword when macros were built: a program that used it as a name
+        // would otherwise stop compiling the day the word started a declaration (part 14 §14.2).
+        "macro",
     ];
     words.extend_from_slice(RESERVED_FOR_LATER);
     words.sort_unstable();
@@ -959,9 +980,10 @@ mod tests {
 
     #[test]
     fn reports_an_unexpected_character() {
-        // `@` is a token now: it writes an attribute (part 14 §14.1), so the character this
-        // test needs is one the language has no use for at all.
-        let diagnostic = error("let x = 1 $ 2;");
+        // `@` writes an attribute (part 14 §14.1) and `$` names a macro's parameter
+        // (part 14 §14.2), so the character this test needs is one the language has no use
+        // for at all.
+        let diagnostic = error("let x = 1 ~ 2;");
         assert!(diagnostic.message.contains("unexpected character"));
     }
 

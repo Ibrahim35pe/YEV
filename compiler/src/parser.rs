@@ -8,8 +8,8 @@ use std::mem::discriminant;
 
 use crate::ast::{
     Arg, Attribute, AttributeArgument, BinOp, BindKind, CaseDecl, ElseBranch, EnumDecl, Expr,
-    ExtensionDecl, FieldDecl, FnDecl, ImportDecl, Item, Lambda, MatchArm, MethodSig, Param,
-    Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax, UnOp, WhereClause,
+    ExtensionDecl, FieldDecl, FnDecl, ImportDecl, Item, Lambda, MacroDecl, MatchArm, MethodSig,
+    Param, Pattern, Program, Stmt, StructDecl, TraitDecl, TypeSyntax, UnOp, WhereClause,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -135,6 +135,8 @@ impl Parser {
                 declaration.asynchronous = asynchronous.is_some();
                 declaration.attributes = attributes;
                 Item::Fn(declaration)
+            } else if self.check(&TokenKind::Macro) {
+                Item::Macro(self.macro_decl()?)
             } else if self.check(&TokenKind::Enum) {
                 self.no_attributes(&attributes)?;
                 Item::Enum(self.enum_decl()?)
@@ -152,12 +154,12 @@ impl Parser {
                 let mut declaration = self.trait_decl()?;
                 declaration.sealed = sealed_span.is_some();
                 Item::Trait(declaration)
-            } else if public_span.is_some() {
+            } else if let Some(public) = public_span {
                 return Err(Diagnostic::new(
                     Phase::Parse,
                     "YEV2021",
                     "`pub` is written before a declaration, and this is not one".to_string(),
-                    public_span.expect("checked above"),
+                    public,
                 ));
             } else if self.eat(&TokenKind::Semi).is_some() {
                 // A stray `;` at the top level is harmless.
@@ -184,6 +186,45 @@ impl Parser {
     // ----------------------------------------------------------------- items
 
     /// `import a.b;`, `import a.b.{X, Y};` or `import a.b as C;` (part 05 §5.6).
+    /// `macro name($a, $b) { <expression> }`: a rewrite the compiler applies before it checks
+    /// the program (part 14 §14.2).
+    fn macro_decl(&mut self) -> Result<MacroDecl, Diagnostic> {
+        let keyword = self.expect(&TokenKind::Macro, "`macro`")?;
+        let (name, name_span) = self.identifier("a name after `macro`")?;
+        self.expect(&TokenKind::LParen, "`(` after the macro's name")?;
+        let mut params = Vec::new();
+        if !self.check(&TokenKind::RParen) {
+            loop {
+                let token = self.peek().clone();
+                let TokenKind::MacroParam(param) = token.kind else {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2044",
+                        "a macro's parameter is written `$name`, and here the name has no `$`"
+                            .to_string(),
+                        token.span,
+                    ));
+                };
+                self.advance();
+                params.push((param, token.span));
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+        }
+        self.expect(&TokenKind::RParen, "`)` to close the macro's parameters")?;
+        self.expect(&TokenKind::LBrace, "`{` before the macro's body")?;
+        let body = self.expression()?;
+        let close = self.expect(&TokenKind::RBrace, "`}` to close the macro's body")?;
+        Ok(MacroDecl {
+            name,
+            name_span,
+            params,
+            body,
+            span: keyword.span.merge(close.span),
+        })
+    }
+
     fn import_decl(&mut self) -> Result<ImportDecl, Diagnostic> {
         let keyword = self.advance();
         let (first, _) = self.identifier("a module name after `import`")?;
@@ -1296,6 +1337,45 @@ impl Parser {
                 };
                 continue;
             }
+            // `name!(args)` is a macro call: the `!` makes it a rewrite rather than a call of a
+            // function (part 14 §14.2).
+            if self.check(&TokenKind::Bang)
+                && self
+                    .peek_nth(1)
+                    .is_some_and(|next| matches!(next.kind, TokenKind::LParen))
+            {
+                let bang = self.advance();
+                let Expr::Var {
+                    name,
+                    span: name_span,
+                } = expr
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Parse,
+                        "YEV2045",
+                        "a macro is called by its name, so `!` follows a name".to_string(),
+                        bang.span,
+                    ));
+                };
+                self.expect(&TokenKind::LParen, "`(` after `!`")?;
+                let mut args = Vec::new();
+                if !self.check(&TokenKind::RParen) {
+                    loop {
+                        args.push(self.expression()?);
+                        if self.eat(&TokenKind::Comma).is_none() {
+                            break;
+                        }
+                    }
+                }
+                let close = self.expect(&TokenKind::RParen, "`)` to close the macro call")?;
+                expr = Expr::MacroCall {
+                    name,
+                    name_span,
+                    args,
+                    span: name_span.merge(close.span),
+                };
+                continue;
+            }
             if !self.check(&TokenKind::LParen) {
                 return Ok(expr);
             }
@@ -1417,7 +1497,42 @@ impl Parser {
                 let close = self.expect(&TokenKind::RBracket, "`]` to close the list")?;
                 return Ok(Expr::List(Vec::new(), token.span.merge(close.span)));
             }
-            TokenKind::Ident(ref name) => Expr::Var {
+            TokenKind::Ident(ref name) => {
+                // `name!(args)` is a macro call: a rewrite the compiler applies before it checks
+                // the program (part 14 §14.2).
+                if self.check(&TokenKind::Bang)
+                    && self
+                        .peek_nth(1)
+                        .is_some_and(|next| matches!(next.kind, TokenKind::LParen))
+                {
+                    let name = name.clone();
+                    let name_span = token.span;
+                    self.advance();
+                    self.expect(&TokenKind::LParen, "`(` after `!`")?;
+                    let mut args = Vec::new();
+                    if !self.check(&TokenKind::RParen) {
+                        loop {
+                            args.push(self.expression()?);
+                            if self.eat(&TokenKind::Comma).is_none() {
+                                break;
+                            }
+                        }
+                    }
+                    let close = self.expect(&TokenKind::RParen, "`)` to close the macro call")?;
+                    return Ok(Expr::MacroCall {
+                        name,
+                        name_span,
+                        args,
+                        span: name_span.merge(close.span),
+                    });
+                }
+                Expr::Var {
+                    name: name.clone(),
+                    span: token.span,
+                }
+            }
+            // `$name` in a macro's body: the parameter an argument goes in (part 14 §14.2).
+            TokenKind::MacroParam(ref name) => Expr::MacroParam {
                 name: name.clone(),
                 span: token.span,
             },
@@ -1491,6 +1606,11 @@ impl Parser {
 
     fn peek(&self) -> &Token {
         &self.tokens[self.pos.min(self.tokens.len() - 1)]
+    }
+
+    /// The token `n` places ahead, when the file has one.
+    fn peek_nth(&self, n: usize) -> Option<&Token> {
+        self.tokens.get(self.pos + n)
     }
 
     fn advance(&mut self) -> Token {

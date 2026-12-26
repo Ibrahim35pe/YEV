@@ -1,0 +1,4 @@
+code: YEV3153
+line: 4
+column: 1
+message: `@reflect` is written twice on one declaration, and an attribute written twice is the same attribute written twice

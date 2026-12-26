@@ -1,0 +1,7 @@
+// A macro is a rewrite of the source, so it may not carry a handle, a wait or the clock: the build
+// could otherwise reach a file through one (part 14 §14.2, YEV-META-03).
+macro read_it($path) {
+    open($path)
+}
+
+print(1);

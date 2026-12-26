@@ -909,6 +909,8 @@ impl Resolver {
 
     fn check_expr(&mut self, expr: &Expr) -> Result<(), Diagnostic> {
         match expr {
+            // Both are replaced before the resolver runs (part 14 §14.2).
+            Expr::MacroParam { .. } | Expr::MacroCall { .. } => {}
             Expr::Int(_, _) => {}
             Expr::IntTyped {
                 value,

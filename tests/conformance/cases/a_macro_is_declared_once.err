@@ -1,0 +1,4 @@
+code: YEV3165
+line: 3
+column: 7
+message: `twice` is declared as a macro twice, and one name is one rewrite

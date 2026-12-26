@@ -2126,6 +2126,22 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
 
     fn eval(&mut self, expr: &Expr) -> Result<Value, Diagnostic> {
         match expr {
+            // Expansion replaces both before the program is checked, so neither can be
+            // evaluated: reaching here would be a compiler fault, and it says so.
+            Expr::MacroParam { name, span } => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4080",
+                format!(
+                    "`${name}` is a macro parameter, and the macro it belongs to was not expanded"
+                ),
+                *span,
+            )),
+            Expr::MacroCall { name, span, .. } => Err(Diagnostic::new(
+                Phase::Runtime,
+                "YEV4081",
+                format!("`{name}!` is a macro call, and the macro it names was not expanded"),
+                *span,
+            )),
             // The checker refuses a literal that does not fit its type, so this
             // value reaches the interpreter unchanged.
             Expr::Int(value, _) => Ok(Value::Int(*value)),

@@ -43,6 +43,23 @@ accidental collisions.
 **YEV-META-03.** A macro MUST NOT reach the network or the machine's files freely
 during the build without a declared permission inside a build plugin.
 
+The macros this subset implements are rewrites and nothing else, which is what makes that rule
+hold by construction: `macro name($a, $b) { <expression> }` declares a template, and `name!(x, y)`
+is replaced by the template with the argument trees in place of `$a` and `$b`. Nothing in a macro
+runs while the program is built, so the build cannot read a file or open a socket through one. The
+expansion is hygienic in the sense that matters here: an argument is inserted as the tree it is,
+never as text, so a name in an argument keeps the meaning it had where the call was written, and a
+template binds nothing, so there is no name for an argument to be captured by.
+
+A template may not carry `open`, `create`, `send`, `receive`, `sleep` or `with_timeout`
+(`YEV3163`): a rewrite that carried a handle, a wait or the clock would hide that effect at every
+call site, and the source a person reads would no longer say what the program does. A macro is
+declared once (`YEV3165`), a call names a macro the program declares (`YEV3160`), and a call passes
+one argument per parameter (`YEV3161`). The expansion is bounded twice: a macro that reaches itself
+is stopped at 32 levels (`YEV3162`), and a program is stopped at 4096 expansions (`YEV3164`), so no
+source text makes the build run for ever. `macro` is a keyword, and part
+[06](06-lexical-structure.md) §6.2 records why the word was added to the reserved list.
+
 ## 14.3 Reflection
 
 Reflection exposes metadata about the types, fields and functions that are
@@ -85,8 +102,8 @@ and the printer follows the same rule rather than a rule of its own.
 
 A field that has no equality is refused where the field is declared, because the generated
 comparison would compare it (`YEV3057`). A comparison the subset does not generate is refused where
-`@derive` is written (`YEV3154`), and one derivation generates one method, so a second
-`@derive(Eq)` on the same type is refused too (`YEV3156`). Not built: a derivation for an `enum`,
+`@derive` is written (`YEV3154`), and a second `@derive(Eq)` on the same type is refused by the one
+rule for a duplicate attribute (`YEV3153`). Not built: a derivation for an `enum`,
 for serialisation or for documentation, which the phase that gives each of them a meaning adds to
 the registry.
 
@@ -141,8 +158,8 @@ what the next hangs off:
    where a person and a test can read it, so two builds can be compared byte for byte
    (YEV-META-05). Built: `@derive(Eq)` on a `struct`, generating `equal` as an extension of the
    type over every field in declaration order, printed by `yev derive <file>`, with `YEV3154` for
-   a comparison the subset does not generate, `YEV3156` for a second derivation of the same
-   comparison and `YEV3057` at a field that has no equality. Not built: a derivation for an
+   a comparison the subset does not generate, `YEV3153` for any attribute written twice on one
+   declaration and `YEV3057` at a field that has no equality. Not built: a derivation for an
    `enum`, and the derivations for serialisation and documentation.
 3. Reflection: metadata emitted only for what asks for it, so a build that asks for nothing
    carries nothing (YEV-META-04). Built: `@reflect` on a `struct`, whose description
@@ -152,7 +169,14 @@ what the next hangs off:
    an artefact, which waits for the native back end of Phase 11.
 4. Macros: hygienic expansion with limits on time and memory, and no file or network access
    without a declared permission (YEV-META-02, YEV-META-03, YEV-META-06), proven by a test that
-   tries to read a file from a macro and is refused.
+   tries to read a file from a macro and is refused. Built: `macro name($a) { <expression> }` and
+   `name!(x)`, expanded before the program is checked, with `YEV3160` to `YEV3165` for a call that
+   names no macro, a wrong number of arguments, a macro that reaches itself, a body that carries a
+   handle, a wait or the clock, too many expansions and a name declared twice; the depth and the
+   number of expansions are the limits on the work a macro can ask for. A macro's input is its
+   parameters and its output is its template, both written in the source, which is where a person
+   reads them. Not built: a printed expansion, which would be the macro's source made visible the
+   way `yev derive` prints a derived method.
 
 YEV writes no warnings: a diagnostic either refuses the program or is not written. So an
 attribute whose meaning would be a warning in another language is a rule here, and §14.1's

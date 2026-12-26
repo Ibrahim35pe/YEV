@@ -122,6 +122,9 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
         // The module's own declarations, and the names they are known by.
         for item in &module.program.items {
             match item {
+                // A macro is a rewrite rather than a declaration the program can reach by name
+                // (part 14 §14.2).
+                Item::Macro(_) => {}
                 Item::Fn(declaration) => {
                     let internal = format!("{prefix}{}", declaration.name);
                     env.own.insert(declaration.name.clone(), internal.clone());
@@ -368,7 +371,7 @@ pub fn analyse(ordered: &[ModuleSource], entry: &str) -> Result<Link, Diagnostic
                 Item::Enum(declaration) => declaration.public,
                 Item::Trait(declaration) => declaration.public,
                 Item::Extension(declaration) => declaration.public,
-                Item::Import(_) | Item::Stmt(_) => false,
+                Item::Import(_) | Item::Stmt(_) | Item::Macro(_) => false,
             };
             if !public {
                 continue;
@@ -460,7 +463,7 @@ fn public_signature(item: &Item) -> (String, Vec<(String, Span)>) {
             }
             (declaration.type_name.clone(), types)
         }
-        Item::Import(_) | Item::Stmt(_) => (String::new(), types),
+        Item::Import(_) | Item::Stmt(_) | Item::Macro(_) => (String::new(), types),
     }
 }
 
@@ -544,6 +547,9 @@ impl Rewriter<'_> {
 
     fn item(&mut self, item: &mut Item) -> Result<(), Diagnostic> {
         match item {
+            // A macro is expanded before the linker runs, so there is no name here to rewrite
+            // (part 14 §14.2).
+            Item::Macro(_) => {}
             Item::Fn(declaration) => {
                 declaration.name = format!("{}{}", self.env.prefix, declaration.name);
                 self.function(declaration)?;
@@ -879,6 +885,8 @@ impl Rewriter<'_> {
             | Expr::Str(_, _)
             | Expr::Bool(_, _)
             | Expr::None(_) => {}
+            // Both are replaced before the linker runs (part 14 §14.2).
+            Expr::MacroParam { .. } | Expr::MacroCall { .. } => {}
             Expr::List(items, _) | Expr::Tuple(items, _) => {
                 for item in items {
                     self.expr(item)?;
@@ -1011,6 +1019,8 @@ pub fn declared_names(program: &Program) -> Vec<&str> {
     let mut names = Vec::new();
     for item in &program.items {
         match item {
+            // A macro is not a name a program reaches (part 14 §14.2).
+            Item::Macro(_) => {}
             Item::Fn(declaration) => names.push(declaration.name.as_str()),
             Item::Struct(declaration) => names.push(declaration.name.as_str()),
             Item::Enum(declaration) => names.push(declaration.name.as_str()),

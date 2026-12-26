@@ -1,0 +1,11 @@
+// A call names one macro, so a name declared twice is refused where the second is written
+// (part 14 §14.2).
+macro twice($v) {
+    $v + $v
+}
+
+macro twice($v) {
+    $v * $v
+}
+
+print(twice!(2));

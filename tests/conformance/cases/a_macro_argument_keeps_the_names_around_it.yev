@@ -1,0 +1,11 @@
+// The argument is inserted as the tree it is, so a name in it keeps the meaning it had where the
+// call was written: `value` here is the function's parameter, not the macro's (part 14 §14.2).
+macro plus_one($value) {
+    $value + 1
+}
+
+fn scaled(value: Int64) -> Int64 {
+    return plus_one!(value * 2);
+}
+
+print(scaled(3));

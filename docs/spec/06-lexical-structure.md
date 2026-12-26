@@ -107,7 +107,7 @@ grouped the way the source document groups it.
 
 | Group | Reserved words |
 | --- | --- |
-| Definitions and modules | `module`, `package`, `import`, `export`, `pub`, `internal`, `protected`, `private`, `as`, `from` |
+| Definitions and modules | `module`, `package`, `import`, `export`, `pub`, `internal`, `protected`, `private`, `as`, `from`, `macro` |
 | Types | `type`, `struct`, `class`, `interface`, `trait`, `extension`, `enum`, `record`, `union`, `alias`, `where`, `extends`, `implements` |
 | Functions | `fn`, `init`, `operator`, `async`, `throws`, `try`, `catch`, `finally`, `throw`, `return`, `yield` |
 | Values | `let`, `var`, `const`, `static`, `lazy`, `final`, `override`, `abstract`, `sealed`, `readonly` |
@@ -129,6 +129,16 @@ words the language itself uses stay one fixed vocabulary.
 **YEV-LEX-08.** The final list MUST be fixed before release 1.0.
 **YEV-LEX-09.** A new reserved word MUST NOT be introduced in a way that breaks a
 valid program without a release policy or an explicit prior reservation.
+
+`macro` was added to this list when macros were built (part [14](14-metaprogramming-and-reflection.md)
+§14.2), and it is the one word added after the list was written. It was not reserved before, so a
+program may have used it as a name; the word is added now rather than left a plain identifier
+because a declaration that begins with it is what the language needs, and the alternative was a
+marker that reads as punctuation. The rule above says a word is not introduced in a way that breaks
+a valid program without a release policy, and the policy here is the one that governs every phase
+before release 1.0: the vocabulary is not frozen until Phase 20, which is the phase that fixes the
+list, and a program written against an unfrozen list is a program written against a moving
+target. Phase 20 owns the decision to keep `macro` or to free it.
 
 ## 6.3 Values and constants
 

@@ -1,0 +1,9 @@
+// A macro call is replaced by the macro's template with the arguments in place of the parameters,
+// before anything checks the program (part 14 §14.2).
+macro twice($value) {
+    $value + $value
+}
+
+let n = 4;
+print(twice!(n));
+print(twice!(1 + 2));
