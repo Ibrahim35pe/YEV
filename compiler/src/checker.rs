@@ -86,6 +86,10 @@ pub const CANCEL: &str = "cancel";
 /// (part 13 §13.4).
 pub const AWAIT: &str = "await";
 
+/// `sleep(milliseconds)`: gives the queue a turn and comes back when that much time has passed
+/// (part 13 §13.5.6).
+pub const SLEEP: &str = "sleep";
+
 /// `group()`: an empty group of tasks (part 13 §13.4.7).
 pub const GROUP: &str = "group";
 
@@ -119,7 +123,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         KEYS | VALUES => Some(Some(1)),
         SUBSEQUENCE => Some(Some(3)),
         PUSH => Some(Some(2)),
-        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL | AWAIT
+        OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL | AWAIT | SLEEP
         | JOIN_GROUP | CANCEL_GROUP | GROUP_LIVE => Some(Some(1)),
         GROUP => Some(Some(0)),
         SPAWN_IN => Some(Some(2)),
@@ -1683,7 +1687,11 @@ impl Checker {
                     self.lookup(callee.as_str()),
                     Some(Type::Function(_, _, true))
                 );
-                let suspends = self.may_suspend.contains(callee.as_str()) || through_value;
+                let suspends = self.may_suspend.contains(callee.as_str())
+                    || through_value
+                    // `sleep` is a wait with no function behind it, so it is one of these
+                    // whatever the program declares (part 13 §13.5.6).
+                    || callee.as_str() == SLEEP;
                 if suspends && self.statement_call != Some(span.start) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -2914,6 +2922,12 @@ impl Checker {
                 }
                 self.require(Type::Unit, expected, span)
             }
+            SLEEP => {
+                // A duration is a whole number of milliseconds, and waiting for it is a wait
+                // like any other (part 13 §13.5.6).
+                self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
+                self.require(Type::Unit, expected, span)
+            }
             AWAIT => {
                 // A body that waits may suspend, which is what its type says when it is an
                 // anonymous function (part 13 §13.5.1).
@@ -4040,7 +4054,7 @@ fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) 
         Expr::Call {
             callee, args, span, ..
         } => {
-            if callee == AWAIT {
+            if callee == AWAIT || callee == SLEEP {
                 *waits = true;
             } else {
                 callees.push(callee.clone());

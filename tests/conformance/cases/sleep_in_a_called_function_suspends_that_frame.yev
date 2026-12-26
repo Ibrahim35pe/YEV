@@ -1,0 +1,16 @@
+// A function that sleeps may suspend, so the call pushes a frame and the task resumes inside it
+// (part 13 §13.5.1, §13.5.6).
+fn pause() -> Unit {
+    print("pausing");
+    sleep(5);
+    print("resumed");
+}
+
+let queued = spawn(fn () -> Unit {
+    pause();
+    print("after pause");
+});
+let other = spawn(fn () -> Unit {
+    print("other");
+});
+join(queued);

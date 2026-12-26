@@ -88,7 +88,9 @@ text: String) -> Unit` writes at the position. `File` is a builtin type name, so
 declaration may take it (part 09 §9.1). A resource is not printable (`YEV3023`) and not
 comparable (`YEV3097`), and a path that cannot be opened or written is a run-time error
 that names the path, because the program cannot know before it runs whether the file is
-there.
+there. A path that is not absolute is resolved against the program's working directory,
+which is the directory the run was started in; a run may be given a directory of its own,
+which is what lets several programs run in one process without writing to the same file.
 
 **The scope that opens a resource owns it, and the end of that scope releases it.**
 Every value has an owner (YEV-MEM-01); for a resource the owner is the scope that ran

@@ -332,10 +332,11 @@ outlive the scope that made it.
 
 What remains unbuilt in this part: `actor` is still a reserved word with no meaning
 (`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are not types (`YEV3017`).
+`sleep` exists and waits on real time (§13.5.6).
 `async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
-§13.4.1 gives it and nothing else does: `sleep` and `withTimeout` are unknown functions
-(`YEV3009`), `channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are
-not types (`YEV3017`).
+§13.4.1 gives it and nothing else does: `withTimeout` is an unknown function (`YEV3009`),
+`channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are not types
+(`YEV3017`).
 
 That is one gap rather than three, and it is the same gap each time: a wait that starts inside
 something a task's state does not hold. `async` on a signature is a call that may suspend, and
@@ -343,8 +344,8 @@ phase 9B gave a task's state the frames that makes it legal (§13.5.1); before t
 called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
 call; `Stream` is the same wait over a sequence; an `Actor` is a task whose body waits for the
 next message inside a loop, and a loop's position was not in a task's state either (`YEV4061`),
-which is what §13.5.3 gave it. `sleep` and `withTimeout` are that wait once more: a call that has
-to give the queue a turn.
+which is what §13.5.3 gave it, and `sleep` is that wait on the queue's clock (§13.5.6).
+`withTimeout` is that wait once more: a call that has to give the queue a turn.
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
 position, so a task can suspend inside a call and inside an iteration rather than only between
@@ -353,7 +354,7 @@ interpreter before Phase 9B evaluated a body by recursing into calls, and a fram
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
 increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands these
-five are absent rather than half-built, because a `Channel` whose `receive` did not wait and an
+four are absent rather than half-built, because a `Channel` whose `receive` did not wait and an
 `Actor` whose loop could not suspend would be programs that look concurrent and run in one fixed
 order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
 thing this part is waiting for.
@@ -371,17 +372,18 @@ its design, and §13.5.1 to §13.5.3 are built: a task's state is a stack of fra
 function that may suspend pushes one, `async` is a keyword on a declaration, `await` written as
 a whole statement of a called function suspends the task and resumes it there, and a loop at the
 top level of a frame's body keeps its position so a wait inside it resumes in the same iteration.
-The rest is not built: `Actor`, `Channel`, `Stream`, `sleep` and `withTimeout` do not exist
-(§13.4.9), and the shapes below are what the rest of the phase will make true.
+`sleep` is built on the clock the queue keeps (§13.5.6). The rest is not built: `Actor`,
+`Channel`, `Stream` and `withTimeout` do not exist (§13.4.9), and the shapes below are what the
+rest of the phase will make true.
 
 ### 13.5.1 The shape the evaluator takes
 
-The evaluator this build has runs a task body by recursing: a statement that calls a function
-calls it in Rust, and the frames that leads to are Rust frames. A task's state is a statement
-list and an index (§13.4.2), so a task can be kept and resumed between statements and nowhere
+Before Phase 9B the evaluator ran a task body by recursing: a statement that called a function
+called it in Rust, and the frames that led to were Rust frames. A task's state was a statement
+list and an index (§13.4.2), so a task could be kept and resumed between statements and nowhere
 else. That shape showed from outside as two rules: `await` in a called function was refused
-(`YEV4062`, retired by §13.5.1), and a loop in a task body has no checkpoint (`YEV4061`), which
-is still true until §13.5.3.
+(`YEV4062`, retired by §13.5.1), and a loop in a task body had no checkpoint (`YEV4061`), which
+§13.5.3 replaced.
 
 Phase 9B replaces it with a frame stack the interpreter owns. A task's state becomes:
 
@@ -464,11 +466,25 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
 
 ### 13.5.5 The order of the increments
 
-1. The frame stack, a function that may suspend, and `async` and `sleep` on top of it. The
-   acceptance is a task that suspends inside an `async` call while another task runs, and a
-   `sleep` that suspends the task and not the queue.
+1. The frame stack, a function that may suspend, and `async` on top of it. The acceptance is a
+   task that suspends inside an `async` call while another task runs.
 2. Loops with a position, so a wait inside a loop body resumes.
-3. `Channel`: capacity, close, `send` and `receive` as waits.
-4. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
+3. `sleep` on the clock the queue keeps (§13.5.6): the acceptance is a `sleep` that suspends the
+   task and not the queue.
+4. `Channel`: capacity, close, `send` and `receive` as waits.
+5. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
    message.
-5. `Stream` and `withTimeout` on the same machinery.
+6. `Stream` and `withTimeout` on the same machinery.
+
+### 13.5.6 The clock
+
+`sleep(milliseconds)` is a wait. The task goes back on the queue with the moment it is due, and
+the queue runs whatever it can in the meantime; when nothing on it can run and a task is asleep,
+the queue waits until the earliest deadline and carries on. That is real time and not a clock
+the program can read: there is no `now`, so nothing a program does depends on when it ran, and a
+case can say what a task prints without saying how long anything took.
+
+A task that is asleep is not a task waiting for another one, so a queue whose only task is asleep
+waits for it rather than saying that nothing can finish (§13.4). The duration is a whole number of
+milliseconds and not a negative one: a negative duration is one that has already passed, and
+answering it as no wait at all would hide a program that meant something else.

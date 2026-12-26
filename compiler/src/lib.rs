@@ -169,6 +169,31 @@ where
     execute(&compiled, out)
 }
 
+/// Run a program with a working directory of its own: a relative path it writes is resolved
+/// against `base` rather than the process's own, so several runs in one process each have a
+/// directory nothing else writes to (part 11 §11.5).
+pub fn run_in<W>(source: &Source, base: &std::path::Path, out: &mut W) -> Result<(), Diagnostic>
+where
+    W: Write + Send,
+{
+    let compiled = compile(source)?;
+    let program = &compiled.program;
+    let checked = &compiled.checked;
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("yev-interpreter".to_string())
+            .stack_size(INTERPRETER_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                interp::run_in(program, checked, &compiled.source, base, out)
+            })
+            .expect("the interpreter thread starts");
+        match handle.join() {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
 /// Run a program and answer how many files it left open: the interpreter's own count,
 /// for the test that a scope releases what it opened (part 11 §11.5).
 pub fn run_counting_handles<W>(source: &Source, out: &mut W) -> Result<usize, Diagnostic>

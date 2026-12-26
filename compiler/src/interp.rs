@@ -10,8 +10,8 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CREATE, ERR, GET, GROUP, GROUP_LIVE, HAS, JOIN,
-    JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT, SOME, SPAWN, SPAWN_IN,
-    SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
+    JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT, SLEEP, SOME, SPAWN,
+    SPAWN_IN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -52,6 +52,20 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), Diagnostic> {
     let mut interpreter = Interpreter::new(program, checked, source, out);
+    interpreter.run_program(program)
+}
+
+/// Run a program with a directory of its own for the paths it writes relative ones against, so
+/// two runs in one process cannot write to the same file (part 11 §11.5).
+pub fn run_in(
+    program: &Program,
+    checked: &Checked,
+    source: &Source,
+    base: &std::path::Path,
+    out: &mut dyn Write,
+) -> Result<(), Diagnostic> {
+    let mut interpreter = Interpreter::new(program, checked, source, out);
+    interpreter.base = base.to_path_buf();
     interpreter.run_program(program)
 }
 
@@ -164,9 +178,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             current_task: None,
             queue_steps: 0,
             awaiting: None,
+            sleeping: None,
             task_statement: None,
             in_deferred_block: false,
             task_scope_base: None,
+            base: std::env::current_dir().unwrap_or_default(),
             deferred: vec![Vec::new()],
         }
     }
@@ -209,6 +225,9 @@ struct PendingTask<'p> {
     /// while that task has not finished, and the queue carries on without this one
     /// (part 13 §13.4).
     blocked_on: Option<u64>,
+    /// When `sleep` suspended it, the moment it is due back on the queue
+    /// (part 13 §13.5.6).
+    wake_at: Option<std::time::Instant>,
 }
 
 impl<'p> Frame<'p> {
@@ -471,6 +490,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The task a running body asked the queue to wait for: the statement that made the
     /// call is the last one that runs before the task goes back on the queue.
     awaiting: Option<u64>,
+    /// The moment a running body asked to come back at, when `sleep` suspended it
+    /// (part 13 §13.5.6).
+    sleeping: Option<std::time::Instant>,
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
@@ -480,6 +502,10 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// Where the running task's own scopes begin, so a name a task reads from below them
     /// can be told from one it bound itself (part 13 §13.4.4).
     task_scope_base: Option<usize>,
+    /// The directory a relative path is resolved against: the program's working directory
+    /// (part 11 §11.5). The suite gives every execution one of its own, so a program that
+    /// writes a relative path writes it where nothing else runs.
+    base: std::path::PathBuf,
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -556,6 +582,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     frames: vec![Frame::starting(None, Statements::Closure(body), captured)],
                     started: false,
                     blocked_on: None,
+                    wake_at: None,
                 });
                 Ok(id)
             }
@@ -592,6 +619,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     )],
                     started: false,
                     blocked_on: None,
+                    wake_at: None,
                 });
                 Ok(id)
             }
@@ -876,6 +904,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         break;
                     }
                 },
+            }
+            // `sleep` asked to come back later: the task goes back on the queue with the moment
+            // it is due, and the queue carries on (part 13 §13.5.6).
+            if let Some(deadline) = self.sleeping.take() {
+                task.wake_at = Some(deadline);
+                return self.leave_task(task, current, outer, outer_statement, outer_frames);
             }
             // `await` asked the queue to carry on while another task has not finished: the
             // frames and the scopes they run in go back on the queue, and this task resumes
@@ -1333,7 +1367,16 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             let steps = self.queue_steps;
             let finished = self.finished.len();
             for _ in 0..self.tasks.len() {
-                let task = self.tasks.pop_front().expect("a queued task");
+                let mut task = self.tasks.pop_front().expect("a queued task");
+                // A task that is asleep is not due yet: it goes back on the queue and the pass
+                // carries on with the next one (part 13 §13.5.6).
+                if let Some(deadline) = task.wake_at {
+                    if std::time::Instant::now() < deadline {
+                        self.tasks.push_back(task);
+                        continue;
+                    }
+                    task.wake_at = None;
+                }
                 self.run_task(task)?;
             }
             if self.tasks.is_empty() {
@@ -1342,6 +1385,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // A pass that ran no statement and finished no task left every task where it
             // was, which is a queue that cannot finish (part 13 §13.4).
             if self.queue_steps == steps && self.finished.len() == finished {
+                // A task that is asleep is not a task waiting for another: the queue waits until
+                // the earliest deadline and carries on (part 13 §13.5.6).
+                if let Some(deadline) = self.tasks.iter().filter_map(|task| task.wake_at).min() {
+                    let now = std::time::Instant::now();
+                    if deadline > now {
+                        std::thread::sleep(deadline - now);
+                    }
+                    continue;
+                }
                 let mut names: Vec<String> = self
                     .tasks
                     .iter()
@@ -1488,6 +1540,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     }
 
     /// Keep a file the program opened and give the program its number.
+    /// The path a program wrote, resolved against the directory this run was given when it is
+    /// not absolute: a relative path is a path in the program's working directory, and the run
+    /// decides what that is (part 11 §11.5).
+    fn resolve(&self, path: &str) -> std::path::PathBuf {
+        let written = std::path::Path::new(path);
+        if written.is_absolute() {
+            written.to_path_buf()
+        } else {
+            self.base.join(written)
+        }
+    }
+
     fn open_file(&mut self, file: OpenFile) -> u64 {
         let handle = self.files.len() as u64;
         self.files.push(Some(file));
@@ -2452,7 +2516,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             OPEN => {
                 let path = expect_text(args.into_iter().next().expect("one argument"), span)?;
-                let file = std::fs::File::open(&path).map_err(|error| {
+                let resolved = self.resolve(&path);
+                let file = std::fs::File::open(&resolved).map_err(|error| {
                     Diagnostic::new(
                         Phase::Runtime,
                         "YEV4034",
@@ -2470,7 +2535,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             CREATE => {
                 let path = expect_text(args.into_iter().next().expect("one argument"), span)?;
-                let file = std::fs::File::create(&path).map_err(|error| {
+                let resolved = self.resolve(&path);
+                let file = std::fs::File::create(&resolved).map_err(|error| {
                     Diagnostic::new(
                         Phase::Runtime,
                         "YEV4034",
@@ -2713,6 +2779,26 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     })
                     .unwrap_or(0);
                 return Ok(Value::Int(live as i128));
+            }
+            SLEEP => {
+                // A wait that brings the task back when the time is up: real time, so the queue
+                // sleeps until the earliest deadline when nothing else can run
+                // (part 13 §13.5.6).
+                let millis = expect_int(args.into_iter().next().expect("one argument"), span)?;
+                if millis < 0 {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4070",
+                        format!(
+                            "`sleep` waits for a number of milliseconds that is not negative, and this one is {millis}"
+                        ),
+                        span,
+                    ));
+                }
+                self.sleeping = Some(
+                    std::time::Instant::now() + std::time::Duration::from_millis(millis as u64),
+                );
+                return Ok(Value::Unit);
             }
             AWAIT => {
                 let task = args.into_iter().next().expect("one argument");

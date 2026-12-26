@@ -1,0 +1,10 @@
+// A relative path is a path in the program's working directory, and a run decides what that is:
+// the suite gives every execution a directory of its own, so a file a case writes with a relative
+// path lands there and nowhere another execution can see it (part 11 §11.5).
+let name = "probe-notes.txt";
+{
+    let own = create(name);
+    write_text(own, "kept");
+}
+let read = open(name);
+print(read_text(read));
