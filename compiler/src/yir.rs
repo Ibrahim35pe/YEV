@@ -1,0 +1,723 @@
+//! YIR: the intermediate representation, and the validator that decides whether a module is one
+//! (part 16 §16.2, YEV-CMP-02).
+//!
+//! YIR is typed, it is in SSA form, and it is independent of any back end: a module is a list of
+//! functions, a function is a list of blocks, a block is a list of instructions that ends with
+//! exactly one terminator, and every value is defined once and used only after its definition in
+//! the function's block order. Nothing here knows about registers, instructions or a target.
+//!
+//! The validator is the stage's verifiable output (YEV-CMP-01): it answers whether a module is a
+//! YIR module at all, and every rule it enforces has a code of its own, so a module a lowering
+//! produced and a module a test built by hand are held to the same rules.
+
+use std::collections::HashSet;
+
+/// A type in YIR. The set is closed and small on purpose: a type arrives here only after the
+/// checker has decided what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Type {
+    /// A 64-bit signed integer.
+    I64,
+    /// A 64-bit float.
+    F64,
+    /// `true` or `false`.
+    Bool,
+    /// No value: what a function that returns nothing returns.
+    Unit,
+}
+
+impl Type {
+    /// The type as a diagnostic writes it.
+    pub fn written(&self) -> &'static str {
+        match self {
+            Type::I64 => "Int64",
+            Type::F64 => "Float64",
+            Type::Bool => "Bool",
+            Type::Unit => "Unit",
+        }
+    }
+}
+
+/// The number of a value. Values are numbered per function, in the order they are defined, so a
+/// use that names a number not yet defined is a use before the definition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ValueId(pub u32);
+
+/// The number of a block, in the function's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockId(pub u32);
+
+/// A constant a `const` instruction defines.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Constant {
+    /// A 64-bit integer.
+    Int(i64),
+    /// A 64-bit float.
+    Float(f64),
+    /// A boolean.
+    Bool(bool),
+    /// The unit value.
+    Unit,
+}
+
+impl Constant {
+    /// The type of the constant.
+    pub fn ty(&self) -> Type {
+        match self {
+            Constant::Int(_) => Type::I64,
+            Constant::Float(_) => Type::F64,
+            Constant::Bool(_) => Type::Bool,
+            Constant::Unit => Type::Unit,
+        }
+    }
+}
+
+/// A binary operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// `+`
+    Add,
+    /// `-`
+    Sub,
+    /// `*`
+    Mul,
+    /// `/`
+    Div,
+    /// `==`
+    Eq,
+    /// `<`
+    Lt,
+}
+
+impl Op {
+    /// The type the operation's two operands have, and the type it defines.
+    fn types(&self) -> (Type, Type) {
+        match self {
+            Op::Add | Op::Sub | Op::Mul | Op::Div => (Type::I64, Type::I64),
+            Op::Eq | Op::Lt => (Type::I64, Type::Bool),
+        }
+    }
+
+    /// The operator as the source writes it.
+    pub fn written(&self) -> &'static str {
+        match self {
+            Op::Add => "+",
+            Op::Sub => "-",
+            Op::Mul => "*",
+            Op::Div => "/",
+            Op::Eq => "==",
+            Op::Lt => "<",
+        }
+    }
+}
+
+/// One instruction. The first four define a value, `print` writes values and defines nothing,
+/// and the last three end a block.
+#[derive(Clone, Debug)]
+pub enum Inst {
+    /// A constant.
+    Const { dst: ValueId, value: Constant },
+    /// A binary operation on two values.
+    Bin {
+        dst: ValueId,
+        op: Op,
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    /// The parameter at `index`.
+    Param { dst: ValueId, index: usize },
+    /// A call to another function of the module.
+    Call {
+        dst: ValueId,
+        function: String,
+        args: Vec<ValueId>,
+    },
+    /// Write the values to the program's output, separated by a space, and end the line.
+    Print { values: Vec<ValueId> },
+    /// Go to a block.
+    Jump { target: BlockId },
+    /// Go to one of two blocks, by a condition.
+    Branch {
+        cond: ValueId,
+        then_block: BlockId,
+        else_block: BlockId,
+    },
+    /// Leave the function with a value, or with nothing.
+    Return { value: Option<ValueId> },
+}
+
+impl Inst {
+    /// The value the instruction defines, when it defines one.
+    pub fn defined(&self) -> Option<ValueId> {
+        match self {
+            Inst::Const { dst, .. }
+            | Inst::Bin { dst, .. }
+            | Inst::Param { dst, .. }
+            | Inst::Call { dst, .. } => Some(*dst),
+            Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
+                None
+            }
+        }
+    }
+
+    /// Whether the instruction ends a block.
+    pub fn is_terminator(&self) -> bool {
+        matches!(
+            self,
+            Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. }
+        )
+    }
+
+    /// The values the instruction reads, in order.
+    pub fn uses(&self) -> Vec<ValueId> {
+        match self {
+            Inst::Const { .. } | Inst::Param { .. } => Vec::new(),
+            Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
+            Inst::Call { args, .. } => args.clone(),
+            Inst::Print { values } => values.clone(),
+            Inst::Jump { .. } => Vec::new(),
+            Inst::Branch { cond, .. } => vec![*cond],
+            Inst::Return { value } => value.iter().copied().collect(),
+        }
+    }
+}
+
+/// A block: instructions in order, the last of which ends it.
+#[derive(Clone, Debug)]
+pub struct Block {
+    /// The block's number.
+    pub id: BlockId,
+    /// Its instructions.
+    pub insts: Vec<Inst>,
+}
+
+/// A function.
+#[derive(Clone, Debug)]
+pub struct Function {
+    /// Its name, which is what a call writes.
+    pub name: String,
+    /// The types of its parameters, in order.
+    pub params: Vec<Type>,
+    /// The type it returns.
+    pub result: Type,
+    /// Its blocks, the first of which is where it starts.
+    pub blocks: Vec<Block>,
+}
+
+/// A module: the functions of one program.
+#[derive(Clone, Debug)]
+pub struct Module {
+    /// Its functions.
+    pub functions: Vec<Function>,
+}
+
+/// Why a module is not a YIR module: the rule it breaks, and where.
+///
+/// One table holds every rule, with the sentence the rule is stated by, so a code and its words
+/// are written once and the published table in `docs/diagnostics.md` repeats them
+/// (part 16 §16.2).
+pub const RULES: &[(&str, &str)] = &[
+    (
+        "YEV5001",
+        "a block ends with exactly one terminator, and nothing follows it",
+    ),
+    (
+        "YEV5002",
+        "a value is defined before it is used, and a function's parameters are all defined",
+    ),
+    (
+        "YEV5003",
+        "a value is defined once in order, and a jump goes to a block the function has",
+    ),
+    (
+        "YEV5004",
+        "an operation's operands have the type it takes, and a branch tests a Bool",
+    ),
+    (
+        "YEV5005",
+        "a call names a function the module declares and passes the number of arguments it takes",
+    ),
+    (
+        "YEV5006",
+        "a call passes an argument of the type the parameter has",
+    ),
+    ("YEV5007", "a return has the type the function returns"),
+    ("YEV5008", "two functions do not share a name"),
+];
+
+/// The terminator rule.
+pub const TERMINATOR: usize = 0;
+/// The definition-before-use rule.
+pub const DEFINED: usize = 1;
+/// The one-definition-and-a-real-block rule.
+pub const ONE_DEFINITION: usize = 2;
+/// The operand-type rule.
+pub const OPERAND_TYPE: usize = 3;
+/// The call-target rule.
+pub const CALL: usize = 4;
+/// The argument-type rule.
+pub const ARGUMENT_TYPE: usize = 5;
+/// The return-type rule.
+pub const RETURN: usize = 6;
+/// The one-name rule.
+pub const NAME: usize = 7;
+
+/// Why a module is not a YIR module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Violation {
+    /// Which rule of [`RULES`] the module breaks.
+    pub rule: usize,
+    /// The function and block it breaks it in, and what is wrong there.
+    pub message: String,
+}
+
+impl Violation {
+    /// The code of the rule that was broken.
+    pub fn code(&self) -> &'static str {
+        RULES[self.rule].0
+    }
+
+    /// The sentence the rule is stated by.
+    pub fn rule_text(&self) -> &'static str {
+        RULES[self.rule].1
+    }
+
+    fn at(rule: usize, function: &Function, block: Option<&Block>, detail: String) -> Self {
+        let where_ = match block {
+            Some(block) => format!("function `{}`, block {}", function.name, block.id.0),
+            None => format!("function `{}`", function.name),
+        };
+        let detail = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(" ({detail})")
+        };
+        Violation {
+            rule,
+            message: format!("{where_}{detail}: {}", RULES[rule].1),
+        }
+    }
+}
+
+/// Decide whether a module is a YIR module, and say which rule it breaks when it is not.
+pub fn validate(module: &Module) -> Result<(), Violation> {
+    let mut names: HashSet<&str> = HashSet::new();
+    for function in &module.functions {
+        if !names.insert(function.name.as_str()) {
+            return Err(Violation {
+                rule: NAME,
+                message: format!(
+                    "function `{}` (the name is written twice): {}",
+                    function.name, RULES[NAME].1
+                ),
+            });
+        }
+    }
+    for function in &module.functions {
+        validate_function(function, module)?;
+    }
+    Ok(())
+}
+
+fn validate_function(function: &Function, module: &Module) -> Result<(), Violation> {
+    if function.blocks.is_empty() {
+        return Err(Violation::at(
+            TERMINATOR,
+            function,
+            None,
+            "no blocks".to_string(),
+        ));
+    }
+    // The type of every value the function defines, in definition order.
+    let mut types: Vec<Type> = Vec::new();
+    let mut parameters = 0usize;
+    for block in &function.blocks {
+        if block.insts.is_empty() {
+            return Err(Violation::at(
+                TERMINATOR,
+                function,
+                Some(block),
+                "no instructions".to_string(),
+            ));
+        }
+        let mut ended = false;
+        for (position, inst) in block.insts.iter().enumerate() {
+            if ended {
+                return Err(Violation::at(
+                    TERMINATOR,
+                    function,
+                    Some(block),
+                    "an instruction follows the terminator".to_string(),
+                ));
+            }
+            let last = position + 1 == block.insts.len();
+            if inst.is_terminator() && !last {
+                return Err(Violation::at(
+                    TERMINATOR,
+                    function,
+                    Some(block),
+                    "the terminator is not last".to_string(),
+                ));
+            }
+            if last && !inst.is_terminator() {
+                return Err(Violation::at(
+                    TERMINATOR,
+                    function,
+                    Some(block),
+                    "the block does not end".to_string(),
+                ));
+            }
+            ended = inst.is_terminator();
+            for used in inst.uses() {
+                if (used.0 as usize) >= types.len() {
+                    return Err(Violation::at(
+                        DEFINED,
+                        function,
+                        Some(block),
+                        format!("`%{}`", used.0),
+                    ));
+                }
+            }
+            match inst {
+                Inst::Const { dst, value } => {
+                    push_value(&mut types, *dst, value.ty(), function, block)?;
+                }
+                Inst::Param { dst, index } => {
+                    let Some(ty) = function.params.get(*index).copied() else {
+                        return Err(Violation::at(
+                            DEFINED,
+                            function,
+                            Some(block),
+                            format!("`%{}` names parameter {index}", dst.0),
+                        ));
+                    };
+                    parameters += 1;
+                    push_value(&mut types, *dst, ty, function, block)?;
+                }
+                Inst::Bin { dst, op, lhs, rhs } => {
+                    let (operand, result) = op.types();
+                    for used in [lhs, rhs] {
+                        let found = types[used.0 as usize];
+                        if found != operand {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    push_value(&mut types, *dst, result, function, block)?;
+                }
+                Inst::Call {
+                    dst,
+                    function: callee,
+                    args,
+                } => {
+                    let Some(target) = module.functions.iter().find(|other| &other.name == callee)
+                    else {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`{callee}`"),
+                        ));
+                    };
+                    if args.len() != target.params.len() {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`{callee}` takes {}", target.params.len()),
+                        ));
+                    }
+                    for (position, used) in args.iter().enumerate() {
+                        let found = types[used.0 as usize];
+                        let wanted = target.params[position];
+                        if found != wanted {
+                            return Err(Violation::at(
+                                ARGUMENT_TYPE,
+                                function,
+                                Some(block),
+                                format!("`{callee}` position {position}"),
+                            ));
+                        }
+                    }
+                    push_value(&mut types, *dst, target.result, function, block)?;
+                }
+                Inst::Print { .. } => {}
+                Inst::Jump { target } => {
+                    check_block(*target, function, block)?;
+                }
+                Inst::Branch {
+                    cond,
+                    then_block,
+                    else_block,
+                } => {
+                    let found = types[cond.0 as usize];
+                    if found != Type::Bool {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", cond.0, found.written()),
+                        ));
+                    }
+                    check_block(*then_block, function, block)?;
+                    check_block(*else_block, function, block)?;
+                }
+                Inst::Return { value } => {
+                    let found = match value {
+                        Some(value) => types[value.0 as usize],
+                        None => Type::Unit,
+                    };
+                    if found != function.result {
+                        return Err(Violation::at(
+                            RETURN,
+                            function,
+                            Some(block),
+                            format!("the return is a {}", found.written()),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if parameters != function.params.len() {
+        return Err(Violation::at(
+            DEFINED,
+            function,
+            None,
+            format!(
+                "{} parameters, {} defined",
+                function.params.len(),
+                parameters
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn push_value(
+    types: &mut Vec<Type>,
+    dst: ValueId,
+    ty: Type,
+    function: &Function,
+    block: &Block,
+) -> Result<(), Violation> {
+    if dst.0 as usize != types.len() {
+        return Err(Violation::at(
+            ONE_DEFINITION,
+            function,
+            Some(block),
+            format!("`%{}` where `%{}` comes next", dst.0, types.len()),
+        ));
+    }
+    types.push(ty);
+    Ok(())
+}
+
+fn check_block(target: BlockId, function: &Function, block: &Block) -> Result<(), Violation> {
+    if function.blocks.iter().any(|other| other.id == target) {
+        return Ok(());
+    }
+    Err(Violation::at(
+        ONE_DEFINITION,
+        function,
+        Some(block),
+        format!("block {}", target.0),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn constant(dst: u32, value: i64) -> Inst {
+        Inst::Const {
+            dst: ValueId(dst),
+            value: Constant::Int(value),
+        }
+    }
+
+    /// `fn add(a: Int64, b: Int64) -> Int64 { return a + b; }`, written in YIR.
+    fn add_function() -> Function {
+        Function {
+            name: "add".to_string(),
+            params: vec![Type::I64, Type::I64],
+            result: Type::I64,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![
+                    Inst::Param {
+                        dst: ValueId(0),
+                        index: 0,
+                    },
+                    Inst::Param {
+                        dst: ValueId(1),
+                        index: 1,
+                    },
+                    Inst::Bin {
+                        dst: ValueId(2),
+                        op: Op::Add,
+                        lhs: ValueId(0),
+                        rhs: ValueId(1),
+                    },
+                    Inst::Return {
+                        value: Some(ValueId(2)),
+                    },
+                ],
+            }],
+        }
+    }
+
+    /// `fn main() -> Unit { print(add(1, 2)); }`, written in YIR: the shape a lowering produces.
+    fn module() -> Module {
+        Module {
+            functions: vec![
+                add_function(),
+                Function {
+                    name: "main".to_string(),
+                    params: Vec::new(),
+                    result: Type::Unit,
+                    blocks: vec![Block {
+                        id: BlockId(0),
+                        insts: vec![
+                            constant(0, 1),
+                            constant(1, 2),
+                            Inst::Call {
+                                dst: ValueId(2),
+                                function: "add".to_string(),
+                                args: vec![ValueId(0), ValueId(1)],
+                            },
+                            Inst::Print {
+                                values: vec![ValueId(2)],
+                            },
+                            Inst::Return { value: None },
+                        ],
+                    }],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn a_module_the_lowering_would_produce_is_valid() {
+        assert_eq!(validate(&module()), Ok(()));
+    }
+
+    #[test]
+    fn a_block_that_does_not_end_is_refused() {
+        let mut broken = module();
+        broken.functions[0].blocks[0].insts.pop();
+        assert_eq!(validate(&broken).unwrap_err().rule, TERMINATOR);
+    }
+
+    #[test]
+    fn an_instruction_after_the_terminator_is_refused() {
+        let mut broken = module();
+        broken.functions[0].blocks[0].insts.push(constant(3, 7));
+        assert_eq!(validate(&broken).unwrap_err().rule, TERMINATOR);
+    }
+
+    #[test]
+    fn a_print_of_a_value_defined_after_it_is_refused() {
+        let mut broken = module();
+        broken.functions[1].blocks[0].insts = vec![
+            constant(0, 1),
+            Inst::Print {
+                values: vec![ValueId(1)],
+            },
+            Inst::Return { value: None },
+        ];
+        assert_eq!(validate(&broken).unwrap_err().rule, DEFINED);
+    }
+
+    #[test]
+    fn a_use_before_its_definition_is_refused() {
+        let mut broken = module();
+        broken.functions[0].blocks[0].insts = vec![
+            Inst::Bin {
+                dst: ValueId(0),
+                op: Op::Add,
+                lhs: ValueId(0),
+                rhs: ValueId(1),
+            },
+            Inst::Return {
+                value: Some(ValueId(0)),
+            },
+        ];
+        assert_eq!(validate(&broken).unwrap_err().rule, DEFINED);
+    }
+
+    #[test]
+    fn a_value_defined_twice_or_out_of_order_is_refused() {
+        let mut broken = module();
+        broken.functions[1].blocks[0].insts[1] = constant(0, 2);
+        assert_eq!(validate(&broken).unwrap_err().rule, ONE_DEFINITION);
+    }
+
+    #[test]
+    fn a_jump_to_a_block_the_function_does_not_have_is_refused() {
+        let mut broken = module();
+        *broken.functions[1].blocks[0].insts.last_mut().unwrap() =
+            Inst::Jump { target: BlockId(9) };
+        assert_eq!(validate(&broken).unwrap_err().rule, ONE_DEFINITION);
+    }
+
+    #[test]
+    fn an_operation_on_a_value_of_the_wrong_type_is_refused() {
+        let mut broken = module();
+        broken.functions[0].params = vec![Type::I64, Type::Bool];
+        assert_eq!(validate(&broken).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_call_to_a_function_the_module_does_not_have_is_refused() {
+        let mut broken = module();
+        broken.functions[1].blocks[0].insts[2] = Inst::Call {
+            dst: ValueId(2),
+            function: "subtract".to_string(),
+            args: vec![ValueId(0), ValueId(1)],
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, CALL);
+    }
+
+    #[test]
+    fn a_call_with_the_wrong_number_of_arguments_is_refused() {
+        let mut broken = module();
+        broken.functions[1].blocks[0].insts[2] = Inst::Call {
+            dst: ValueId(2),
+            function: "add".to_string(),
+            args: vec![ValueId(0)],
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, CALL);
+    }
+
+    #[test]
+    fn a_call_passing_the_wrong_type_is_refused() {
+        let mut broken = module();
+        broken.functions[1].blocks[0].insts[1] = Inst::Const {
+            dst: ValueId(1),
+            value: Constant::Bool(true),
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, ARGUMENT_TYPE);
+    }
+
+    #[test]
+    fn a_return_of_the_wrong_type_is_refused() {
+        let mut broken = module();
+        *broken.functions[1].blocks[0].insts.last_mut().unwrap() = Inst::Return {
+            value: Some(ValueId(0)),
+        };
+        assert_eq!(validate(&broken).unwrap_err().rule, RETURN);
+    }
+
+    #[test]
+    fn two_functions_with_one_name_are_refused() {
+        let mut broken = module();
+        let copy = broken.functions[1].clone();
+        broken.functions.push(copy);
+        assert_eq!(validate(&broken).unwrap_err().rule, NAME);
+    }
+}

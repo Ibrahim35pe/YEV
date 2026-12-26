@@ -36,6 +36,8 @@ pub mod span;
 pub mod token;
 pub mod types;
 pub mod value;
+pub mod yir;
+pub mod yir_eval;
 
 use std::io::Write;
 

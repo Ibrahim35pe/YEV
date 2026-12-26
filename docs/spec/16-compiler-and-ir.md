@@ -32,6 +32,43 @@ NOT depend on LLVM IR.
 
 Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 
+What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
+parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
+is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
+`Bool` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
+`print`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
+program's output separated by a space and ends the line, which is what the source `print` does, and
+a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
+they are defined, which is the SSA form this subset carries: a value is defined once, and an operand
+may name only a value defined before it in the function's block order.
+
+The validator is the stage's verifiable output (YEV-CMP-01), and every rule has its own code:
+
+| Rule | Code |
+| --- | --- |
+| A block ends with exactly one terminator, and nothing follows it | `YEV5001` |
+| A value is defined before it is used, and a function's parameters are all defined | `YEV5002` |
+| A value is defined once, in order, and a jump or branch goes to a block the function has | `YEV5003` |
+| An operation's operands have the type it takes, and a branch tests a `Bool` | `YEV5004` |
+| A call names a function the module declares and passes the number of arguments it takes | `YEV5005` |
+| A call passes an argument of the type the parameter has | `YEV5006` |
+| A `return` has the type the function returns | `YEV5007` |
+| Two functions do not share a name | `YEV5008` |
+
+A module that passes is a YIR module; one that does not is refused with the code of the rule it
+breaks and the function and block it breaks it in.
+
+The representation as built has no `phi`: a value is defined once, so a block that runs more than
+once cannot carry a value out of itself, and a loop that changes a variable is the increment that
+adds one. What runs a module in the meantime is an evaluator over YIR, not a back end, and it is
+the reference the lowering is measured against: the interpreter that runs the tree defines what a
+program means, and a case whose output differs between the two is a defect in the lowering rather
+than a new expectation (YEV-CMP-05). A module that is not a YIR module is refused by the validator, with the
+rule it breaks, before the evaluator sees it; the evaluator's own refusals are the four things only
+a run can find: `YEV5011` for a name the module does not declare, `YEV5012` for arguments that are
+not the parameters, `YEV5013` for a division by zero, and `YEV5014` for a program that runs past the
+step limit a run may execute.
+
 ## 16.3 Optimisations
 
 - Constant folding and constant propagation.
@@ -59,11 +96,12 @@ compiler defect, not a language difference.
 
 ## 16.5 The implemented subset
 
-The bootstrap compiler implements the first three stages only: lexer, parser and a
-resolver that performs static checks. There is no type checking, no ownership
-analysis, no IR and no optimisation, and the program is executed by a tree-walking
-interpreter. Its design keeps the stages in separate modules with plain data
-between them, so that each can be replaced by a real stage later.
+The bootstrap compiler implements the pipeline as far as the typed tree: lexer, parser, the
+expansions of part 14, name resolution, the type and ownership checks, and the interpreter that
+runs the program. YIR begins in Phase 11 with the representation and its validator, which is what
+`compiler/src/yir.rs` is; the lowering from the typed tree, the optimisation passes and the native
+back end come after it, each as its own increment, and until they exist the interpreter is the
+reference every later stage is measured against.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the
 native back end in Phase 11, in [../ROADMAP.md](../../ROADMAP.md).

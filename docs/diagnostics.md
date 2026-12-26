@@ -290,6 +290,29 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3098` | a call takes its arguments in order: named arguments are not implemented, so a name written here would be ignored | Part 08 §8.5: a name on an argument is a field name in a construction, and a call binds by position, so the name would change nothing and read as though it had. |
 | `YEV3097` | `File` cannot be compared: a resource has no equality | Part 11 §11.5: a handle names an open file, and two handles are neither the same file nor a different one in any sense a program can use. |
 
+## The intermediate representation (YEV5xxx)
+
+These are the rules a YIR module is held to before any back end sees it (part
+[16](docs/spec/16-compiler-and-ir.md) §16.2). They describe a compiler's own stage, so a program
+never raises one: a violation is a defect in the lowering or in a module a test built by hand, and
+the message names the function and block it is in.
+
+| Code | Message | Why |
+| --- | --- | --- |
+| `YEV5001` | a block ends with exactly one terminator, and nothing follows it | A block that does not end, or ends twice, has no single successor. |
+| `YEV5002` | a value is defined before it is used, and a function's parameters are all defined | SSA numbering: an operand names a value defined before it. |
+| `YEV5003` | a value is defined once in order, and a jump goes to a block the function has | One definition per value, and a control transfer goes somewhere that exists. |
+| `YEV5004` | an operation's operands have the type it takes, and a branch tests a Bool | YIR is typed, so a type error is refused before a target is chosen. |
+| `YEV5005` | a call names a function the module declares and passes the number of arguments it takes | A call names one function and one arity. |
+| `YEV5006` | a call passes an argument of the type the parameter has | The argument types are part of the call. |
+| `YEV5007` | a return has the type the function returns | A function's result type is one type. |
+| `YEV5008` | two functions do not share a name | A call by name names one function. |
+| `YEV5011` | a run names a function the module declares | Part 16 §16.2: the evaluator that runs YIR before a back end exists is asked for an entry the module does not declare. A module that is not a YIR module is refused by the validator, with the rule it breaks, before the evaluator sees it. |
+| `YEV5012` | a run gives the entry the arguments its parameters take | Part 16 §16.2: the arguments of a run come from outside the module, so their number and types are checked at the entry rather than by the validator. |
+| `YEV5013` | division by zero is a fault and not a value | Part 16 §16.2: a run that divides by zero stops and names the function it happened in. |
+| `YEV5014` | a run executes at most the number of instructions a run may execute | Part 16 §16.2: a module that does not finish is stopped rather than running until the process is killed. |
+| `YEV5015` | a run writes what the program printed, and the output could not be written | Part 16 §16.2: a run writes the program's output to the stream it was given, and a stream that refuses it stops the run with the function it happened in. |
+
 ## Runtime (YEV4xxx)
 
 | Code | Message | Notes |

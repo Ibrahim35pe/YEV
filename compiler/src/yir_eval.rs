@@ -1,0 +1,561 @@
+//! Running a YIR module, so a lowering can be checked against the interpreter before a back end
+//! exists (part 16 §16.1, YEV-CMP-01).
+//!
+//! This is not the language's semantics: it is the reference the lowering is measured against.
+//! The interpreter that runs the tree is the definition of what a program means, and every case
+//! produces the same output through both or the lowering has a defect (part 16 §16.3,
+//! YEV-CMP-05). When the native back end arrives it takes this evaluator's place, and the
+//! comparison stays the same test.
+
+use crate::yir::{validate, Constant, Function, Inst, Module, Op, Type, ValueId};
+use std::io::Write;
+
+/// A value a YIR program computes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Value {
+    /// A 64-bit integer.
+    Int(i64),
+    /// A 64-bit float.
+    Float(f64),
+    /// A boolean.
+    Bool(bool),
+    /// Nothing.
+    Unit,
+}
+
+impl Value {
+    /// The type of the value.
+    pub fn ty(&self) -> Type {
+        match self {
+            Value::Int(_) => Type::I64,
+            Value::Float(_) => Type::F64,
+            Value::Bool(_) => Type::Bool,
+            Value::Unit => Type::Unit,
+        }
+    }
+
+    /// The value as the program prints it.
+    ///
+    /// This is the language's own rendering, not a second one: a run is compared with the
+    /// interpreter by what a program prints (part 16 §16.3), so the two must be one definition.
+    pub fn written(&self) -> String {
+        self.as_language_value().to_display_string()
+    }
+
+    /// The value as the language holds it.
+    fn as_language_value(&self) -> crate::value::Value {
+        match self {
+            Value::Int(value) => crate::value::Value::Int(i128::from(*value)),
+            Value::Float(value) => crate::value::Value::Float(*value),
+            Value::Bool(value) => crate::value::Value::Bool(*value),
+            Value::Unit => crate::value::Value::Unit,
+        }
+    }
+}
+
+/// Why a YIR program could not be run to the end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    /// The code of the fault.
+    pub code: &'static str,
+    /// Where it happened and what it was.
+    pub message: String,
+}
+
+/// Every fault a run raises, with the sentence that states the condition it reports.
+///
+/// The four are what only a run can find: a module that is not a YIR module is refused by the
+/// validator before the evaluator sees it, so the rules the evaluator relies on do not appear here.
+pub const FAULTS: &[(&str, &str)] = &[
+    (
+        "YEV5011",
+        "a run names a function the module does not declare",
+    ),
+    (
+        "YEV5012",
+        "a run gives the entry the arguments its parameters take",
+    ),
+    (
+        "YEV5013",
+        "a run divides by zero, and division by zero is not a value",
+    ),
+    (
+        "YEV5014",
+        "a run executes more instructions than a run may execute",
+    ),
+    (
+        "YEV5015",
+        "a run writes what the program printed, and the output could not be written",
+    ),
+];
+
+/// The index of the fault for a run of a name the module does not declare.
+pub const NO_ENTRY: usize = 0;
+/// The index of the fault for arguments that are not the entry's parameters.
+pub const ARGUMENTS: usize = 1;
+/// The index of the fault for a division by zero.
+pub const DIVISION: usize = 2;
+/// The index of the fault for a run that executes too many instructions.
+pub const STEPS: usize = 3;
+/// The index of the fault for output that could not be written.
+pub const OUTPUT: usize = 4;
+
+/// A fault of the given kind, in `where_`.
+fn fault(kind: usize, where_: String) -> Fault {
+    Fault {
+        code: FAULTS[kind].0,
+        message: format!("{where_}: {}", FAULTS[kind].1),
+    }
+}
+
+/// How many instructions one run may execute, so a module that does not finish is stopped rather
+/// than running until the process is killed.
+pub const MAX_STEPS: usize = 10_000_000;
+
+/// Run `entry` with `args`, and answer what it returns.
+///
+/// The module is validated first, so every structural rule this evaluator relies on below (a jump
+/// goes to a block the function has, a block ends with a terminator, an operation's operands are
+/// `Int64`, a branch tests a `Bool`) is one the validator has already established. A module that is
+/// not a YIR module is refused with the rule it breaks, not with a fault invented here. What
+/// remains is what only a run can find: a name the module does not declare, arguments that are not
+/// the parameters, a division by zero, and a program that does not finish.
+///
+/// What the program prints goes to `out`, in the rendering the language itself gives a value, so a
+/// run and the interpreter can be compared by their output (part 16 §16.3).
+pub fn run(
+    module: &Module,
+    entry: &str,
+    args: &[Value],
+    out: &mut dyn Write,
+) -> Result<Value, Fault> {
+    if let Err(violation) = validate(module) {
+        return Err(Fault {
+            code: violation.code(),
+            message: violation.message,
+        });
+    }
+    let Some(function) = module.functions.iter().find(|other| other.name == entry) else {
+        return Err(fault(NO_ENTRY, format!("`{entry}` is run")));
+    };
+    let takes = function.params.len();
+    if args.len() != takes
+        || !function
+            .params
+            .iter()
+            .zip(args)
+            .all(|(declared, given)| *declared == given.ty())
+    {
+        return Err(fault(
+            ARGUMENTS,
+            format!("`{entry}` takes {takes} arguments"),
+        ));
+    }
+    let mut steps = 0usize;
+    call(module, function, args, out, &mut steps)
+}
+
+fn call(
+    module: &Module,
+    function: &Function,
+    args: &[Value],
+    out: &mut dyn Write,
+    steps: &mut usize,
+) -> Result<Value, Fault> {
+    // One slot per value the function defines, in the numbering the validator checked, so a block
+    // that runs out of textual order still writes its value where the uses read it.
+    let slots = function
+        .blocks
+        .iter()
+        .flat_map(|block| block.insts.iter())
+        .filter_map(|inst| inst.defined())
+        .map(|value| value.0 as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut values: Vec<Value> = vec![Value::Unit; slots];
+    let mut block = function.blocks[0].id;
+    loop {
+        let current = function
+            .blocks
+            .iter()
+            .find(|other| other.id == block)
+            .expect("validated: a jump goes to a block the function has");
+        let mut next = None;
+        for inst in &current.insts {
+            *steps += 1;
+            if *steps > MAX_STEPS {
+                return Err(fault(STEPS, format!("function `{}`", function.name)));
+            }
+            match inst {
+                Inst::Const { dst, value } => {
+                    let value = match value {
+                        Constant::Int(value) => Value::Int(*value),
+                        Constant::Float(value) => Value::Float(*value),
+                        Constant::Bool(value) => Value::Bool(*value),
+                        Constant::Unit => Value::Unit,
+                    };
+                    define(&mut values, *dst, value);
+                }
+                Inst::Param { dst, index } => {
+                    define(&mut values, *dst, args[*index]);
+                }
+                Inst::Bin { dst, op, lhs, rhs } => {
+                    let left = values[lhs.0 as usize];
+                    let right = values[rhs.0 as usize];
+                    let value = binary(function, *op, left, right)?;
+                    define(&mut values, *dst, value);
+                }
+                Inst::Call {
+                    dst,
+                    function: callee,
+                    args: passed,
+                } => {
+                    let callee = module
+                        .functions
+                        .iter()
+                        .find(|other| other.name == *callee)
+                        .expect("validated: a call names a function the module declares");
+                    let arguments: Vec<Value> =
+                        passed.iter().map(|arg| values[arg.0 as usize]).collect();
+                    let value = call(module, callee, &arguments, out, steps)?;
+                    define(&mut values, *dst, value);
+                }
+                Inst::Print { values: printed } => {
+                    let rendered: Vec<String> = printed
+                        .iter()
+                        .map(|value| values[value.0 as usize].written())
+                        .collect();
+                    writeln!(out, "{}", rendered.join(" ")).map_err(|error| {
+                        fault(OUTPUT, format!("function `{}` ({error})", function.name))
+                    })?;
+                }
+                Inst::Jump { target } => {
+                    next = Some(*target);
+                    break;
+                }
+                Inst::Branch {
+                    cond,
+                    then_block,
+                    else_block,
+                } => {
+                    next = Some(match values[cond.0 as usize] {
+                        Value::Bool(true) => *then_block,
+                        Value::Bool(false) => *else_block,
+                        other => unreachable!("validated: a branch tests a Bool, not {other:?}"),
+                    });
+                    break;
+                }
+                Inst::Return { value } => {
+                    return Ok(match value {
+                        Some(value) => values[value.0 as usize],
+                        None => Value::Unit,
+                    })
+                }
+            }
+        }
+        block = next.expect("validated: a block ends with a terminator");
+    }
+}
+
+fn define(values: &mut [Value], dst: ValueId, value: Value) {
+    values[dst.0 as usize] = value;
+}
+
+fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Value, Fault> {
+    let (Value::Int(a), Value::Int(b)) = (left, right) else {
+        unreachable!("validated: an operation's operands are Int64");
+    };
+    Ok(match op {
+        Op::Add => Value::Int(a.wrapping_add(b)),
+        Op::Sub => Value::Int(a.wrapping_sub(b)),
+        Op::Mul => Value::Int(a.wrapping_mul(b)),
+        Op::Div => {
+            if b == 0 {
+                return Err(fault(DIVISION, format!("function `{}`", function.name)));
+            }
+            Value::Int(a / b)
+        }
+        Op::Eq => Value::Bool(a == b),
+        Op::Lt => Value::Bool(a < b),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::yir::{Block, BlockId};
+
+    fn constant(dst: u32, value: i64) -> Inst {
+        Inst::Const {
+            dst: ValueId(dst),
+            value: Constant::Int(value),
+        }
+    }
+
+    /// `fn add(a: Int64, b: Int64) -> Int64 { return a + b; }`
+    fn add() -> Function {
+        Function {
+            name: "add".to_string(),
+            params: vec![Type::I64, Type::I64],
+            result: Type::I64,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![
+                    Inst::Param {
+                        dst: ValueId(0),
+                        index: 0,
+                    },
+                    Inst::Param {
+                        dst: ValueId(1),
+                        index: 1,
+                    },
+                    Inst::Bin {
+                        dst: ValueId(2),
+                        op: Op::Add,
+                        lhs: ValueId(0),
+                        rhs: ValueId(1),
+                    },
+                    Inst::Return {
+                        value: Some(ValueId(2)),
+                    },
+                ],
+            }],
+        }
+    }
+
+    /// `fn pick(flag: Bool) -> Int64`: a branch that answers one of two constants. Nothing is
+    /// carried across the branch, because YIR has no phi yet, and a loop that carries a value is
+    /// the increment that adds one.
+    fn pick() -> Function {
+        Function {
+            name: "pick".to_string(),
+            params: vec![Type::Bool],
+            result: Type::I64,
+            blocks: vec![
+                Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        Inst::Param {
+                            dst: ValueId(0),
+                            index: 0,
+                        },
+                        Inst::Branch {
+                            cond: ValueId(0),
+                            then_block: BlockId(1),
+                            else_block: BlockId(2),
+                        },
+                    ],
+                },
+                Block {
+                    id: BlockId(1),
+                    insts: vec![
+                        constant(1, 1),
+                        Inst::Return {
+                            value: Some(ValueId(1)),
+                        },
+                    ],
+                },
+                Block {
+                    id: BlockId(2),
+                    insts: vec![
+                        constant(2, 2),
+                        Inst::Return {
+                            value: Some(ValueId(2)),
+                        },
+                    ],
+                },
+            ],
+        }
+    }
+
+    fn module() -> Module {
+        Module {
+            functions: vec![add(), pick()],
+        }
+    }
+
+    #[test]
+    fn a_call_answers_what_the_arithmetic_says() {
+        let value = run(
+            &module(),
+            "add",
+            &[Value::Int(2), Value::Int(3)],
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(value, Value::Int(5));
+    }
+
+    #[test]
+    fn a_branch_goes_to_the_block_its_condition_chooses() {
+        let module = module();
+        assert_eq!(
+            run(&module, "pick", &[Value::Bool(true)], &mut Vec::new()).unwrap(),
+            Value::Int(1)
+        );
+        assert_eq!(
+            run(&module, "pick", &[Value::Bool(false)], &mut Vec::new()).unwrap(),
+            Value::Int(2)
+        );
+    }
+
+    #[test]
+    fn a_call_to_a_function_the_module_lacks_is_a_fault() {
+        let fault = run(&module(), "missing", &[], &mut Vec::new()).unwrap_err();
+        assert_eq!(fault.code, FAULTS[NO_ENTRY].0);
+    }
+
+    #[test]
+    fn a_module_that_is_not_a_yir_module_is_refused_by_its_own_rule() {
+        let mut doubled = module();
+        doubled.functions.push(add());
+        let fault = run(
+            &doubled,
+            "add",
+            &[Value::Int(2), Value::Int(3)],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(fault.code, crate::yir::RULES[crate::yir::NAME].0);
+        assert!(
+            fault
+                .message
+                .contains(crate::yir::RULES[crate::yir::NAME].1),
+            "the validator's own sentence is the message: {}",
+            fault.message
+        );
+    }
+
+    #[test]
+    fn arguments_that_are_not_the_parameters_are_a_fault() {
+        let fault = run(&module(), "add", &[Value::Int(2)], &mut Vec::new()).unwrap_err();
+        assert_eq!(fault.code, FAULTS[ARGUMENTS].0);
+    }
+
+    #[test]
+    fn a_division_by_zero_is_a_fault_rather_than_a_value() {
+        let mut broken = module();
+        broken.functions[0].blocks[0].insts[2] = Inst::Bin {
+            dst: ValueId(2),
+            op: Op::Div,
+            lhs: ValueId(0),
+            rhs: ValueId(1),
+        };
+        let fault = run(
+            &broken,
+            "add",
+            &[Value::Int(1), Value::Int(0)],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(fault.code, FAULTS[DIVISION].0);
+    }
+
+    /// `fn show(n: Int64, ok: Bool) -> Unit`: prints both and returns nothing.
+    fn show() -> Function {
+        Function {
+            name: "show".to_string(),
+            params: vec![Type::I64, Type::Bool],
+            result: Type::Unit,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![
+                    Inst::Param {
+                        dst: ValueId(0),
+                        index: 0,
+                    },
+                    Inst::Param {
+                        dst: ValueId(1),
+                        index: 1,
+                    },
+                    Inst::Print {
+                        values: vec![ValueId(0), ValueId(1)],
+                    },
+                    Inst::Return { value: None },
+                ],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_print_writes_the_values_the_way_the_interpreter_does() {
+        let mut out = Vec::new();
+        run(
+            &Module {
+                functions: vec![show()],
+            },
+            "show",
+            &[Value::Int(7), Value::Bool(true)],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "7 true\n");
+    }
+
+    #[test]
+    fn a_float_prints_the_way_the_language_prints_it() {
+        let mut out = Vec::new();
+        run(
+            &Module {
+                functions: vec![show()],
+            },
+            "show",
+            &[Value::Int(3), Value::Bool(false)],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "3 false\n");
+        assert_eq!(
+            Value::Float(3.0).written(),
+            "3",
+            "one definition of printing"
+        );
+        assert_eq!(Value::Float(3.5).written(), "3.5");
+        assert_eq!(Value::Unit.written(), "unit");
+    }
+
+    /// A writer that fails, so the fault for output that cannot be written is exercised.
+    struct Broken;
+
+    impl Write for Broken {
+        fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("no space"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn output_that_cannot_be_written_is_a_fault() {
+        let fault = run(
+            &Module {
+                functions: vec![show()],
+            },
+            "show",
+            &[Value::Int(1), Value::Bool(true)],
+            &mut Broken,
+        )
+        .unwrap_err();
+        assert_eq!(fault.code, FAULTS[OUTPUT].0);
+    }
+
+    #[test]
+    fn a_program_that_does_not_finish_is_stopped() {
+        let mut forever = pick();
+        // Both arms jump back to the first block, so nothing ever returns.
+        forever.blocks[1].insts = vec![Inst::Jump { target: BlockId(0) }];
+        forever.blocks[2].insts = vec![Inst::Jump { target: BlockId(0) }];
+        let fault = run(
+            &Module {
+                functions: vec![forever],
+            },
+            "pick",
+            &[Value::Bool(true)],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(fault.code, FAULTS[STEPS].0);
+    }
+}
