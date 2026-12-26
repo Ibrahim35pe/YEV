@@ -1,0 +1,14 @@
+// A `receive` is a statement of the frame it is written in, and a branch has no position in the
+// frame: it is refused there rather than run again from the top of the `if` (part 13 §13.5.2).
+let queue: Channel<Int64> = channel(1);
+let taker = spawn(fn () -> Unit {
+    if (true) {
+        let value = receive(queue);
+        print(value ?? -1);
+    }
+});
+let giver = spawn(fn () -> Unit {
+    send(queue, 1);
+});
+join(taker);
+join(giver);

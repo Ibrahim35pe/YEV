@@ -1,0 +1,17 @@
+// A `for` at the top level of a task body keeps its iteration when a `receive` suspends: the
+// wait comes back to the statement it was written on, and the loop carries on at the next
+// value rather than starting again (part 13 §13.5.3, §13.5.7).
+let queue: Channel<Int64> = channel(1);
+let taker = spawn(fn () -> Unit {
+    for (n in range(0, 1)) {
+        let value = receive(queue);
+        print(value ?? -1);
+    }
+    print("taker done");
+});
+let giver = spawn(fn () -> Unit {
+    send(queue, 9);
+});
+join(taker);
+join(giver);
+print("done");

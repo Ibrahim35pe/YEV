@@ -1,0 +1,21 @@
+// A `send` on a full channel is a wait as well, so a loop it is written in keeps its iteration
+// rather than sending the same value twice (part 13 §13.5.3, §13.5.7).
+let queue: Channel<Int64> = channel(1);
+let sender = spawn(fn () -> Unit {
+    for (n in range(0, 3)) {
+        send(queue, n);
+        print("sent");
+    }
+    print("sender done");
+});
+let taker = spawn(fn () -> Unit {
+    let first = receive(queue);
+    print(first ?? -1);
+    let second = receive(queue);
+    print(second ?? -1);
+    let third = receive(queue);
+    print(third ?? -1);
+});
+join(sender);
+join(taker);
+print("done");

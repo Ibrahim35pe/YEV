@@ -1,0 +1,19 @@
+// A loop that sends and a loop that receives exchange every value once, in the order they were
+// sent (part 13 §13.5.7).
+let queue: Channel<Int64> = channel(1);
+let producer = spawn(fn () -> Unit {
+    for (n in range(0, 3)) {
+        send(queue, n * 10);
+    }
+    print("producer done");
+});
+let consumer = spawn(fn () -> Unit {
+    for (n in range(0, 3)) {
+        let value = receive(queue);
+        print(value ?? -1);
+    }
+    print("consumer done");
+});
+join(consumer);
+join(producer);
+print("done");

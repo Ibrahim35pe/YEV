@@ -1,0 +1,5 @@
+// `send` puts a value on a channel, and a number is not one (part 13 §13.5.7).
+let sender = spawn(fn () -> Unit {
+    send(1, 2);
+});
+join(sender);

@@ -425,7 +425,8 @@ on a full one, and the body of `withTimeout`. A wait is written as a whole state
 it appears in, and the call that suspends is written as a whole statement of its caller, so the
 frame below resumes at the statement after the call. Anywhere else, inside a bigger expression,
 as a branch, or in a `defer` block, it is refused with the codes §13.4.2 already gives, now
-stated about a frame rather than about a task body.
+stated about a frame rather than about a task body; a `send` or a `receive` written there is
+`YEV4074` (§13.5.7).
 
 That is narrower than "suspend anywhere", and it is the honest boundary of this design: a value
 half-computed on an operand stack would have to be part of the frame, and the operand stack stays
@@ -502,6 +503,13 @@ queue at the same statement, which runs again when the other side has acted: a r
 room, or a sender has put a value there. A channel that is closed and empty answers `none`, and a
 `send` on a closed channel is refused (`YEV4071`), because no task will receive it. A task waiting
 on a channel that nobody sends to is a queue that cannot finish, and `YEV4060` says so.
+
+A `send` or a `receive` is a statement of the frame it is written in, the way `await` is
+(§13.5.2): the task comes back to that statement, which is why the statement is written whole
+and a wait inside a bigger one is refused (`YEV4074`). A wait written in a loop body at the top
+level of the frame comes back to its iteration, the innermost one when the loops are nested
+(§13.5.3), so a loop that receives a value per pass takes the next value rather than the one it
+took before.
 
 This build's channels are buffered: a capacity below one is refused (`YEV4072`) rather than
 answered as an unbuffered channel it does not have. A channel is a handle two tasks share, so it

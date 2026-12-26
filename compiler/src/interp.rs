@@ -195,6 +195,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             sleeping: None,
             channel_block: None,
             task_statement: None,
+            executing_statement: None,
             in_deferred_block: false,
             task_scope_base: None,
             base: std::env::current_dir().unwrap_or_default(),
@@ -425,6 +426,17 @@ fn advance(frame: &mut Frame<'_>) {
     }
 }
 
+/// Put the frame back on the statement it has just run, so a wait that could not go through
+/// runs that statement again when the channel can take it: the position it gives back is the
+/// one `advance` moved, which is the innermost loop's while the frame is inside a loop and
+/// the frame's own otherwise (part 13 §13.5.3, §13.5.7).
+fn rewind(frame: &mut Frame<'_>) {
+    match frame.loops.last_mut() {
+        Some(level) => level.next = level.next.saturating_sub(1),
+        None => frame.next = frame.next.saturating_sub(1),
+    }
+}
+
 struct Interpreter<'p, 'o, 'c, 's> {
     /// The functions the program declares, by name: an overload set has more than one,
     /// told apart by how many arguments it takes (part 08 §8.4).
@@ -520,6 +532,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
+    /// The innermost statement being executed, which is the frame's own statement only when
+    /// it is not inside a block a bigger statement holds (part 13 §13.5.2, §13.5.7).
+    executing_statement: Option<Span>,
     /// Whether the running statements are one of the task's deferred blocks, which run
     /// after the body's statements, so `await` can name the block it was written in.
     in_deferred_block: bool,
@@ -936,10 +951,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // (part 13 §13.5.7). It is checked before the frame moves on, so the statement is
             // the one that runs next.
             if let Some(block) = self.channel_block.take() {
-                current.next = current.next.saturating_sub(1);
-                if let Some(level) = current.loops.last_mut() {
-                    level.next = level.next.saturating_sub(1);
-                }
+                rewind(&mut current);
                 task.channel_block = Some(block);
                 return self.leave_task(task, current, outer, outer_statement, outer_frames);
             }
@@ -1467,8 +1479,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     Phase::Runtime,
                     "YEV4060",
                     format!(
-                        "no task on the queue can finish: {} are waiting, and nothing is left to run",
-                        names.join(", ")
+                        "no task on the queue can finish: {} {} waiting, and nothing is left to run",
+                        names.join(", "),
+                        if names.len() == 1 { "is" } else { "are" }
                     ),
                     span,
                 ));
@@ -1610,6 +1623,24 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// Whether a channel can take what a task was waiting to do with it: a `receive` when there
     /// is a value or the channel is closed, and a `send` when there is room and it is open
     /// (part 13 §13.5.7).
+    /// A `send` or a `receive` is a statement of the frame it is written in, the way `await`
+    /// is: a wait inside a bigger statement has no position in the frame to come back to, so
+    /// it is refused rather than run again from the top of the statement around it
+    /// (part 13 §13.5.2, §13.5.7).
+    fn channel_wait_is_a_statement(&self, word: &str, span: Span) -> Result<(), Diagnostic> {
+        if self.current_task.is_none() || self.task_statement == self.executing_statement {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            Phase::Runtime,
+            "YEV4074",
+            format!(
+                "`{word}` is a statement of the frame it is written in, and this one is written inside a bigger statement: a task suspends between the statements of a frame, and a block, a branch or a `match` arm has no position in it"
+            ),
+            span,
+        ))
+    }
+
     fn channel_ready(&self, id: u64, sending: bool) -> bool {
         let Some(channel) = self.channels.get(id as usize) else {
             return true;
@@ -1705,6 +1736,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     }
 
     fn exec_stmt(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
+        // Which statement is running, innermost first: a wait is a statement of the frame it
+        // is written in, and this is how the interpreter tells that statement from one a
+        // bigger statement holds (part 13 §13.5.2, §13.5.7).
+        let outer = self.executing_statement;
+        self.executing_statement = Some(statement.span());
+        let result = self.exec_statement(statement);
+        self.executing_statement = outer;
+        result
+    }
+
+    fn exec_statement(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
         self.tick(statement.span())?;
         match statement {
             Stmt::Let { name, value, .. } => {
@@ -2884,6 +2926,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let mut values = args.into_iter();
                 let queue = values.next().expect("two arguments");
                 let value = values.next().expect("two arguments");
+                self.channel_wait_is_a_statement(SEND, span)?;
                 let id = self.channel_number(&queue, SEND, span)?;
                 let channel = self
                     .channels
@@ -2909,6 +2952,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             RECEIVE => {
                 let queue = args.into_iter().next().expect("one argument");
+                self.channel_wait_is_a_statement(RECEIVE, span)?;
                 let id = self.channel_number(&queue, RECEIVE, span)?;
                 let channel = self
                     .channels
