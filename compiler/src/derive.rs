@@ -23,25 +23,33 @@ pub const DERIVED_EQUALITY_FUNCTION: &str = "equal";
 /// Expand every `@derive(Eq)` in the program into the function it names, in source order, after
 /// the type it belongs to.
 pub fn expand(items: &mut Vec<Item>) -> Result<(), Diagnostic> {
+    // Each struct is paired with what it generated, so an extension is spliced in after the
+    // declaration it belongs to and not after the first struct the walk happens to reach: a type
+    // that derives nothing leaves the order alone (part 14 §14.4).
+    let mut counts = Vec::with_capacity(items.len());
     let mut generated = Vec::new();
     for item in items.iter() {
-        if let Item::Struct(declaration) = item {
-            generated.extend(extensions_of(declaration)?);
-        }
+        let count = match item {
+            Item::Struct(declaration) => {
+                let extensions = extensions_of(declaration)?;
+                let count = extensions.len();
+                generated.extend(extensions);
+                count
+            }
+            _ => 0,
+        };
+        counts.push(count);
     }
     if generated.is_empty() {
         return Ok(());
     }
     let mut with_generated = Vec::with_capacity(items.len() + generated.len());
     let mut generated = generated.into_iter();
-    let mut pending: Option<ExtensionDecl> = generated.next();
-    for item in items.drain(..) {
-        let after_struct = matches!(item, Item::Struct(_));
+    for (item, count) in items.drain(..).zip(counts) {
         with_generated.push(item);
-        if after_struct {
-            if let Some(extension) = pending.take() {
+        for _ in 0..count {
+            if let Some(extension) = generated.next() {
                 with_generated.push(Item::Extension(extension));
-                pending = generated.next();
             }
         }
     }

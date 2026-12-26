@@ -1,0 +1,13 @@
+// A type that derives nothing leaves the order alone: the generated extension is spliced in after
+// the type it belongs to, not after the first struct in the file (part 14 §14.4).
+struct Plain {
+    a: Int64,
+}
+
+@derive(Eq)
+struct Third {
+    c: Int64,
+}
+
+print(Third(1).equal(Third(1)));
+print(Third(1).equal(Third(2)));

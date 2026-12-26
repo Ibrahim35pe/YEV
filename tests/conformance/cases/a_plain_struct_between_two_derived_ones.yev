@@ -1,0 +1,18 @@
+// Two types derive a comparison and a third between them derives nothing: each generated method is
+// spliced in after its own type (part 14 §14.4).
+@derive(Eq)
+struct First {
+    a: Int64,
+}
+
+struct Plain {
+    b: Int64,
+}
+
+@derive(Eq)
+struct Last {
+    c: Int64,
+}
+
+print(First(1).equal(First(2)));
+print(Last(3).equal(Last(3)));

@@ -201,9 +201,10 @@ fn print_derived(path: &str) -> ExitCode {
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    let generated = yev::lexer::tokenize(&source)
-        .and_then(yev::parser::parse)
-        .and_then(|program| yev::derive::generated(&program.items));
+    // The program is compiled before anything is printed: a command that printed a comparison
+    // the same file refuses to run would be worse than one that says why it cannot (part 14 §14.4).
+    let generated =
+        compile(&source).and_then(|compiled| yev::derive::generated(&compiled.program().items));
     match generated {
         Ok(functions) => {
             print!("{}", yev::derive::source(&functions));

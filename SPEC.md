@@ -6,14 +6,16 @@
 > written for YEV, one part per topic. Where this file and that specification
 > disagree, the specification governs, and the disagreement is recorded in
 > [`docs/spec/OPEN-QUESTIONS.md`](docs/spec/OPEN-QUESTIONS.md) with the phase that
-> closes it. Section 5 below lists the questions the Phase 0 implementation left open;
-> the mapping from each one to its answer, or to its still-open status, is in that
+> closes it. Section 5 below lists the questions the implementation left open; the
+> mapping from each one to its answer, or to its still-open status, is in that
 > file's Q-15.
 
-**Status: Phase 0 draft.** This document states what YEV is, what the Phase 0
-compiler implements, and which decisions are still open. Sections marked
-**open** belong to the full language specification and are not settled by the
-Phase 0 implementation: the code follows the specification, never the reverse.
+**Status: written from the tree.** This document states what YEV is, what the bootstrap
+compiler implements today, and which decisions are still open. It began as a statement of
+the Phase 0 subset and has been brought up to the tree with every phase since: the subset it
+describes is the one phases 0 to 9B built, with phase 10 in progress. Sections marked
+**open** belong to the full language specification and are not settled by the compiler: the
+code follows the specification, never the reverse.
 
 ---
 
@@ -64,15 +66,33 @@ before it can run itself. From stage 1 on, the Rust compiler is a build tool use
 once to produce the first YEV compiler, and then no longer part of the language's
 life. See [docs/bootstrap.md](docs/bootstrap.md).
 
-## 3. Phase 0: the implemented subset
+## 3. The implemented subset
 
 This section is normative for the version this repository builds. It describes
-what exists today, exactly.
+what exists today, exactly, and the parts of [`docs/spec/`](docs/spec/README.md)
+it comes from.
+
+| Part of the language | Built | Normative text |
+| --- | --- | --- |
+| Types, values, operators | static types with inference inside a body, the numeric widths, `Option`, `Result`, `List`, `Set`, `Map`, `Array`, tuples | [07](docs/spec/07-types-and-values.md) |
+| Data and patterns | `struct`, `enum`, `match` with guards, `for` over anything with `items` | [09](docs/spec/09-object-model.md) §9.1, [10](docs/spec/10-control-flow-and-patterns.md) §10.2, §10.3 |
+| Functions | generics with `where` clauses, traits, overloading, closures that capture, function values, `defer`, the hints | [08](docs/spec/08-functions-and-expressions.md), [09](docs/spec/09-object-model.md) §9.1–§9.3 |
+| Memory and ownership | `File` as a handle with one owner, borrows that live for the call, a moved name refused until it is bound again | [11](docs/spec/11-memory-and-ownership.md) §11.5 |
+| Errors and contracts | `panic`, `assert`, `requires`, `ensures`, `Result` with `?` | [12](docs/spec/12-errors-and-contracts.md) §12.8 |
+| Modules and projects | `yev.toml`, `import`, a project built module by module | [05](docs/spec/05-projects-modules-and-imports.md) §5.6 |
+| Standard library | `yev.collections`, `yev.math`, `yev.text` | [20](docs/spec/20-standard-library.md) §20.1–§20.11 |
+| Concurrency | tasks with `spawn`, `join`, `cancel`, `await`; `TaskGroup`; `Channel<T>`; actors; `Stream<T>`; `sleep`; `with_timeout`; `async` as a property of the value | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 |
+| Metaprogramming | `@deprecated("...")` enforced by the checker, `@derive(Eq)` with its generated method printed by `yev derive` | [14](docs/spec/14-metaprogramming-and-reflection.md) §14.1, §14.4 |
+
+The sections below describe the core the first phase built. They remain true of the tree
+as far as they go; where a later phase added to one of them, the addition is named in the
+sentence that carries it.
 
 ### 3.1 Program structure
 
-A program is a single file of UTF-8 text. It contains top-level items, in any
-order:
+A program is a file of UTF-8 text, or a project of modules built from a `yev.toml` and
+joined by `import` (part [05](docs/spec/05-projects-modules-and-imports.md) §5.6). A file
+contains top-level items, in any order:
 
 - **function declarations**, which do not run where they appear, and
 - **statements**, which run from top to bottom when the program starts.
@@ -181,8 +201,10 @@ falls off the end of its body, returns `Unit`. Recursion is allowed.
 Call depth is limited to **200 frames**. Deeper recursion is reported as a
 runtime error rather than crashing the compiler.
 
-Functions are not values in Phase 0: they cannot be stored in a variable, passed
-as an argument, or returned. A call must name a function directly.
+Functions are values: one can be stored in a variable, passed as an argument, returned and
+called through the binding, and an anonymous function captures the names around it
+(part [08](docs/spec/08-functions-and-expressions.md)). A name declared more than once is an
+overload rather than a value, because a value has one type.
 
 ### 3.8 Scopes
 
@@ -216,7 +238,10 @@ column, the offending source line, and a caret under the offending span.
 
 ```text
 yev run <file>      compile and run a program
+yev run <dir>       compile and run a project: every module its `yev.toml` names
 yev check <file>    compile a program without running it
+yev check <dir>     compile a project without running it
+yev derive <file>   print the source `@derive` generates, and nothing else
 yev --version       print the language version
 yev --help          print usage
 ```
@@ -232,14 +257,19 @@ Guaranteed today:
 - every example in `examples/` is executed by the test suite, so the documented
   behaviour is the tested behaviour.
 
-Not guaranteed, because it does not exist yet: static types, memory control,
-concurrency, performance characteristics, binary compatibility, and any promise
-about the shape of a compiled artifact.
+Static types, memory control and concurrency are built, and are guaranteed to the extent
+the parts named in section 3 state them. Not guaranteed, because it does not exist yet: a
+compiled artifact and anything about its shape, binary compatibility, performance
+characteristics, packages and a registry, reflection and macros, and serialisation.
 
 ## 5. Open questions for the full specification
 
-These decisions belong to the specification and are deliberately left open here.
-Each one names what it will settle.
+These decisions belong to the specification. Most of them have been answered in
+[`docs/spec/`](docs/spec/README.md) since this section was written, and the rest are still
+open there; [`docs/spec/OPEN-QUESTIONS.md`](docs/spec/OPEN-QUESTIONS.md) Q-15 maps each one to
+its answer or its open status. The list stays here because it is the shape the questions had
+when the first phase left them, and a question that is answered is worth being able to look
+back at.
 
 1. **Type system.** Static or gradual? Nominal or structural? Inference, and how
    far? Generics? Whether effects, nullability and mutability are part of types.
@@ -280,8 +310,7 @@ Each one names what it will settle.
 ## 6. How this document changes
 
 Phase 0 wrote this document from the implemented code, so that the repository
-describes itself truthfully. From here the order reverses: the specification is
-written first, the compiler follows it, and this document stops describing an
-implementation and starts defining a language. When the full specification
-arrives, the Phase 0 subset becomes its first chapter, and every open question
-above is either answered in it or explicitly deferred to a later phase.
+describes itself truthfully. The specification was then written first and the compiler
+followed it, part by part, so this document is now the record of what the compiler does:
+every phase that changes the subset changes it in the same commit, and the normative text for
+each part is the file section 3 points at.

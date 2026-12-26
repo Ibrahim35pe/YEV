@@ -63,8 +63,10 @@ The one derivation this subset implements is `@derive(Eq)` on a `struct`. It gen
 method of the type it is written on: `a.equal(b)` answers whether the two values agree on every
 field, compared in the order the fields are declared. The generated declaration is an ordinary
 extension of the type, so what runs is what a person reads, and `yev derive <file>` prints exactly
-that source and nothing else. The text depends on the declaration alone, so two builds of the same
-file print the same bytes and a build can be cached by them.
+that source and nothing else. The command compiles the file before it prints, so the source it
+prints is source the same file runs: a field that has no equality is refused with `YEV3057` there
+too, rather than printed as a comparison that can never run. The text depends on the declaration
+alone, so two builds of the same file print the same bytes and a build can be cached by them.
 
 A field that has no equality is refused where the field is declared, because the generated
 comparison would compare it (`YEV3057`). A comparison the subset does not generate is refused where

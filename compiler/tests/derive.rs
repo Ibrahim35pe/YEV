@@ -63,3 +63,26 @@ fn a_file_without_a_derive_generates_nothing() {
     let path = write_case("plain", "print(1);\n");
     assert_eq!(derive_output(&path), "");
 }
+
+/// A comparison the same file refuses to run is not printed: the command compiles first, so a
+/// field that has no equality is refused with the code `yev run` gives it.
+#[test]
+fn a_comparison_the_program_cannot_run_is_not_printed() {
+    let path = write_case(
+        "holder",
+        "@derive(Eq)\nstruct Holder {\n    f: (Int64) -> Int64,\n}\n\nprint(1);\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("derive")
+        .arg(&path)
+        .current_dir(workspace())
+        .output()
+        .expect("yev derive runs");
+    assert!(!output.status.success(), "the command refuses the file");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("error[YEV3057]:"),
+        "the field that has no equality is the reason: {stderr}"
+    );
+}
