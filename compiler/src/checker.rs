@@ -90,6 +90,20 @@ pub const AWAIT: &str = "await";
 /// (part 13 §13.5.6).
 pub const SLEEP: &str = "sleep";
 
+/// `channel(capacity)`: a queue of values with a capacity, which tasks send to and receive from
+/// (part 13 §13.5.7).
+pub const CHANNEL: &str = "channel";
+
+/// `send(channel, value)`: puts a value on a channel, waiting while it is full.
+pub const SEND: &str = "send";
+
+/// `receive(channel)`: takes the next value, waiting while the channel is empty, and answers
+/// `none` once it is closed and empty.
+pub const RECEIVE: &str = "receive";
+
+/// `close(channel)`: says no more values will be sent.
+pub const CLOSE_CHANNEL: &str = "close";
+
 /// `group()`: an empty group of tasks (part 13 §13.4.7).
 pub const GROUP: &str = "group";
 
@@ -126,7 +140,8 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         OPEN | CREATE | READ_TEXT | PANIC | TEXT_LENGTH | SPAWN | JOIN | CANCEL | AWAIT | SLEEP
         | JOIN_GROUP | CANCEL_GROUP | GROUP_LIVE => Some(Some(1)),
         GROUP => Some(Some(0)),
-        SPAWN_IN => Some(Some(2)),
+        SPAWN_IN | SEND => Some(Some(2)),
+        CHANNEL | RECEIVE | CLOSE_CHANNEL => Some(Some(1)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         ASSERT => Some(Some(2)),
@@ -1689,9 +1704,9 @@ impl Checker {
                 );
                 let suspends = self.may_suspend.contains(callee.as_str())
                     || through_value
-                    // `sleep` is a wait with no function behind it, so it is one of these
-                    // whatever the program declares (part 13 §13.5.6).
-                    || callee.as_str() == SLEEP;
+                    // `sleep`, `send` and `receive` are waits with no function behind them, so
+                    // they are these whatever the program declares (part 13 §13.5.6, §13.5.7).
+                    || matches!(callee.as_str(), SLEEP | SEND | RECEIVE);
                 if suspends && self.statement_call != Some(span.start) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -2072,7 +2087,9 @@ impl Checker {
             // parameter is not a key either: a key has to be a type the program names.
             Type::Float(_) | Type::List(_) | Type::Map(_, _) | Type::Range => false,
             Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
-            Type::TaskGroup => false,
+            // A channel is a handle two tasks share: comparing two of them would compare where
+            // they are, which is not what a program means (part 13 §13.5.7).
+            Type::Channel(_) | Type::TaskGroup => false,
             Type::Param(_) => false,
         }
     }
@@ -2135,7 +2152,7 @@ impl Checker {
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
             Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
-            Type::TaskGroup => false,
+            Type::Channel(_) | Type::TaskGroup => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
                 self.equality_allowed(inner, seen)
             }
@@ -2922,6 +2939,58 @@ impl Checker {
                 }
                 self.require(Type::Unit, expected, span)
             }
+            CHANNEL => {
+                // A channel carries one type, and the place it is written says which: a
+                // `Channel<T>` that is not written anywhere is a channel nobody can receive
+                // from (part 13 §13.5.7).
+                self.check_expr(&args[0].value, Some(&Type::Int(crate::types::Width::W64)))?;
+                let Some(Type::Channel(item)) = expected else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3142",
+                        "`channel` makes a `Channel<T>`, and the type of the values it carries is written where it is made: `let queue: Channel<Int64> = channel(2);`".to_string(),
+                        span,
+                    ));
+                };
+                Ok(Type::Channel(item.clone()))
+            }
+            SEND => {
+                let queue = self.check_expr(&args[0].value, None)?;
+                let Type::Channel(item) = &queue else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3143",
+                        format!("`{callee}` works on a `Channel<T>`, and `{queue}` is not one"),
+                        args[0].value.span(),
+                    ));
+                };
+                self.check_expr(&args[1].value, Some(item))?;
+                self.require(Type::Unit, expected, span)
+            }
+            RECEIVE => {
+                let queue = self.check_expr(&args[0].value, None)?;
+                let Type::Channel(item) = &queue else {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3143",
+                        format!("`{callee}` works on a `Channel<T>`, and `{queue}` is not one"),
+                        args[0].value.span(),
+                    ));
+                };
+                self.require(Type::Option(item.clone()), expected, span)
+            }
+            CLOSE_CHANNEL => {
+                let queue = self.check_expr(&args[0].value, None)?;
+                if !matches!(queue, Type::Channel(_)) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3143",
+                        format!("`{callee}` works on a `Channel<T>`, and `{queue}` is not one"),
+                        args[0].value.span(),
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
             SLEEP => {
                 // A duration is a whole number of milliseconds, and waiting for it is a wait
                 // like any other (part 13 §13.5.6).
@@ -3687,6 +3756,15 @@ impl Checker {
                 }
                 Type::File
             }
+            "Channel" => {
+                // `Channel<T>` is a handle two tasks share, so it is written wherever a value
+                // can be held and passed, like a `Task` (part 13 §13.5.7).
+                if syntax.args.len() != 1 {
+                    return Err(type_arguments("Channel", 1, syntax));
+                }
+                let item = self.resolve_type(&syntax.args[0])?;
+                Type::Channel(Box::new(item))
+            }
             "TaskGroup" => {
                 // A group is a handle to a set of tasks, so its type is written on a
                 // binding and nowhere else: not on a parameter, a return type, a field,
@@ -3745,7 +3823,15 @@ impl Checker {
         if !syntax.args.is_empty()
             && !matches!(
                 syntax.name.as_str(),
-                "Option" | "Result" | "List" | "Vector" | "Array" | "Map" | "Set" | "Task"
+                "Option"
+                    | "Result"
+                    | "List"
+                    | "Vector"
+                    | "Array"
+                    | "Map"
+                    | "Set"
+                    | "Task"
+                    | "Channel"
             )
         {
             return Err(type_arguments(&syntax.name, 0, syntax));
@@ -3904,6 +3990,7 @@ fn mentions(found: &Type, name: &str) -> bool {
             mentions(ok, name) || mentions(error, name)
         }
         Type::Tuple(elements) => elements.iter().any(|element| mentions(element, name)),
+        Type::Channel(item) => mentions(item, name),
         Type::Function(inputs, output, _) => {
             inputs.iter().any(|input| mentions(input, name)) || mentions(output, name)
         }
@@ -3967,6 +4054,7 @@ fn substitute(found: &Type, bindings: &HashMap<String, Type>) -> Type {
                 .map(|element| substitute(element, bindings))
                 .collect(),
         ),
+        Type::Channel(item) => Type::Channel(Box::new(substitute(item, bindings))),
         Type::Function(inputs, output, suspends) => Type::Function(
             inputs
                 .iter()
@@ -4054,7 +4142,7 @@ fn collect_expr_calls(expr: &Expr, callees: &mut Vec<String>, waits: &mut bool) 
         Expr::Call {
             callee, args, span, ..
         } => {
-            if callee == AWAIT || callee == SLEEP {
+            if matches!(callee.as_str(), AWAIT | SLEEP | SEND | RECEIVE) {
                 *waits = true;
             } else {
                 callees.push(callee.clone());

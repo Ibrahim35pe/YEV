@@ -1,0 +1,15 @@
+// A channel carries values from one task to another in the order they were sent, and neither
+// reads the other's turn (part 13 §13.5.7).
+let queue: Channel<Int64> = channel(2);
+let sender = spawn(fn () -> Unit {
+    send(queue, 7);
+    send(queue, 8);
+});
+let receiver = spawn(fn () -> Unit {
+    let first = receive(queue);
+    let second = receive(queue);
+    print(first ?? -1);
+    print(second ?? -1);
+});
+join(receiver);
+join(sender);

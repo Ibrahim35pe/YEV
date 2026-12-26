@@ -22,7 +22,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
-| 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | started; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword, the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, and `sleep` waits on the queue's clock; `Channel`, `Actor`, `Stream` and `withTimeout` are not built |
+| 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | started; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword, the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, and `Channel<T>` carries values between tasks with `send` and `receive` as waits; `Actor`, `Stream` and `withTimeout` are not built |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | not started |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
@@ -581,7 +581,9 @@ function that may suspend is a different type from one that does not (`YEV3016`)
 `loop` or `for` at the top level of a frame's body keeps its position, so a wait inside it
 resumes in the same iteration, and a loop inside a bigger statement is still refused
 (`YEV4061`); `sleep` suspends the task on real time and the queue runs what it can while it waits
-(`YEV4070` for a negative duration). Not built: `Channel`, `Actor`, `Stream` and `withTimeout`. It
+(`YEV4070` for a negative duration); a `Channel<T>` has a capacity and a close, `send` and
+`receive` are waits, a closed channel answers `none` and refuses a `send` (`YEV4071`), and an
+unbuffered channel is not built (`YEV4072`). Not built: `Actor`, `Stream` and `withTimeout`. It
 sits here
 because the waits could not be built honestly until the evaluator could be resumed: the build
 before this phase evaluated a task body by recursing into calls, and a frame on that stack could

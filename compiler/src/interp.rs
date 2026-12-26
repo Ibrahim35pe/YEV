@@ -9,15 +9,28 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CREATE, ERR, GET, GROUP, GROUP_LIVE, HAS, JOIN,
-    JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT, SLEEP, SOME, SPAWN,
-    SPAWN_IN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WRITE_TEXT,
+    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
+    GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, OK, OPEN, PANIC, PRINT, PUSH, RANGE, READ_TEXT,
+    RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE,
+    VALUES, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
 use crate::span::Span;
 use crate::types::Type;
 use crate::value::Value;
+
+/// A channel a program made: the values waiting in it, how many it holds, and whether it has
+/// been closed (part 13 §13.5.7).
+struct ChannelState {
+    /// How many values it holds before a `send` has to wait.
+    capacity: usize,
+    /// The values sent and not yet received, in the order they were sent.
+    items: std::collections::VecDeque<Value>,
+    /// Whether `close` has been called: no more values will be sent, and a `receive` on an
+    /// empty closed channel answers `none`.
+    closed: bool,
+}
 
 /// A file a program opened, held by the runtime until the scope that opened it ends
 /// (part 11 §11.5). The program holds a number; the file itself is here.
@@ -126,6 +139,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 .collect(),
             scopes: vec![HashMap::new()],
             files: Vec::new(),
+            channels: Vec::new(),
             owned: vec![Vec::new()],
             release_error: None,
             steps: 0,
@@ -179,6 +193,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             queue_steps: 0,
             awaiting: None,
             sleeping: None,
+            channel_block: None,
             task_statement: None,
             in_deferred_block: false,
             task_scope_base: None,
@@ -228,6 +243,9 @@ struct PendingTask<'p> {
     /// When `sleep` suspended it, the moment it is due back on the queue
     /// (part 13 §13.5.6).
     wake_at: Option<std::time::Instant>,
+    /// The channel it is waiting on, and whether it was sending: the statement it stopped at
+    /// runs again when the channel can take it (part 13 §13.5.7).
+    channel_block: Option<(u64, bool)>,
 }
 
 impl<'p> Frame<'p> {
@@ -418,6 +436,8 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The files a program has opened, by the number its value holds. An entry is
     /// `None` once the scope that opened it has released it.
     files: Vec<Option<OpenFile>>,
+    /// The channels a program has made, by the number its value holds (part 13 §13.5.7).
+    channels: Vec<ChannelState>,
     /// The handle numbers each scope opened and still owns, innermost last: the end of
     /// the scope releases them (part 11 §11.5).
     owned: Vec<Vec<u64>>,
@@ -493,6 +513,10 @@ struct Interpreter<'p, 'o, 'c, 's> {
     /// The moment a running body asked to come back at, when `sleep` suspended it
     /// (part 13 §13.5.6).
     sleeping: Option<std::time::Instant>,
+    /// The channel a running body could not use yet, and whether it was sending: the task goes
+    /// back on the queue and tries the same statement again when the channel can take it
+    /// (part 13 §13.5.7).
+    channel_block: Option<(u64, bool)>,
     /// The statement of the running task body, so `await` can tell a statement of the body
     /// from a call written inside a bigger one.
     task_statement: Option<Span>,
@@ -583,6 +607,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     started: false,
                     blocked_on: None,
                     wake_at: None,
+                    channel_block: None,
                 });
                 Ok(id)
             }
@@ -620,6 +645,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     started: false,
                     blocked_on: None,
                     wake_at: None,
+                    channel_block: None,
                 });
                 Ok(id)
             }
@@ -904,6 +930,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         break;
                     }
                 },
+            }
+            // A `send` or a `receive` that could not go through puts the task back on the queue
+            // at the same statement, which runs again when the channel can take it
+            // (part 13 §13.5.7). It is checked before the frame moves on, so the statement is
+            // the one that runs next.
+            if let Some(block) = self.channel_block.take() {
+                current.next = current.next.saturating_sub(1);
+                if let Some(level) = current.loops.last_mut() {
+                    level.next = level.next.saturating_sub(1);
+                }
+                task.channel_block = Some(block);
+                return self.leave_task(task, current, outer, outer_statement, outer_frames);
             }
             // `sleep` asked to come back later: the task goes back on the queue with the moment
             // it is due, and the queue carries on (part 13 §13.5.6).
@@ -1377,6 +1415,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     }
                     task.wake_at = None;
                 }
+                // A task waiting on a channel runs its statement again only when the channel
+                // can take it or has what it asked for (part 13 §13.5.7).
+                if let Some((channel, sending)) = task.channel_block {
+                    if !self.channel_ready(channel, sending) {
+                        self.tasks.push_back(task);
+                        continue;
+                    }
+                    task.channel_block = None;
+                }
                 self.run_task(task)?;
             }
             if self.tasks.is_empty() {
@@ -1420,7 +1467,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     Phase::Runtime,
                     "YEV4060",
                     format!(
-                        "no task on the queue can finish: {} are waiting for one another, and nothing is left to run",
+                        "no task on the queue can finish: {} are waiting, and nothing is left to run",
                         names.join(", ")
                     ),
                     span,
@@ -1540,6 +1587,40 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     }
 
     /// Keep a file the program opened and give the program its number.
+    /// The channel a value names, or the refusal that says what was passed instead: a channel the
+    /// program did not make is not a channel (part 13 §13.5.7).
+    fn channel_number(&self, value: &Value, callee: &str, span: Span) -> Result<u64, Diagnostic> {
+        match value {
+            Value::Channel(id) if (*id as usize) < self.channels.len() => Ok(*id),
+            other => {
+                let found = match other {
+                    Value::Channel(_) => "a channel the program did not make".to_string(),
+                    other => other.type_name().to_string(),
+                };
+                Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4073",
+                    format!("`{callee}` works on a `Channel<T>`, and {found} is not one"),
+                    span,
+                ))
+            }
+        }
+    }
+
+    /// Whether a channel can take what a task was waiting to do with it: a `receive` when there
+    /// is a value or the channel is closed, and a `send` when there is room and it is open
+    /// (part 13 §13.5.7).
+    fn channel_ready(&self, id: u64, sending: bool) -> bool {
+        let Some(channel) = self.channels.get(id as usize) else {
+            return true;
+        };
+        if sending {
+            !channel.closed && channel.items.len() < channel.capacity
+        } else {
+            !channel.items.is_empty() || channel.closed
+        }
+    }
+
     /// The path a program wrote, resolved against the directory this run was given when it is
     /// not absolute: a relative path is a path in the program's working directory, and the run
     /// decides what that is (part 11 §11.5).
@@ -2779,6 +2860,79 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     })
                     .unwrap_or(0);
                 return Ok(Value::Int(live as i128));
+            }
+            CHANNEL => {
+                let capacity = expect_int(args.into_iter().next().expect("one argument"), span)?;
+                if capacity < 1 {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4072",
+                        format!(
+                            "`channel` takes a capacity of at least one, and this one is {capacity}: this build's channels are buffered, so an unbuffered one is not built"
+                        ),
+                        span,
+                    ));
+                }
+                self.channels.push(ChannelState {
+                    capacity: capacity as usize,
+                    items: std::collections::VecDeque::new(),
+                    closed: false,
+                });
+                return Ok(Value::Channel((self.channels.len() - 1) as u64));
+            }
+            SEND => {
+                let mut values = args.into_iter();
+                let queue = values.next().expect("two arguments");
+                let value = values.next().expect("two arguments");
+                let id = self.channel_number(&queue, SEND, span)?;
+                let channel = self
+                    .channels
+                    .get_mut(id as usize)
+                    .expect("the channel the number names");
+                if channel.closed {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4071",
+                        "`send` puts a value on a channel, and this one is closed: no task will receive it"
+                            .to_string(),
+                        span,
+                    ));
+                }
+                if channel.items.len() >= channel.capacity {
+                    // A full channel makes `send` a wait: the task comes back to this statement
+                    // when a receiver has made room (part 13 §13.5.7).
+                    self.channel_block = Some((id, true));
+                    return Ok(Value::Unit);
+                }
+                channel.items.push_back(value);
+                return Ok(Value::Unit);
+            }
+            RECEIVE => {
+                let queue = args.into_iter().next().expect("one argument");
+                let id = self.channel_number(&queue, RECEIVE, span)?;
+                let channel = self
+                    .channels
+                    .get_mut(id as usize)
+                    .expect("the channel the number names");
+                if let Some(value) = channel.items.pop_front() {
+                    return Ok(Value::Some(Box::new(value)));
+                }
+                if channel.closed {
+                    return Ok(Value::None);
+                }
+                // An empty channel makes `receive` a wait (part 13 §13.5.7).
+                self.channel_block = Some((id, false));
+                return Ok(Value::None);
+            }
+            CLOSE_CHANNEL => {
+                let queue = args.into_iter().next().expect("one argument");
+                let id = self.channel_number(&queue, CLOSE_CHANNEL, span)?;
+                let channel = self
+                    .channels
+                    .get_mut(id as usize)
+                    .expect("the channel the number names");
+                channel.closed = true;
+                return Ok(Value::Unit);
             }
             SLEEP => {
                 // A wait that brings the task back when the time is up: real time, so the queue

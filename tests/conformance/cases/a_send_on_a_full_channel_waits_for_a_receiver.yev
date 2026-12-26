@@ -1,0 +1,14 @@
+// A bounded channel makes `send` a wait: the task comes back to the same statement when a
+// receiver has made room (part 13 §13.5.7).
+let queue: Channel<Int64> = channel(1);
+let receiver = spawn(fn () -> Unit {
+    print("receiving");
+    let value = receive(queue);
+    print(value ?? -1);
+});
+let sender = spawn(fn () -> Unit {
+    send(queue, 1);
+    send(queue, 2);
+    print("sent both");
+});
+join(sender);

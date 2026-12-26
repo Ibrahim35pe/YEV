@@ -1,0 +1,9 @@
+// No task will receive a value sent to a closed channel, so `send` refuses rather than putting
+// it somewhere nothing reads (part 13 §13.5.7).
+let queue: Channel<Int64> = channel(1);
+close(queue);
+let queued = spawn(fn () -> Unit {
+    send(queue, 1);
+    print("never");
+});
+join(queued);

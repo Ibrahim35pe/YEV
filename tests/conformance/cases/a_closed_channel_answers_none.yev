@@ -1,0 +1,9 @@
+// A channel that is closed and empty has nothing more to answer, so `receive` answers `none`
+// (part 13 §13.5.7).
+let queue: Channel<Int64> = channel(1);
+close(queue);
+let queued = spawn(fn () -> Unit {
+    let value = receive(queue);
+    print(value ?? -1);
+});
+join(queued);

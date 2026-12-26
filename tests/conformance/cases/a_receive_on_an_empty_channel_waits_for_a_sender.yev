@@ -1,0 +1,12 @@
+// `receive` on an empty channel waits for a sender rather than answering nothing (part 13
+// §13.5.7).
+let queue: Channel<Int64> = channel(1);
+let waiter = spawn(fn () -> Unit {
+    let value = receive(queue);
+    print(value ?? -1);
+});
+let sender = spawn(fn () -> Unit {
+    send(queue, 42);
+});
+join(waiter);
+join(sender);

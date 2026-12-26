@@ -112,12 +112,13 @@ grouped the way the source document groups it.
 | Functions | `fn`, `init`, `operator`, `async`, `throws`, `try`, `catch`, `finally`, `throw`, `return`, `yield` |
 | Values | `let`, `var`, `const`, `static`, `lazy`, `final`, `override`, `abstract`, `sealed`, `readonly` |
 | Control | `if`, `else`, `match`, `when`, `for`, `in`, `while`, `loop`, `break`, `continue`, `guard`, `defer` |
-| Concurrency | `actor`, `task`, `channel`, `select`, `isolate`, `unsafe` |
+| Concurrency | `actor`, `task`, `select`, `isolate`, `unsafe` |
 | Applications | `application`, `screen`, `component`, `state`, `computed`, `binding`, `theme`, `resource`, `permission` |
 | Safety and platforms | `platform`, `capability`, `foreign`, `extern`, `target`, `feature` |
 
 Plus the literals `true`, `false` and `none`, which are reserved and are not
 identifiers.
+
 
 **The language of the keywords is English, and that is decided.** The author
 settled it on 25 December 2026 (Q-12 in [OPEN-QUESTIONS.md](OPEN-QUESTIONS.md)):
@@ -130,6 +131,11 @@ words the language itself uses stay one fixed vocabulary.
 valid program without a release policy or an explicit prior reservation.
 
 ## 6.3 Values and constants
+
+The concurrency builtins `channel`, `send`, `receive` and `close` (part
+[13](13-concurrency.md) §13.5.7) are not reserved words: they are functions the language carries,
+named the way `spawn` and `sleep` are, and a program that shadows one with a name of its own is a
+program that cannot call it.
 
 The language supports text, numeric and boolean constants, composite values,
 arrays, maps, sets, ranges and custom types.

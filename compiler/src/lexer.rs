@@ -798,7 +798,6 @@ const RESERVED_FOR_LATER: &[&str] = &[
     "readonly",
     "actor",
     "task",
-    "channel",
     "select",
     "isolate",
     "unsafe",

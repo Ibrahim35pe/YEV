@@ -86,6 +86,9 @@ pub enum Type {
     /// `Task<T>`: a task `spawn` put on the queue, which `join` waits for and which
     /// answers the `T` its body returned (part 13 §13.4).
     Task(Box<Type>),
+    /// `Channel<T>`: a queue of values with a capacity and a close, which tasks send to and
+    /// receive from (part 13 §13.5.7).
+    Channel(Box<Type>),
     /// `TaskGroup`: a set of tasks one part of the program owns together, which
     /// `cancel_group` stops and `group_live` counts (part 13 §13.4.7). A handle to the
     /// set, so it stays in the scope that owns it and has no equality.
@@ -331,6 +334,7 @@ impl Type {
             Type::Range => "Range".to_string(),
             Type::File => "File".to_string(),
             Type::Task(result) => format!("Task<{}>", result.render(qualified)),
+            Type::Channel(item) => format!("Channel<{}>", item.render(qualified)),
             Type::TaskGroup => "TaskGroup".to_string(),
             Type::Ref(inner, mutable) => {
                 format!(

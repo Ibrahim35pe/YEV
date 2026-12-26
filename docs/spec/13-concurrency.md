@@ -331,12 +331,12 @@ outlive the scope that made it.
 ### 13.4.9 What this subset does not do
 
 What remains unbuilt in this part: `actor` is still a reserved word with no meaning
-(`YEV1010`), `task` is still reserved, and `Channel` and `Stream` are not types (`YEV3017`).
-`sleep` exists and waits on real time (§13.5.6).
+(`YEV1010`), `task` is still reserved, and `Stream` is not a type (`YEV3017`). `sleep` exists and
+waits on real time (§13.5.6), and `Channel<T>` is a type with `channel`, `send`, `receive` and
+`close` (§13.5.7).
 `async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
-§13.4.1 gives it and nothing else does: `withTimeout` is an unknown function (`YEV3009`),
-`channel` is a reserved word (`YEV1010`), and `Mutex` and `Atomic` from §13.1 are not types
-(`YEV3017`).
+§13.4.1 gives it and nothing else does: `withTimeout` is an unknown function (`YEV3009`), and
+`Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
 
 That is one gap rather than three, and it is the same gap each time: a wait that starts inside
 something a task's state does not hold. `async` on a signature is a call that may suspend, and
@@ -354,9 +354,9 @@ interpreter before Phase 9B evaluated a body by recursing into calls, and a fram
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
 increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands these
-four are absent rather than half-built, because a `Channel` whose `receive` did not wait and an
-`Actor` whose loop could not suspend would be programs that look concurrent and run in one fixed
-order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
+three are absent rather than half-built, because a `Stream` that answered before its value
+arrived and an `Actor` whose loop could not suspend would be programs that look concurrent and run
+in one fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
 thing this part is waiting for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
@@ -372,9 +372,9 @@ its design, and §13.5.1 to §13.5.3 are built: a task's state is a stack of fra
 function that may suspend pushes one, `async` is a keyword on a declaration, `await` written as
 a whole statement of a called function suspends the task and resumes it there, and a loop at the
 top level of a frame's body keeps its position so a wait inside it resumes in the same iteration.
-`sleep` is built on the clock the queue keeps (§13.5.6). The rest is not built: `Actor`,
-`Channel`, `Stream` and `withTimeout` do not exist (§13.4.9), and the shapes below are what the
-rest of the phase will make true.
+`sleep` is built on the clock the queue keeps (§13.5.6) and `Channel` is built (§13.5.7). The
+rest is not built: `Actor`, `Stream` and `withTimeout` do not exist (§13.4.9), and the shapes
+below are what the rest of the phase will make true.
 
 ### 13.5.1 The shape the evaluator takes
 
@@ -471,7 +471,7 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
 2. Loops with a position, so a wait inside a loop body resumes.
 3. `sleep` on the clock the queue keeps (§13.5.6): the acceptance is a `sleep` that suspends the
    task and not the queue.
-4. `Channel`: capacity, close, `send` and `receive` as waits.
+4. `Channel`: capacity, close, `send` and `receive` as waits (§13.5.7).
 5. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
    message.
 6. `Stream` and `withTimeout` on the same machinery.
@@ -488,3 +488,22 @@ A task that is asleep is not a task waiting for another one, so a queue whose on
 waits for it rather than saying that nothing can finish (§13.4). The duration is a whole number of
 milliseconds and not a negative one: a negative duration is one that has already passed, and
 answering it as no wait at all would hide a program that meant something else.
+
+### 13.5.7 Channels
+
+A `Channel<T>` is a queue of values with a capacity and a close, made by `channel(capacity)`; the
+place it is made says what it carries (`let queue: Channel<Int64> = channel(2);`), because a
+channel whose values are not written anywhere is one nobody can receive from. `send(queue, value)`
+puts a value on it and `receive(queue)` takes the next one, answering `Option<T>` so that a closed
+channel has something to answer. `close(queue)` says no more values will be sent.
+
+Both are waits. `send` on a full channel and `receive` on an empty one put the task back on the
+queue at the same statement, which runs again when the other side has acted: a receiver has made
+room, or a sender has put a value there. A channel that is closed and empty answers `none`, and a
+`send` on a closed channel is refused (`YEV4071`), because no task will receive it. A task waiting
+on a channel that nobody sends to is a queue that cannot finish, and `YEV4060` says so.
+
+This build's channels are buffered: a capacity below one is refused (`YEV4072`) rather than
+answered as an unbuffered channel it does not have. A channel is a handle two tasks share, so it
+is copied rather than moved, it has no equality and no ordering, and it is passed to a task the
+way a value is: it is what the tasks are given to talk to each other with.
