@@ -24,6 +24,8 @@ pub enum Type {
     Bool,
     /// No value: what a function that returns nothing returns.
     Unit,
+    /// `String`, a UTF-8 text.
+    String,
 }
 
 impl Type {
@@ -34,6 +36,7 @@ impl Type {
             Type::F64 => "Float64",
             Type::Bool => "Bool",
             Type::Unit => "Unit",
+            Type::String => "String",
         }
     }
 }
@@ -58,6 +61,8 @@ pub enum Constant {
     Bool(bool),
     /// The unit value.
     Unit,
+    /// A UTF-8 text.
+    Str(String),
 }
 
 impl Constant {
@@ -68,6 +73,7 @@ impl Constant {
             Constant::Float(_) => Type::F64,
             Constant::Bool(_) => Type::Bool,
             Constant::Unit => Type::Unit,
+            Constant::Str(_) => Type::String,
         }
     }
 }

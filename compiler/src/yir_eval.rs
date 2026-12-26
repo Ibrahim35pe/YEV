@@ -11,7 +11,7 @@ use crate::yir::{validate, BlockId, Constant, Function, Inst, Module, Op, Type, 
 use std::io::Write;
 
 /// A value a YIR program computes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     /// A 64-bit integer.
     Int(i64),
@@ -21,6 +21,8 @@ pub enum Value {
     Bool(bool),
     /// Nothing.
     Unit,
+    /// A UTF-8 text.
+    Str(String),
 }
 
 impl Value {
@@ -31,6 +33,7 @@ impl Value {
             Value::Float(_) => Type::F64,
             Value::Bool(_) => Type::Bool,
             Value::Unit => Type::Unit,
+            Value::Str(_) => Type::String,
         }
     }
 
@@ -49,6 +52,7 @@ impl Value {
             Value::Float(value) => crate::value::Value::Float(*value),
             Value::Bool(value) => crate::value::Value::Bool(*value),
             Value::Unit => crate::value::Value::Unit,
+            Value::Str(value) => crate::value::Value::Str(value.clone()),
         }
     }
 }
@@ -195,15 +199,16 @@ fn call(
                         Constant::Float(value) => Value::Float(*value),
                         Constant::Bool(value) => Value::Bool(*value),
                         Constant::Unit => Value::Unit,
+                        Constant::Str(value) => Value::Str(value.clone()),
                     };
                     define(&mut values, *dst, value);
                 }
                 Inst::Param { dst, index } => {
-                    define(&mut values, *dst, args[*index]);
+                    define(&mut values, *dst, args[*index].clone());
                 }
                 Inst::Bin { dst, op, lhs, rhs } => {
-                    let left = values[lhs.0 as usize];
-                    let right = values[rhs.0 as usize];
+                    let left = values[lhs.0 as usize].clone();
+                    let right = values[rhs.0 as usize].clone();
                     let value = binary(function, *op, left, right)?;
                     define(&mut values, *dst, value);
                 }
@@ -217,8 +222,10 @@ fn call(
                         .iter()
                         .find(|other| other.name == *callee)
                         .expect("validated: a call names a function the module declares");
-                    let arguments: Vec<Value> =
-                        passed.iter().map(|arg| values[arg.0 as usize]).collect();
+                    let arguments: Vec<Value> = passed
+                        .iter()
+                        .map(|arg| values[arg.0 as usize].clone())
+                        .collect();
                     let value = call(module, callee, &arguments, out, steps)?;
                     define(&mut values, *dst, value);
                 }
@@ -228,12 +235,12 @@ fn call(
                     let value = incoming
                         .iter()
                         .find(|(block, _)| *block == from)
-                        .map(|(_, value)| values[value.0 as usize])
+                        .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
                 Inst::Copy { dst, value } => {
-                    let value = values[value.0 as usize];
+                    let value = values[value.0 as usize].clone();
                     define(&mut values, *dst, value);
                 }
                 Inst::Print { values: printed } => {
@@ -257,13 +264,15 @@ fn call(
                     next = Some(match values[cond.0 as usize] {
                         Value::Bool(true) => *then_block,
                         Value::Bool(false) => *else_block,
-                        other => unreachable!("validated: a branch tests a Bool, not {other:?}"),
+                        ref other => {
+                            unreachable!("validated: a branch tests a Bool, not {other:?}")
+                        }
                     });
                     break;
                 }
                 Inst::Return { value } => {
                     return Ok(match value {
-                        Some(value) => values[value.0 as usize],
+                        Some(value) => values[value.0 as usize].clone(),
                         None => Value::Unit,
                     })
                 }

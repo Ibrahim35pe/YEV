@@ -239,6 +239,34 @@ fn a_break_and_a_continue_leave_and_repeat_the_loop() {
 }
 
 #[test]
+fn a_string_prints_the_same_both_ways() {
+    agree("print(\"hello\");", "hello\n");
+    agree("print(\"a\", 1, true);", "a 1 true\n");
+    agree("let s = \"x\";\nprint(s);", "x\n");
+    agree(
+        "fn same(s: String) -> String { return s; }\nprint(same(\"hi\"));",
+        "hi\n",
+    );
+}
+
+#[test]
+fn joining_two_strings_is_refused_rather_than_lowered_as_an_int64() {
+    let source = Source::new("case.yev", "print(\"a\" + \"b\");");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut interpreted = Vec::new();
+    yev::interp::run(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        &mut interpreted,
+    )
+    .expect("the program runs");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "ab\n");
+    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
+    assert_eq!(error.code, "YEV5016");
+}
+
+#[test]
 fn a_bare_block_is_a_scope_of_its_own() {
     agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
 }

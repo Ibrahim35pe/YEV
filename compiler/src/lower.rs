@@ -31,7 +31,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64 or Unit, integer, float and boolean literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, and a bare block"
         ),
         span,
     )
@@ -150,6 +150,7 @@ fn yir_type(syntax: &TypeSyntax) -> Option<Type> {
         "Int64" | "Int" => Some(Type::I64),
         "Float64" | "Float" => Some(Type::F64),
         "Bool" => Some(Type::Bool),
+        "String" => Some(Type::String),
         "Unit" => Some(Type::Unit),
         _ => None,
     }
@@ -725,6 +726,7 @@ impl<'a> Body<'a> {
             }
             Expr::Float(value, _) => Ok(self.constant(Constant::Float(*value))),
             Expr::Bool(value, _) => Ok(self.constant(Constant::Bool(*value))),
+            Expr::Str(text, _) => Ok(self.constant(Constant::Str(text.clone()))),
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(binding) => Ok(binding.value),
                 None => Err(not_lowered(
@@ -834,6 +836,7 @@ impl<'a> Body<'a> {
             Expr::Int(..) => Some(Type::I64),
             Expr::Float(..) => Some(Type::F64),
             Expr::Bool(..) => Some(Type::Bool),
+            Expr::Str(..) => Some(Type::String),
             Expr::Var { name, .. } => self.lookup(name).map(|binding| binding.ty),
             Expr::Unary { op, operand, .. } => match op {
                 UnOp::Neg => self.type_of(operand),

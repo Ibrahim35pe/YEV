@@ -35,7 +35,7 @@ Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
-`Bool` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
+`Bool`, `String` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
 `print`, `copy`, `phi`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
@@ -74,7 +74,8 @@ not the parameters, `YEV5013` for a division by zero, and `YEV5014` for a progra
 step limit a run may execute.
 
 What is lowered today, and nothing more: a function whose parameters and return type are written
-and name `Int64`, `Bool`, `Float64` or `Unit`; integer, float and boolean literals; `+ - * /` on
+and name `Int64`, `Bool`, `Float64`, `String` or `Unit`; integer, float, boolean and string
+literals; `+ - * /` on
 `Int64`; `==`, `<` and the `>` that means `<`; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
 `continue`; and a bare `{ .. }` block. A construct outside that
