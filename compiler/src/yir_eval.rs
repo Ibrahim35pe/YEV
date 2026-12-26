@@ -102,7 +102,7 @@ pub const FAULTS: &[(&str, &str)] = &[
     ),
     (
         "YEV5013",
-        "a run divides by zero, and division by zero is not a value",
+        "a run divides by zero or takes a remainder by zero, and neither is a value",
     ),
     (
         "YEV5014",
@@ -120,6 +120,10 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5019",
         "a run reaches a trap, which is a path the program says it does not take",
     ),
+    (
+        "YEV5020",
+        "a run computes an integer outside the range Int64 has",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -136,6 +140,8 @@ pub const OUTPUT: usize = 4;
 pub const WRONG_CASE: usize = 5;
 /// The index of the fault for a run that reaches a trap.
 pub const TRAP: usize = 6;
+/// The index of the fault for an integer that does not fit the type it is computed in.
+pub const OVERFLOW: usize = 7;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -409,21 +415,71 @@ fn define(values: &mut [Value], dst: ValueId, value: Value) {
 }
 
 fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Value, Fault> {
-    let (Value::Int(a), Value::Int(b)) = (left, right) else {
-        unreachable!("validated: an operation's operands are Int64");
-    };
+    // The validator has established that both operands have one type and that the operation takes
+    // it, so the arms below are the types an operation has and nothing else.
+    let where_ = || format!("function `{}`", function.name);
     Ok(match op {
-        Op::Add => Value::Int(a.wrapping_add(b)),
-        Op::Sub => Value::Int(a.wrapping_sub(b)),
-        Op::Mul => Value::Int(a.wrapping_mul(b)),
-        Op::Div => {
-            if b == 0 {
-                return Err(fault(DIVISION, format!("function `{}`", function.name)));
+        Op::Add => match (left, right) {
+            (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_add(b), function, op)?),
+            (Value::Float(a), Value::Float(b)) => Value::Float(a + b),
+            (Value::Str(a), Value::Str(b)) => Value::Str(a + &b),
+            _ => unreachable!("validated: an operation's operands have the type it takes"),
+        },
+        Op::Sub => match (left, right) {
+            (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_sub(b), function, op)?),
+            (Value::Float(a), Value::Float(b)) => Value::Float(a - b),
+            _ => unreachable!("validated: an operation's operands have the type it takes"),
+        },
+        Op::Mul => match (left, right) {
+            (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_mul(b), function, op)?),
+            (Value::Float(a), Value::Float(b)) => Value::Float(a * b),
+            _ => unreachable!("validated: an operation's operands have the type it takes"),
+        },
+        Op::Div => match (left, right) {
+            (Value::Int(_), Value::Int(0)) | (Value::Float(_), Value::Float(0.0)) => {
+                return Err(fault(DIVISION, where_()))
             }
-            Value::Int(a / b)
+            (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_div(b), function, op)?),
+            (Value::Float(a), Value::Float(b)) => Value::Float(a / b),
+            _ => unreachable!("validated: an operation's operands have the type it takes"),
+        },
+        Op::Rem => match (left, right) {
+            (Value::Int(_), Value::Int(0)) => return Err(fault(DIVISION, where_())),
+            (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_rem(b), function, op)?),
+            _ => unreachable!("validated: an operation's operands have the type it takes"),
+        },
+        Op::Eq => Value::Bool(left == right),
+        Op::NotEq => Value::Bool(left != right),
+        Op::Lt | Op::Le => {
+            let answer = match (&left, &right) {
+                (Value::Int(a), Value::Int(b)) => {
+                    if op == Op::Lt {
+                        a < b
+                    } else {
+                        a <= b
+                    }
+                }
+                (Value::Float(a), Value::Float(b)) => {
+                    if op == Op::Lt {
+                        a < b
+                    } else {
+                        a <= b
+                    }
+                }
+                _ => unreachable!("validated: a comparison takes two numbers of one type"),
+            };
+            Value::Bool(answer)
         }
-        Op::Eq => Value::Bool(a == b),
-        Op::Lt => Value::Bool(a < b),
+    })
+}
+
+/// The integer an operation computed, or the fault that it does not fit the type it is computed in.
+fn whole(value: Option<i64>, function: &Function, op: Op) -> Result<i64, Fault> {
+    value.ok_or_else(|| {
+        fault(
+            OVERFLOW,
+            format!("function `{}`, in `{}`", function.name, op.written()),
+        )
     })
 }
 

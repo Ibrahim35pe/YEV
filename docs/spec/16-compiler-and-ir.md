@@ -75,14 +75,16 @@ program means, and a case whose output differs between the two is a defect in th
 than a new expectation (YEV-CMP-05). A module that is not a YIR module is refused by the validator, with the
 rule it breaks, before the evaluator sees it; the evaluator's own refusals are the things only
 a run can find: `YEV5011` for a name the module does not declare, `YEV5012` for arguments that are
-not the parameters, `YEV5013` for a division by zero, `YEV5014` for a program that runs past the
+not the parameters, `YEV5013` for a division or a remainder by zero, `YEV5020` for an integer outside the range `Int64`
+has, `YEV5014` for a program that runs past the
 step limit a run may execute, `YEV5015` for output that could not be written, `YEV5018` for a field
 read from a case the value is not, and `YEV5019` for a run that reaches a `trap`.
 
 What is lowered today, and nothing more: a function whose parameters and return type are written
 and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module declares; integer, float, boolean and string
-literals; `+ - * /` on
-`Int64`; `==` and `<` on `Int64`, and the `>` that means `<`; `print`; a call to a function of the module;
+literals; `+ - * /` on `Int64` and `Float64`, `%` on `Int64`, and `+` on two strings, which joins
+them; `==` and `!=` on two values of one type, and `<`, `<=`, `>` and `>=` on two numbers, with `>`
+and `>=` written as the `<` and `<=` they mean; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
 `continue`; `loop`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
 field read from one; a case of an enum built, and a `match` over the cases of the value it is
@@ -92,6 +94,13 @@ construct dropped: what the checker accepted and the lowering ignored would be t
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a
 prefix operator on a `Float64`, and the subset carries `-` on `Int64` only, so the program runs in
 the interpreter and is refused by the lowering until float arithmetic is lowered.
+
+An operation takes two values of one type, and YIR converts nothing: a program that writes
+`1 + 1.0` is refused by the checker, which is where the conversion it writes instead belongs. Integer
+arithmetic is `Int64` arithmetic, so a result that does not fit stops the run with `YEV5020` rather
+than wrapping to a number the program never computed; the interpreter holds a whole number in 128
+bits while the bootstrap runs, so a program that overflows `Int64` stops in the lowered module and
+not in the interpreter, and `Int64` is what the spec gives and what the back end will do.
 
 A loop carries what its body changes: every name the body assigns gets a `phi` in the loop header,
 one incoming value from before the loop and one from the end of the body, and the value is copied

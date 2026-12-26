@@ -250,8 +250,10 @@ fn a_string_prints_the_same_both_ways() {
 }
 
 #[test]
-fn joining_two_strings_is_refused_rather_than_lowered_as_an_int64() {
-    let source = Source::new("case.yev", "print(\"a\" + \"b\");");
+fn a_prefix_not_is_refused_rather_than_lowered_as_something_else() {
+    // YIR carries no instruction that negates a `Bool`, so `!` is refused rather than lowered as
+    // an operation it is not.
+    let source = Source::new("case.yev", "print(!true);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -261,7 +263,7 @@ fn joining_two_strings_is_refused_rather_than_lowered_as_an_int64() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "ab\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "false\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }
@@ -578,4 +580,79 @@ fn a_defer_that_leaves_its_own_block_is_refused_rather_than_run_in_the_wrong_ord
     )
     .expect_err("the lowering refuses it");
     assert_eq!(error.code, "YEV5016");
+}
+
+#[test]
+fn the_arithmetic_the_language_has_is_the_same_both_ways() {
+    agree("print(7 % 4, -7 % 4);", "3 -3\n");
+    agree(
+        "print(2.5 + 1.5, 2.5 - 1.5, 2.5 * 2.0, 5.0 / 2.0);",
+        "4 1 5 2.5\n",
+    );
+    agree("print(\"ab\" + \"cd\");", "abcd\n");
+    agree("print(1.5 + 2.25);", "3.75\n");
+}
+
+#[test]
+fn the_comparisons_the_language_has_are_the_same_both_ways() {
+    agree("print(1 != 2, 1 != 1);", "true false\n");
+    agree(
+        "print(1 <= 1, 2 <= 1, 2 >= 1, 1 >= 2);",
+        "true false true false\n",
+    );
+    agree(
+        "print(1.5 < 2.5, 2.5 <= 2.5, 3.5 > 3.5, 3.5 >= 3.5);",
+        "true true false true\n",
+    );
+    agree(
+        "print(\"a\" == \"a\", \"a\" != \"b\", true == true);",
+        "true true true\n",
+    );
+}
+
+#[test]
+fn an_operation_mixes_no_types_by_itself() {
+    // The checker is where a mixed operation is refused, with the conversion a program writes
+    // instead, so nothing reaches the lowering that would need an instruction taking two types.
+    let source = Source::new("case.yev", "print(1 + 1.0);");
+    let error = yev::compile(&source).expect_err("the checker refuses it");
+    assert_eq!(error.code, "YEV3016");
+}
+
+#[test]
+fn an_integer_outside_int64_stops_the_lowered_run() {
+    // The interpreter holds a whole number in 128 bits during the bootstrap, so it prints the sum;
+    // the spec's type is Int64, so the module stops rather than wrapping to a number the program
+    // never computed. That difference is the bootstrap's, and §16.2 records it.
+    let source = Source::new("case.yev", "print(9223372036854775807 + 1);");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let mut evaluated = Vec::new();
+    let fault = yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect_err("it stops");
+    assert_eq!(fault.code, "YEV5020");
+}
+
+#[test]
+fn a_binding_of_a_type_yir_cannot_carry_is_refused_at_the_binding() {
+    // YIR's integer is Int64. A narrower binding lowered as an Int64 would answer a number the
+    // interpreter refuses, and a wider one would make an Int64 sum a fault that is not true of the
+    // program, so the binding is refused where it is written.
+    for declaration in [
+        "let b: Int8 = 100;\nprint(b + b);",
+        "let c: UInt8 = 200;\nprint(c + c);",
+        "let a: Int128 = 9223372036854775807;\nprint(a + 1);",
+    ] {
+        let source = Source::new("case.yev", declaration);
+        let compiled = yev::compile(&source).expect("the checker accepts it");
+        let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+        assert_eq!(error.code, "YEV5016", "{declaration}");
+        assert!(
+            error.message.contains("a binding of type"),
+            "{}",
+            error.message
+        );
+    }
+    // The same program with a type YIR carries is lowered, and the two paths agree.
+    agree("let b: Int64 = 100;\nprint(b + b);", "200\n");
+    agree("let f: Float64 = 2.5;\nprint(f + f);", "5\n");
 }

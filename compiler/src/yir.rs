@@ -95,18 +95,37 @@ pub enum Op {
     Mul,
     /// `/`
     Div,
+    /// `%`
+    Rem,
     /// `==`
     Eq,
+    /// `!=`
+    NotEq,
     /// `<`
     Lt,
+    /// `<=`
+    Le,
 }
 
 impl Op {
-    /// The type the operation's two operands have, and the type it defines.
-    fn types(&self) -> (Type, Type) {
+    /// Whether the operation takes two operands of this type. Both operands have the one type: YIR
+    /// carries no conversion of its own, so `1 + 1.0` is not an instruction here but two values
+    /// and nothing that takes them.
+    pub fn takes(&self, ty: &Type) -> bool {
         match self {
-            Op::Add | Op::Sub | Op::Mul | Op::Div => (Type::I64, Type::I64),
-            Op::Eq | Op::Lt => (Type::I64, Type::Bool),
+            Op::Add => matches!(ty, Type::I64 | Type::F64 | Type::String),
+            Op::Sub | Op::Mul | Op::Div => matches!(ty, Type::I64 | Type::F64),
+            Op::Rem => matches!(ty, Type::I64),
+            Op::Eq | Op::NotEq => true,
+            Op::Lt | Op::Le => matches!(ty, Type::I64 | Type::F64),
+        }
+    }
+
+    /// The type the operation defines, for operands of a type it takes.
+    pub fn result(&self, ty: &Type) -> Type {
+        match self {
+            Op::Eq | Op::NotEq | Op::Lt | Op::Le => Type::Bool,
+            _ => ty.clone(),
         }
     }
 
@@ -117,8 +136,11 @@ impl Op {
             Op::Sub => "-",
             Op::Mul => "*",
             Op::Div => "/",
+            Op::Rem => "%",
             Op::Eq => "==",
+            Op::NotEq => "!=",
             Op::Lt => "<",
+            Op::Le => "<=",
         }
     }
 }
@@ -327,7 +349,7 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     (
         "YEV5004",
-        "an operation's operands have the type it takes, and a branch tests a Bool",
+        "an operation's two operands have one type, and it is a type the operation takes, and a branch tests a Bool",
     ),
     (
         "YEV5005",
@@ -548,18 +570,23 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
                 }
                 Inst::Bin { dst, op, lhs, rhs } => {
-                    let (operand, result) = op.types();
-                    for used in [lhs, rhs] {
-                        let found = types[used.0 as usize].clone();
-                        if found != operand {
-                            return Err(Violation::at(
-                                OPERAND_TYPE,
-                                function,
-                                Some(block),
-                                format!("`%{}` is a {}", used.0, found.written()),
-                            ));
-                        }
+                    let left = types[lhs.0 as usize].clone();
+                    let right = types[rhs.0 as usize].clone();
+                    if left != right || !op.takes(&left) {
+                        let found = if left != right {
+                            format!(
+                                "`%{}` is a {} and `%{}` is a {}",
+                                lhs.0,
+                                left.written(),
+                                rhs.0,
+                                right.written()
+                            )
+                        } else {
+                            format!("`%{}` is a {}", lhs.0, left.written())
+                        };
+                        return Err(Violation::at(OPERAND_TYPE, function, Some(block), found));
                     }
+                    let result = op.result(&left);
                     push_value(&mut types, &mut defined_in, *dst, result, function, block)?;
                 }
                 Inst::Call {

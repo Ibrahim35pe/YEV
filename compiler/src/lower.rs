@@ -2,8 +2,10 @@
 //!
 //! What this reaches today, and nothing more: a function whose parameters and return type are
 //! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
-//! declares; integer, float, boolean and string literals; `+ - * /` on `Int64`; `==` and `<` on
-//! `Int64`; `>` written as the `<` it means; `print`; a call to a function of the module; `return`;
+//! declares; integer, float, boolean and string literals; `+ - * /` on `Int64` and `Float64`, `%`
+//! on `Int64`, and `+` on two strings; `==` and `!=` on two values of one type, `<` and `<=` on two
+//! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `print`; a call to a function of
+//! the module; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
 //! cases; `defer`, whose blocks run where the scope they were written in exits; and a bare block. The statements of the file become `main`. Everything else is refused at
@@ -36,7 +38,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type and < <= > >= on two numbers, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -465,10 +467,30 @@ impl<'a> Body<'a> {
         }
         match statement {
             Stmt::Let {
-                kind, name, value, ..
+                kind,
+                name,
+                annotation,
+                value,
+                ..
             } => {
                 let lowered = self.lower_expression(value)?;
-                let ty = self.type_of(value).unwrap_or(Type::Unit);
+                // A written type is the type the name holds. YIR carries `Int64`, `Float64`,
+                // `Bool`, `String`, `Unit`, a struct and an enum, and nothing narrower, so a binding
+                // whose type is `Int8` is refused here rather than lowered as an `Int64`: widening
+                // it would make the arithmetic answer a number the interpreter refuses, which is a
+                // wrong answer and not a smaller one.
+                let ty = match annotation {
+                    Some(annotation) => match yir_type(annotation, self.structs, self.enums) {
+                        Some(ty) => ty,
+                        None => {
+                            return Err(not_lowered(
+                                &format!("a binding of type `{}`", annotation.name),
+                                annotation.span,
+                            ));
+                        }
+                    },
+                    None => self.type_of(value).unwrap_or(Type::Unit),
+                };
                 self.bind(name.clone(), lowered, ty, *kind == BindKind::Var);
                 Ok(())
             }
@@ -1340,25 +1362,52 @@ impl<'a> Body<'a> {
                 UnOp::Not => Err(not_lowered("a `!`", *span)),
             },
             Expr::Binary { op, lhs, rhs, span } => {
-                let left = self.lower_expression(lhs)?;
-                let right = self.lower_expression(rhs)?;
-                if self.type_of(lhs) != Some(Type::I64) || self.type_of(rhs) != Some(Type::I64) {
+                let (Some(left_type), Some(right_type)) = (self.type_of(lhs), self.type_of(rhs))
+                else {
                     return Err(not_lowered(
-                        &format!("`{}` on something that is not an Int64", op.symbol()),
+                        &format!(
+                            "`{}` on a value whose type the lowering does not know",
+                            op.symbol()
+                        ),
+                        *span,
+                    ));
+                };
+                // One operation takes two values of one type: `1 + 1.0` has no instruction here,
+                // and the checker's own conversion is what a program writes to mix them.
+                if left_type != right_type {
+                    return Err(not_lowered(
+                        &format!(
+                            "`{}` on a {} and a {}",
+                            op.symbol(),
+                            left_type.written(),
+                            right_type.written()
+                        ),
                         *span,
                     ));
                 }
+                let left = self.lower_expression(lhs)?;
+                let right = self.lower_expression(rhs)?;
                 let instruction = match op {
                     BinOp::Add => Op::Add,
                     BinOp::Sub => Op::Sub,
                     BinOp::Mul => Op::Mul,
                     BinOp::Div => Op::Div,
+                    BinOp::Rem => Op::Rem,
                     BinOp::Eq => Op::Eq,
+                    BinOp::NotEq => Op::NotEq,
                     BinOp::Lt => Op::Lt,
-                    // `a > b` is `b < a`, and YIR carries one order.
+                    BinOp::Le => Op::Le,
+                    // `a > b` is `b < a` and `a >= b` is `b <= a`: YIR carries one order.
                     BinOp::Gt => return Ok(self.binary(Op::Lt, right, left)),
+                    BinOp::Ge => return Ok(self.binary(Op::Le, right, left)),
                     other => return Err(not_lowered(&format!("`{}`", other.symbol()), *span)),
                 };
+                if !instruction.takes(&left_type) {
+                    return Err(not_lowered(
+                        &format!("`{}` on a {}", op.symbol(), left_type.written()),
+                        *span,
+                    ));
+                }
                 Ok(self.binary(instruction, left, right))
             }
             Expr::Call {
