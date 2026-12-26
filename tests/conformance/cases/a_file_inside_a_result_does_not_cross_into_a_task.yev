@@ -2,7 +2,7 @@
 // scope that opened it: the type a `Result` holding one would be written with is refused
 // (part 11 §11.5, part 13 §13.4.4).
 let queued = spawn(fn () -> Result<File, String> {
-    return ok(open("Cargo.toml"));
+    return ok(open("/tmp/yev-conformance-resource.txt"));
 });
 join(queued);
 print("done");

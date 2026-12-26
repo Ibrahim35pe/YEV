@@ -33,42 +33,74 @@ fn cases_dir() -> PathBuf {
 /// to race or to read what is already there (part 11 §11.5).
 const CASE_PATH_PREFIX: &str = "/tmp/yev-conformance-";
 
-/// A directory for one execution of one case, the same length as `CASE_PATH_PREFIX` so every line
-/// of a program keeps the columns it had: a diagnostic points at the same place with and without
-/// the replacement, which is what lets a `.err` case name a path at all.
-fn case_directory() -> String {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let run = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = format!(
-        "/tmp/yevrun-{:04x}{:04x}/",
-        std::process::id() & 0xffff,
-        run & 0xffff
-    );
-    assert_eq!(path.len(), CASE_PATH_PREFIX.len());
-    // A name left behind by an earlier process with this number is not this execution's.
-    let _ = fs::remove_dir_all(&path);
-    fs::create_dir_all(&path).expect("a directory for this execution");
-    path
+/// A directory for one execution of one case, removed when it is dropped: a panic in the middle of
+/// a case leaves nothing behind, and neither does a run that is killed between two cases
+/// (part 11 §11.5).
+struct CaseDirectory(String);
+
+impl CaseDirectory {
+    /// The directory as a path, with the trailing separator a program writes after.
+    fn path(&self) -> &str {
+        &self.0
+    }
 }
 
-/// Remove the directory an execution wrote in, so nothing it wrote outlives it.
-fn drop_directory(directory: &str) {
-    let _ = fs::remove_dir_all(directory);
+impl Drop for CaseDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A directory for one execution of one case, the same length as `CASE_PATH_PREFIX` so every line
+/// of a program keeps the columns it had: a diagnostic points at the same place with and without
+/// the replacement, which is what lets a `.err` case name a path at all. The name carries a value
+/// that is not a process number alone, so two runs on one machine cannot pick the same one.
+fn case_directory() -> CaseDirectory {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let mixed = (std::process::id() as u64) << 32 ^ now ^ run;
+    let path = format!("/tmp/yevrun-{:08x}/", mixed & 0xffff_ffff);
+    assert_eq!(path.len(), CASE_PATH_PREFIX.len());
+    // A name left behind by an earlier run is not this execution's.
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).expect("a directory for this execution");
+    CaseDirectory(path)
 }
 
 /// The source of a case, with the files it writes under the directory of this execution.
-fn case_source(path: &Path, directory: &str) -> Source {
+fn case_source(path: &Path, directory: &CaseDirectory) -> Source {
     let text = fs::read_to_string(path).expect("a case file is readable");
     case_source_text(path, directory, &text)
 }
 
 /// The same, for a program the suite writes rather than reads: the checks the suite makes about
 /// itself run the same way a case does, so they cannot pass by reading what a case left behind.
-fn case_source_text(path: &Path, directory: &str, text: &str) -> Source {
-    let text = text.replace(CASE_PATH_PREFIX, directory);
+fn case_source_text(path: &Path, directory: &CaseDirectory, text: &str) -> Source {
+    let text = text.replace(CASE_PATH_PREFIX, directory.path());
+    // Every file a case opens or creates is a file this execution made: a path the suite did not
+    // write could be one an earlier run left, or one another execution is writing now, and a
+    // relative path would be in the runner's own working directory, which every execution shares.
+    for builtin in ["open(", "create("] {
+        for (at, _) in text.match_indices(builtin) {
+            let rest = &text[at + builtin.len()..];
+            let Some(rest) = rest.strip_prefix('"') else {
+                continue;
+            };
+            let named = &rest[..rest.find('"').unwrap_or(0)];
+            assert!(
+                named.starts_with(directory.path()),
+                "{}: a case opens and creates files under {CASE_PATH_PREFIX} and nowhere else, and this one names `{named}`, which is not a file this execution made",
+                path.display()
+            );
+        }
+    }
     for (at, _) in text.match_indices("/tmp/") {
         assert!(
-            text[at..].starts_with(directory),
+            text[at..].starts_with(directory.path()),
             "{}: a case writes its files under {CASE_PATH_PREFIX} and nowhere else in /tmp, because a path the suite did not make for this execution is a file it did not write",
             path.display()
         );
@@ -203,7 +235,6 @@ fn the_conformance_suite_passes() {
         let source = case_source(path, &directory);
         let mut output = Vec::new();
         let result = yev::run(&source, &mut output);
-        drop_directory(&directory);
 
         let error_path = dir.join(format!("{name}.err"));
         let output_path = dir.join(format!("{name}.out"));
@@ -310,11 +341,15 @@ fn a_case_that_does_not_write_what_it_reads_fails() {
     let directory = case_directory();
     let source = case_source_text(&path, &directory, &dropped);
     let mut output = Vec::new();
-    let _ = yev::run(&source, &mut output);
-    drop_directory(&directory);
+    yev::run(&source, &mut output).expect("the program runs, and reads the file it made");
     let expected =
         fs::read_to_string(cases_dir().join("a_borrow_reads_a_handle_without_moving_it.out"))
             .expect("the expectation is readable");
+    assert_eq!(
+        String::from_utf8_lossy(&output),
+        "\n\n",
+        "the program made an empty file and read it twice, so both prints are empty"
+    );
     assert_ne!(
         String::from_utf8_lossy(&output),
         expected,
@@ -385,14 +420,13 @@ fn every_program_that_runs_produces_the_same_output_twice() {
         }
         let mut first = Vec::new();
         let mut second = Vec::new();
-        let directory = case_directory();
-        let source = case_source(path, &directory);
+        let first_directory = case_directory();
+        let source = case_source(path, &first_directory);
         yev::run(&source, &mut first).expect("the case runs");
-        drop_directory(&directory);
-        let directory = case_directory();
-        let source = case_source(path, &directory);
+        drop(first_directory);
+        let second_directory = case_directory();
+        let source = case_source(path, &second_directory);
         yev::run(&source, &mut second).expect("the case runs a second time");
-        drop_directory(&directory);
         if first != second {
             failures.push(format!(
                 "{name}: {:?} then {:?}",

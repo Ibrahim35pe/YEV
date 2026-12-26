@@ -1,5 +1,5 @@
 // A handle is not a `Result` payload either, and the type it would be written with is
 // refused where it is written (part 11 §11.5).
-let handle = open("Cargo.toml");
+let handle = open("/tmp/yev-conformance-resource.txt");
 let held: Result<File, String> = ok(handle);
 print("ok");
