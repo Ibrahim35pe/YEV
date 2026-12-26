@@ -98,27 +98,51 @@ The bootstrap cannot carry exceptions, because it has no stack to unwind in a wa
 program could observe, and Q-02 is still open. What it can carry is the part of this
 part that does not need them, and it builds that in this order.
 
-**A failure that stops the program reports where it stopped, and this is built.**
-`panic(message: String)`
-ends the run with a diagnostic report: the message, the position, and the call stack
-innermost first, each frame naming the function and the line its call is written on. A
-programming defect that cannot be recovered from is the one case YEV-ERR-05 allows a
-panic for, and a report that does not say where the defect was found is not a report.
+What the module path reaches today, said once here rather than claimed paragraph by paragraph: the
+interpreter stops on `panic`, on an `assert` that does not hold, and on a `requires` or an `ensures`
+clause that does not hold, and the lowering refuses all four with `YEV5016`, because YIR carries no
+instruction for them yet. `?` on a `Result` is the interpreter's too, and the lowering refuses it
+earlier still, because `Result` is not a type a module carries. Each paragraph below therefore says
+which path it describes, and the increment that lowers one of them moves that paragraph with it.
 
-**`assert(condition: Bool, message: String)`** is built, and is a panic with a condition in front of
-it: it stops the run the same way when the condition does not hold, and does nothing
-when it does. YEV-ERR-05 forbids using an assert to validate input from a network, a
+**A failure that stops the program reports where it stopped.** `panic(message: String)` ends the run
+with a report: the message, and the calls in progress innermost first, each naming the function that
+was called and the line its call is written on. A panic at the top level of a file has no call in
+progress, so its report is the message and the position the diagnostic already carries, and it does
+not invent a frame for a function nothing called. A programming defect that cannot be recovered from
+is the one case YEV-ERR-05 allows a panic for, and a report that does not say where the defect was
+found is not a report.
+
+What the two layers do about it is stated here rather than left to be found: the interpreter stops
+with that report today, and the lowering of `panic` into YIR is the increment that follows it, so a
+program that panics runs in the interpreter and is refused by the module until it lands. A section
+that described the destination as if it were the build is what this paragraph replaces.
+
+**`assert(condition: Bool, message: String)`** is a panic with a condition in front of it: it stops
+the run the same way when the condition does not hold, and does nothing when it does. Like `panic` it
+is built in the interpreter and refused by the module until the increment that lowers the stop. YEV-ERR-05 forbids using an assert to validate input from a network, a
 file or an external system, and no compiler can see where a value came from, so the
 rule is carried where it can be: the section says it, the diagnostic says that this is
 a programming defect, and the code that validates input returns a `Result` instead.
 
-**`?` after a `Result`** is the propagation YEV-ERR-03 asks for, and it is built. In a function that
+**`?` after a `Result`** is the propagation YEV-ERR-03 asks for, and it is built in the interpreter. In
+a function that
 returns `Result<T, E>`, an expression of type `Result<U, E>` written `expr?` is the `U`
 when it is `ok`, and when it is `err` the function returns that error at once. It is
 the one form of propagation that needs no unwinding: the error travels as a value, and
 the signature already says it may.
 
-**`requires` and `ensures`** are built, and they are checked, never proven: a condition
+**A contract violation is a stop, and that answer is provisional.** A `requires` or an `ensures`
+that does not hold stops the run, and nothing in the program can observe it: there is no `catch` in
+this build, and `throws` waits for Q-02. The answer is provisional because the two clauses may part
+company when Q-02 is answered: a precondition that fails is the caller's mistake, and it could become
+an error the caller receives, while a postcondition that fails is the callee's and stays a stop. The
+cost is worth writing down with it: a `requires` on a function other people call is a landmine for
+the caller while the language targets programs a person runs, and it becomes a real problem when the
+language targets a server, where a caller has no way to answer a stop. Neither sentence is a rule
+yet, and repeating them does not make them one.
+
+**`requires` and `ensures`** are built in the interpreter, and they are checked, never proven: a condition
 written after a function's signature, checked when it is called and when it returns, and
 reported as a panic naming the clause that did not hold (`YEV4047`, `YEV4048`). `result`
 in an `ensures` clause is the value the function returns, and a function that returns

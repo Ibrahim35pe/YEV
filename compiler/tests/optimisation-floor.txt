@@ -1,7 +1,7 @@
 # The coverage floors of the optimisation comparison, generated: do not edit by hand.
-# Both are sets, not counts, so a fall is a diff that names the case or the part that
-# fell rather than a number nobody reads. A case joins the first list, or a part leaves
-# the second, in the same commit that earns it, with
+# A snapshot, not a set of numbers the test reads: a case that stops reaching a module, a
+# case that gains a citation, or a part that gains a case reaching a module is written
+# here in the same commit that earns it, with
 #   YEV_BLESS=1 cargo test --test optimisation
 case a_block_that_returns_leaves_the_function.yev
 case a_break_ends_a_while_that_can_only_end_that_way.yev

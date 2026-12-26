@@ -26,40 +26,29 @@ fn floor_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/optimisation-floor.txt")
 }
 
-/// The floors: how many conformance programs reached a module when they were last raised, and the
-/// parts of the specification that have conformance cases and none that reaches a module.
-fn stored_floor() -> (
-    std::collections::BTreeSet<String>,
-    std::collections::BTreeSet<String>,
-    std::collections::BTreeSet<String>,
-) {
-    let text = std::fs::read_to_string(floor_path()).expect("the floor file is there");
-    let mut reached = std::collections::BTreeSet::new();
-    let mut unreached = std::collections::BTreeSet::new();
-    let mut uncited = std::collections::BTreeSet::new();
-    for line in text.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("case ") {
-            reached.insert(rest.trim().to_string());
-        } else if let Some(rest) = line.strip_prefix("unreached ") {
-            unreached = rest.split_whitespace().map(str::to_string).collect();
-        } else if let Some(rest) = line.strip_prefix("uncited ") {
-            uncited.insert(rest.trim().to_string());
-        }
-    }
-    (reached, unreached, uncited)
+/// The floors, as the file that holds them: the cases that reach a module, the cases that cite no
+/// part yet, and the parts that have conformance cases and none that reaches a module.
+fn stored_floor() -> String {
+    std::fs::read_to_string(floor_path()).expect("the floor file is there")
 }
 
-/// Write the floors, which is a change to a file whose header says how it is written.
-fn write_floor(
+/// The floor file the specification of the corpus generates, byte for byte.
+///
+/// The file is a snapshot compared against this, not a set of numbers the test reads: trimming a
+/// `case` line, padding one, putting an already-cited case on the `uncited` list, or leaving the
+/// file stale all fail, because none of them is what a bless would write. The discipline is the one
+/// `docs/spec/quoted-codes.txt` already pays for: a commit that changes coverage writes the file in
+/// the same edit.
+fn generated_floor(
     reached: &std::collections::BTreeSet<String>,
-    unreached: &std::collections::BTreeSet<String>,
     uncited: &std::collections::BTreeSet<String>,
-) {
+    unreached: &std::collections::BTreeSet<String>,
+) -> String {
     let mut text = String::from(
         "# The coverage floors of the optimisation comparison, generated: do not edit by hand.\n\
-         # Both are sets, not counts, so a fall is a diff that names the case or the part that\n\
-         # fell rather than a number nobody reads. A case joins the first list, or a part leaves\n\
-         # the second, in the same commit that earns it, with\n\
+         # A snapshot, not a set of numbers the test reads: a case that stops reaching a module, a\n\
+         # case that gains a citation, or a part that gains a case reaching a module is written\n\
+         # here in the same commit that earns it, with\n\
          #   YEV_BLESS=1 cargo test --test optimisation\n",
     );
     for case in reached {
@@ -76,7 +65,7 @@ fn write_floor(
             .collect::<Vec<&str>>()
             .join(" ")
     ));
-    std::fs::write(floor_path(), text).expect("the floor file is writable");
+    text
 }
 
 /// The parts of the specification a case cites, from its header line.
@@ -221,63 +210,39 @@ fn compare_the_corpus() {
         "{} of {compared} programs did not answer the same: {differed:?}",
         differed.len()
     );
-    // Two floors, both stored as numbers in a generated file so a fall is a one-line diff rather
-    // than a ratio nobody reads: the programs that reach a module may not fall, and every part of
-    // the specification that a conformance case cites may not lose its last case that reaches one.
-    let (stored_names, unreached, stored_uncited) = stored_floor();
-    if std::env::var_os("YEV_BLESS").is_some() {
-        // Written below, once the parts are known.
-    } else {
-        // The floor is the set of cases that reached a module, not how many there were: a case
-        // that stops reaching one is named, and the file cannot be lowered by editing a number.
-        let lost: Vec<&String> = stored_names.difference(&reached_names).collect();
-        assert!(
-            lost.is_empty(),
-            "these cases reached a module before and do not now, so the lowering or the \
-             comparison lost coverage: {lost:?}"
-        );
-    }
+    // The floor file is a snapshot of three sets: the cases that reach a module, the cases that
+    // cite no part yet, and the parts that have conformance cases and none that reaches one.
     let mut cited: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut reached: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut reached_parts: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut uncited_cases: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for path in &cases {
         let text = std::fs::read_to_string(path).expect("a case is readable");
         let parts = parts_cited(&text);
+        if parts.is_empty() {
+            uncited_cases.insert(path.file_name().unwrap().to_string_lossy().to_string());
+        }
         let source = yev::source::Source::new("case.yev", &text);
         let Ok(compiled) = yev::compile(&source) else {
             continue;
         };
         cited.extend(parts.iter().cloned());
         if yev::lower::lower(compiled.program()).is_ok() {
-            reached.extend(parts);
+            reached_parts.extend(parts);
         }
     }
-    // Every case cites the part it tests in its first line, and a case that cites none is on the
-    // stored list of the ones that do not yet: a case that tests nothing in particular is worth
-    // knowing about, and the list may only shrink.
-    let mut uncited_cases: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    for path in &cases {
-        let text = std::fs::read_to_string(path).expect("a case is readable");
-        if parts_cited(&text).is_empty() {
-            uncited_cases.insert(path.file_name().unwrap().to_string_lossy().to_string());
-        }
-    }
-    let gap: std::collections::BTreeSet<String> = cited.difference(&reached).cloned().collect();
+    let unreached: std::collections::BTreeSet<String> =
+        cited.difference(&reached_parts).cloned().collect();
+    let expected = generated_floor(&reached_names, &uncited_cases, &unreached);
     if std::env::var_os("YEV_BLESS").is_some() {
-        write_floor(&reached_names, &gap, &uncited_cases);
+        std::fs::write(floor_path(), &expected).expect("the floor file is writable");
     } else {
-        // The list may only shrink: a part that loses its last case reaching a module is a part
-        // whose coverage went backwards, and that is what this asserts.
-        let uncited: Vec<&String> = uncited_cases.difference(&stored_uncited).collect();
+        let stored = stored_floor();
         assert!(
-            uncited.is_empty(),
-            "these cases cite no part in their first line and were not on the list of cases that \
-             do not: {uncited:?}"
-        );
-        let added: Vec<&String> = gap.difference(&unreached).collect();
-        assert!(
-            added.is_empty(),
-            "these parts of the specification have conformance cases and no case of theirs reaches \
-             a module, which they did before: {added:?}"
+            stored == expected,
+            "the floor file is not what this corpus generates: a case that stopped reaching a \
+             module, a case that gained or lost its citation, or a part that gained or lost its \
+             last case reaching one. Write it with `YEV_BLESS=1 cargo test --test optimisation` \
+             and say in the commit what moved."
         );
     }
     assert!(
