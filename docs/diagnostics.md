@@ -207,7 +207,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3017` | `<name>` is not a type | A type name that part 07 §7.1 does not list. |
 | `YEV3019` | `-` cannot be applied to `<type>` | Negation is for a signed number; an unsigned type has no negative values. |
 | `YEV3020` | `<operator>` cannot be applied to `<type>` and `<type>` | The two operands are not a pair the operator is defined for, which includes two different numeric types: YEV converts a number only where the program says so, with `as`. |
-| `YEV3021` | the type of `<what>` has to come from somewhere: write the type it is | `none` and the halves of a `Result` take their type from the context; where there is no context, the program writes the type. |
+| `YEV3021` | the type of `<what>` has to come from somewhere: write the type it is | `none` and the halves of a `Result` take their type from the context; where there is no context, the program writes the type. An empty bracket literal is a list, a set or a map of no entries according to the type its place wants, so where nothing wants one the message names the literal rather than one of the three, which it used to call an empty list. |
 | `YEV3022` | `??` needs an optional value on its left, and `<type>` is not optional | The fallback unwraps an optional or a `Result`. |
 | `YEV3023` | `print` cannot write a value of type `<type>`: a program prints a number, a `Bool` or a `String` | An optional and a `Result` are not text: a program unwraps one before printing it (part 07 YEV-TYPE-05). |
 | `YEV3024` | `<name>` declares `-> <type>` but can reach its end without a `return` | A function that promises a value returns one on every path. |

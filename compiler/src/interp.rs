@@ -2418,6 +2418,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     Some(crate::checker::Literal::Set) => {
                         Value::Set(crate::value::SetValue::from_values(values))
                     }
+                    Some(crate::checker::Literal::Map) => {
+                        Value::Map(crate::value::MapValue::from_entries(Vec::new()))
+                    }
                     _ => Value::List(values),
                 })
             }

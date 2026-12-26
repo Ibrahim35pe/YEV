@@ -787,6 +787,20 @@ impl<'a> Body<'a> {
             });
             return Ok(dst);
         }
+        // A bracket literal of no values written where a map is wanted is a map of no entries, the
+        // way it is a list of no values where a list is wanted: the place says which.
+        if let (Some(ty @ Type::Map(_, _)), Expr::List(items, _)) = (wanted, expression) {
+            if items.is_empty() {
+                let dst = self.value();
+                self.emit(Inst::Map {
+                    dst,
+                    ty: ty.clone(),
+                    keys: Vec::new(),
+                    values: Vec::new(),
+                });
+                return Ok(dst);
+            }
+        }
         // A bracket literal written where a set is wanted is a set, the way it is a list where a list
         // is wanted: the place says which, and the values are kept once each in the order written.
         if let (Some(ty @ Type::Set(_)), Expr::List(items, _span)) = (wanted, expression) {

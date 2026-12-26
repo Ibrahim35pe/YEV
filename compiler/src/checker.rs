@@ -214,6 +214,9 @@ pub enum Literal {
     Array,
     /// A `Set<T>`.
     Set,
+    /// A `Map<K, V>`: a bracket literal written where a map is wanted, which is how a map of no
+    /// entries is written.
+    Map,
 }
 
 /// A condition the checker reports without refusing the program.
@@ -2037,8 +2040,17 @@ impl Checker {
             Expr::List(items, span) => {
                 // A bracket literal is a `List<T>` unless the context wants an
                 // `Array<T, N>`, and then its length has to be the array's.
+                // A bracket literal written where a map is wanted is a map, and it has to be one of
+                // no entries: a literal with entries in that place is a list of pairs, not a map.
+                if let Some(Type::Map(key, value)) = expected {
+                    if items.is_empty() {
+                        self.literal_kinds.insert(span.start, Literal::Map);
+                        return Ok(Type::Map(key.clone(), value.clone()));
+                    }
+                }
                 let wanted = match expected {
                     Some(Type::List(element)) => Some((**element).clone()),
+                    Some(Type::Set(element)) => Some((**element).clone()),
                     Some(Type::Array(element, _)) => Some((**element).clone()),
                     _ => None,
                 };
@@ -2046,7 +2058,9 @@ impl Checker {
                     (Some(wanted), _) => wanted.clone(),
                     (None, Some(first)) => self.check_expr(first, None)?,
                     (None, None) => {
-                        return Err(cannot_infer("an empty list", *span));
+                        // The literal could be a list, a set or a map of no entries, so the message
+                        // says what it is rather than naming one of the three.
+                        return Err(cannot_infer("an empty bracket literal", *span));
                     }
                 };
                 self.refuse_group(&element, *span)?;

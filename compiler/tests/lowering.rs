@@ -932,6 +932,11 @@ fn a_set_is_the_same_both_ways() {
         "let s: Set<Int64> = [1, 2, 3];\nvar total = 0;\nfor (v in s) { total = total + v; }\nprint(total);",
         "6\n",
     );
+    // A set of no values, written where a set is wanted.
+    agree(
+        "let s: Set<Int64> = [];\nprint(len(s), has(s, 1));",
+        "0 false\n",
+    );
 }
 
 #[test]
@@ -968,6 +973,16 @@ fn a_map_is_the_same_both_ways() {
     agree(
         "var total = 0;\nlet m = [\"a\": 1, \"b\": 2];\nfor (k in m) { total = total + (get(m, k) ?? 0); }\nprint(total);",
         "3\n",
+    );
+    // A bracket literal of no values written where a map is wanted is a map of no entries, which is
+    // how a program that builds one up starts.
+    agree(
+        "let m: Map<String, Int64> = [];\nprint(len(m), has(m, \"a\"), get(m, \"a\") ?? 7);",
+        "0 false 7\n",
+    );
+    agree(
+        "let m: Map<String, Int64> = [];\nfor (k in m) { print(k); }\nprint(5);",
+        "5\n",
     );
 }
 

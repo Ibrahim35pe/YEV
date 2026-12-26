@@ -918,14 +918,6 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             format!("a set of {}", ty.written()),
                         ));
                     };
-                    if values.is_empty() {
-                        return Err(Violation::at(
-                            OPERAND_TYPE,
-                            function,
-                            Some(block),
-                            "a set of no values, whose element type nothing names".to_string(),
-                        ));
-                    }
                     for used in values {
                         let found = types[used.0 as usize].clone();
                         if &found != element.as_ref() {
@@ -1007,15 +999,6 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             format!("a map of {}", ty.written()),
                         ));
                     };
-                    if keys.is_empty() {
-                        return Err(Violation::at(
-                            OPERAND_TYPE,
-                            function,
-                            Some(block),
-                            "a map of no entries, whose key and value types nothing names"
-                                .to_string(),
-                        ));
-                    }
                     if keys.len() != values.len() {
                         return Err(Violation::at(
                             OPERAND_TYPE,
@@ -2643,20 +2626,16 @@ mod tests {
     }
 
     #[test]
-    fn a_map_of_no_entries_is_refused() {
+    fn a_map_of_no_entries_is_valid_when_it_says_what_it_holds() {
         let module = unit_function(vec![Inst::Map {
             dst: ValueId(0),
             ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)),
             keys: Vec::new(),
             values: Vec::new(),
         }]);
-        assert_eq!(
-            refusal(&module),
-            (
-                OPERAND_TYPE,
-                "function `one`, block 0 (a map of no entries, whose key and value types nothing names): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
-            )
-        );
+        // `let m: Map<String, Int64> = [];` is a map of no entries, and the type it states is what
+        // makes its length and its keys mean something.
+        assert_eq!(validate(&module), Ok(()));
     }
 
     #[test]
@@ -2693,6 +2672,49 @@ mod tests {
                 ty: Type::Optional(Box::new(Type::I64)),
                 map: ValueId(0),
                 key: ValueId(1),
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_map_value_that_is_not_the_value_type_is_refused() {
+        let module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Str("a".to_string()),
+            },
+            constant(1, 1),
+            Inst::Map {
+                dst: ValueId(2),
+                ty: Type::Map(Box::new(Type::String), Box::new(Type::String)),
+                keys: vec![ValueId(0)],
+                values: vec![ValueId(1)],
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%1` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_key_asked_of_something_that_is_not_a_map_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::MapHas {
+                dst: ValueId(1),
+                map: ValueId(0),
+                key: ValueId(0),
             },
         ]);
         assert_eq!(
@@ -2749,19 +2771,13 @@ mod tests {
     }
 
     #[test]
-    fn a_set_of_no_values_is_refused() {
+    fn a_set_of_no_values_is_valid_when_it_says_what_it_holds() {
         let module = unit_function(vec![Inst::Set {
             dst: ValueId(0),
             ty: Type::Set(Box::new(Type::I64)),
             values: Vec::new(),
         }]);
-        assert_eq!(
-            refusal(&module),
-            (
-                OPERAND_TYPE,
-                "function `one`, block 0 (a set of no values, whose element type nothing names): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
-            )
-        );
+        assert_eq!(validate(&module), Ok(()));
     }
 
     #[test]
