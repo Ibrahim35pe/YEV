@@ -232,11 +232,24 @@ pub fn format(value: f64) -> String {
     } else {
         (mantissa | (1u64 << 52), exponent - 1075)
     };
+    let _ = (m, e, mantissa, exponent);
+    let (exact, low, high, inclusive) = interval(value);
+    let (digits, point) = shortest(&exact, &low, &high, inclusive);
+    render(negative, &digits, point)
+}
+
+/// The exact decimal of a value, the two midpoints that bound what reads back as it, and whether
+/// those bounds are inside the interval (they are when the mantissa is even).
+fn interval(value: f64) -> (Decimal, Decimal, Decimal, bool) {
+    let bits = value.abs().to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let mantissa = bits & ((1u64 << 52) - 1);
+    let (m, e) = if exponent == 0 {
+        (mantissa, -1074)
+    } else {
+        (mantissa | (1u64 << 52), exponent - 1075)
+    };
     let exact = Decimal::from_binary(m, e);
-    // The values that read back as this one lie between the midpoints to its neighbours. A value
-    // exactly on a midpoint reads back as the one whose mantissa is even, so the interval is
-    // closed for an even mantissa and open for an odd one, and at the bottom of a binade the
-    // neighbour below is half a step closer.
     let inclusive = m % 2 == 0;
     let (low, high) = if mantissa == 0 && exponent > 1 {
         (
@@ -249,7 +262,11 @@ pub fn format(value: f64) -> String {
             Decimal::from_binary(2 * m + 1, e - 1),
         )
     };
-    let (digits, point) = shortest(&exact, &low, &high, inclusive);
+    (exact, low, high, inclusive)
+}
+
+/// The text for a sign, a digit string and a point: positional, no exponent, no trailing `.0`.
+fn render(negative: bool, digits: &[u8], point: i32) -> String {
     let mut text = String::new();
     if negative {
         text.push('-');
@@ -290,5 +307,100 @@ mod tests {
         assert_eq!(format(-0.0), "0");
         assert_eq!(format(0.0), "0");
         assert_eq!(format(-2.5), "-2.5");
+    }
+}
+
+#[cfg(test)]
+mod minimality {
+    use super::{compare, format, increment, interval, shortest, truncate, Decimal};
+
+    /// A text of `n` significant digits is minimal only when no `n-1` digit decimal reads back as
+    /// the same value. That is a property of the answer, so it holds a formatter one digit too
+    /// long without comparing it to anything.
+    fn holds_no_shorter(value: f64) {
+        let (exact, low, high, inclusive) = interval(value);
+        let (digits, _) = shortest(&exact, &low, &high, inclusive);
+        if digits.len() < 2 {
+            return;
+        }
+        let (shorter, point) = truncate(&exact, digits.len() - 1);
+        let below = Decimal {
+            digits: shorter.clone(),
+            point,
+        };
+        let (above, above_point) = increment(shorter, point);
+        let above = Decimal {
+            digits: above,
+            point: above_point,
+        };
+        assert!(
+            !(below.above(&low, inclusive) && below.below(&high, inclusive)),
+            "{value:?} is written {} but a shorter decimal reads back as it",
+            format(value)
+        );
+        assert!(
+            !(above.above(&low, inclusive) && above.below(&high, inclusive)),
+            "{value:?} is written {} but a shorter decimal reads back as it",
+            format(value)
+        );
+    }
+
+    #[test]
+    fn no_printed_text_has_a_shorter_decimal_that_reads_back() {
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..20_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let value = f64::from_bits(state);
+            if !value.is_finite() || value == 0.0 {
+                continue;
+            }
+            holds_no_shorter(value);
+        }
+        for value in [
+            0.1 + 0.2,
+            1.0 / 3.0,
+            1e-7,
+            1e20,
+            1e308,
+            123456789012345678.0,
+            f64::MAX,
+        ] {
+            holds_no_shorter(value);
+        }
+    }
+
+    /// The values whose shortest text sits exactly on one of the interval's two midpoints, found
+    /// by search and kept here by name with the text each must answer: the closure rule decides
+    /// these, and a sweep that happened to avoid them would leave it uncased. Both bounds are
+    /// inside the interval for an even mantissa, so a text on a midpoint reads back as the value;
+    /// for an odd mantissa both bounds are open and no text can sit on one, which is why the
+    /// cases here are all even.
+    #[test]
+    fn the_midpoints_are_cased_by_name() {
+        for (bits, text) in [
+            (14105285129769888914u64, "-2311524594107360000"),
+            (14075736416516684206, "-25964722445018810"),
+            (14087338407731333980, "-146635934201375600"),
+            (4859311723908747294, "71479401845784820"),
+            (14074586604818189122, "-21365475651038470"),
+            (14107041927752658788, "-3211005161285536000"),
+        ] {
+            let value = f64::from_bits(bits);
+            assert_eq!(format(value), text, "for {bits}");
+            let (exact, low, high, inclusive) = interval(value);
+            let (digits, point) = shortest(&exact, &low, &high, inclusive);
+            let written = Decimal { digits, point };
+            assert!(
+                compare(&written, &low) == std::cmp::Ordering::Equal
+                    || compare(&written, &high) == std::cmp::Ordering::Equal,
+                "{bits} is no longer a midpoint case"
+            );
+            assert!(
+                inclusive,
+                "{bits} is an even mantissa and its bounds are inside"
+            );
+        }
     }
 }
