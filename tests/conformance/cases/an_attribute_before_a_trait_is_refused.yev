@@ -1,0 +1,8 @@
+// A trait is not a declaration that reads an attribute in this subset, so one written before it is
+// refused where it is written (part 14 §14.1).
+@reflect
+trait Show {
+    fn show(value: Self) -> String;
+}
+
+print(1);

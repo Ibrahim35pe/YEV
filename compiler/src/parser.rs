@@ -101,6 +101,9 @@ impl Parser {
             }
             // `import`: what this module takes from another (part 05 §5.6).
             if self.check(&TokenKind::Import) {
+                // An import is not a declaration an attribute applies to, and one written
+                // before it is refused here rather than read and dropped (part 14 §14.1).
+                self.no_attributes(&attributes)?;
                 items.push(Item::Import(self.import_decl()?));
                 continue;
             }
@@ -140,8 +143,12 @@ impl Parser {
                 declaration.attributes = attributes;
                 Item::Struct(declaration)
             } else if self.check(&TokenKind::Extension) {
+                // An extension carries no attribute in this subset, so one written before it is
+                // refused with the code every misplaced attribute gets (part 14 §14.1).
+                self.no_attributes(&attributes)?;
                 Item::Extension(self.extension_decl()?)
             } else if self.check(&TokenKind::Trait) {
+                self.no_attributes(&attributes)?;
                 let mut declaration = self.trait_decl()?;
                 declaration.sealed = sealed_span.is_some();
                 Item::Trait(declaration)

@@ -1,0 +1,14 @@
+// An extension is not a declaration that reads an attribute in this subset, so one written before
+// it is refused rather than read and dropped (part 14 §14.1).
+@deprecated("old")
+extension Holder {
+    fn twice(value: Holder) -> Int64 {
+        return value.x + value.x;
+    }
+}
+
+struct Holder {
+    x: Int64,
+}
+
+print(Holder(1).twice());

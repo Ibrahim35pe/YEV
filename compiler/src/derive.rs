@@ -245,7 +245,8 @@ fn extensions_of(declaration: &StructDecl) -> Result<Vec<ExtensionDecl>, Diagnos
     Ok(extensions)
 }
 
-fn written_type(syntax: &TypeSyntax) -> String {
+/// A type as the source writes it, for the generated and the emitted text.
+pub fn written_type(syntax: &TypeSyntax) -> String {
     let name = match &syntax.tuple {
         Some(elements) => format!(
             "({})",

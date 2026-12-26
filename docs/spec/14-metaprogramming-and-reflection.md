@@ -51,6 +51,18 @@ requested, and it MAY be reduced or disabled in a release build.
 **YEV-META-04.** Reflection MUST NOT break performance optimisation, and it MUST
 NOT force every application to embed all metadata.
 
+The command takes a file, and a file that imports another module is refused with `YEV3125`, which
+is what `yev derive` says about the same file: a program is built as a project with `yev run <dir>`,
+and the two printers follow that rule rather than a rule of their own.
+
+The implemented form of that rule is an attribute on a type: a `struct` written `@reflect` has its
+description emitted, and a type that does not write it is not described at all, so a program that
+asks for nothing emits nothing. `yev metadata <file>` prints exactly that description and nothing
+else: the type's name and its fields with their types, in the order they are declared, with no
+timestamp and no path, so two builds emit the same bytes. The command compiles the file first, so
+it prints a description of a program that runs. An `enum` is not described yet, because an
+attribute is not read on an enum in this subset.
+
 ## 14.4 Generation
 
 YEV supports `derive` and code generation for compatibility interfaces,
@@ -67,6 +79,9 @@ that source and nothing else. The command compiles the file before it prints, so
 prints is source the same file runs: a field that has no equality is refused with `YEV3057` there
 too, rather than printed as a comparison that can never run. The text depends on the declaration
 alone, so two builds of the same file print the same bytes and a build can be cached by them.
+The command takes a file, and a file that imports another module is refused with `YEV3125`, which
+is what `yev run` says about the same file: a program is built as a project with `yev run <dir>`,
+and the printer follows the same rule rather than a rule of its own.
 
 A field that has no equality is refused where the field is declared, because the generated
 comparison would compare it (`YEV3057`). A comparison the subset does not generate is refused where
@@ -130,7 +145,11 @@ what the next hangs off:
    comparison and `YEV3057` at a field that has no equality. Not built: a derivation for an
    `enum`, and the derivations for serialisation and documentation.
 3. Reflection: metadata emitted only for what asks for it, so a build that asks for nothing
-   carries nothing (YEV-META-04).
+   carries nothing (YEV-META-04). Built: `@reflect` on a `struct`, whose description
+   `yev metadata <file>` prints and a program that writes it nowhere does not emit at all, with
+   `YEV3157` for an attribute on the kind of declaration it does not belong to and `YEV3158` for
+   `@reflect` written with an argument. Not built: an `enum`'s description, and the measurement of
+   an artefact, which waits for the native back end of Phase 11.
 4. Macros: hygienic expansion with limits on time and memory, and no file or network access
    without a declared permission (YEV-META-02, YEV-META-03, YEV-META-06), proven by a test that
    tries to read a file from a macro and is refused.

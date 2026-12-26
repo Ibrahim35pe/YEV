@@ -6,6 +6,7 @@
 //! yev check <file>  compile a program without running it
 //! yev check <dir>   compile a project without running it
 //! yev derive <file> print the source `@derive` generates, and nothing else
+//! yev metadata <file> print the description the types that ask for one emit
 //! ```
 
 use std::io::{self, Write};
@@ -46,6 +47,14 @@ fn main() -> ExitCode {
             print_help();
             ExitCode::from(EXIT_OK)
         }
+        Some("metadata") => match args.get(1) {
+            Some(path) => print_metadata(path),
+            None => {
+                eprintln!("error: `yev metadata` needs a file to work on");
+                eprintln!("usage: yev metadata <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("derive") => match args.get(1) {
             Some(path) => print_derived(path),
             None => {
@@ -217,6 +226,28 @@ fn print_derived(path: &str) -> ExitCode {
     }
 }
 
+/// `yev metadata <file>`: the description the types that write `@reflect` emit, and nothing at
+/// all for a program that asks for none (part 14 §14.3, YEV-META-04).
+fn print_metadata(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match compile(&source) {
+        Ok(compiled) => {
+            print!("{}", yev::reflect::source(&compiled.program().items));
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_help() {
     println!(
         "yev - the YEV programming language bootstrap compiler (language {LANGUAGE_VERSION}, edition {LANGUAGE_EDITION})"
@@ -230,6 +261,7 @@ fn print_help() {
     println!("    yev check <file>    compile a YEV program without running it");
     println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");
+    println!("    yev metadata <file> print the description `@reflect` emits");
     println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");
     println!();

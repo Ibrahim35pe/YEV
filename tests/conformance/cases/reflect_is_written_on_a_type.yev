@@ -1,0 +1,8 @@
+// `@reflect` asks for the description of the declaration it is written on, and a function is not
+// one, so it is refused where it is written (part 14 §14.3).
+@reflect
+fn value() -> Int64 {
+    return 1;
+}
+
+print(value());

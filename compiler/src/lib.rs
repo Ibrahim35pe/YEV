@@ -28,6 +28,7 @@ pub mod link;
 pub mod modules;
 pub mod parser;
 pub mod project;
+pub mod reflect;
 pub mod resolver;
 pub mod source;
 pub mod span;

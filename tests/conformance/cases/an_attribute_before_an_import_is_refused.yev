@@ -1,0 +1,6 @@
+// An import is not a declaration an attribute applies to, so one written before it is refused
+// where it is written (part 14 §14.1).
+@reflect
+import other.Thing;
+
+print(1);

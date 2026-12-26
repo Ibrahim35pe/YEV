@@ -510,9 +510,33 @@ impl Checker {
     /// `@deprecated("...")` answers the message it carries so a call can name it. Every other
     /// attribute in the registry is refused for now with the phase that will give it a meaning,
     /// rather than accepted and ignored (part 14 §14.1, §14.6).
-    fn attribute(&self, attributes: &[Attribute]) -> Result<Option<String>, Diagnostic> {
+    fn attribute(
+        &self,
+        attributes: &[Attribute],
+        on_type: bool,
+    ) -> Result<Option<String>, Diagnostic> {
         let mut message = None;
         for attribute in attributes {
+            // Each attribute in the registry belongs to a kind of declaration, and one written on
+            // the other kind is refused rather than read as if it applied (part 14 §14.1).
+            let belongs_to_a_type = matches!(attribute.name.as_str(), "derive" | "reflect");
+            if on_type != belongs_to_a_type {
+                let place = if belongs_to_a_type {
+                    "a type"
+                } else {
+                    "a function"
+                };
+                let written = if on_type { "a type" } else { "a function" };
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3157",
+                    format!(
+                        "`@{}` is written on {place}, and this one is written on {written}: an attribute that applied to the other kind would say nothing about this declaration",
+                        attribute.name
+                    ),
+                    attribute.span,
+                ));
+            }
             match attribute.name.as_str() {
                 "deprecated" => {
                     if message.is_some() {
@@ -551,12 +575,24 @@ impl Checker {
                         ));
                     }
                 },
+                // `@reflect` asks for the type's description to be emitted, and what it asks for
+                // is the declaration it is written on, so it carries nothing (part 14 §14.3).
+                "reflect" => {
+                    if attribute.argument.is_some() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3158",
+                            "`@reflect` carries nothing between its parentheses: what it asks for is the type it is written on".to_string(),
+                            attribute.span,
+                        ));
+                    }
+                }
                 other => {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3150",
                         format!(
-                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated` and `derive`; an attribute nobody reads is a comment that looks like a rule"
+                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated`, `derive` and `reflect`; an attribute nobody reads is a comment that looks like a rule"
                         ),
                         attribute.span,
                     ));
@@ -577,13 +613,13 @@ impl Checker {
         // so a name the language does not know is refused rather than ignored, and the one
         // attribute this subset implements is a rule about calls (part 14 §14.1).
         for declaration in program.functions() {
-            let message = self.attribute(&declaration.attributes)?;
+            let message = self.attribute(&declaration.attributes, false)?;
             if let Some(message) = message {
                 self.deprecated.insert(declaration.name.clone(), message);
             }
         }
         for declaration in program.structs() {
-            self.attribute(&declaration.attributes)?;
+            self.attribute(&declaration.attributes, true)?;
         }
         // Every type is registered by name first, so a field can name a type the
         // file declares after it.
