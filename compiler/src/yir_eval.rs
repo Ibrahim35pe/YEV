@@ -27,6 +27,11 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// The numbers between two bounds, exclusive at the top.
     Range(i64, i64),
+    /// A set: its type, and its values in the order they were first written, each value once.
+    Set {
+        ty: Type,
+        entries: std::rc::Rc<Vec<Value>>,
+    },
     /// A map: its type, and its keys and values in the order the keys were first written.
     Map {
         ty: Type,
@@ -64,6 +69,7 @@ impl Value {
             }
             Value::Range(..) => Type::Range,
             Value::Map { ty, .. } => ty.clone(),
+            Value::Set { ty, .. } => ty.clone(),
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -91,6 +97,11 @@ impl Value {
             }
             Value::List(items) => {
                 crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
+            }
+            Value::Set { entries, .. } => {
+                crate::value::Value::Set(crate::value::SetValue::from_values(
+                    entries.iter().map(Value::as_language_value).collect(),
+                ))
             }
             Value::Map { entries, .. } => {
                 crate::value::Value::Map(crate::value::MapValue::from_entries(
@@ -127,6 +138,12 @@ impl Value {
 /// is.
 fn equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
+        (Value::Set { entries: one, .. }, Value::Set { entries: other, .. }) => {
+            one.len() == other.len()
+                && one
+                    .iter()
+                    .all(|value| other.iter().any(|theirs| equal(value, theirs)))
+        }
         (Value::Map { entries: one, .. }, Value::Map { entries: other, .. }) => {
             one.len() == other.len()
                 && one.iter().all(|(key, value)| match lookup(other, key) {
@@ -364,6 +381,47 @@ fn call(
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
+                Inst::Set {
+                    dst,
+                    ty,
+                    values: built,
+                } => {
+                    let mut entries: Vec<Value> = Vec::new();
+                    for used in built {
+                        let value = values[used.0 as usize].clone();
+                        if !entries.iter().any(|other| equal(other, &value)) {
+                            entries.push(value);
+                        }
+                    }
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Set {
+                            ty: ty.clone(),
+                            entries: std::rc::Rc::new(entries),
+                        },
+                    );
+                }
+                Inst::SetHas { dst, set, value } => {
+                    let found = values[set.0 as usize].clone();
+                    let Value::Set { entries, .. } = found else {
+                        unreachable!("validated: a set is asked about a value")
+                    };
+                    let wanted = values[value.0 as usize].clone();
+                    let answer = entries.iter().any(|other| equal(other, &wanted));
+                    define(&mut values, *dst, Value::Bool(answer));
+                }
+                Inst::SetValues { dst, set } => {
+                    let found = values[set.0 as usize].clone();
+                    let Value::Set { entries, .. } = found else {
+                        unreachable!("validated: a set's values are read from a set")
+                    };
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::List(std::rc::Rc::new(entries.as_ref().clone())),
+                    );
+                }
                 Inst::Map {
                     dst,
                     ty,
@@ -463,6 +521,7 @@ fn call(
                     let count = match found {
                         Value::List(items) => items.len(),
                         Value::Map { entries, .. } => entries.len(),
+                        Value::Set { entries, .. } => entries.len(),
                         _ => unreachable!("validated: a length is read from a list or a map"),
                     };
                     define(&mut values, *dst, Value::Int(count as i64));

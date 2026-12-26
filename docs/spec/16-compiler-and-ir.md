@@ -36,15 +36,17 @@ What YIR is here, exactly. A module is a list of functions; a function has a nam
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool`, `String` and `Unit`, together with a struct, an enum the module declares, an optional of
-one of those, a tuple of them, a list of one of them, a `Range`, or a map of a key type and a value
-type; and the instructions are a
+one of those, a tuple of them, a list of one of them, a `Range`, a map of a key type and a value
+type, or a set of one of them; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
 its fields, in order), `field` (one field of a struct, by its position in the declaration), `tuple` (its values, in order), `element` (one of them, by position), `list` (its values, in order),
 `length` (how many values a list holds), `at` (one value, by a position the run checks) and `append`
 (a list with one more value, which is new storage), `range` (the numbers between two bounds),
 `range_from` and `range_to` (the two bounds of one), `map` (its keys and values in order), `map_get`
 (the value a key holds, as an optional), `map_has` (whether a map holds a key), `map_keys` and
-`map_values` (a map's keys and values as a list, in the order the keys were first written), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+`map_values` (a map's keys and values as a list, in the order the keys were first written), `set` (its
+values in order, each value once), `set_has` (whether a set holds a value) and `set_values` (a set's
+values as a list, in the order they were first written), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
 (whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
 it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
@@ -184,9 +186,13 @@ in the order the keys were first written; `length` counts a map's entries. Two m
 they hold the same entries, whatever order they were written in, which is the equality the language
 gives a map (part 07 §7.9). The surface reaches all of that: a `[key: value, ...]` literal, `get`,
 `has`, `keys`, `values` and `len`, and a `for (k in map)` loop walks the keys as the list `keys`
-answers, so it is the loop over a list with the keys as its items. What is not reached is refused at
-the place it appears (`YEV5016`) with the construct named: `subsequence`, and the builtins that build
-a set, until the phases that carry them.
+answers, so it is the loop over a list with the keys as its items. A set is a map's shape with no value beside the
+key: `set` builds it from its values, a value written twice is kept once in the position it was first
+written, `set_has` asks whether it holds a value, `set_values` answers its values as a list, `length`
+counts them, and two sets are equal when they hold the same values whatever order they were written
+in. The surface reaches it through a bracket literal written where a set is wanted, `has`, `len` and a
+`for (v in set)` loop, which walks `set_values`. What is not reached is refused at the place it
+appears (`YEV5016`) with the construct named: `subsequence`, until the phase that carries it.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

@@ -41,6 +41,9 @@ pub enum Type {
     /// `Map<K, V>`: a handle to storage the module owns, holding keys and values in the order the
     /// keys were first written.
     Map(Box<Type>, Box<Type>),
+    /// `Set<T>`: a handle to storage the module owns, holding values of one type in the order they
+    /// were first written, each value once.
+    Set(Box<Type>),
 }
 
 impl Type {
@@ -62,6 +65,7 @@ impl Type {
             Type::List(element) => format!("[{}]", element.written()),
             Type::Range => "Range".to_string(),
             Type::Map(key, value) => format!("Map<{}, {}>", key.written(), value.written()),
+            Type::Set(element) => format!("Set<{}>", element.written()),
         }
     }
 }
@@ -226,6 +230,21 @@ pub enum Inst {
         value: ValueId,
         element: ValueId,
     },
+    /// A set built from its values, in order: storage this instruction owns, where a value written
+    /// twice is kept once, in the position it was first written.
+    Set {
+        dst: ValueId,
+        ty: Type,
+        values: Vec<ValueId>,
+    },
+    /// Whether a set holds a value.
+    SetHas {
+        dst: ValueId,
+        set: ValueId,
+        value: ValueId,
+    },
+    /// A set's values, in the order they were first written.
+    SetValues { dst: ValueId, set: ValueId },
     /// A map built from its keys and values, in order: storage this instruction owns, where a key
     /// written twice keeps its first position and its last value.
     Map {
@@ -347,6 +366,9 @@ impl Inst {
             | Inst::None { dst, .. }
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
+            | Inst::Set { dst, .. }
+            | Inst::SetHas { dst, .. }
+            | Inst::SetValues { dst, .. }
             | Inst::Map { dst, .. }
             | Inst::MapGet { dst, .. }
             | Inst::MapHas { dst, .. }
@@ -394,6 +416,9 @@ impl Inst {
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
+            Inst::Set { values, .. } => values.clone(),
+            Inst::SetHas { set, value, .. } => vec![*set, *value],
+            Inst::SetValues { set, .. } => vec![*set],
             Inst::Map { keys, values, .. } => {
                 let mut uses = keys.clone();
                 uses.extend(values.iter().copied());
@@ -884,6 +909,90 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
+                Inst::Set { dst, ty, values } => {
+                    let Type::Set(element) = ty else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a set of {}", ty.written()),
+                        ));
+                    };
+                    if values.is_empty() {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            "a set of no values, whose element type nothing names".to_string(),
+                        ));
+                    }
+                    for used in values {
+                        let found = types[used.0 as usize].clone();
+                        if &found != element.as_ref() {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::SetHas { dst, set, value } => {
+                    let found = types[set.0 as usize].clone();
+                    let Type::Set(element) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", set.0, found.written()),
+                        ));
+                    };
+                    let wanted = types[value.0 as usize].clone();
+                    if wanted != *element {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, wanted.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Bool,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::SetValues { dst, set } => {
+                    let found = types[set.0 as usize].clone();
+                    let Type::Set(element) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", set.0, found.written()),
+                        ));
+                    };
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::List(element),
+                        function,
+                        block,
+                    )?;
+                }
                 Inst::Map {
                     dst,
                     ty,
@@ -1109,7 +1218,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 }
                 Inst::Length { dst, value } => {
                     let found = types[value.0 as usize].clone();
-                    if !matches!(found, Type::List(_) | Type::Map(_, _)) {
+                    if !matches!(found, Type::List(_) | Type::Map(_, _) | Type::Set(_)) {
                         return Err(Violation::at(
                             OPERAND_TYPE,
                             function,
@@ -2634,6 +2743,90 @@ mod tests {
             },
             Inst::Print {
                 values: vec![ValueId(4), ValueId(7)],
+            },
+        ]);
+        assert_eq!(validate(&module), Ok(()));
+    }
+
+    #[test]
+    fn a_set_of_no_values_is_refused() {
+        let module = unit_function(vec![Inst::Set {
+            dst: ValueId(0),
+            ty: Type::Set(Box::new(Type::I64)),
+            values: Vec::new(),
+        }]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (a set of no values, whose element type nothing names): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_set_value_that_is_not_the_element_type_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Set {
+                dst: ValueId(1),
+                ty: Type::Set(Box::new(Type::String)),
+                values: vec![ValueId(0)],
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_value_asked_of_something_that_is_not_a_set_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::SetHas {
+                dst: ValueId(1),
+                set: ValueId(0),
+                value: ValueId(0),
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_set_and_its_values_are_valid() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 2),
+            Inst::Set {
+                dst: ValueId(2),
+                ty: Type::Set(Box::new(Type::I64)),
+                values: vec![ValueId(0), ValueId(1), ValueId(0)],
+            },
+            Inst::SetHas {
+                dst: ValueId(3),
+                set: ValueId(2),
+                value: ValueId(1),
+            },
+            Inst::SetValues {
+                dst: ValueId(4),
+                set: ValueId(2),
+            },
+            Inst::Length {
+                dst: ValueId(5),
+                value: ValueId(2),
+            },
+            Inst::Print {
+                values: vec![ValueId(3), ValueId(5)],
             },
         ]);
         assert_eq!(validate(&module), Ok(()));

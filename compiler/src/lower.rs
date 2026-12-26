@@ -212,6 +212,10 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         inner.optional = false;
         return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
     }
+    if syntax.name == "Set" && syntax.args.len() == 1 {
+        return yir_type(&syntax.args[0], structs, enums)
+            .map(|element| Type::Set(Box::new(element)));
+    }
     if syntax.name == "Map" && syntax.args.len() == 2 {
         let key = yir_type(&syntax.args[0], structs, enums)?;
         let value = yir_type(&syntax.args[1], structs, enums)?;
@@ -783,6 +787,21 @@ impl<'a> Body<'a> {
             });
             return Ok(dst);
         }
+        // A bracket literal written where a set is wanted is a set, the way it is a list where a list
+        // is wanted: the place says which, and the values are kept once each in the order written.
+        if let (Some(ty @ Type::Set(_)), Expr::List(items, _span)) = (wanted, expression) {
+            let mut values = Vec::new();
+            for item in items {
+                values.push(self.lower_expression(item)?);
+            }
+            let dst = self.value();
+            self.emit(Inst::Set {
+                dst,
+                ty: ty.clone(),
+                values,
+            });
+            return Ok(dst);
+        }
         // A list of no values has no value to take its element type from, so the place it is
         // written in says what it holds: `let xs: List<Int64> = [];`.
         if let (Some(ty @ Type::List(_)), Expr::List(items, _)) = (wanted, expression) {
@@ -1217,10 +1236,13 @@ impl<'a> Body<'a> {
                 span,
             ));
         };
-        if !matches!(ty, Type::List(_) | Type::Range | Type::Map(_, _)) {
+        if !matches!(
+            ty,
+            Type::List(_) | Type::Range | Type::Map(_, _) | Type::Set(_)
+        ) {
             return Err(not_lowered(
                 &format!(
-                    "a `for` over {}, where a list, a map or a range is what this lowering walks",
+                    "a `for` over {}, where a list, a map, a set or a range is what this lowering walks",
                     ty.written()
                 ),
                 span,
@@ -1245,6 +1267,42 @@ impl<'a> Body<'a> {
         let mut setup = Vec::new();
         // What the counter is compared against, and what the item is on each turn.
         let (limit, item_value) = match ty {
+            Type::Set(element) => {
+                // A `for` over a set walks its values, in the order they were first written, so the
+                // loop reads them as a list and walks that.
+                let value = self.lower_expression(iterable)?;
+                let items_value = self.value();
+                self.emit(Inst::SetValues {
+                    dst: items_value,
+                    set: value,
+                });
+                let items = format!("#for{nth}.items");
+                let count = format!("#for{nth}.count");
+                self.bind(items.clone(), items_value, Type::List(element), false);
+                setup.push(bind(
+                    BindKind::Let,
+                    &count,
+                    Expr::Call {
+                        callee: crate::checker::LEN.to_string(),
+                        callee_span: span,
+                        args: vec![Arg {
+                            name: None,
+                            name_span: None,
+                            value: var(&items),
+                        }],
+                        span,
+                    },
+                ));
+                setup.push(bind(BindKind::Var, &index, Expr::Int(-1, span)));
+                (
+                    var(&count),
+                    Expr::Index {
+                        value: Box::new(var(&items)),
+                        index: Box::new(var(&index)),
+                        span: item_span,
+                    },
+                )
+            }
             Type::Map(key, _) => {
                 // A `for` over a map walks its keys, in the order they were first written, so the
                 // loop reads the keys as a list and walks that.
@@ -1861,6 +1919,21 @@ impl<'a> Body<'a> {
                             *span,
                         ));
                     }
+                    if let Some(Type::Set(_)) = self.type_of(&args[0].value) {
+                        let dst = self.value();
+                        if callee == crate::checker::GET {
+                            return Err(not_lowered(
+                                "a `get` of a set, where a set holds its values rather than reading them by key",
+                                *span,
+                            ));
+                        }
+                        self.emit(Inst::SetHas {
+                            dst,
+                            set: lowered[0],
+                            value: lowered[1],
+                        });
+                        return Ok(dst);
+                    }
                     let Some(Type::Map(_, value)) = self.type_of(&args[0].value) else {
                         return Err(not_lowered(
                             &format!(
@@ -1957,7 +2030,7 @@ impl<'a> Body<'a> {
                     // this subset, and a text's length is a count of bytes, not of positions.
                     if !matches!(
                         self.type_of(&args[0].value),
-                        Some(Type::List(_)) | Some(Type::Map(_, _))
+                        Some(Type::List(_)) | Some(Type::Map(_, _)) | Some(Type::Set(_))
                     ) {
                         return Err(not_lowered(
                             &format!(

@@ -907,6 +907,34 @@ fn a_list_is_the_same_both_ways() {
 }
 
 #[test]
+fn a_set_is_the_same_both_ways() {
+    // A bracket literal written where a set is wanted is a set: a value written twice is kept once,
+    // in the position it was first written.
+    agree(
+        "let s: Set<Int64> = [1, 2, 2];\nprint(len(s), has(s, 2), has(s, 9));",
+        "2 true false\n",
+    );
+    agree(
+        "let s: Set<Int64> = [3, 1, 2];\nfor (v in s) { print(v); }",
+        "3\n1\n2\n",
+    );
+    // Equality is by content, so two sets with the same values are equal whatever order they were
+    // written in.
+    agree(
+        "let a: Set<Int64> = [1, 2];\nlet b: Set<Int64> = [2, 1];\nprint(a == b);",
+        "true\n",
+    );
+    agree(
+        "fn size(s: Set<String>) -> Int64 { return len(s); }\nlet s: Set<String> = [\"a\", \"b\"];\nprint(size(s));",
+        "2\n",
+    );
+    agree(
+        "let s: Set<Int64> = [1, 2, 3];\nvar total = 0;\nfor (v in s) { total = total + v; }\nprint(total);",
+        "6\n",
+    );
+}
+
+#[test]
 fn a_map_is_the_same_both_ways() {
     agree(
         "let m = [\"a\": 1, \"b\": 2];\nprint(len(m), get(m, \"a\") ?? 0, has(m, \"b\"), has(m, \"z\"));",
