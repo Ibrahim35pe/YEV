@@ -1,0 +1,5 @@
+// part 07
+// The remainder of the smallest `Int64` by -1 is 0: the quotient would leave the range, and the
+// remainder does not (part 07 §7.1).
+let min = 0 - 9223372036854775807 - 1;
+print(min % -1);

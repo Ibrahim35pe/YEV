@@ -125,6 +125,15 @@ raises it and the interpreter's are the `4xxx` range; the sentence is one becaus
 one. A literal
 that does not fit `Int64` is refused by the checker (`YEV3015`) before either of them runs.
 
+A division stops the run in two cases and a remainder in one, and the difference is worth stating
+because it is the edge a back end gets wrong: dividing by zero stops it, for `/` and for `%`; dividing
+the smallest `Int64` by -1 stops it, because the quotient is one past the largest value the type
+holds; and the remainder of that same pair is 0, which does not stop it, because the quotient is what
+would leave the range and a remainder is not a quotient. `%` by -1 therefore answers 0 for every
+dividend, and the machine's own division instruction traps on the pair rather than answering, so a
+back end that emits it must skip the division for a divisor of -1 instead of guarding only the
+divisor of zero (part 31 §31.2).
+
 A loop carries what its body changes: every name the body assigns gets a `phi` in the loop header,
 one incoming value from before the loop and one from the end of the body, and the value is copied
 into the block before the loop so that the incoming value is defined in the block it comes from.
@@ -337,7 +346,13 @@ correcting an oversight, and the corpus is what says whether it may.
 its callee only when the callee is a function of one block of at most eight instructions, none of
 which can stop the run and none of which has an effect, and only when the callee is not the caller
 itself. The size limit is what keeps the copy smaller than the call it replaces; the rest is the rule
-this part is about. A `panic`, a `trap`, a division by zero, an overflow, an index outside a list and
+this part is about. The sweeps run until one changes nothing, so a call to a function that only became
+inlinable after its own callees were inlined is inlined too, rather than waiting for a second build.
+What that leaves eligible in practice is narrower than the rule suggests, and it is worth saying: a
+body that adds, subtracts, multiplies, divides, takes a remainder or converts can stop the run, so
+`fn inc(n: Int64) -> Int64 { return n + 1; }` is not inlined and neither is `n * 2`. What is inlined
+is the body that answers without arithmetic — a constant, an accessor, a comparison, a copy — and the
+rate for arithmetic helpers is zero, which is the fault rule working rather than the pass failing. A `panic`, a `trap`, a division by zero, an overflow, an index outside a list and
 every other stop name the calls in progress, so a body that can stop the run reports a different
 chain once the call that reached it is gone: that body stays behind a call. A function nothing names
 any more is removed once its callers are inlined, because a body no run can reach is not part of what
@@ -355,6 +370,15 @@ That comparison covers exactly the programs the lowering reaches, which is the r
 lowering reaches a subset: a program the lowering refuses has no module for a pass to change, and the
 moment it lowers it joins the comparison. A `Float64` result beyond the range the type holds is one of
 the instructions a fold leaves alone, for the reason every other fault is left alone.
+
+**What the rest of the list would need.** Link-time optimisation is not a pass this build is missing:
+a project is compiled as one unit, so the whole-program view a link-time pass would buy is what the
+pipeline already has, and nothing in the pipeline hides a body from another module. Loop unrolling is
+the next one that would pay here, and it waits for two things rather than one: a cost model to say
+which loops are worth it, and the fault-position tests that police it, because a stop inside an
+unrolled iteration still has to report the line it was written on. Vectorisation, profile-guided
+optimisation and the build structure that reproduces it wait for a back end and a target that make
+them mean something.
 
 ## 16.4 Build profiles
 
@@ -376,6 +400,20 @@ lowering of the checked tree for the subset §16.2 names (`compiler/src/lower.rs
 optimisation passes and the native back end come after the lowering, each as its own increment,
 and the interpreter is the reference every later stage is measured against: a program that runs
 both ways has to answer the same thing, and a difference is a defect in the lowering.
+
+The native back end (`compiler/src/native.rs`) emits assembly for `x86_64-unknown-linux-gnu`, the
+target part 31 §31.2 fixes, and the host's assembler and linker turn it into a file that runs — a
+stopgap, not the design, because part 31 §31.3 to §31.6 give YEV its own assembler and linker in a
+later phase. What it compiles so far is the heap-free subset: `Int64`, `Bool` and `Unit`, the
+arithmetic and comparisons on them, calls, branches, `return` and `print` of an `Int64` or a `Bool`,
+with a division by zero and an `Int64` that leaves its range stopping under the interpreter's codes
+and in its words. Every other construct is refused with `YEV5028` by name. A native stop carries the interpreter's
+code and sentence and nothing else: a binary holds no source text, so it names no position and draws
+no caret, where `yev run` adds both. `compiler/tests/native.rs`
+holds the back end to the phase's sentence over the conformance corpus, and
+`compiler/tests/native-floor.txt` is the snapshot of the cases it compiles: each one answers byte for
+byte what the interpreter answers, and a case it cannot compile yet is absent from the list rather
+than skipped.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the
 native back end in Phase 11, in [../ROADMAP.md](../../ROADMAP.md).

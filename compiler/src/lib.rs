@@ -28,6 +28,7 @@ pub mod link;
 pub mod lower;
 pub mod macros;
 pub mod modules;
+pub mod native;
 pub mod optimise;
 pub mod parser;
 pub mod project;
