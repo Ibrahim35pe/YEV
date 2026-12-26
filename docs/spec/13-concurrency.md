@@ -130,7 +130,7 @@ with its own code:
 | Where `await` is written | Code | Why it cannot suspend there |
 | --- | --- | --- |
 | outside a task body | `YEV4058` | the program's own statements are not a task, so there is no queue to wait in |
-| inside a bigger statement: a block, an `if`/`else` arm, `while`, `loop`, `for`, a `match` arm | `YEV4061` | the branch taken, the iteration, the iterator position and the deferred list of that statement are not in the task's state |
+| inside a bigger statement: a block, an `if`/`else` arm, a `match` arm, or a `while`, `loop` or `for` that is itself inside one | `YEV4061` | the branch taken and the deferred list of that statement are not in the task's state; a loop at the top level of a frame's body does have a position (§13.5.3) |
 | in a called function, but not as a whole statement of it | `YEV4061` | the position of the statement around it is not in the frame |
 | in a `defer` block of the task body | `YEV4063` | the deferred blocks run when the body ends, and the queue holds a task's remaining statements, not what it deferred |
 | of a value that is not a `Task` | `YEV3135`, and `YEV4059` where the program runs | `await` waits for the value `spawn` answered |
@@ -342,9 +342,9 @@ something a task's state does not hold. `async` on a signature is a call that ma
 phase 9B gave a task's state the frames that makes it legal (§13.5.1); before that, `await` in a
 called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
 call; `Stream` is the same wait over a sequence; an `Actor` is a task whose body waits for the
-next message inside a loop, and a loop's position is not in a task's state either (`YEV4061`),
-so the loop a mailbox needs cannot suspend. `sleep` and `withTimeout` are that wait once more: a
-call that has to give the queue a turn.
+next message inside a loop, and a loop's position was not in a task's state either (`YEV4061`),
+which is what §13.5.3 gave it. `sleep` and `withTimeout` are that wait once more: a call that has
+to give the queue a turn.
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
 position, so a task can suspend inside a call and inside an iteration rather than only between
@@ -352,7 +352,7 @@ the statements of its body. That was a different interpreter, not a wider statem
 interpreter before Phase 9B evaluated a body by recursing into calls, and a frame on that stack
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
-increment §13.5.3 makes, so a loop a mailbox needs still cannot suspend. Until it lands these
+increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands these
 five are absent rather than half-built, because a `Channel` whose `receive` did not wait and an
 `Actor` whose loop could not suspend would be programs that look concurrent and run in one fixed
 order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
@@ -367,12 +367,12 @@ way a panic does.
 ## 13.5 The resumable interpreter (Phase 9B)
 
 Phase 9B is the phase that makes a task suspend inside a call and inside a loop. This section is
-its design, and §13.5.1 and §13.5.2 are built: a task's state is a stack of frames, a call to a
-function that may suspend pushes one, `async` is a keyword on a declaration, and `await` written
-as a whole statement of a called function suspends the task and resumes it there. The rest is
-not built: `Actor`, `Channel`, `Stream`, `sleep` and `withTimeout` do not exist (§13.4.9), a loop
-in a frame has no position yet, and the shapes below are what the rest of the phase will make
-true.
+its design, and §13.5.1 to §13.5.3 are built: a task's state is a stack of frames, a call to a
+function that may suspend pushes one, `async` is a keyword on a declaration, `await` written as
+a whole statement of a called function suspends the task and resumes it there, and a loop at the
+top level of a frame's body keeps its position so a wait inside it resumes in the same iteration.
+The rest is not built: `Actor`, `Channel`, `Stream`, `sleep` and `withTimeout` do not exist
+(§13.4.9), and the shapes below are what the rest of the phase will make true.
 
 ### 13.5.1 The shape the evaluator takes
 
@@ -389,7 +389,7 @@ Phase 9B replaces it with a frame stack the interpreter owns. A task's state bec
   its body, the index of the statement that runs next, the scope it has bound, and the blocks it
   deferred;
 - for each frame, the loops it is inside: the loop statement and its position, so an iteration
-  can be left and entered again (§13.5.3, not built yet);
+  can be left and entered again (§13.5.3);
 - the call site in the frame below that pushed each frame, which is where that frame resumes.
 
 A call to a function that may suspend pushes a frame rather than recursing. A function may
@@ -434,9 +434,18 @@ says which part of it cannot wait.
 
 A `while`, `loop` or `for` written at the top level of a frame's body records its position in
 that frame, so a wait inside the loop body is resumable: the frame keeps the loop statement, the
-iteration, and what a `for` needs to advance. A loop written inside a bigger statement keeps the
-rule it has today: a wait inside it is refused, because the position of the statement around it
-is not in the frame.
+iteration, and what a `for` needs to advance. A `while` reads its condition again when an
+iteration ends, a `loop` goes round until `break`, and a `for` walks the values it took when the
+loop started, so a range never becomes a list and a collection is read once. `break` ends the
+loop and the frame carries on after it; `continue` ends the iteration and the loop turns; a
+`return` leaves every loop the frame is inside, and each iteration runs the blocks it deferred as
+it goes. The scopes an iteration binds are the frame's while it runs, so a suspension inside one
+keeps them with the frame.
+
+A loop inside a loop body is resumable for the same reason: its position is in the frame, one
+level down, and the iteration that suspends is the innermost one. A loop written inside a bigger
+statement keeps the rule §13.5.2 gives: a wait inside it is refused, because the position of the
+statement around it is not in the frame.
 
 ### 13.5.4 What does not change
 

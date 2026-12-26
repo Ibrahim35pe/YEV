@@ -211,6 +211,29 @@ struct PendingTask<'p> {
     blocked_on: Option<u64>,
 }
 
+impl<'p> Frame<'p> {
+    /// A frame that has not started: the body it runs, and the scope it runs in, which is a
+    /// task body's captured names or a call's parameters (part 13 §13.5.1).
+    fn starting(
+        declaration: Option<&'p FnDecl>,
+        statements: Statements<'p>,
+        scope: HashMap<String, Value>,
+    ) -> Self {
+        Frame {
+            declaration,
+            statements,
+            next: 0,
+            loops: Vec::new(),
+            scopes: Some(vec![scope]),
+            owned: Some(vec![Vec::new()]),
+            deferred: Some(vec![Vec::new()]),
+            base_scopes: 0,
+            base_deferred: 0,
+            sink: None,
+        }
+    }
+}
+
 /// The statements a frame runs (part 13 §13.5.1).
 enum Statements<'p> {
     /// A declared function's body, which the program owns for as long as it runs.
@@ -268,16 +291,101 @@ struct Frame<'p> {
     /// The statements the frame runs: a declared function's body, which the program owns,
     /// or a closure's, which the frame keeps alive.
     statements: Statements<'p>,
-    /// The statement that runs next.
+    /// The statement of the frame's own body that runs next.
     next: usize,
-    /// The names the frame has bound, while the frame is not the one running.
-    scope: Option<HashMap<String, Value>>,
-    /// The blocks the frame's own scope deferred, while the frame is not the one running
-    /// (part 10 §10.1).
-    deferred: Option<Vec<Vec<Stmt>>>,
+    /// The loops the frame is inside, innermost last: what each iteration runs and how far
+    /// it has got (part 13 §13.5.3).
+    loops: Vec<LoopLevel>,
+    /// The scopes the frame has entered and has not left, innermost last, while the frame
+    /// is not the one running: its own, and the ones a loop body it is inside entered.
+    scopes: Option<Vec<HashMap<String, Value>>>,
+    /// The handles those scopes own, in step with `scopes`.
+    owned: Option<Vec<Vec<u64>>>,
+    /// The blocks those scopes deferred, innermost last, while the frame is not the one
+    /// running (part 10 §10.1).
+    deferred: Option<Vec<Vec<Vec<Stmt>>>>,
+    /// Where the frame's own scope and its own deferred list sit in the interpreter's
+    /// stacks, so a suspension keeps the tail of both and a resumption puts it back
+    /// (part 13 §13.5.1).
+    base_scopes: usize,
+    base_deferred: usize,
     /// The name this frame's value lands in, in the frame below, when the call was a
     /// binding; `None` when the call's value is discarded.
     sink: Option<String>,
+}
+
+/// One loop a frame is inside, with the position of its iteration: the statement of the
+/// loop body that runs next, and what the loop does between iterations (part 13 §13.5.3).
+struct LoopLevel {
+    /// The statements of the loop body.
+    body: std::rc::Rc<Vec<Stmt>>,
+    /// The statement of the body that runs next.
+    next: usize,
+    /// Where the loop statement is written, for a step that has no statement of its own.
+    span: Span,
+    /// What the loop does between one iteration and the next.
+    kind: LoopKind,
+}
+
+impl LoopLevel {
+    /// Whether the loop has an iteration to run at all: a `for` over nothing does not
+    /// (part 13 §13.5.3).
+    fn runs(&self) -> bool {
+        match &self.kind {
+            LoopKind::While { .. } | LoopKind::Forever => true,
+            LoopKind::For { walk, .. } => match walk {
+                Walk::Range { next, to } => next < to,
+                Walk::Values { items, next } => next < &items.len(),
+            },
+        }
+    }
+}
+
+/// What a loop does between iterations (part 13 §13.5.3).
+enum LoopKind {
+    /// `while (cond)`: the condition is read again for each iteration.
+    While { cond: Expr, span: Span },
+    /// `loop`: repeats until `break`.
+    Forever,
+    /// `for (item in iterable)`: the values are walked one at a time.
+    For { item: String, walk: Walk },
+}
+
+/// The values a `for` is walking, and how far it has got (part 13 §13.5.3). Taken once when
+/// the loop starts, so an iteration can be left and entered again.
+enum Walk {
+    /// A `Range`, walked one number at a time so it never becomes a list.
+    Range { next: i128, to: i128 },
+    /// The values of a collection, or the keys of a map, in the order it walks them.
+    Values { items: Vec<Value>, next: usize },
+}
+
+/// The refusal of a `break` or a `continue` that reached the interpreter outside a loop: the
+/// checker refuses them, so this is a program that was not checked (part 10 §10.1).
+fn not_in_a_loop(span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Runtime,
+        "YEV4019",
+        "`break` and `continue` leave a loop, and this is not inside one".to_string(),
+        span,
+    )
+}
+
+/// The statement a frame runs next, if it has one: the innermost loop's, or the frame's own
+/// (part 13 §13.5.3).
+fn next_statement<'f, 'p>(frame: &'f Frame<'p>) -> Option<&'f Stmt> {
+    match frame.loops.last() {
+        Some(level) => level.body.get(level.next),
+        None => frame.statements.as_slice().get(frame.next),
+    }
+}
+
+/// Move the frame past the statement it has just run (part 13 §13.5.3).
+fn advance(frame: &mut Frame<'_>) {
+    match frame.loops.last_mut() {
+        Some(level) => level.next += 1,
+        None => frame.next += 1,
+    }
 }
 
 struct Interpreter<'p, 'o, 'c, 's> {
@@ -445,14 +553,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
-                    frames: vec![Frame {
-                        declaration: None,
-                        statements: Statements::Closure(body),
-                        next: 0,
-                        scope: Some(captured),
-                        deferred: Some(Vec::new()),
-                        sink: None,
-                    }],
+                    frames: vec![Frame::starting(None, Statements::Closure(body), captured)],
                     started: false,
                     blocked_on: None,
                 });
@@ -484,14 +585,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 self.tasks.push_back(PendingTask {
                     id,
                     parent: self.current_task,
-                    frames: vec![Frame {
+                    frames: vec![Frame::starting(
                         declaration,
-                        statements: Statements::Declared(statements),
-                        next: 0,
-                        scope: Some(HashMap::new()),
-                        deferred: Some(Vec::new()),
-                        sink: None,
-                    }],
+                        Statements::Declared(statements),
+                        HashMap::new(),
+                    )],
                     started: false,
                     blocked_on: None,
                 });
@@ -563,9 +661,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         let mut answer: Option<Value> = None;
         let mut ended = false;
         let mut current = task.frames.pop().expect("a frame");
-        self.scopes.push(current.scope.take().unwrap_or_default());
-        self.deferred
-            .push(current.deferred.take().unwrap_or_default());
+        self.restore_frame(&mut current);
         loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
@@ -585,12 +681,31 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 stopped = true;
                 break;
             }
-            if current.next >= current.statements.as_slice().len() {
+            if next_statement(&current).is_none() {
+                // The iteration of a loop has run to its end: the loop turns again, or the
+                // frame carries on at the statement after it (part 13 §13.5.3).
+                if !current.loops.is_empty() {
+                    let mut deferred_flow = Flow::Normal;
+                    if let Err(error) = self.end_iteration(&mut deferred_flow) {
+                        result = Err(error);
+                        break;
+                    }
+                    match self.turn_loop(&mut current) {
+                        Ok(true) => continue,
+                        Ok(false) => {
+                            current.loops.pop();
+                            continue;
+                        }
+                        Err(error) => {
+                            result = Err(error);
+                            break;
+                        }
+                    }
+                }
                 // The frame ends: its own defers run, and the value it answered lands in the
                 // frame below, which carries on from the statement after the call
                 // (part 13 §13.5.1).
-                current.scope = Some(self.scopes.pop().unwrap_or_default());
-                current.deferred = Some(self.deferred.pop().unwrap_or_default());
+                self.keep_frame(&mut current);
                 let value = answer.take().unwrap_or(Value::Unit);
                 if let Err(error) = self.end_frame(&current, &value) {
                     result = Err(error);
@@ -602,9 +717,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     break;
                 }
                 let mut caller = task.frames.pop().expect("a frame");
-                self.scopes.push(caller.scope.take().unwrap_or_default());
-                self.deferred
-                    .push(caller.deferred.take().unwrap_or_default());
+                self.restore_frame(&mut caller);
                 if let Some(sink) = &current.sink {
                     self.scopes
                         .last_mut()
@@ -616,8 +729,9 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 continue;
             }
             task.started = true;
-            let statement = &current.statements.as_slice()[current.next];
-            self.task_statement = Some(statement.span());
+            let statement = next_statement(&current).expect("a statement");
+            let statement_span = statement.span();
+            self.task_statement = Some(statement_span);
             self.queue_steps += 1;
             // A call that may suspend is a statement of its own, and it pushes a frame: the
             // call does not run to its end here, and the task can be kept and resumed with
@@ -630,9 +744,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 }
             };
             if let Some(call) = push {
-                current.next += 1;
-                current.scope = Some(self.scopes.pop().unwrap_or_default());
-                current.deferred = Some(self.deferred.pop().unwrap_or_default());
+                advance(&mut current);
+                self.keep_frame(&mut current);
                 task.frames.push(current);
                 let (scope, declaration, statements, name, sink, call_span) = match call {
                     Suspending::Declared {
@@ -671,17 +784,11 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         call_span,
                     ),
                 };
-                self.scopes.push(scope);
-                self.deferred.push(Vec::new());
+                let mut frame = Frame::starting(declaration, statements, scope);
+                frame.sink = sink;
+                self.restore_frame(&mut frame);
                 self.frames.push((name, call_span));
-                current = Frame {
-                    declaration,
-                    statements,
-                    next: 0,
-                    scope: None,
-                    deferred: None,
-                    sink,
-                };
+                current = frame;
                 // `requires` is checked when the function is called, with its parameters
                 // bound and before its body runs (part 12 §12.8).
                 if let Some(declaration) = declaration {
@@ -696,6 +803,27 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 }
                 continue;
             }
+            // A loop written at the top level of a frame's body keeps its position in the
+            // frame, so a wait inside its body suspends and resumes in the same iteration
+            // (part 13 §13.5.3).
+            let level = match self.loop_level(statement) {
+                Ok(level) => level,
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            };
+            if let Some(level) = level {
+                advance(&mut current);
+                if level.runs() {
+                    current.loops.push(level);
+                    if let Err(error) = self.begin_iteration(&mut current) {
+                        result = Err(error);
+                        break;
+                    }
+                }
+                continue;
+            }
             let flow = match self.exec_stmt(statement) {
                 Ok(flow) => flow,
                 Err(error) => {
@@ -703,29 +831,51 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     break;
                 }
             };
-            current.next += 1;
+            advance(&mut current);
             match flow {
                 Flow::Normal => {}
                 // `return` ends the frame where it stands, exactly as it does when the same
-                // function is called rather than spawned: the statements after it do not
-                // run, and the value it answers is the frame's value (part 08 §8.5,
-                // part 13 §13.4.3).
+                // function is called rather than spawned: the iterations it is inside run
+                // what they deferred, the statements after it do not run, and the value it
+                // answers is the frame's value (part 08 §8.5, part 13 §13.4.3, §13.5.3).
                 Flow::Return(value) => {
+                    let mut inside = Flow::Normal;
+                    while !current.loops.is_empty() {
+                        if let Err(error) = self.end_iteration(&mut inside) {
+                            result = Err(error);
+                            break;
+                        }
+                        current.loops.pop();
+                    }
+                    if result.is_err() {
+                        break;
+                    }
                     answer = Some(value);
                     current.next = current.statements.as_slice().len();
                 }
-                // The checker refuses these outside a loop, so reaching one here means the
-                // interpreter was asked to run an unchecked program.
-                Flow::Break | Flow::Continue => {
-                    result = Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4019",
-                        "`break` and `continue` leave a loop, and this is not inside one"
-                            .to_string(),
-                        statement.span(),
-                    ));
-                    break;
+                // `break` ends the loop it is written in, and the frame carries on at the
+                // statement after it (part 10 §10.1, part 13 §13.5.3).
+                Flow::Break => {
+                    if current.loops.is_empty() {
+                        result = Err(not_in_a_loop(statement_span));
+                        break;
+                    }
+                    let mut inside = Flow::Normal;
+                    if let Err(error) = self.end_iteration(&mut inside) {
+                        result = Err(error);
+                        break;
+                    }
+                    current.loops.pop();
                 }
+                // `continue` ends the iteration: the loop turns at the top of the next pass
+                // (part 10 §10.1, part 13 §13.5.3).
+                Flow::Continue => match current.loops.last_mut() {
+                    Some(level) => level.next = level.body.len(),
+                    None => {
+                        result = Err(not_in_a_loop(statement_span));
+                        break;
+                    }
+                },
             }
             // `await` asked the queue to carry on while another task has not finished: the
             // frames and the scopes they run in go back on the queue, and this task resumes
@@ -738,8 +888,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
         }
         if !ended {
-            current.scope = Some(self.scopes.pop().unwrap_or_default());
-            current.deferred = Some(self.deferred.pop().unwrap_or_default());
+            self.keep_frame(&mut current);
             // The blocks the frame deferred run as the task ends, the last one first, the
             // way a block's own deferred blocks run when it exits (part 10 §10.1).
             if let Err(error) = self.end_frame(&current, &answer.clone().unwrap_or(Value::Unit)) {
@@ -792,6 +941,26 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         Ok(())
     }
 
+    /// Keep the scopes a frame has entered and has not left, with the handles they own and
+    /// the blocks they deferred, so the task can be put back on the queue and resumed with
+    /// them (part 13 §13.5.1).
+    fn keep_frame(&mut self, frame: &mut Frame<'p>) {
+        frame.scopes = Some(self.scopes.split_off(frame.base_scopes));
+        frame.owned = Some(self.owned.split_off(frame.base_scopes));
+        frame.deferred = Some(self.deferred.split_off(frame.base_deferred));
+    }
+
+    /// Put a frame's scopes back and hand it the interpreter: the scopes, the handles they
+    /// own and the blocks they deferred, in the order they were kept (part 13 §13.5.1).
+    fn restore_frame(&mut self, frame: &mut Frame<'p>) {
+        frame.base_scopes = self.scopes.len();
+        frame.base_deferred = self.deferred.len();
+        self.scopes.extend(frame.scopes.take().unwrap_or_default());
+        self.owned.extend(frame.owned.take().unwrap_or_default());
+        self.deferred
+            .extend(frame.deferred.take().unwrap_or_default());
+    }
+
     /// Put a task back on the queue with its frames kept, and hand the interpreter back to
     /// whatever was running when the queue reached it (part 13 §13.4.2, §13.5.1).
     fn leave_task(
@@ -802,8 +971,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         outer_statement: Option<Span>,
         outer_frames: Vec<(String, Span)>,
     ) -> Result<(), Diagnostic> {
-        current.scope = Some(self.scopes.pop().unwrap_or_default());
-        current.deferred = Some(self.deferred.pop().unwrap_or_default());
+        self.keep_frame(&mut current);
         task.frames.push(current);
         self.current_task = outer;
         self.task_scope_base = None;
@@ -814,14 +982,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     }
 
     /// End a frame: run the blocks it deferred, check the `ensures` its declaration carries,
-    /// and answer the value it returned (part 10 §10.1, part 12 §12.8).
+    /// release the handles its own scope opened, and answer the value it returned
+    /// (part 10 §10.1, part 11 §11.5, part 12 §12.8).
     fn end_frame(&mut self, frame: &Frame<'p>, value: &Value) -> Result<(), Diagnostic> {
         let deferred = frame.deferred.clone().unwrap_or_default();
-        for body in deferred.into_iter().rev() {
-            self.in_deferred_block = true;
-            let outcome = self.exec_block(&body);
-            self.in_deferred_block = false;
-            outcome?;
+        for list in deferred {
+            for body in list.into_iter().rev() {
+                self.in_deferred_block = true;
+                let outcome = self.exec_block(&body);
+                self.in_deferred_block = false;
+                outcome?;
+            }
         }
         // `ensures` is checked when the frame returns, with `result` standing for what it
         // returns, exactly as it is for a call that does not suspend (part 12 §12.8).
@@ -841,6 +1012,211 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 checked?;
             }
         }
+        // The handles the frame's own scope opened are released when it ends, the way a
+        // block's are when it exits (part 11 §11.5).
+        for handle in frame
+            .owned
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+        {
+            self.release(handle);
+        }
+        Ok(())
+    }
+
+    /// The loop a statement writes, ready to run as a level of the frame: its body and what
+    /// it does between iterations, with a `for`'s values taken now so an iteration can be
+    /// left and entered again (part 13 §13.5.3).
+    fn loop_level(&mut self, statement: &Stmt) -> Result<Option<LoopLevel>, Diagnostic> {
+        let level = match statement {
+            Stmt::While { cond, body, span } => LoopLevel {
+                body: std::rc::Rc::new(body.clone()),
+                next: 0,
+                span: *span,
+                kind: LoopKind::While {
+                    cond: cond.clone(),
+                    span: cond.span(),
+                },
+            },
+            Stmt::Loop { body, span } => LoopLevel {
+                body: std::rc::Rc::new(body.clone()),
+                next: 0,
+                span: *span,
+                kind: LoopKind::Forever,
+            },
+            Stmt::For {
+                item,
+                iterable,
+                body,
+                span,
+                ..
+            } => {
+                let values = self.eval(iterable)?;
+                let walk = self.walk_values(values, iterable.span())?;
+                LoopLevel {
+                    body: std::rc::Rc::new(body.clone()),
+                    next: 0,
+                    span: *span,
+                    kind: LoopKind::For {
+                        item: item.clone(),
+                        walk,
+                    },
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(level))
+    }
+
+    /// The values a `for` walks, taken once when the loop starts (part 10 §10.3,
+    /// part 13 §13.5.3).
+    fn walk_values(&mut self, iterable: Value, span: Span) -> Result<Walk, Diagnostic> {
+        match iterable {
+            // A range is walked one number at a time, so it never becomes a
+            // list (part 10 YEV-FLOW-05).
+            Value::Range { from, to } => Ok(Walk::Range { next: from, to }),
+            Value::Set(set) => Ok(Walk::Values {
+                items: set.entries().to_vec(),
+                next: 0,
+            }),
+            // A map is walked over its keys, in the order they were written
+            // (part 10 §10.3).
+            Value::Map(map) => Ok(Walk::Values {
+                items: map.entries().iter().map(|(key, _)| key.clone()).collect(),
+                next: 0,
+            }),
+            Value::Array(items) | Value::List(items) => Ok(Walk::Values { items, next: 0 }),
+            other => {
+                // A type that implements `Iterable<T>` is walked through its
+                // own `items` method (part 10 §10.3), the same way a list is.
+                let type_name = match &other {
+                    Value::Struct { name, .. } => Some(name.clone()),
+                    Value::Enum { case, .. } => {
+                        self.cases.get(case.as_str()).map(|(name, _)| name.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(type_name) = type_name {
+                    let items = self.call(
+                        &format!("{type_name}.Iterable.items"),
+                        vec![other.clone()],
+                        span,
+                    )?;
+                    if let Value::List(items) = items {
+                        return Ok(Walk::Values { items, next: 0 });
+                    }
+                }
+                Err(Diagnostic::new(
+                    Phase::Runtime,
+                    "YEV4022",
+                    format!(
+                        "`{}` is not something a `for` loop can walk: it walks a `List<T>`, an `Array<T, N>`, a `Set<T>`, a `Map<K, V>` and a `Range`",
+                        other.type_name()
+                    ),
+                    span,
+                ))
+            }
+        }
+    }
+
+    /// Enter the scopes of a loop's first iteration: the one the item binds, and the one the
+    /// body runs in (part 13 §13.5.3).
+    fn begin_iteration(&mut self, frame: &mut Frame<'p>) -> Result<(), Diagnostic> {
+        let level = frame.loops.last_mut().expect("a loop");
+        let mut bindings = HashMap::new();
+        if let LoopKind::For { item, walk } = &level.kind {
+            let value = match walk {
+                Walk::Range { next, .. } => Value::Int(*next),
+                Walk::Values { items, next } => items.get(*next).cloned().unwrap_or(Value::Unit),
+            };
+            bindings.insert(item.clone(), value);
+        }
+        self.enter_scope(bindings);
+        self.enter_scope(HashMap::new());
+        self.deferred.push(Vec::new());
+        Ok(())
+    }
+
+    /// What a loop does when an iteration ends: a `while` reads its condition again, a `for`
+    /// walks the next value, and `loop` goes round until `break`; the scopes of the new
+    /// iteration are entered here. Answers whether there is another iteration
+    /// (part 13 §13.5.3).
+    fn turn_loop(&mut self, frame: &mut Frame<'p>) -> Result<bool, Diagnostic> {
+        let span = frame
+            .loops
+            .last()
+            .map(|level| level.span)
+            .unwrap_or_default();
+        self.tick(span)?;
+        let again = {
+            let level = frame.loops.last().expect("a loop");
+            match &level.kind {
+                LoopKind::While { cond, span } => {
+                    let value = self.eval(cond)?;
+                    expect_bool(value, *span, "a `while` condition")?
+                }
+                LoopKind::Forever | LoopKind::For { .. } => true,
+            }
+        };
+        if !again {
+            return Ok(false);
+        }
+        let level = frame.loops.last_mut().expect("a loop");
+        let mut item = None;
+        if let LoopKind::For { item: name, walk } = &mut level.kind {
+            // The value after the one the iteration that just ended bound.
+            let value = match walk {
+                Walk::Range { next, to } => {
+                    *next += 1;
+                    if *next < *to {
+                        Some(Value::Int(*next))
+                    } else {
+                        None
+                    }
+                }
+                Walk::Values { items, next } => {
+                    *next += 1;
+                    items.get(*next).cloned()
+                }
+            };
+            let Some(value) = value else {
+                return Ok(false);
+            };
+            item = Some((name.clone(), value));
+        }
+        level.next = 0;
+        let mut bindings = HashMap::new();
+        if let Some((name, value)) = item {
+            bindings.insert(name, value);
+        }
+        self.enter_scope(bindings);
+        self.enter_scope(HashMap::new());
+        self.deferred.push(Vec::new());
+        Ok(true)
+    }
+
+    /// End one iteration of a loop: the blocks the body deferred run, and the scopes the
+    /// iteration entered are left (part 10 §10.1, part 13 §13.5.3).
+    fn end_iteration(&mut self, flow: &mut Flow) -> Result<(), Diagnostic> {
+        let deferred = self.deferred.pop().unwrap_or_default();
+        for body in deferred.into_iter().rev() {
+            self.in_deferred_block = true;
+            let outcome = self.exec_block(&body);
+            self.in_deferred_block = false;
+            match outcome {
+                Ok(Flow::Normal) => {}
+                Ok(other) => *flow = other,
+                Err(error) => {
+                    self.leave_scope();
+                    self.leave_scope();
+                    return Err(error);
+                }
+            }
+        }
+        self.leave_scope();
+        self.leave_scope();
         Ok(())
     }
 
@@ -2383,7 +2759,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     return Err(Diagnostic::new(
                         Phase::Runtime,
                         "YEV4061",
-                        "`await` is a statement of a task body, and this one is written inside a bigger statement: a task suspends between the statements of its body"
+                        "`await` is a statement of the frame it is written in, and this one is written inside a bigger statement: a task suspends between the statements of a frame, and a block, a branch or a `match` arm has no position in it"
                             .to_string(),
                         span,
                     ));

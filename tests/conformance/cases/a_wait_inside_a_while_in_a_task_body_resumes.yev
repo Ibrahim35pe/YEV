@@ -1,0 +1,18 @@
+// A `while` at the top level of a frame's body keeps its position, so a wait inside it suspends
+// the task and resumes in the same iteration (part 13 §13.5.3).
+fn other() -> Unit {
+    print("other");
+}
+
+let handle = spawn(other);
+let queued = spawn(fn () -> Unit {
+    var i = 0;
+    while (i < 2) {
+        print("turn");
+        await(handle);
+        print("after wait");
+        i = i + 1;
+    }
+    print("done");
+});
+join(queued);

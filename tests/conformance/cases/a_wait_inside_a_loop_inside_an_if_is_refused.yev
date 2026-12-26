@@ -1,0 +1,16 @@
+// A loop inside a bigger statement has no position in the frame, so a wait inside it is
+// refused even though the loop is a loop (part 13 §13.5.2, §13.5.3).
+fn other() -> Unit {
+    print("other");
+}
+
+let handle = spawn(other);
+let queued = spawn(fn () -> Unit {
+    if (true) {
+        while (true) {
+            await(handle);
+            break;
+        }
+    }
+});
+join(queued);

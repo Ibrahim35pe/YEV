@@ -1,0 +1,16 @@
+// A `for` keeps the values it walks and how far it has got, so a wait inside its body resumes
+// with the next value, not the same one again (part 13 §13.5.3).
+fn other() -> Unit {
+    print("other");
+}
+
+let handle = spawn(other);
+let queued = spawn(fn () -> Unit {
+    for (n in range(0, 2)) {
+        print(n);
+        await(handle);
+        print("waited");
+    }
+    print("done");
+});
+join(queued);

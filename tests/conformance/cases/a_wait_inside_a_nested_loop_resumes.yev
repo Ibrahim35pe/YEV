@@ -1,0 +1,22 @@
+// A loop inside a loop body keeps its position one level down, so the iteration that suspends is
+// the innermost one and it resumes there (part 13 §13.5.3).
+let second = spawn(fn () -> Unit {
+    let child = spawn(fn () -> Unit {
+        print("child");
+    });
+    await(child);
+    print("second");
+});
+let queued = spawn(fn () -> Unit {
+    var i = 0;
+    while (i < 2) {
+        for (n in range(0, 2)) {
+            print("inner");
+            await(second);
+            print("inner waited");
+        }
+        i = i + 1;
+    }
+    print("done");
+});
+join(queued);
