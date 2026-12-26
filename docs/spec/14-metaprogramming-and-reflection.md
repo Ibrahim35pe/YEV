@@ -73,5 +73,29 @@ silently dropping fields.
 
 ## 14.6 The implemented subset
 
-The bootstrap compiler has no annotations, no macros and no reflection. This part
-is Phase 10 in [../ROADMAP.md](../../ROADMAP.md).
+The bootstrap compiler builds this part in four increments, in this order, because each one is
+what the next hangs off:
+
+1. Attributes: `@name` and `@name(...)`, written on the line before a function, a type or a field,
+   with a closed registry of standard attributes whose meaning is a rule the checker enforces
+   (YEV-META-01). An attribute that is not in the registry is refused rather than ignored, because
+   an attribute nobody reads is a comment that looks like a rule.
+2. `derive`: `@derive(Eq)` on a type generates the comparison, and the generated source is written
+   where a person and a test can read it, so two builds can be compared byte for byte
+   (YEV-META-05).
+3. Reflection: metadata emitted only for what asks for it, so a build that asks for nothing
+   carries nothing (YEV-META-04).
+4. Macros: hygienic expansion with limits on time and memory, and no file or network access
+   without a declared permission (YEV-META-02, YEV-META-03, YEV-META-06), proven by a test that
+   tries to read a file from a macro and is refused.
+
+YEV writes no warnings: a diagnostic either refuses the program or is not written. So an
+attribute whose meaning would be a warning in another language is a rule here, and §14.1's
+"verified at compile time wherever that is possible" is the whole of what this subset does with
+them.
+
+The third acceptance item of Phase 10 — that reflection disabled in a release build produces a
+smaller artefact — cannot be measured in this build. There is no artefact until the native back
+end of Phase 11 produces one, and a program here is an interpreted tree. What this phase can
+measure is the metadata it emits, with the attribute and without it, and the artefact measurement
+is recorded for Phase 11 rather than claimed here.
