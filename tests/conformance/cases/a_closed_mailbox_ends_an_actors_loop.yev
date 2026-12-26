@@ -1,0 +1,22 @@
+// The loop of an actor ends when a sender closes the mailbox and `receive` answers `none`, so the
+// values already sent are answered before it stops (part 13 §13.5.8).
+let mailbox: Channel<Int64> = channel(4);
+let counter = spawn(fn () -> Unit {
+    var total = 0;
+    loop {
+        let message = receive(mailbox);
+        if (message == none) {
+            break;
+        }
+        total = total + (message ?? 0);
+        print(total);
+    }
+    print("actor done");
+});
+let giver = spawn(fn () -> Unit {
+    send(mailbox, 4);
+    close(mailbox);
+});
+join(giver);
+join(counter);
+print("main done");

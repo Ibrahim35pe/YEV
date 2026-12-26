@@ -1,0 +1,20 @@
+// The state of an actor is a name bound in its body, so no statement outside the body can name
+// it; a task the body spawns is handed a copy of the value, and a copy is not the state
+// (part 13 §13.5.8).
+let mailbox: Channel<Int64> = channel(4);
+let counter = spawn(fn () -> Unit {
+    var total = 0;
+    let message = receive(mailbox);
+    total = total + (message ?? 0);
+    let reader = spawn(fn () -> Unit {
+        print(total);
+    });
+    join(reader);
+    total = total + 1;
+    print(total);
+});
+let giver = spawn(fn () -> Unit {
+    send(mailbox, 3);
+});
+join(giver);
+join(counter);

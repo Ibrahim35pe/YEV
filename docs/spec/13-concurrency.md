@@ -330,21 +330,23 @@ outlive the scope that made it.
 
 ### 13.4.9 What this subset does not do
 
-What remains unbuilt in this part: `actor` is still a reserved word with no meaning
-(`YEV1010`), `task` is still reserved, and `Stream` is not a type (`YEV3017`). `sleep` exists and
-waits on real time (§13.5.6), and `Channel<T>` is a type with `channel`, `send`, `receive` and
-`close` (§13.5.7).
+What remains unbuilt in this part: `task` is still a reserved word with no meaning (`YEV1010`),
+and `Stream` is not a type (`YEV3017`). `sleep` exists and waits on real time (§13.5.6),
+`Channel<T>` is a type with `channel`, `send`, `receive` and `close` (§13.5.7), and an actor is
+the shape those make, a task looping on `receive` (§13.5.8). The word `actor` is still reserved
+and still has no meaning of its own (`YEV1010`), because this subset gives the construct no
+keyword.
 `async` is a keyword on a declaration (§13.5), and the waits it needs are below. Of the standard concurrency interfaces §13.3 writes, `spawn` exists in the shape
 §13.4.1 gives it and nothing else does: `withTimeout` is an unknown function (`YEV3009`), and
 `Mutex` and `Atomic` from §13.1 are not types (`YEV3017`).
 
-That is one gap rather than three, and it is the same gap each time: a wait that starts inside
+That is one gap rather than two, and it is the same gap each time: a wait that starts inside
 something a task's state does not hold. `async` on a signature is a call that may suspend, and
 phase 9B gave a task's state the frames that makes it legal (§13.5.1); before that, `await` in a
 called function was refused (`YEV4062`, retired). `Channel` is a receive that waits where it is written, which is a
-call; `Stream` is the same wait over a sequence; an `Actor` is a task whose body waits for the
-next message inside a loop, and a loop's position was not in a task's state either (`YEV4061`),
-which is what §13.5.3 gave it, and `sleep` is that wait on the queue's clock (§13.5.6).
+call; `Stream` is the same wait over a sequence; `sleep` is that wait on the queue's clock
+(§13.5.6). The loop a mailbox needs is the one §13.5.3 put in the task's state, which is why an
+actor is built and a `Stream` is not.
 `withTimeout` is that wait once more: a call that has to give the queue a turn.
 
 What they wait for is one thing: a task's state that holds a call's frames and a loop's
@@ -353,10 +355,9 @@ the statements of its body. That was a different interpreter, not a wider statem
 interpreter before Phase 9B evaluated a body by recursing into calls, and a frame on that stack
 could not be kept and resumed. Phase 9B built the frame stack (§13.5.1), so a task now suspends
 inside a call and `await` is no longer the whole of suspension; a loop's position is the
-increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands these
-three are absent rather than half-built, because a `Stream` that answered before its value
-arrived and an `Actor` whose loop could not suspend would be programs that look concurrent and run
-in one fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
+increment §13.5.3 made, so the loop a mailbox needs can suspend. Until the rest lands the two
+that remain are absent rather than half-built, because a `Stream` that answered before its value
+arrived would be a program that looks concurrent and runs in one fixed order. That increment is Phase 9B in the [roadmap](../../ROADMAP.md), and it is the only
 thing this part is waiting for.
 
 A task's result has a place (§13.4.3), the boundary rule is enforced (§13.4.4), a running task
@@ -459,8 +460,10 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
 - `async` on a signature adds a property to a function, that it may suspend. It does not add a
   second kind of task: an `async` call is a frame on the caller's task, not a new task on the
   queue.
-- An `Actor` is a task whose body loops on `receive`. Its state is its frame's scope, and its
-  isolation is that nothing else can read that scope: a message is the only way in.
+- An `Actor` is a task whose body loops on `receive`. Its state is a name bound in its frame's
+  scope, which no statement outside the body can name, and only the body's own statements change
+  it; a message is the only way a value gets in (§13.5.8). A task the body spawns is handed copies
+  of the values it captures, and a copy is not the state.
 - A `Channel` is a queue of values with a capacity and a close. `receive` on an empty one and
   `send` on a full one are waits, which is why a channel needs the frame stack and not a builtin
   that answers `none`.
@@ -474,7 +477,7 @@ the boundary rule, `TaskGroup`, and a parent that does not finish before its chi
    task and not the queue.
 4. `Channel`: capacity, close, `send` and `receive` as waits (§13.5.7).
 5. `Actor`: a task looping on `receive`, answering two senders with its state changing once per
-   message.
+   message (§13.5.8).
 6. `Stream` and `withTimeout` on the same machinery.
 
 ### 13.5.6 The clock
@@ -520,3 +523,46 @@ This build's channels are buffered: a capacity below one is refused (`YEV4072`) 
 answered as an unbuffered channel it does not have. A channel is a handle two tasks share, so it
 is copied rather than moved, it has no equality and no ordering, and it is passed to a task the
 way a value is: it is what the tasks are given to talk to each other with.
+
+### 13.5.8 Actors
+
+An `Actor` is a task whose body loops on `receive`, and the loop is the whole of the construct:
+
+```yev
+let mailbox: Channel<Int64> = channel(4);
+let counter = spawn(fn () -> Unit {
+    var total = 0;
+    loop {
+        let message = receive(mailbox);
+        if (message == none) {
+            break;
+        }
+        total = total + (message ?? 0);
+        send(answers, total);
+    }
+});
+```
+
+`total` is the actor's state. It is a name bound inside the body's own scope, so no statement
+outside the body can name it, and only the body's statements change it; the mailbox is the only
+way a value from outside gets in, and a second channel is how an answer gets out. `send` and
+`receive` are the waits §13.5.7 gives, written as statements of the frame, and the loop's
+position is in the task's state (§13.5.3), so the actor suspends between one message and the
+next and resumes in the same iteration.
+
+There is no `actor` keyword in this subset, and that is a decision rather than a gap. §13.3 gives
+no actor function beside `spawn` and `channel`, and §13.5.4 defines an actor as a task whose body
+loops on `receive`: the two pieces the language already has make the shape, and a keyword would
+add a second way to write a task body with a second set of placement rules to enforce, which is
+the trap §13.5.2 exists to avoid. What a keyword would add is a boundary the checker could
+enforce; what the shape gives is a boundary the program cannot cross anyway, because a name bound
+in a body is not reachable from outside it. The word `actor` stays reserved (§6.2) for the phase
+that decides whether the keyword is ever worth it, so a program cannot come to depend on it as a
+name.
+
+What the shape costs is the end of the loop: an actor waits for a message, so it finishes when a
+sender closes the mailbox and `receive` answers `none`. A mailbox nobody closes is a task waiting
+for a message that never comes, and the queue says so (`YEV4060`). That is why the close belongs
+to the sending side: the program's own statements cannot wait (§13.5.2), so a program that
+spawns an actor, joins its senders and only then closes the mailbox has already drained the queue
+to a point where the actor is waiting and nothing else can run.

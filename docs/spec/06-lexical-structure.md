@@ -137,6 +137,11 @@ The concurrency builtins `channel`, `send`, `receive` and `close` (part
 named the way `spawn` and `sleep` are, and a program that shadows one with a name of its own is a
 program that cannot call it.
 
+`actor` stays reserved even though an actor is built (part [13](13-concurrency.md) §13.5.8): the
+construct is a task looping on `receive`, so the language has nothing to name `actor` with, and
+the word is kept for the phase that decides whether the keyword is ever worth adding. `task` and
+`select` are reserved for the same reason and are not built at all.
+
 The language supports text, numeric and boolean constants, composite values,
 arrays, maps, sets, ranges and custom types.
 

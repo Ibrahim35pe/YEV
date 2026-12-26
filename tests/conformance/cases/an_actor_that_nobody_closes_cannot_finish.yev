@@ -1,0 +1,17 @@
+// An actor waits for a message, so a mailbox nobody closes leaves it waiting and the queue says
+// so rather than ending as if the actor had finished (part 13 §13.5.8).
+let mailbox: Channel<Int64> = channel(4);
+let counter = spawn(fn () -> Unit {
+    loop {
+        let message = receive(mailbox);
+        if (message == none) {
+            break;
+        }
+    }
+    print("actor done");
+});
+let first = spawn(fn () -> Unit { send(mailbox, 1); });
+let second = spawn(fn () -> Unit { send(mailbox, 2); });
+join(first);
+join(second);
+join(counter);
