@@ -693,7 +693,7 @@ part 16 §16.5); the build profiles, where `debug` lowers without the passes and
 is the default; and the object file, which a build now leaves beside the program and a test links with
 `ld` on its own. The line table of part 31 §31.2 is the increment after them: a debug build writes
 `.file` and `.loc`, a release build carries no debug information at all, and
-`YEV5018` holds the module to one line per instruction.
+`YEV5030` holds the module to one line per instruction.
 
 The remaining work of the phase is register allocation and the unwind tables that describe the frame it
 settles, the rest of the subset construct by construct, and the three profiles of §16.4 that are not

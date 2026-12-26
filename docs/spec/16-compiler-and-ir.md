@@ -403,7 +403,7 @@ the one thing a profile may not be. `a_profile_this_back_end_does_not_build_is_r
 case that holds the refusal.
 
 The line table is part 31 §31.2's debug information, and the module carries it: every instruction
-records the line it was written on, with `YEV5018` as the rule that a block has one line per
+records the line it was written on, with `YEV5030` as the rule that a block has one line per
 instruction — or none, for a module built by hand with no source to point into — and a debug build
 writes `.file` and a `.loc` whenever the line changes, which the host's assembler turns into
 `.debug_line`. The claim is not that a table exists, because `readelf` prints rows whether the lines

@@ -375,6 +375,17 @@ fn both_ways(text: &str) -> (usize, usize, Answer, Answer) {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
     let optimised = yev::lower_optimised(&compiled).expect("it lowers the same way");
+    // A module that is not a YIR module is named as that here too: read as an answer that changed,
+    // it sends a reader into the passes when the fault is a pass dropping an instruction and keeping
+    // its line (part 16 §16.2).
+    for (module, which) in [
+        (&plain, "without the passes"),
+        (&optimised, "with the passes"),
+    ] {
+        if let Err(words) = checked(module, which) {
+            panic!("{words}");
+        }
+    }
     let mut without = Vec::new();
     let without_stopped = yev::run_module(&plain, &source, &mut without)
         .err()

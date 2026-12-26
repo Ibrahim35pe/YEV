@@ -701,6 +701,38 @@ fn a_capture_is_copied_from_the_callers_slot_and_not_its_address() {
 }
 
 #[test]
+fn a_module_that_is_not_a_yir_module_is_refused_by_the_compiler_and_not_only_by_a_test() {
+    // The emitter's `expect`s all say "validated", and until this test the shipped compiler never
+    // validated: a pass that dropped an instruction and kept its line was caught by the corpus
+    // comparison and not by `yev build`, which emitted a working binary from a module that is not a
+    // YIR module. This is the same defect built by hand, and the refusal has to come from the
+    // compiler's own path.
+    let source = Source::new("case.yev", "var a = 1;\nprint(a);\nprint(a + 1);\n");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let mut module = yev::lower_optimised(&compiled).expect("it lowers");
+    assert!(
+        yev::native::assembly(&module).is_ok(),
+        "the module the lowering writes is compiled"
+    );
+    // Drop an instruction and keep its line, the way a pass that forgets to carry the line does.
+    let block = module
+        .functions
+        .iter_mut()
+        .find(|function| function.name == "main")
+        .expect("the module declares `main`")
+        .blocks
+        .first_mut()
+        .expect("a function has an entry block");
+    block.insts.pop();
+    let refusal = yev::native::assembly(&module).expect_err("the compiler refuses it");
+    assert_eq!(
+        refusal.code, "YEV5030",
+        "the refusal is the validator's rule for one line per instruction: {}",
+        refusal.message
+    );
+}
+
+#[test]
 fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
     // A comparison of one slot is not a comparison of a value that takes more than one, and this back
     // end answers neither from the first slot nor from a guess: it refuses by name and carries the

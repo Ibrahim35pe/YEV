@@ -129,6 +129,17 @@ pub fn assembly_for(
     module: &Module,
     debug_file: Option<&str>,
 ) -> Result<String, crate::diagnostic::Diagnostic> {
+    // A module that is not a YIR module is refused here rather than emitted: the emitter's own
+    // `expect`s say "validated", and a check that only a test runs is not a check the compiler
+    // makes (part 16 §16.2).
+    if let Err(violation) = crate::yir::validate(module) {
+        return Err(crate::diagnostic::Diagnostic::new(
+            crate::diagnostic::Phase::Lower,
+            violation.code(),
+            violation.message.clone(),
+            crate::span::Span { start: 0, end: 0 },
+        ));
+    }
     for function in &module.functions {
         if let Some(reason) = unending(module, function) {
             return Err(crate::diagnostic::Diagnostic::new(
@@ -644,10 +655,10 @@ fn emit_function(
             }
         }
     }
+    let mut written_line: Option<u32> = None;
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
-        let mut written_line: Option<u32> = None;
         for (position, inst) in block.insts.iter().enumerate() {
             if debug {
                 let line = block.lines.get(position).copied().unwrap_or(0);
