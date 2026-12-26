@@ -319,7 +319,9 @@ fn call(
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
-                Inst::List { dst, values: built } => {
+                Inst::List {
+                    dst, values: built, ..
+                } => {
                     let items: Vec<Value> = built
                         .iter()
                         .map(|value| values[value.0 as usize].clone())

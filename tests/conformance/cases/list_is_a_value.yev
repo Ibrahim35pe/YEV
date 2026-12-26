@@ -1,0 +1,4 @@
+// A list is a value: `push` answers a new list and changes neither name.
+let xs = [1, 2];
+let ys = push(xs, 3);
+print(len(xs), len(ys), ys[2]);

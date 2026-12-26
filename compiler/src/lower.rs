@@ -8,7 +8,8 @@
 //! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`, and `&&` and
 //! `||`, which read the right side only when the left does not decide the answer; `some`, a `none`
 //! whose type the place gives it, and `??` on an optional; a tuple built and its positions read;
-//! `print`; a call to a function of the
+//! `print`; a list built from its values, its length read, a position read, and a
+//! list grown with `push`; a `for` over a list; a call to a function of the
 //! module; `as` between `Int64` and `Float64`; `return`;
 //! `let`, `var` and an assignment to one; `if`/`else`; `while` with `break` and `continue`; `loop`;
 //! `guard`; a struct built and its fields read; a case of an enum built and a `match` over its
@@ -24,8 +25,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, MatchArm, Pattern, Program, Stmt, TypeSyntax,
-    UnOp,
+    Arg, BinOp, BindKind, ElseBranch, Expr, FnDecl, Item, MatchArm, Pattern, Program, Stmt,
+    TypeSyntax, UnOp,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
@@ -42,7 +43,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -322,6 +323,8 @@ struct Body<'a> {
     terminated: bool,
     /// The loops being lowered, innermost last.
     loops: Vec<LoopContext>,
+    /// How many `for` loops have been written as a `while`, so each one's own names are its own.
+    for_count: u32,
 }
 
 impl<'a> Body<'a> {
@@ -347,6 +350,7 @@ impl<'a> Body<'a> {
             current: 0,
             terminated: false,
             loops: Vec::new(),
+            for_count: 0,
         }
     }
 
@@ -535,6 +539,13 @@ impl<'a> Body<'a> {
                 self.assign(name, lowered, *span)
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
+            Stmt::For {
+                item,
+                item_span,
+                iterable,
+                body,
+                span,
+            } => self.lower_for(item, *item_span, iterable, body, *span),
             Stmt::Loop { body, .. } => self.lower_loop(body, statement.span()),
             Stmt::Break(_) => self.lower_jump_out(true, statement.span()),
             Stmt::Guard {
@@ -589,7 +600,6 @@ impl<'a> Body<'a> {
                 self.terminate(Inst::Return { value });
                 Ok(())
             }
-            other => Err(not_lowered(statement_name(other), other.span())),
         }
     }
 
@@ -765,6 +775,19 @@ impl<'a> Body<'a> {
                 ty: ty.clone(),
             });
             return Ok(dst);
+        }
+        // A list of no values has no value to take its element type from, so the place it is
+        // written in says what it holds: `let xs: List<Int64> = [];`.
+        if let (Some(ty @ Type::List(_)), Expr::List(items, _)) = (wanted, expression) {
+            if items.is_empty() {
+                let dst = self.value();
+                self.emit(Inst::List {
+                    dst,
+                    ty: ty.clone(),
+                    values: Vec::new(),
+                });
+                return Ok(dst);
+            }
         }
         self.lower_expression(expression)
     }
@@ -1164,6 +1187,135 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
+    /// `for (item in iterable) { .. }` over a list.
+    ///
+    /// A list's length is known only when the program runs, so the loop is written as the `while`
+    /// it is: the iterable is bound to a name of the lowering's own before the first turn, its
+    /// length is read once, and a counter walks the positions. The counter is advanced at the top of
+    /// the body rather than at its end, so a `continue` advances it too, which is what the
+    /// interpreter does. The iterable is read once and the loop walks that value, so a body that
+    /// rebinds the variable the loop was given keeps walking the list it was given, which is what
+    /// the interpreter does with the same program.
+    fn lower_for(
+        &mut self,
+        item: &str,
+        item_span: Span,
+        iterable: &Expr,
+        body: &[Stmt],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        if let Expr::Call { callee, .. } = iterable {
+            if callee == crate::checker::RANGE {
+                return Err(not_lowered(
+                    "a `for` over a `range`, which this lowering does not reach yet",
+                    span,
+                ));
+            }
+        }
+        let Some(ty) = self.type_of(iterable) else {
+            return Err(not_lowered(
+                "a `for` over a value whose type this lowering does not read",
+                span,
+            ));
+        };
+        if !matches!(ty, Type::List(_)) {
+            return Err(not_lowered(
+                &format!(
+                    "a `for` over {}, where a list is what this lowering walks",
+                    ty.written()
+                ),
+                span,
+            ));
+        }
+        let nth = self.for_count;
+        self.for_count += 1;
+        let items = format!("#for{nth}.items");
+        let count = format!("#for{nth}.count");
+        let index = format!("#for{nth}.index");
+        let var = |name: &str| Expr::Var {
+            name: name.to_string(),
+            span,
+        };
+        let bind = |kind: BindKind, name: &str, value: Expr| Stmt::Let {
+            kind,
+            name: name.to_string(),
+            name_span: span,
+            annotation: None,
+            value,
+            span,
+        };
+        let one = || Expr::Int(1, span);
+        let mut inner = vec![
+            // `#index = #index + 1;` first, so a `continue` in the body still moves the counter.
+            Stmt::Assign {
+                name: index.clone(),
+                name_span: span,
+                value: Expr::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(var(&index)),
+                    rhs: Box::new(one()),
+                    span,
+                },
+                span,
+            },
+            // `let item = #items[#index];`
+            Stmt::Let {
+                kind: BindKind::Let,
+                name: item.to_string(),
+                name_span: item_span,
+                annotation: None,
+                value: Expr::Index {
+                    value: Box::new(var(&items)),
+                    index: Box::new(var(&index)),
+                    span: item_span,
+                },
+                span: item_span,
+            },
+        ];
+        inner.extend(body.iter().cloned());
+        let statements = vec![
+            // `let #items = <iterable>;` — the loop walks the value it was given, once.
+            bind(BindKind::Let, &items, iterable.clone()),
+            // `let #count = len(#items);` — the length is read before the first turn.
+            bind(
+                BindKind::Let,
+                &count,
+                Expr::Call {
+                    callee: crate::checker::LEN.to_string(),
+                    callee_span: span,
+                    args: vec![Arg {
+                        name: None,
+                        name_span: None,
+                        value: var(&items),
+                    }],
+                    span,
+                },
+            ),
+            // `var #index = -1;` — the counter counts the turn the body is on, one behind it.
+            bind(BindKind::Var, &index, Expr::Int(-1, span)),
+            // `while (#index + 1 < #count) { .. }`
+            Stmt::While {
+                cond: Expr::Binary {
+                    op: BinOp::Lt,
+                    lhs: Box::new(Expr::Binary {
+                        op: BinOp::Add,
+                        lhs: Box::new(var(&index)),
+                        rhs: Box::new(one()),
+                        span,
+                    }),
+                    rhs: Box::new(var(&count)),
+                    span,
+                },
+                body: inner,
+                span,
+            },
+        ];
+        for statement in &statements {
+            self.lower_statement(statement)?;
+        }
+        Ok(())
+    }
+
     /// `loop { .. }`: the shape `while` has, without a test. The header is where the values the
     /// body changes are named again and where a `continue` goes back to, and the body is entered
     /// from the header, so a loop whose body leaves by `break` or `return` lowers the same way a
@@ -1364,7 +1516,14 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
-            Stmt::For { .. } => Err(not_lowered("a `for`", statement.span())),
+            Stmt::For { body, .. } => {
+                // The loop's own counter and item are names of the loop's own, bound inside it, so
+                // what it changes outside itself is what its body changes.
+                for inner in body {
+                    self.names_assigned(inner, out)?;
+                }
+                Ok(())
+            }
             Stmt::If {
                 then_branch,
                 else_branch,
@@ -1623,6 +1782,66 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::LEN {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!("`len` with {} arguments, where it takes one", lowered.len()),
+                            *span,
+                        ));
+                    }
+                    // A list's length is a value the module reads; a map's and a set's are not in
+                    // this subset, and a text's length is a count of bytes, not of positions.
+                    if !matches!(self.type_of(&args[0].value), Some(Type::List(_))) {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `len` of {}, where `length` is what a list has",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Length {
+                        dst,
+                        value: lowered[0],
+                    });
+                    return Ok(dst);
+                }
+                if callee == crate::checker::PUSH {
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`push` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if !matches!(self.type_of(&args[0].value), Some(Type::List(_))) {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `push` onto {}, where a list is what a position is added to",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Append {
+                        dst,
+                        value: lowered[0],
+                        element: lowered[1],
+                    });
+                    return Ok(dst);
+                }
                 let Some(signature) = self.signatures.iter().find(|other| &other.name == callee)
                 else {
                     // A case of an enum the module declares builds that case from its fields, in
@@ -1665,6 +1884,14 @@ impl<'a> Body<'a> {
                             &format!(
                                 "`{callee}`, which is a case of more than one enum: {}; the lowering reads no expected type, so which case this builds is not known here",
                                 names.join(", ")
+                            ),
+                            *span,
+                        ));
+                    }
+                    if crate::checker::builtin_arity(callee).is_some() {
+                        return Err(not_lowered(
+                            &format!(
+                                "a call to `{callee}`, which this lowering does not reach yet"
                             ),
                             *span,
                         ));
@@ -1734,18 +1961,22 @@ impl<'a> Body<'a> {
                 Ok(dst)
             }
             Expr::List(items, span) => {
-                if items.is_empty() {
+                let Some(element) = items.first().and_then(|item| self.type_of(item)) else {
                     return Err(not_lowered(
                         "a list of no values, whose element type nothing names",
                         *span,
                     ));
-                }
+                };
                 let mut values = Vec::new();
                 for item in items {
                     values.push(self.lower_expression(item)?);
                 }
                 let dst = self.value();
-                self.emit(Inst::List { dst, values });
+                self.emit(Inst::List {
+                    dst,
+                    ty: Type::List(Box::new(element)),
+                    values,
+                });
                 Ok(dst)
             }
             Expr::Index {
@@ -1965,6 +2196,12 @@ impl<'a> Body<'a> {
                         .and_then(|arg| self.type_of(&arg.value))
                         .map(|inner| Type::Optional(Box::new(inner)));
                 }
+                if callee == crate::checker::LEN {
+                    return Some(Type::I64);
+                }
+                if callee == crate::checker::PUSH {
+                    return args.first().and_then(|arg| self.type_of(&arg.value));
+                }
                 if self.structs.iter().any(|other| &other.name == callee) {
                     return Some(Type::Struct(callee.clone()));
                 }
@@ -2105,26 +2342,6 @@ fn lower_main(
     let mut function = body.finish(Type::Unit, Span::default())?;
     function.name = "main".to_string();
     Ok(function)
-}
-
-/// What a statement is called in a refusal.
-fn statement_name(statement: &Stmt) -> &'static str {
-    match statement {
-        Stmt::Let { .. } => "let",
-        Stmt::Assign { .. } => "an assignment",
-        Stmt::Expr(_) => "an expression",
-        Stmt::If { .. } => "if",
-        Stmt::While { .. } => "while",
-        Stmt::Return { .. } => "return",
-        Stmt::For { .. } => "for",
-        Stmt::Loop { .. } => "loop",
-        Stmt::Guard { .. } => "guard",
-        Stmt::Defer { .. } => "defer",
-        Stmt::Break(_) => "break",
-        Stmt::Continue(_) => "continue",
-        Stmt::Match { .. } => "match",
-        Stmt::Block { .. } => "a block",
-    }
 }
 
 /// Whether a block leaves the scope it is written in on its own: a `return` anywhere in it, or a

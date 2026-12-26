@@ -93,6 +93,7 @@ contract this page holds itself to.
 | YEV-TYPE-18 | `where` constrains a parameter to a trait | case: a_where_clause_grants_the_trait_method, case: a_generic_function_passes_its_clause_on, case: two_types_through_one_generic_function, case: an_implementation_written_after_the_call_site_counts, case: an_extension_on_a_builtin_alias_is_the_builtin_type | case: a_where_clause_no_type_satisfies_is_refused, case: a_type_parameter_without_a_clause_has_no_method, case: a_where_clause_does_not_grant_arithmetic, case: a_where_clause_on_an_undeclared_parameter_is_refused, case: a_where_clause_names_a_trait, case: a_parameter_has_one_where_clause |
 | YEV-TYPE-19 | A generic body is checked once, against the parameter | case: generic_identity | case: generic_body_is_rigid |
 | YEV-TYPE-07 | The analyser verifies that a `match` is exhaustive | case: enum_and_match | case: match_not_exhaustive |
+| YEV-TYPE-23 | A collection is a value: nothing changes one in place, and growing a list answers a new list | case: list_is_a_value | case: list_held_by_let_cannot_be_rebound |
 
 ## The rules of part 08, and their checks
 

@@ -59,6 +59,14 @@ interfaces.
 - A collection in this compiler is a value: no operation changes one in place, so a
   new entry or a removed one is a new value, and the operations that change a
   `List<T>` or a `Vector<T>` arrive with part [20](20-standard-library.md) §20.3.
+
+  **YEV-TYPE-23.** A collection is a value, and a program may rely on that: nothing
+  a program does changes a collection it has built, two names that hold one collection
+  never see each other's changes, and an operation that adds to a list answers a new
+  list. A program that wants to hold the answer binds it, with `var` where the name
+  has to change. This is a rule about the language rather than about one compiler's
+  storage: a later stage that made a list change in place would break a program that
+  is correct under it, so it is stated here to be held to.
 - `value[i]` reads a `List<T>`, a `Vector<T>` or an `Array<T, N>` by position. A
   position written as a number in the source is checked when the program is compiled
   against an array's length; a position computed while the program runs is checked

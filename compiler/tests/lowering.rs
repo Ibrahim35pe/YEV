@@ -320,10 +320,7 @@ fn a_bare_block_is_a_scope_of_its_own() {
 fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     // The interpreter runs it, so the refusal is the lowering's, and it names the construct
     // instead of lowering it into something that means less than the source does.
-    let source = Source::new(
-        "case.yev",
-        "var n = 0;\nfor (x in [1, 2, 3]) { n = n + x; }\nprint(n);",
-    );
+    let source = Source::new("case.yev", "print(len(subsequence([1, 2, 3], 0, 2)));");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -333,7 +330,7 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "6\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "2\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }
@@ -899,6 +896,66 @@ fn a_list_is_the_same_both_ways() {
     agree(
         "fn first(xs: List<Int64>) -> Int64 { return xs[0]; }\nprint(first([9, 8]));",
         "9\n",
+    );
+    // A list of no values says what it holds in the place it is written in, and `push` answers a
+    // new list rather than changing the one it was given.
+    agree(
+        "let xs: List<Int64> = [];\nprint(len(xs));\nlet ys = push(xs, 7);\nprint(len(xs), len(ys), ys[0]);",
+        "0\n0 1 7\n",
+    );
+    agree("print(len([1, 2, 3]));", "3\n");
+}
+
+#[test]
+fn a_for_over_a_list_is_the_same_both_ways() {
+    agree(
+        "var total = 0;\nfor (x in [1, 2, 3]) { total = total + x; }\nprint(total);",
+        "6\n",
+    );
+    agree("for (s in [\"a\", \"b\"]) { print(s); }", "a\nb\n");
+    agree(
+        "let xs: List<Int64> = [];\nfor (x in xs) { print(x); }\nprint(7);",
+        "7\n",
+    );
+    // A `continue` moves the loop on, and a body that rebinds the name the loop was given keeps
+    // walking the list it was given, because the loop reads the iterable once.
+    agree(
+        "for (x in [1, 2, 3, 4]) { if (x == 2) { continue; } print(x); }",
+        "1\n3\n4\n",
+    );
+    agree(
+        "var xs = [1, 2, 3];\nfor (x in xs) { print(x); xs = [9]; }",
+        "1\n2\n3\n",
+    );
+    agree(
+        "var n = 0;\nfor (a in [1, 2]) { for (b in [10, 20]) { n = n + a * b; } }\nprint(n);",
+        "90\n",
+    );
+    agree(
+        "var i = 0;\nfor (x in [1, 2]) { i = i + x; if (i > 2) { break; } }\nprint(i);",
+        "3\n",
+    );
+    // A block the body defers runs at the end of the turn it was written in, once per value.
+    agree(
+        "for (x in [1, 2]) { defer { print(x); } print(0); }",
+        "0\n1\n0\n2\n",
+    );
+    agree(
+        "fn count(xs: List<Int64>) -> Int64 {\n  var n = 0;\n  for (x in xs) { n = n + 1; }\n  return n;\n}\nprint(count([4, 5, 6]));",
+        "3\n",
+    );
+}
+
+#[test]
+fn a_for_over_a_range_is_refused_and_named() {
+    let source = Source::new("case.yev", "for (i in range(0, 3)) { print(i); }");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let refusal = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    assert_eq!(refusal.code, yev::lower::NOT_LOWERED);
+    assert!(
+        refusal.message.contains("a `for` over a `range`"),
+        "{}",
+        refusal.message
     );
 }
 

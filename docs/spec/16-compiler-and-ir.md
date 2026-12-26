@@ -157,11 +157,17 @@ lifetime of a handle is a property of the values the module defines, which is wh
 can check: a handle is used only where a list of that element type is wanted, and a position is read
 only from a list, with the run stopping where the position is past the end.
 
-The four instructions a list has are `list`, `length`, `at` and `append`, and the surface reaches two
-of them today: `list` from a list literal and `at` from a position. `length` and `append` are in the
-set for the forms that come with a loop over a list (part 10), and until a surface form reaches them
-the validator's rules and the evaluator's arms for them are tested directly, through modules built in
-the tests rather than through a program.
+The four instructions a list has are `list`, `length`, `at` and `append`, and the surface reaches
+each of them: `list` from a list literal, which carries the element type so that `[]` written where
+the type is known is a list of no values and `[]` written where nothing names its element type is
+refused; `length` from `len(items)`; `at` from `items[i]`; and `append` from `push(items, item)`,
+which answers a handle to new storage and leaves the list it was given as it was (the rule part 07
+§7.2 states as YEV-TYPE-23). A `for (item in items)` loop is not an instruction of its own: it is
+written as the `while` it is, over `length` and `at`, with the iterable read once before the first
+turn and the counter advanced at the top of the body, so a `continue` advances it. What is not
+reached is refused at the place it appears (`YEV5016`) with the construct named: a `for` over a
+`range`, `subsequence`, and the builtins that build a map or a set, until the phases that carry
+them.
 
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a

@@ -196,7 +196,14 @@ pub enum Inst {
         index: usize,
     },
     /// A list built from its values, in order, which is storage this instruction owns.
-    List { dst: ValueId, values: Vec<ValueId> },
+    ///
+    /// The type is the whole list type, the way `none` carries its own, so a list of no values says
+    /// what its values would have been and a value that is not the element type is refused.
+    List {
+        dst: ValueId,
+        ty: Type,
+        values: Vec<ValueId>,
+    },
     /// The number of values a list holds.
     Length { dst: ValueId, value: ValueId },
     /// One value of a list, by a position the run checks against its length.
@@ -817,19 +824,18 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
-                Inst::List { dst, values } => {
-                    if values.is_empty() {
+                Inst::List { dst, ty, values } => {
+                    let Type::List(element) = ty else {
                         return Err(Violation::at(
                             OPERAND_TYPE,
                             function,
                             Some(block),
-                            "a list of no values, whose element type nothing names".to_string(),
+                            format!("a list of {}", ty.written()),
                         ));
-                    }
-                    let element = types[values[0].0 as usize].clone();
+                    };
                     for used in values {
                         let found = types[used.0 as usize].clone();
-                        if found != element {
+                        if &found != element.as_ref() {
                             return Err(Violation::at(
                                 OPERAND_TYPE,
                                 function,
@@ -842,7 +848,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut types,
                         &mut defined_in,
                         *dst,
-                        Type::List(Box::new(element)),
+                        ty.clone(),
                         function,
                         block,
                     )?;
@@ -1877,6 +1883,132 @@ mod tests {
             value: Some(ValueId(0)),
         };
         assert_eq!(validate(&broken).unwrap_err().rule, RETURN);
+    }
+
+    /// `fn lists() -> Unit` with a list built, counted, read and grown: the shapes a lowering of
+    /// a list produces, written by hand so each rule below can break one of them.
+    fn list_function() -> Function {
+        Function {
+            name: "lists".to_string(),
+            params: Vec::new(),
+            result: Type::Unit,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![
+                    constant(0, 1),
+                    constant(1, 2),
+                    Inst::List {
+                        dst: ValueId(2),
+                        ty: Type::List(Box::new(Type::I64)),
+                        values: vec![ValueId(0), ValueId(1)],
+                    },
+                    Inst::Length {
+                        dst: ValueId(3),
+                        value: ValueId(2),
+                    },
+                    constant(4, 0),
+                    Inst::At {
+                        dst: ValueId(5),
+                        value: ValueId(2),
+                        index: ValueId(4),
+                    },
+                    constant(6, 3),
+                    Inst::Append {
+                        dst: ValueId(7),
+                        value: ValueId(2),
+                        element: ValueId(6),
+                    },
+                    Inst::Print {
+                        values: vec![ValueId(3), ValueId(5)],
+                    },
+                    Inst::Return { value: None },
+                ],
+            }],
+        }
+    }
+
+    fn list_module() -> Module {
+        Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![list_function()],
+        }
+    }
+
+    #[test]
+    fn a_list_built_counted_read_and_grown_is_valid() {
+        assert_eq!(validate(&list_module()), Ok(()));
+    }
+
+    #[test]
+    fn a_list_of_no_values_is_valid_when_it_says_what_it_holds() {
+        // `[]` with a stated element type is the empty list, and it is a list a `for` walks zero
+        // times: the type is what makes its length and its positions mean something.
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[2] = Inst::List {
+            dst: ValueId(2),
+            ty: Type::List(Box::new(Type::I64)),
+            values: Vec::new(),
+        };
+        assert_eq!(validate(&module), Ok(()));
+        // A list instruction whose type is not a list type is refused rather than given one.
+        module.functions[0].blocks[0].insts[2] = Inst::List {
+            dst: ValueId(2),
+            ty: Type::I64,
+            values: Vec::new(),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_list_whose_value_is_not_the_element_type_is_refused() {
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[1] = Inst::Const {
+            dst: ValueId(1),
+            value: Constant::Bool(true),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_length_of_something_that_is_not_a_list_is_refused() {
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[3] = Inst::Length {
+            dst: ValueId(3),
+            value: ValueId(0),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_position_read_from_something_that_is_not_a_list_is_refused() {
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[5] = Inst::At {
+            dst: ValueId(5),
+            value: ValueId(0),
+            index: ValueId(4),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn a_position_that_is_not_a_number_is_refused() {
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[4] = Inst::Const {
+            dst: ValueId(4),
+            value: Constant::Bool(false),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
+    }
+
+    #[test]
+    fn an_element_pushed_onto_a_list_of_another_type_is_refused() {
+        let mut module = list_module();
+        module.functions[0].blocks[0].insts[6] = Inst::Const {
+            dst: ValueId(6),
+            value: Constant::Bool(true),
+        };
+        assert_eq!(validate(&module).unwrap_err().rule, OPERAND_TYPE);
     }
 
     #[test]

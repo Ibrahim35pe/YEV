@@ -1,0 +1,5 @@
+// A list is a value, so growing one answers a new list, and a name bound with `let` is not
+// rebound to it.
+let xs = [1, 2];
+xs = push(xs, 3);
+print(len(xs));
