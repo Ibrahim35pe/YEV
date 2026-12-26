@@ -604,7 +604,14 @@ outside `Int64`, and the top of that range is exclusive on the float side: 92233
 a `Float64`, so the nearest one above it is 2^63, and 2^63 is outside the range. A program that
 converts a value the type cannot hold stops with the sentence the interpreter gives, and
 `convert_a_fraction_truncates`, `convert_a_fraction_out_of_range` and
-`convert_the_top_of_int64_is_out_of_range` are the cases that pin the three answers.
+`convert_the_top_of_int64_is_out_of_range` are the cases that pin the three answers. The bound
+below zero is -2^63, and it is the one a machine's own conversion answers the indefinite value for
+rather than a value that fits, so it is checked like the top:
+`convert_a_negative_fraction_below_the_range_stops` and
+`convert_a_negative_value_computed_at_run_time_stops` stop with `YEV4017` on both paths, and
+`a_conversion_that_happens_at_run_time_is_an_instruction_and_not_a_folded_constant` holds three cases
+to the instruction each must leave behind, because a case built from constants reaches none of the
+emitted conversions. Putting the wrong quad back for -2^63 is caught by both negative cases by name.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the
 native back end in Phase 11, in [../ROADMAP.md](../../ROADMAP.md).

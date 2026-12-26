@@ -2301,7 +2301,7 @@ yev_false:
     ));
 
     out.push_str("yev_two63:\n    .quad 4890909195324358656\n");
-    out.push_str("yev_neg_two63:\n    .quad 14272476927059598810\n");
+    out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(

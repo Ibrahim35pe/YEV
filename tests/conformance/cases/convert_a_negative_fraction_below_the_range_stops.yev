@@ -1,0 +1,3 @@
+// A negative fraction below the range of Int64 stops, and the folder leaves the conversion to the
+// run rather than answering a value nobody asked for (part 07 §7.1).
+print(-1e19 as Int64);

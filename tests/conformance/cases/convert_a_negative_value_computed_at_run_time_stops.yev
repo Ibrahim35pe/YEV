@@ -1,0 +1,5 @@
+// A negative value computed at run time is range-checked by the run: the bound below zero is the
+// one a machine's own conversion answers the indefinite value for (part 07 §7.1).
+var a = -9223372036854775808.0;
+var b = a - 2048.0;
+print(b as Int64);

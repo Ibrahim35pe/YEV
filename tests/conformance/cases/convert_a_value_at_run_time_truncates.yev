@@ -1,0 +1,7 @@
+// A conversion at run time truncates towards zero, on both sides of zero (part 07 §7.1).
+let values = [2.7, -2.7];
+var i = 0;
+while (i < 2) {
+    print(values[i] as Int64);
+    i = i + 1;
+}

@@ -1,0 +1,7 @@
+// A whole number converted to a fraction at run time is the nearest Float64 (part 07 §7.1).
+let whole = [7];
+var i = 0;
+while (i < 1) {
+    print(whole[i] as Float64);
+    i = i + 1;
+}

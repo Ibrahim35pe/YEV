@@ -574,6 +574,36 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
 }
 
 #[test]
+fn a_conversion_that_happens_at_run_time_is_an_instruction_and_not_a_folded_constant() {
+    // A case built from constants reaches none of the emitted conversions: the folder answers it.
+    // What exercises the back end's own range check and its own truncation is a value the folder
+    // cannot know, so each of these is held to the instruction it must leave behind, and to the
+    // answer it must give (part 07 §7.1, part 16 §16.5).
+    for (name, instruction) in [
+        ("convert_a_value_at_run_time_truncates.yev", "cvttsd2si"),
+        ("convert_a_whole_number_at_run_time_widens.yev", "cvtsi2sd"),
+        (
+            "convert_a_negative_value_computed_at_run_time_stops.yev",
+            "cvttsd2si",
+        ),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases")
+            .join(name);
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let source = Source::new(name, &text);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("it lowers");
+        let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+        assert!(
+            assembly.contains(instruction),
+            "{name} is a conversion at run time, so it carries `{instruction}` rather than a folded \
+             constant"
+        );
+    }
+}
+
+#[test]
 fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
     // A comparison of one slot is not a comparison of a value that takes more than one, and this back
     // end answers neither from the first slot nor from a guess: it refuses by name and carries the
