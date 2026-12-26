@@ -279,6 +279,36 @@ fn a_guard_leaves_the_function_when_it_does_not_hold() {
 }
 
 #[test]
+fn a_struct_is_built_and_read_the_same_both_ways() {
+    agree(
+        "struct Point { x: Int64, y: Int64 }\nlet p = Point(3, 4);\nprint(p.x, p.y);",
+        "3 4\n",
+    );
+    agree(
+        "struct Point { x: Int64, y: Int64 }\nfn sum(p: Point) -> Int64 { return p.x + p.y; }\nprint(sum(Point(2, 5)));",
+        "7\n",
+    );
+    agree(
+        "struct Point { x: Int64, y: Int64 }\nstruct Line { start: Point, finish: Point }\nlet l = Line(Point(1, 2), Point(3, 4));\nprint(l.start.x, l.finish.y);",
+        "1 4\n",
+    );
+    agree(
+        "struct Pair { name: String, n: Int64 }\nlet p = Pair(\"a\", 1);\nprint(p.name, p.n);",
+        "a 1\n",
+    );
+}
+
+#[test]
+fn a_struct_field_of_the_wrong_type_is_refused_before_the_lowering() {
+    let source = Source::new(
+        "case.yev",
+        "struct Point { x: Int64, y: Int64 }\nprint(Point(1, \"two\").x);",
+    );
+    let error = yev::compile(&source).expect_err("the checker refuses it");
+    assert!(!error.message.is_empty());
+}
+
+#[test]
 fn a_bare_block_is_a_scope_of_its_own() {
     agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
 }

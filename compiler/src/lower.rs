@@ -20,7 +20,7 @@ use crate::ast::{
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
-use crate::yir::{Block, BlockId, Constant, Function, Inst, Module, Op, Type, ValueId};
+use crate::yir::{Block, BlockId, Constant, Function, Inst, Module, Op, StructDef, Type, ValueId};
 
 /// The code of a construct the lowering does not reach yet.
 pub const NOT_LOWERED: &str = "YEV5016";
@@ -31,14 +31,14 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, a struct built and its fields read, and a bare block"
         ),
         span,
     )
 }
 
 /// What a name is bound to: its value, its type, and whether a later statement may change it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Binding {
     value: ValueId,
     ty: Type,
@@ -69,6 +69,25 @@ struct Signature {
 
 /// Lower a whole program to one YIR module.
 pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
+    let mut structs: Vec<StructDef> = Vec::new();
+    for item in &program.items {
+        if let Item::Struct(decl) = item {
+            let mut fields: Vec<(String, Type)> = Vec::new();
+            for field in &decl.fields {
+                let Some(ty) = yir_type(&field.annotation, &structs) else {
+                    return Err(not_lowered(
+                        &format!("a field of type `{}`", field.annotation.name),
+                        field.annotation.span,
+                    ));
+                };
+                fields.push((field.name.clone(), ty));
+            }
+            structs.push(StructDef {
+                name: decl.name.clone(),
+                fields,
+            });
+        }
+    }
     let mut signatures: Vec<Signature> = Vec::new();
     let mut main_declared: Option<Span> = None;
     for item in &program.items {
@@ -76,7 +95,7 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
             if decl.name == "main" {
                 main_declared = Some(decl.name_span);
             }
-            signatures.push(signature(decl)?);
+            signatures.push(signature(decl, &structs)?);
         }
     }
     let statements: Vec<&Stmt> = program
@@ -90,8 +109,8 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
     let mut functions: Vec<Function> = Vec::new();
     for item in &program.items {
         match item {
-            Item::Fn(decl) => functions.push(lower_function(decl, &signatures)?),
-            Item::Stmt(_) => {}
+            Item::Fn(decl) => functions.push(lower_function(decl, &signatures, &structs)?),
+            Item::Struct(_) | Item::Stmt(_) => {}
             other => return Err(not_lowered(item_name(other), item_span(other))),
         }
     }
@@ -102,9 +121,9 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
                 span,
             ));
         }
-        functions.push(lower_main(&statements, &signatures)?);
+        functions.push(lower_main(&statements, &signatures, &structs)?);
     }
-    Ok(Module { functions })
+    Ok(Module { structs, functions })
 }
 
 /// What an item is called in a refusal.
@@ -136,7 +155,7 @@ fn item_span(item: &Item) -> Span {
 }
 
 /// The type a written type names, when YIR has it.
-fn yir_type(syntax: &TypeSyntax) -> Option<Type> {
+fn yir_type(syntax: &TypeSyntax, structs: &[StructDef]) -> Option<Type> {
     if syntax.borrow.is_some()
         || syntax.tuple.is_some()
         || syntax.length.is_some()
@@ -145,6 +164,9 @@ fn yir_type(syntax: &TypeSyntax) -> Option<Type> {
         || !syntax.args.is_empty()
     {
         return None;
+    }
+    if structs.iter().any(|other| other.name == syntax.name) {
+        return Some(Type::Struct(syntax.name.clone()));
     }
     match syntax.name.as_str() {
         "Int64" | "Int" => Some(Type::I64),
@@ -157,7 +179,7 @@ fn yir_type(syntax: &TypeSyntax) -> Option<Type> {
 }
 
 /// A function's signature, refusing what YIR cannot carry.
-fn signature(decl: &FnDecl) -> Result<Signature, Diagnostic> {
+fn signature(decl: &FnDecl, structs: &[StructDef]) -> Result<Signature, Diagnostic> {
     if decl.asynchronous {
         return Err(not_lowered("an async function", decl.name_span));
     }
@@ -181,7 +203,7 @@ fn signature(decl: &FnDecl) -> Result<Signature, Diagnostic> {
                 param.span,
             ));
         };
-        let Some(ty) = yir_type(annotation) else {
+        let Some(ty) = yir_type(annotation, structs) else {
             return Err(not_lowered(
                 &format!("a parameter of type `{}`", annotation.name),
                 annotation.span,
@@ -190,7 +212,7 @@ fn signature(decl: &FnDecl) -> Result<Signature, Diagnostic> {
         params.push(ty);
     }
     let result = match &decl.return_type {
-        Some(annotation) => match yir_type(annotation) {
+        Some(annotation) => match yir_type(annotation, structs) {
             Some(ty) => ty,
             None => {
                 return Err(not_lowered(
@@ -211,6 +233,7 @@ fn signature(decl: &FnDecl) -> Result<Signature, Diagnostic> {
 /// One function's body, being turned into blocks.
 struct Body<'a> {
     signatures: &'a [Signature],
+    structs: &'a [StructDef],
     blocks: Vec<Block>,
     next_block: u32,
     next_value: u32,
@@ -224,9 +247,10 @@ struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
-    fn new(signatures: &'a [Signature]) -> Self {
+    fn new(signatures: &'a [Signature], structs: &'a [StructDef]) -> Self {
         Body {
             signatures,
+            structs,
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
@@ -274,7 +298,7 @@ impl<'a> Body<'a> {
         self.locals
             .iter()
             .rev()
-            .find_map(|scope| scope.get(name).copied())
+            .find_map(|scope| scope.get(name).cloned())
     }
 
     /// Change what a mutable name is bound to.
@@ -466,7 +490,7 @@ impl<'a> Body<'a> {
             self.terminate(Inst::Jump { target: join });
         }
         for (name, binding) in &before {
-            self.set(name, binding.value, binding.ty, binding.mutable);
+            self.set(name, binding.value, binding.ty.clone(), binding.mutable);
         }
         if let Some(else_branch) = else_branch {
             self.open_block(else_block.expect("reserved above"));
@@ -494,7 +518,7 @@ impl<'a> Body<'a> {
         }
         self.open_block(join);
         for (position, name) in assigned.iter().enumerate() {
-            let ty = incoming[0].1[position].1;
+            let ty = incoming[0].1[position].1.clone();
             let values: Vec<(BlockId, ValueId)> = incoming
                 .iter()
                 .map(|(block, carried)| (*block, carried[position].2))
@@ -502,7 +526,7 @@ impl<'a> Body<'a> {
             let dst = self.value();
             self.emit(Inst::Phi {
                 dst,
-                ty,
+                ty: ty.clone(),
                 incoming: values,
             });
             self.set(name, dst, ty, true);
@@ -522,7 +546,7 @@ impl<'a> Body<'a> {
                 dst: copy,
                 value: binding.value,
             });
-            carried.push((name.clone(), binding.ty, copy));
+            carried.push((name.clone(), binding.ty.clone(), copy));
         }
         Ok(carried)
     }
@@ -562,7 +586,7 @@ impl<'a> Body<'a> {
                 dst: copy,
                 value: binding.value,
             });
-            carried.push((name.clone(), binding.ty, copy));
+            carried.push((name.clone(), binding.ty.clone(), copy));
         }
         self.terminate(Inst::Jump { target: header });
         self.open_block(header);
@@ -572,11 +596,11 @@ impl<'a> Body<'a> {
             let dst = self.value();
             self.emit(Inst::Phi {
                 dst,
-                ty: *ty,
+                ty: ty.clone(),
                 incoming: vec![(preheader, *incoming)],
             });
-            self.set(name, dst, *ty, true);
-            phis.push((name.clone(), *ty, dst));
+            self.set(name, dst, ty.clone(), true);
+            phis.push((name.clone(), ty.clone(), dst));
         }
         let condition = self.lower_expression(cond)?;
         self.terminate(Inst::Branch {
@@ -631,10 +655,10 @@ impl<'a> Body<'a> {
             let value = self.value();
             self.emit(Inst::Phi {
                 dst: value,
-                ty: *ty,
+                ty: ty.clone(),
                 incoming,
             });
-            self.set(name, value, *ty, true);
+            self.set(name, value, ty.clone(), true);
         }
         Ok(())
     }
@@ -818,6 +842,25 @@ impl<'a> Body<'a> {
                     }
                     lowered.push(self.lower_expression(&arg.value)?);
                 }
+                if let Some(definition) = self.structs.iter().find(|other| &other.name == callee) {
+                    if definition.fields.len() != lowered.len() {
+                        return Err(not_lowered(
+                            &format!(
+                                "`{callee}` built with {} fields, where it declares {}",
+                                lowered.len(),
+                                definition.fields.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Build {
+                        dst,
+                        name: callee.clone(),
+                        fields: lowered,
+                    });
+                    return Ok(dst);
+                }
                 if callee == "print" {
                     let dst = self.value();
                     self.emit(Inst::Print { values: lowered });
@@ -850,6 +893,37 @@ impl<'a> Body<'a> {
                     function: callee.clone(),
                     args: lowered,
                 });
+                Ok(dst)
+            }
+            Expr::Field {
+                value, name, span, ..
+            } => {
+                let Some(Type::Struct(struct_name)) = self.type_of(value) else {
+                    return Err(not_lowered(
+                        "a field read from something that is not a struct",
+                        *span,
+                    ));
+                };
+                let Some(definition) = self.structs.iter().find(|other| other.name == struct_name)
+                else {
+                    return Err(not_lowered(
+                        &format!("a field read from `{struct_name}`, which is not declared"),
+                        *span,
+                    ));
+                };
+                let Some(index) = definition
+                    .fields
+                    .iter()
+                    .position(|(field, _)| field == name)
+                else {
+                    return Err(not_lowered(
+                        &format!("`{struct_name}` has no field `{name}`"),
+                        *span,
+                    ));
+                };
+                let value = self.lower_expression(value)?;
+                let dst = self.value();
+                self.emit(Inst::Field { dst, value, index });
                 Ok(dst)
             }
             other => Err(not_lowered(expression_name(other), other.span())),
@@ -888,10 +962,28 @@ impl<'a> Body<'a> {
                 if callee == "print" {
                     return Some(Type::Unit);
                 }
+                if self.structs.iter().any(|other| &other.name == callee) {
+                    return Some(Type::Struct(callee.clone()));
+                }
                 self.signatures
                     .iter()
                     .find(|other| &other.name == callee)
-                    .map(|signature| signature.result)
+                    .map(|signature| signature.result.clone())
+            }
+            Expr::Field { value, name, .. } => {
+                let Some(Type::Struct(struct_name)) = self.type_of(value) else {
+                    return None;
+                };
+                self.structs
+                    .iter()
+                    .find(|other| other.name == struct_name)
+                    .and_then(|definition| {
+                        definition
+                            .fields
+                            .iter()
+                            .find(|(field, _)| field == name)
+                            .map(|(_, ty)| ty.clone())
+                    })
             }
             _ => None,
         }
@@ -917,16 +1009,25 @@ impl<'a> Body<'a> {
     }
 }
 
-fn lower_function(decl: &FnDecl, signatures: &[Signature]) -> Result<Function, Diagnostic> {
-    let signature = signature(decl)?;
-    let mut body = Body::new(signatures);
+fn lower_function(
+    decl: &FnDecl,
+    signatures: &[Signature],
+    structs: &[StructDef],
+) -> Result<Function, Diagnostic> {
+    let signature = signature(decl, structs)?;
+    let mut body = Body::new(signatures, structs);
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {
             dst: value,
             index: position,
         });
-        body.bind(param.name.clone(), value, signature.params[position], false);
+        body.bind(
+            param.name.clone(),
+            value,
+            signature.params[position].clone(),
+            false,
+        );
     }
     body.lower_block(&decl.body)?;
     let mut function = body.finish(signature.result, decl.span)?;
@@ -935,8 +1036,12 @@ fn lower_function(decl: &FnDecl, signatures: &[Signature]) -> Result<Function, D
     Ok(function)
 }
 
-fn lower_main(statements: &[&Stmt], signatures: &[Signature]) -> Result<Function, Diagnostic> {
-    let mut body = Body::new(signatures);
+fn lower_main(
+    statements: &[&Stmt],
+    signatures: &[Signature],
+    structs: &[StructDef],
+) -> Result<Function, Diagnostic> {
+    let mut body = Body::new(signatures, structs);
     for statement in statements {
         body.lower_statement(statement)?;
     }

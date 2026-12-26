@@ -35,8 +35,10 @@ Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
-`Bool`, `String` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
-`print`, `copy`, `phi`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
+`Bool`, `String` and `Unit`, together with a struct the module declares; and the instructions are a
+constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
+its fields, in order), `field` (one field of a struct, by its position in the declaration), and the
+three terminators `jump`, `branch` and `return`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
 they are defined, which is the SSA form this subset carries: a value is defined once, and an operand
@@ -55,6 +57,7 @@ The validator is the stage's verifiable output (YEV-CMP-01), and every rule has 
 | A `return` has the type the function returns | `YEV5007` |
 | Two functions do not share a name | `YEV5008` |
 | A `phi` names one incoming value per block that enters it, defined in that block, and the phis come first | `YEV5009` |
+| A struct is built from the fields it declares, and a field is read from a struct that has it | `YEV5010` |
 
 A module that passes is a YIR module; one that does not is refused with the code of the rule it
 breaks and the function and block it breaks it in.
@@ -74,12 +77,12 @@ not the parameters, `YEV5013` for a division by zero, and `YEV5014` for a progra
 step limit a run may execute.
 
 What is lowered today, and nothing more: a function whose parameters and return type are written
-and name `Int64`, `Bool`, `Float64`, `String` or `Unit`; integer, float, boolean and string
+and name `Int64`, `Bool`, `Float64`, `String`, `Unit` or a struct the module declares; integer, float, boolean and string
 literals; `+ - * /` on
-`Int64`; `==`, `<` and the `>` that means `<`; `print`; a call to a function of the module;
+`Int64`; `==` and `<` on `Int64`, and the `>` that means `<`; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
-`continue`; `guard` on a `Bool`, whose `else` leaves the scope it guards; and a bare `{ .. }`
-block. A construct outside that
+`continue`; `guard` on a `Bool`, whose `else` leaves the scope it guards; a struct built from its fields and a
+field read from one; and a bare `{ .. }` block. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
 construct dropped: what the checker accepted and the lowering ignored would be the defect this
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a

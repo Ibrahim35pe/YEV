@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 /// A type in YIR. The set is closed and small on purpose: a type arrives here only after the
 /// checker has decided what it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
     /// A 64-bit signed integer.
     I64,
@@ -26,17 +26,20 @@ pub enum Type {
     Unit,
     /// `String`, a UTF-8 text.
     String,
+    /// A struct the module declares, by name.
+    Struct(String),
 }
 
 impl Type {
     /// The type as a diagnostic writes it.
-    pub fn written(&self) -> &'static str {
+    pub fn written(&self) -> String {
         match self {
-            Type::I64 => "Int64",
-            Type::F64 => "Float64",
-            Type::Bool => "Bool",
-            Type::Unit => "Unit",
-            Type::String => "String",
+            Type::I64 => "Int64".to_string(),
+            Type::F64 => "Float64".to_string(),
+            Type::Bool => "Bool".to_string(),
+            Type::Unit => "Unit".to_string(),
+            Type::String => "String".to_string(),
+            Type::Struct(name) => name.clone(),
         }
     }
 }
@@ -143,6 +146,18 @@ pub enum Inst {
     Print { values: Vec<ValueId> },
     /// A value under another name, so a `phi` can name a value defined in the block it comes from.
     Copy { dst: ValueId, value: ValueId },
+    /// Build a struct the module declares from its fields, in order.
+    Build {
+        dst: ValueId,
+        name: String,
+        fields: Vec<ValueId>,
+    },
+    /// Read one field of a struct, by its position in the declaration.
+    Field {
+        dst: ValueId,
+        value: ValueId,
+        index: usize,
+    },
     /// The value the block was entered with: one incoming value per block that can enter it.
     Phi {
         dst: ValueId,
@@ -169,7 +184,9 @@ impl Inst {
             | Inst::Bin { dst, .. }
             | Inst::Param { dst, .. }
             | Inst::Call { dst, .. }
-            | Inst::Copy { dst, .. } => Some(*dst),
+            | Inst::Copy { dst, .. }
+            | Inst::Build { dst, .. }
+            | Inst::Field { dst, .. } => Some(*dst),
             Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
                 None
             }
@@ -193,6 +210,8 @@ impl Inst {
             Inst::Call { args, .. } => args.clone(),
             Inst::Print { values } => values.clone(),
             Inst::Copy { value, .. } => vec![*value],
+            Inst::Build { fields, .. } => fields.clone(),
+            Inst::Field { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -226,8 +245,19 @@ pub struct Function {
 /// A module: the functions of one program.
 #[derive(Clone, Debug)]
 pub struct Module {
+    /// The structs it declares.
+    pub structs: Vec<StructDef>,
     /// Its functions.
     pub functions: Vec<Function>,
+}
+
+/// A struct the module declares: its name and its fields, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StructDef {
+    /// Its name.
+    pub name: String,
+    /// Its fields, in the order they are declared.
+    pub fields: Vec<(String, Type)>,
 }
 
 /// Why a module is not a YIR module: the rule it breaks, and where.
@@ -266,6 +296,10 @@ pub const RULES: &[(&str, &str)] = &[
         "YEV5009",
         "a phi names one incoming value per block that enters it, defined in that block, and the phis come first",
     ),
+    (
+        "YEV5010",
+        "a struct is built from the fields it declares and a field is read from a struct that has it",
+    ),
 ];
 
 /// The terminator rule.
@@ -286,6 +320,8 @@ pub const RETURN: usize = 6;
 pub const NAME: usize = 7;
 /// The phi rule.
 pub const PHI: usize = 8;
+/// The struct rule.
+pub const STRUCT: usize = 9;
 
 /// Why a module is not a YIR module.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -433,7 +469,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     )?;
                 }
                 Inst::Param { dst, index } => {
-                    let Some(ty) = function.params.get(*index).copied() else {
+                    let Some(ty) = function.params.get(*index).cloned() else {
                         return Err(Violation::at(
                             DEFINED,
                             function,
@@ -447,7 +483,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 Inst::Bin { dst, op, lhs, rhs } => {
                     let (operand, result) = op.types();
                     for used in [lhs, rhs] {
-                        let found = types[used.0 as usize];
+                        let found = types[used.0 as usize].clone();
                         if found != operand {
                             return Err(Violation::at(
                                 OPERAND_TYPE,
@@ -482,8 +518,8 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         ));
                     }
                     for (position, used) in args.iter().enumerate() {
-                        let found = types[used.0 as usize];
-                        let wanted = target.params[position];
+                        let found = types[used.0 as usize].clone();
+                        let wanted = target.params[position].clone();
                         if found != wanted {
                             return Err(Violation::at(
                                 ARGUMENT_TYPE,
@@ -497,24 +533,106 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut types,
                         &mut defined_in,
                         *dst,
-                        target.result,
+                        target.result.clone(),
                         function,
                         block,
                     )?;
                 }
                 Inst::Print { .. } => {}
+                Inst::Build { dst, name, fields } => {
+                    let Some(definition) = module.structs.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(Violation::at(
+                            STRUCT,
+                            function,
+                            Some(block),
+                            format!("`{name}`"),
+                        ));
+                    };
+                    if fields.len() != definition.fields.len() {
+                        return Err(Violation::at(
+                            STRUCT,
+                            function,
+                            Some(block),
+                            format!("`{name}` takes {}", definition.fields.len()),
+                        ));
+                    }
+                    for (position, used) in fields.iter().enumerate() {
+                        let found = types[used.0 as usize].clone();
+                        let wanted = definition.fields[position].1.clone();
+                        if found != wanted {
+                            return Err(Violation::at(
+                                STRUCT,
+                                function,
+                                Some(block),
+                                format!("`{name}` field {position}"),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Struct(name.clone()),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Field { dst, value, index } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Struct(name) = &found else {
+                        return Err(Violation::at(
+                            STRUCT,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    };
+                    let Some(definition) = module.structs.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(Violation::at(
+                            STRUCT,
+                            function,
+                            Some(block),
+                            format!("`{name}`"),
+                        ));
+                    };
+                    let Some((_, ty)) = definition.fields.get(*index) else {
+                        return Err(Violation::at(
+                            STRUCT,
+                            function,
+                            Some(block),
+                            format!("`{name}` has no field {index}"),
+                        ));
+                    };
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
                 Inst::Copy { dst, value } => {
-                    let ty = types[value.0 as usize];
+                    let ty = types[value.0 as usize].clone();
                     push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
                 }
                 Inst::Phi { dst, ty, incoming } => {
                     phis.push(Phi {
                         block,
                         dst: *dst,
-                        ty: *ty,
+                        ty: ty.clone(),
                         incoming,
                     });
-                    push_value(&mut types, &mut defined_in, *dst, *ty, function, block)?;
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
                 }
                 Inst::Jump { target } => {
                     check_block(*target, function, block)?;
@@ -524,7 +642,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     then_block,
                     else_block,
                 } => {
-                    let found = types[cond.0 as usize];
+                    let found = types[cond.0 as usize].clone();
                     if found != Type::Bool {
                         return Err(Violation::at(
                             OPERAND_TYPE,
@@ -538,7 +656,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 }
                 Inst::Return { value } => {
                     let found = match value {
-                        Some(value) => types[value.0 as usize],
+                        Some(value) => types[value.0 as usize].clone(),
                         None => Type::Unit,
                     };
                     if found != function.result {
@@ -596,7 +714,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     ),
                 ));
             }
-            let found = types[value.0 as usize];
+            let found = types[value.0 as usize].clone();
             if found != ty {
                 return Err(Violation::at(
                     PHI,
@@ -798,6 +916,7 @@ mod tests {
     /// `fn main() -> Unit { print(add(1, 2)); }`, written in YIR: the shape a lowering produces.
     fn module() -> Module {
         Module {
+            structs: Vec::new(),
             functions: vec![
                 add_function(),
                 Function {
@@ -834,6 +953,7 @@ mod tests {
     fn a_loop_that_carries_a_value_is_valid() {
         assert_eq!(
             validate(&Module {
+                structs: Vec::new(),
                 functions: vec![sum_function()],
             }),
             Ok(())
@@ -843,6 +963,7 @@ mod tests {
     #[test]
     fn a_phi_after_another_instruction_is_refused() {
         let mut broken = Module {
+            structs: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[2].insts.insert(
@@ -859,6 +980,7 @@ mod tests {
     #[test]
     fn a_phi_that_does_not_answer_every_block_that_enters_it_is_refused() {
         let mut broken = Module {
+            structs: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[1].insts[0] = Inst::Phi {
@@ -872,6 +994,7 @@ mod tests {
     #[test]
     fn a_phi_whose_value_is_not_defined_where_it_says_is_refused() {
         let mut broken = Module {
+            structs: Vec::new(),
             functions: vec![sum_function()],
         };
         broken.functions[0].blocks[1].insts[0] = Inst::Phi {
@@ -887,6 +1010,7 @@ mod tests {
         // `fn flag() -> Bool`: a phi that says it is a Bool over an Int64 value, and nothing else
         // in the function disagrees, so the phi's own rule is what refuses it.
         let broken = Module {
+            structs: Vec::new(),
             functions: vec![Function {
                 name: "flag".to_string(),
                 params: Vec::new(),

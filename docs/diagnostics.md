@@ -308,6 +308,7 @@ the message names the function and block it is in.
 | `YEV5007` | a return has the type the function returns | A function's result type is one type. |
 | `YEV5008` | two functions do not share a name | A call by name names one function. |
 | `YEV5009` | a `phi` names one incoming value per block that enters it, defined in that block, and the phis come first | Part 16 §16.2: a value is defined once, so a block that runs more than once carries a value out through a `phi`, and a `phi` is the first instruction of its block. |
+| `YEV5010` | a struct is built from the fields it declares, and a field is read from a struct that has it | Part 16 §16.2: YIR carries the structs a module declares, so a value of a struct type is built from its fields in order and a field is read by its position. |
 | `YEV5011` | a run names a function the module declares | Part 16 §16.2: the evaluator that runs YIR before a back end exists is asked for an entry the module does not declare. A module that is not a YIR module is refused by the validator, with the rule it breaks, before the evaluator sees it. |
 | `YEV5012` | a run gives the entry the arguments its parameters take | Part 16 §16.2: the arguments of a run come from outside the module, so their number and types are checked at the entry rather than by the validator. |
 | `YEV5013` | division by zero is a fault and not a value | Part 16 §16.2: a run that divides by zero stops and names the function it happened in. |

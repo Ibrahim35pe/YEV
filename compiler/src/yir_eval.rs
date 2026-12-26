@@ -23,6 +23,8 @@ pub enum Value {
     Unit,
     /// A UTF-8 text.
     Str(String),
+    /// A struct: its name and its fields, in order.
+    Struct(String, Vec<(String, Value)>),
 }
 
 impl Value {
@@ -34,6 +36,7 @@ impl Value {
             Value::Bool(_) => Type::Bool,
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
+            Value::Struct(name, _) => Type::Struct(name.clone()),
         }
     }
 
@@ -53,6 +56,13 @@ impl Value {
             Value::Bool(value) => crate::value::Value::Bool(*value),
             Value::Unit => crate::value::Value::Unit,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
+            Value::Struct(name, fields) => crate::value::Value::Struct {
+                name: name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(field, value)| (field.clone(), value.as_language_value()))
+                    .collect(),
+            },
         }
     }
 }
@@ -243,6 +253,29 @@ fn call(
                     let value = values[value.0 as usize].clone();
                     define(&mut values, *dst, value);
                 }
+                Inst::Build { dst, name, fields } => {
+                    let definition = module
+                        .structs
+                        .iter()
+                        .find(|other| &other.name == name)
+                        .expect("validated: a struct the module declares");
+                    let built: Vec<(String, Value)> = definition
+                        .fields
+                        .iter()
+                        .zip(fields)
+                        .map(|((field, _), value)| {
+                            (field.clone(), values[value.0 as usize].clone())
+                        })
+                        .collect();
+                    define(&mut values, *dst, Value::Struct(name.clone(), built));
+                }
+                Inst::Field { dst, value, index } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Struct(_, fields) = &found else {
+                        unreachable!("validated: a field is read from a struct");
+                    };
+                    define(&mut values, *dst, fields[*index].1.clone());
+                }
                 Inst::Print { values: printed } => {
                     let rendered: Vec<String> = printed
                         .iter()
@@ -396,6 +429,7 @@ mod tests {
 
     fn module() -> Module {
         Module {
+            structs: Vec::new(),
             functions: vec![add(), pick()],
         }
     }
@@ -580,6 +614,7 @@ mod tests {
     #[test]
     fn a_loop_carries_its_values_through_a_phi() {
         let module = Module {
+            structs: Vec::new(),
             functions: vec![sum_function()],
         };
         assert_eq!(
@@ -598,6 +633,7 @@ mod tests {
         let mut out = Vec::new();
         run(
             &Module {
+                structs: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -613,6 +649,7 @@ mod tests {
         let mut out = Vec::new();
         run(
             &Module {
+                structs: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -647,6 +684,7 @@ mod tests {
     fn output_that_cannot_be_written_is_a_fault() {
         let fault = run(
             &Module {
+                structs: Vec::new(),
                 functions: vec![show()],
             },
             "show",
@@ -665,6 +703,7 @@ mod tests {
         forever.blocks[2].insts = vec![Inst::Jump { target: BlockId(0) }];
         let fault = run(
             &Module {
+                structs: Vec::new(),
                 functions: vec![forever],
             },
             "pick",
