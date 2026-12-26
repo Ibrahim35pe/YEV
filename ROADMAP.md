@@ -668,6 +668,13 @@ constant folding (`compiler/src/optimise.rs`), held to the four rules §16.3 sta
 passes on and with them off and compares both answers. What is not started is the back end: object
 files, instruction selection, register allocation and the profiles of §16.4.
 
+**The order the rest of the module path is taken in**, so it is not relitigated: part 12's errors and
+contracts first, then part 09's extensions and methods, then part 11's files and borrows, then part
+13's tasks. Part 12 is a stop with a report, which YIR already carries as `trap` and the interpreter
+already defines the sentence for; part 11 needs a resource model inside YIR and would touch every
+value a module carries, which is the largest of the four; part 13 needs frames, which this build has
+least of.
+
 **Depends on.** Phase 10.
 
 ---

@@ -28,57 +28,78 @@ fn floor_path() -> PathBuf {
 
 /// The floors: how many conformance programs reached a module when they were last raised, and the
 /// parts of the specification that have conformance cases and none that reaches a module.
-fn stored_floor() -> (usize, std::collections::BTreeSet<String>) {
+fn stored_floor() -> (
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+) {
     let text = std::fs::read_to_string(floor_path()).expect("the floor file is there");
-    let mut compared = None;
+    let mut reached = std::collections::BTreeSet::new();
     let mut unreached = std::collections::BTreeSet::new();
+    let mut uncited = std::collections::BTreeSet::new();
     for line in text.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("compared ") {
-            compared = Some(rest.trim().parse().expect("the floor is a number"));
+        if let Some(rest) = line.strip_prefix("case ") {
+            reached.insert(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("unreached ") {
             unreached = rest.split_whitespace().map(str::to_string).collect();
+        } else if let Some(rest) = line.strip_prefix("uncited ") {
+            uncited.insert(rest.trim().to_string());
         }
     }
-    (compared.expect("the floor file holds a number"), unreached)
+    (reached, unreached, uncited)
 }
 
 /// Write the floors, which is a change to a file whose header says how it is written.
-fn write_floor(compared: usize, unreached: &std::collections::BTreeSet<String>) {
-    let parts: Vec<&String> = unreached.iter().collect();
-    let text = format!(
+fn write_floor(
+    reached: &std::collections::BTreeSet<String>,
+    unreached: &std::collections::BTreeSet<String>,
+    uncited: &std::collections::BTreeSet<String>,
+) {
+    let mut text = String::from(
         "# The coverage floors of the optimisation comparison, generated: do not edit by hand.\n\
-         # Both are floors, not counts. A fall is a regression in the lowering or in the\n\
-         # comparison; a rise, or a part leaving the second line, is written here in the same\n\
-         # commit that earns it, with\n\
-         #   YEV_BLESS=1 cargo test --test optimisation\n\
-         compared {compared}\n\
-         unreached {}\n",
-        parts
+         # Both are sets, not counts, so a fall is a diff that names the case or the part that\n\
+         # fell rather than a number nobody reads. A case joins the first list, or a part leaves\n\
+         # the second, in the same commit that earns it, with\n\
+         #   YEV_BLESS=1 cargo test --test optimisation\n",
+    );
+    for case in reached {
+        text.push_str(&format!("case {case}\n"));
+    }
+    for case in uncited {
+        text.push_str(&format!("uncited {case}\n"));
+    }
+    text.push_str(&format!(
+        "unreached {}\n",
+        unreached
             .iter()
             .map(|part| part.as_str())
             .collect::<Vec<&str>>()
             .join(" ")
-    );
+    ));
     std::fs::write(floor_path(), text).expect("the floor file is writable");
 }
 
-/// The parts of the specification a case cites, as `part 08` gives them.
+/// The parts of the specification a case cites, from its header line.
+///
+/// The first line of a case is its citation, `// part 08` or `// part 07, part 10`: reading the
+/// whole file would count a part named in passing as a citation, would miss a case that cites
+/// nothing, and would credit a part to a case that never meant it.
 fn parts_cited(text: &str) -> std::collections::BTreeSet<String> {
-    let mut parts = std::collections::BTreeSet::new();
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i + 7 <= bytes.len() {
-        if &bytes[i..i + 5] == b"part "
-            && bytes[i + 5].is_ascii_digit()
-            && bytes[i + 6].is_ascii_digit()
-        {
-            parts.insert(text[i + 5..i + 7].to_string());
-            i += 7;
-        } else {
-            i += 1;
-        }
-    }
-    parts
+    let first = text.lines().next().unwrap_or_default().trim();
+    let Some(rest) = first.strip_prefix("// part ") else {
+        return std::collections::BTreeSet::new();
+    };
+    rest.split(',')
+        .map(str::trim)
+        .filter_map(|part| {
+            part.strip_prefix("part ")
+                .unwrap_or(part)
+                .trim()
+                .to_string()
+                .into()
+        })
+        .filter(|part| part.len() == 2 && part.chars().all(|digit| digit.is_ascii_digit()))
+        .collect()
 }
 
 /// How many instructions in a module compute something from values rather than being a value.
@@ -137,6 +158,7 @@ fn compare_the_corpus() {
     let mut compared = 0;
     let mut changed = 0;
     let mut compilable = 0;
+    let mut reached_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut differed = Vec::new();
     for path in &cases {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -159,6 +181,7 @@ fn compare_the_corpus() {
             changed += 1;
         }
         compared += 1;
+        reached_names.insert(name.clone());
         // The interpreter is the reference, and the two module paths have to agree with it and with
         // each other: the same output, and stopping on the same programs.
         let mut interpreted = Vec::new();
@@ -201,14 +224,17 @@ fn compare_the_corpus() {
     // Two floors, both stored as numbers in a generated file so a fall is a one-line diff rather
     // than a ratio nobody reads: the programs that reach a module may not fall, and every part of
     // the specification that a conformance case cites may not lose its last case that reaches one.
-    let (stored, unreached) = stored_floor();
+    let (stored_names, unreached, stored_uncited) = stored_floor();
     if std::env::var_os("YEV_BLESS").is_some() {
         // Written below, once the parts are known.
     } else {
+        // The floor is the set of cases that reached a module, not how many there were: a case
+        // that stops reaching one is named, and the file cannot be lowered by editing a number.
+        let lost: Vec<&String> = stored_names.difference(&reached_names).collect();
         assert!(
-            compared >= stored,
-            "only {compared} programs reached a module, and the floor is {stored}: the lowering or \
-             the comparison lost coverage"
+            lost.is_empty(),
+            "these cases reached a module before and do not now, so the lowering or the \
+             comparison lost coverage: {lost:?}"
         );
     }
     let mut cited: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -225,12 +251,28 @@ fn compare_the_corpus() {
             reached.extend(parts);
         }
     }
+    // Every case cites the part it tests in its first line, and a case that cites none is on the
+    // stored list of the ones that do not yet: a case that tests nothing in particular is worth
+    // knowing about, and the list may only shrink.
+    let mut uncited_cases: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for path in &cases {
+        let text = std::fs::read_to_string(path).expect("a case is readable");
+        if parts_cited(&text).is_empty() {
+            uncited_cases.insert(path.file_name().unwrap().to_string_lossy().to_string());
+        }
+    }
     let gap: std::collections::BTreeSet<String> = cited.difference(&reached).cloned().collect();
     if std::env::var_os("YEV_BLESS").is_some() {
-        write_floor(compared.max(stored), &gap);
+        write_floor(&reached_names, &gap, &uncited_cases);
     } else {
         // The list may only shrink: a part that loses its last case reaching a module is a part
         // whose coverage went backwards, and that is what this asserts.
+        let uncited: Vec<&String> = uncited_cases.difference(&stored_uncited).collect();
+        assert!(
+            uncited.is_empty(),
+            "these cases cite no part in their first line and were not on the list of cases that \
+             do not: {uncited:?}"
+        );
         let added: Vec<&String> = gap.difference(&unreached).collect();
         assert!(
             added.is_empty(),
