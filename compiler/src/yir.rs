@@ -38,6 +38,9 @@ pub enum Type {
     List(Box<Type>),
     /// `Range`: the numbers between two bounds, produced one at a time.
     Range,
+    /// `Map<K, V>`: a handle to storage the module owns, holding keys and values in the order the
+    /// keys were first written.
+    Map(Box<Type>, Box<Type>),
 }
 
 impl Type {
@@ -58,6 +61,7 @@ impl Type {
             }
             Type::List(element) => format!("[{}]", element.written()),
             Type::Range => "Range".to_string(),
+            Type::Map(key, value) => format!("Map<{}, {}>", key.written(), value.written()),
         }
     }
 }
@@ -222,6 +226,31 @@ pub enum Inst {
         value: ValueId,
         element: ValueId,
     },
+    /// A map built from its keys and values, in order: storage this instruction owns, where a key
+    /// written twice keeps its first position and its last value.
+    Map {
+        dst: ValueId,
+        ty: Type,
+        keys: Vec<ValueId>,
+        values: Vec<ValueId>,
+    },
+    /// The value a key holds, as an optional that is not there when the map has no such key.
+    MapGet {
+        dst: ValueId,
+        ty: Type,
+        map: ValueId,
+        key: ValueId,
+    },
+    /// Whether a map holds a key.
+    MapHas {
+        dst: ValueId,
+        map: ValueId,
+        key: ValueId,
+    },
+    /// A map's keys, in the order they were first written.
+    MapKeys { dst: ValueId, map: ValueId },
+    /// A map's values, in the order their keys were first written.
+    MapValues { dst: ValueId, map: ValueId },
     /// The numbers from `from` up to `to`, exclusive at the top: a value a loop walks.
     Range {
         dst: ValueId,
@@ -318,6 +347,11 @@ impl Inst {
             | Inst::None { dst, .. }
             | Inst::IsSome { dst, .. }
             | Inst::Unwrap { dst, .. }
+            | Inst::Map { dst, .. }
+            | Inst::MapGet { dst, .. }
+            | Inst::MapHas { dst, .. }
+            | Inst::MapKeys { dst, .. }
+            | Inst::MapValues { dst, .. }
             | Inst::Range { dst, .. }
             | Inst::RangeFrom { dst, .. }
             | Inst::RangeTo { dst, .. }
@@ -360,6 +394,14 @@ impl Inst {
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
             Inst::Some { value, .. } => vec![*value],
+            Inst::Map { keys, values, .. } => {
+                let mut uses = keys.clone();
+                uses.extend(values.iter().copied());
+                uses
+            }
+            Inst::MapGet { map, key, .. } => vec![*map, *key],
+            Inst::MapHas { map, key, .. } => vec![*map, *key],
+            Inst::MapKeys { map, .. } | Inst::MapValues { map, .. } => vec![*map],
             Inst::Range { from, to, .. } => vec![*from, *to],
             Inst::RangeFrom { value, .. } | Inst::RangeTo { value, .. } => vec![*value],
             Inst::Tuple { values, .. } => values.clone(),
@@ -842,6 +884,160 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
+                Inst::Map {
+                    dst,
+                    ty,
+                    keys,
+                    values,
+                } => {
+                    let Type::Map(key_ty, value_ty) = ty else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a map of {}", ty.written()),
+                        ));
+                    };
+                    if keys.is_empty() {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            "a map of no entries, whose key and value types nothing names"
+                                .to_string(),
+                        ));
+                    }
+                    if keys.len() != values.len() {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("{} keys and {} values", keys.len(), values.len()),
+                        ));
+                    }
+                    for used in keys {
+                        let found = types[used.0 as usize].clone();
+                        if &found != key_ty.as_ref() {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!(
+                                    "`%{}` is a {}, and this is a key",
+                                    used.0,
+                                    found.written()
+                                ),
+                            ));
+                        }
+                    }
+                    for used in values {
+                        let found = types[used.0 as usize].clone();
+                        if &found != value_ty.as_ref() {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::MapGet { dst, ty, map, key } => {
+                    let found = types[map.0 as usize].clone();
+                    let Type::Map(key_ty, value_ty) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", map.0, found.written()),
+                        ));
+                    };
+                    let key_found = types[key.0 as usize].clone();
+                    if key_found != *key_ty {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", key.0, key_found.written()),
+                        ));
+                    }
+                    if ty != &Type::Optional(value_ty.clone()) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a value read as {}", ty.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::MapHas { dst, map, key } => {
+                    let found = types[map.0 as usize].clone();
+                    let Type::Map(key_ty, _) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", map.0, found.written()),
+                        ));
+                    };
+                    let key_found = types[key.0 as usize].clone();
+                    if key_found != *key_ty {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", key.0, key_found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Bool,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::MapKeys { dst, map } | Inst::MapValues { dst, map } => {
+                    let found = types[map.0 as usize].clone();
+                    let Type::Map(key_ty, value_ty) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", map.0, found.written()),
+                        ));
+                    };
+                    let element = if matches!(inst, Inst::MapKeys { .. }) {
+                        key_ty
+                    } else {
+                        value_ty
+                    };
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::List(element),
+                        function,
+                        block,
+                    )?;
+                }
                 Inst::Range { dst, from, to } => {
                     for used in [from, to] {
                         let found = types[used.0 as usize].clone();
@@ -913,7 +1109,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 }
                 Inst::Length { dst, value } => {
                     let found = types[value.0 as usize].clone();
-                    if !matches!(found, Type::List(_)) {
+                    if !matches!(found, Type::List(_) | Type::Map(_, _)) {
                         return Err(Violation::at(
                             OPERAND_TYPE,
                             function,
@@ -2308,6 +2504,136 @@ mod tests {
             },
             Inst::Print {
                 values: vec![ValueId(3), ValueId(4)],
+            },
+        ]);
+        assert_eq!(validate(&module), Ok(()));
+    }
+
+    #[test]
+    fn a_map_whose_keys_and_values_do_not_pair_off_is_refused() {
+        let module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Str("a".to_string()),
+            },
+            constant(1, 1),
+            Inst::Map {
+                dst: ValueId(2),
+                ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)),
+                keys: vec![ValueId(0)],
+                values: vec![ValueId(1), ValueId(1)],
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (1 keys and 2 values): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_map_of_no_entries_is_refused() {
+        let module = unit_function(vec![Inst::Map {
+            dst: ValueId(0),
+            ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)),
+            keys: Vec::new(),
+            values: Vec::new(),
+        }]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (a map of no entries, whose key and value types nothing names): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_key_that_is_not_the_key_type_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            constant(1, 2),
+            Inst::Map {
+                dst: ValueId(2),
+                ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)),
+                keys: vec![ValueId(0)],
+                values: vec![ValueId(1)],
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%0` is a Int64, and this is a key): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_value_read_from_something_that_is_not_a_map_is_refused() {
+        let module = unit_function(vec![
+            constant(0, 1),
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Str("a".to_string()),
+            },
+            Inst::MapGet {
+                dst: ValueId(2),
+                ty: Type::Optional(Box::new(Type::I64)),
+                map: ValueId(0),
+                key: ValueId(1),
+            },
+        ]);
+        assert_eq!(
+            refusal(&module),
+            (
+                OPERAND_TYPE,
+                "function `one`, block 0 (`%0` is a Int64): a value an instruction takes has the type the instruction takes, and a branch tests a Bool".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_map_and_its_keys_and_values_are_valid() {
+        let module = unit_function(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Str("a".to_string()),
+            },
+            constant(1, 1),
+            Inst::Map {
+                dst: ValueId(2),
+                ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)),
+                keys: vec![ValueId(0)],
+                values: vec![ValueId(1)],
+            },
+            Inst::MapGet {
+                dst: ValueId(3),
+                ty: Type::Optional(Box::new(Type::I64)),
+                map: ValueId(2),
+                key: ValueId(0),
+            },
+            Inst::MapHas {
+                dst: ValueId(4),
+                map: ValueId(2),
+                key: ValueId(0),
+            },
+            Inst::MapKeys {
+                dst: ValueId(5),
+                map: ValueId(2),
+            },
+            Inst::MapValues {
+                dst: ValueId(6),
+                map: ValueId(2),
+            },
+            Inst::Length {
+                dst: ValueId(7),
+                value: ValueId(2),
+            },
+            Inst::Print {
+                values: vec![ValueId(4), ValueId(7)],
             },
         ]);
         assert_eq!(validate(&module), Ok(()));

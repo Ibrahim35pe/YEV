@@ -212,6 +212,11 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         inner.optional = false;
         return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
     }
+    if syntax.name == "Map" && syntax.args.len() == 2 {
+        let key = yir_type(&syntax.args[0], structs, enums)?;
+        let value = yir_type(&syntax.args[1], structs, enums)?;
+        return Some(Type::Map(Box::new(key), Box::new(value)));
+    }
     if syntax.name == "List" && syntax.args.len() == 1 {
         return yir_type(&syntax.args[0], structs, enums)
             .map(|element| Type::List(Box::new(element)));
@@ -1212,10 +1217,10 @@ impl<'a> Body<'a> {
                 span,
             ));
         };
-        if !matches!(ty, Type::List(_) | Type::Range) {
+        if !matches!(ty, Type::List(_) | Type::Range | Type::Map(_, _)) {
             return Err(not_lowered(
                 &format!(
-                    "a `for` over {}, where a list or a range is what this lowering walks",
+                    "a `for` over {}, where a list, a map or a range is what this lowering walks",
                     ty.written()
                 ),
                 span,
@@ -1240,6 +1245,42 @@ impl<'a> Body<'a> {
         let mut setup = Vec::new();
         // What the counter is compared against, and what the item is on each turn.
         let (limit, item_value) = match ty {
+            Type::Map(key, _) => {
+                // A `for` over a map walks its keys, in the order they were first written, so the
+                // loop reads the keys as a list and walks that.
+                let value = self.lower_expression(iterable)?;
+                let keys = self.value();
+                self.emit(Inst::MapKeys {
+                    dst: keys,
+                    map: value,
+                });
+                let items = format!("#for{nth}.items");
+                let count = format!("#for{nth}.count");
+                self.bind(items.clone(), keys, Type::List(key), false);
+                setup.push(bind(
+                    BindKind::Let,
+                    &count,
+                    Expr::Call {
+                        callee: crate::checker::LEN.to_string(),
+                        callee_span: span,
+                        args: vec![Arg {
+                            name: None,
+                            name_span: None,
+                            value: var(&items),
+                        }],
+                        span,
+                    },
+                ));
+                setup.push(bind(BindKind::Var, &index, Expr::Int(-1, span)));
+                (
+                    var(&count),
+                    Expr::Index {
+                        value: Box::new(var(&items)),
+                        index: Box::new(var(&index)),
+                        span: item_span,
+                    },
+                )
+            }
             Type::List(_) => {
                 let items = format!("#for{nth}.items");
                 let count = format!("#for{nth}.count");
@@ -1810,6 +1851,83 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::GET || callee == crate::checker::HAS {
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`{callee}` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let Some(Type::Map(_, value)) = self.type_of(&args[0].value) else {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `{callee}` of {}, where a map is what a key is read from",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    };
+                    let dst = self.value();
+                    if callee == crate::checker::GET {
+                        self.emit(Inst::MapGet {
+                            dst,
+                            ty: Type::Optional(value),
+                            map: lowered[0],
+                            key: lowered[1],
+                        });
+                    } else {
+                        self.emit(Inst::MapHas {
+                            dst,
+                            map: lowered[0],
+                            key: lowered[1],
+                        });
+                    }
+                    return Ok(dst);
+                }
+                if callee == crate::checker::KEYS || callee == crate::checker::VALUES {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`{callee}` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if !matches!(self.type_of(&args[0].value), Some(Type::Map(_, _))) {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `{callee}` of {}, where a map is what has them",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    if callee == crate::checker::KEYS {
+                        self.emit(Inst::MapKeys {
+                            dst,
+                            map: lowered[0],
+                        });
+                    } else {
+                        self.emit(Inst::MapValues {
+                            dst,
+                            map: lowered[0],
+                        });
+                    }
+                    return Ok(dst);
+                }
                 if callee == crate::checker::RANGE {
                     if lowered.len() != 2 {
                         return Err(not_lowered(
@@ -1837,10 +1955,13 @@ impl<'a> Body<'a> {
                     }
                     // A list's length is a value the module reads; a map's and a set's are not in
                     // this subset, and a text's length is a count of bytes, not of positions.
-                    if !matches!(self.type_of(&args[0].value), Some(Type::List(_))) {
+                    if !matches!(
+                        self.type_of(&args[0].value),
+                        Some(Type::List(_)) | Some(Type::Map(_, _))
+                    ) {
                         return Err(not_lowered(
                             &format!(
-                                "a `len` of {}, where `length` is what a list has",
+                                "a `len` of {}, where `length` is what a list or a map has",
                                 self.type_of(&args[0].value)
                                     .map(|ty| ty.written())
                                     .unwrap_or_else(
@@ -2004,6 +2125,40 @@ impl<'a> Body<'a> {
                 let value = self.lower_expression(value)?;
                 let dst = self.value();
                 self.emit(Inst::Field { dst, value, index });
+                Ok(dst)
+            }
+            Expr::Map(pairs, span) => {
+                let Some((first_key, first_value)) = pairs.first() else {
+                    return Err(not_lowered(
+                        "a map of no entries, whose key and value types nothing names",
+                        *span,
+                    ));
+                };
+                let Some(key_ty) = self.type_of(first_key) else {
+                    return Err(not_lowered(
+                        "a map whose key type this lowering does not read",
+                        *span,
+                    ));
+                };
+                let Some(value_ty) = self.type_of(first_value) else {
+                    return Err(not_lowered(
+                        "a map whose value type this lowering does not read",
+                        *span,
+                    ));
+                };
+                let mut keys = Vec::new();
+                let mut values = Vec::new();
+                for (key, value) in pairs {
+                    keys.push(self.lower_expression(key)?);
+                    values.push(self.lower_expression(value)?);
+                }
+                let dst = self.value();
+                self.emit(Inst::Map {
+                    dst,
+                    ty: Type::Map(Box::new(key_ty), Box::new(value_ty)),
+                    keys,
+                    values,
+                });
                 Ok(dst)
             }
             Expr::List(items, span) => {
@@ -2245,6 +2400,27 @@ impl<'a> Body<'a> {
                 if callee == crate::checker::RANGE {
                     return Some(Type::Range);
                 }
+                if callee == crate::checker::GET {
+                    return match args.first().and_then(|arg| self.type_of(&arg.value)) {
+                        Some(Type::Map(_, value)) => Some(Type::Optional(value)),
+                        _ => None,
+                    };
+                }
+                if callee == crate::checker::HAS {
+                    return Some(Type::Bool);
+                }
+                if callee == crate::checker::KEYS || callee == crate::checker::VALUES {
+                    return match args.first().and_then(|arg| self.type_of(&arg.value)) {
+                        Some(Type::Map(key, value)) => {
+                            Some(Type::List(if callee == crate::checker::KEYS {
+                                key
+                            } else {
+                                value
+                            }))
+                        }
+                        _ => None,
+                    };
+                }
                 if callee == crate::checker::LEN {
                     return Some(Type::I64);
                 }
@@ -2272,6 +2448,13 @@ impl<'a> Body<'a> {
                     elements.push(self.type_of(item)?);
                 }
                 Some(Type::Tuple(elements))
+            }
+            Expr::Map(pairs, _) => {
+                let (key, value) = pairs.first()?;
+                Some(Type::Map(
+                    Box::new(self.type_of(key)?),
+                    Box::new(self.type_of(value)?),
+                ))
             }
             Expr::List(items, _) => {
                 let first = items.first()?;

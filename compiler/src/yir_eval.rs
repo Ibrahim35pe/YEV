@@ -27,6 +27,11 @@ pub enum Value {
     Tuple(Vec<Value>),
     /// The numbers between two bounds, exclusive at the top.
     Range(i64, i64),
+    /// A map: its type, and its keys and values in the order the keys were first written.
+    Map {
+        ty: Type,
+        entries: std::rc::Rc<Vec<(Value, Value)>>,
+    },
     /// A list: storage holding values of one type in order. The module never changes storage it has
     /// handed out, so a list can be shared and copied as the handle it is.
     List(std::rc::Rc<Vec<Value>>),
@@ -58,6 +63,7 @@ impl Value {
                 Type::List(Box::new(items.first().map(Value::ty).unwrap_or(Type::Unit)))
             }
             Value::Range(..) => Type::Range,
+            Value::Map { ty, .. } => ty.clone(),
             Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
@@ -86,6 +92,14 @@ impl Value {
             Value::List(items) => {
                 crate::value::Value::List(items.iter().map(Value::as_language_value).collect())
             }
+            Value::Map { entries, .. } => {
+                crate::value::Value::Map(crate::value::MapValue::from_entries(
+                    entries
+                        .iter()
+                        .map(|(key, value)| (key.as_language_value(), value.as_language_value()))
+                        .collect(),
+                ))
+            }
             Value::Range(from, to) => crate::value::Value::Range {
                 from: i128::from(*from),
                 to: i128::from(*to),
@@ -106,6 +120,30 @@ impl Value {
             },
         }
     }
+}
+
+/// Whether two values are the same value: a map is equal to another map that holds the same entries,
+/// whatever order they were written in (part 07 §7.2), and every other value is equal to the one it
+/// is.
+fn equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Map { entries: one, .. }, Value::Map { entries: other, .. }) => {
+            one.len() == other.len()
+                && one.iter().all(|(key, value)| match lookup(other, key) {
+                    Some(theirs) => equal(value, theirs),
+                    None => false,
+                })
+        }
+        _ => left == right,
+    }
+}
+
+/// The value a key holds in a map's entries, when it holds one.
+fn lookup<'a>(entries: &'a [(Value, Value)], key: &Value) -> Option<&'a Value> {
+    entries
+        .iter()
+        .find(|(other, _)| equal(other, key))
+        .map(|(_, value)| value)
 }
 
 /// Why a YIR program could not be run to the end.
@@ -326,6 +364,70 @@ fn call(
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
+                Inst::Map {
+                    dst,
+                    ty,
+                    keys,
+                    values: built,
+                } => {
+                    let mut entries: Vec<(Value, Value)> = Vec::new();
+                    for (key, value) in keys.iter().zip(built.iter()) {
+                        let key = values[key.0 as usize].clone();
+                        let value = values[value.0 as usize].clone();
+                        // A key written twice keeps its first position and its last value, which is
+                        // what the language's own map does (part 07 §7.2).
+                        match entries.iter_mut().find(|(other, _)| equal(other, &key)) {
+                            Some(entry) => entry.1 = value,
+                            None => entries.push((key, value)),
+                        }
+                    }
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Map {
+                            ty: ty.clone(),
+                            entries: std::rc::Rc::new(entries),
+                        },
+                    );
+                }
+                Inst::MapGet {
+                    dst,
+                    ty: _,
+                    map,
+                    key,
+                } => {
+                    let found = values[map.0 as usize].clone();
+                    let Value::Map { entries, .. } = found else {
+                        unreachable!("validated: a value is read from a map")
+                    };
+                    let wanted = values[key.0 as usize].clone();
+                    let answer = match lookup(&entries, &wanted) {
+                        Some(value) => Value::Some(Box::new(value.clone())),
+                        None => Value::None,
+                    };
+                    define(&mut values, *dst, answer);
+                }
+                Inst::MapHas { dst, map, key } => {
+                    let found = values[map.0 as usize].clone();
+                    let Value::Map { entries, .. } = found else {
+                        unreachable!("validated: a map is asked about a key")
+                    };
+                    let wanted = values[key.0 as usize].clone();
+                    let answer = lookup(&entries, &wanted).is_some();
+                    define(&mut values, *dst, Value::Bool(answer));
+                }
+                Inst::MapKeys { dst, map } | Inst::MapValues { dst, map } => {
+                    let found = values[map.0 as usize].clone();
+                    let Value::Map { entries, .. } = found else {
+                        unreachable!("validated: a map's keys are read from a map")
+                    };
+                    let items: Vec<Value> = if matches!(inst, Inst::MapKeys { .. }) {
+                        entries.iter().map(|(key, _)| key.clone()).collect()
+                    } else {
+                        entries.iter().map(|(_, value)| value.clone()).collect()
+                    };
+                    define(&mut values, *dst, Value::List(std::rc::Rc::new(items)));
+                }
                 Inst::Range { dst, from, to } => {
                     let (Value::Int(from), Value::Int(to)) = (
                         values[from.0 as usize].clone(),
@@ -358,10 +460,12 @@ fn call(
                 }
                 Inst::Length { dst, value } => {
                     let found = values[value.0 as usize].clone();
-                    let Value::List(items) = found else {
-                        unreachable!("validated: a length is read from a list");
+                    let count = match found {
+                        Value::List(items) => items.len(),
+                        Value::Map { entries, .. } => entries.len(),
+                        _ => unreachable!("validated: a length is read from a list or a map"),
                     };
-                    define(&mut values, *dst, Value::Int(items.len() as i64));
+                    define(&mut values, *dst, Value::Int(count as i64));
                 }
                 Inst::At { dst, value, index } => {
                     let found = values[value.0 as usize].clone();
@@ -652,8 +756,8 @@ fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Valu
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_rem(b), function, op)?),
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },
-        Op::Eq => Value::Bool(left == right),
-        Op::NotEq => Value::Bool(left != right),
+        Op::Eq => Value::Bool(equal(&left, &right)),
+        Op::NotEq => Value::Bool(!equal(&left, &right)),
         Op::Lt | Op::Le => {
             let answer = match (&left, &right) {
                 (Value::Int(a), Value::Int(b)) => {

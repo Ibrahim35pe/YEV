@@ -907,6 +907,43 @@ fn a_list_is_the_same_both_ways() {
 }
 
 #[test]
+fn a_map_is_the_same_both_ways() {
+    agree(
+        "let m = [\"a\": 1, \"b\": 2];\nprint(len(m), get(m, \"a\") ?? 0, has(m, \"b\"), has(m, \"z\"));",
+        "2 1 true false\n",
+    );
+    // `keys` and `values` answer lists in the order the keys were first written, and a key written
+    // twice keeps its first position and its last value.
+    agree(
+        "let m = [\"a\": 1, \"b\": 2];\nprint(keys(m)[0], values(m)[1], len(keys(m)));",
+        "a 2 2\n",
+    );
+    agree(
+        "let m = [\"a\": 1, \"a\": 2];\nprint(len(m), get(m, \"a\") ?? 0, keys(m)[0]);",
+        "1 2 a\n",
+    );
+    // Equality is by content, so two maps with the same entries are equal whatever order they were
+    // written in, and a map whose value differs is not.
+    agree(
+        "print([\"a\": 1] == [\"a\": 1], [\"a\": 1, \"b\": 2] == [\"b\": 2, \"a\": 1], [\"a\": 1] == [\"a\": 2]);",
+        "true true false\n",
+    );
+    // A `for` over a map walks its keys, and a map is a value a function takes and answers with.
+    agree(
+        "let m = [\"a\": 1, \"b\": 2];\nfor (k in m) { print(k); }",
+        "a\nb\n",
+    );
+    agree(
+        "fn size(m: Map<String, Int64>) -> Int64 { return len(m); }\nprint(size([\"a\": 1, \"b\": 2]));",
+        "2\n",
+    );
+    agree(
+        "var total = 0;\nlet m = [\"a\": 1, \"b\": 2];\nfor (k in m) { total = total + (get(m, k) ?? 0); }\nprint(total);",
+        "3\n",
+    );
+}
+
+#[test]
 fn a_for_over_a_list_is_the_same_both_ways() {
     agree(
         "var total = 0;\nfor (x in [1, 2, 3]) { total = total + x; }\nprint(total);",
