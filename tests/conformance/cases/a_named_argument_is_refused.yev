@@ -1,3 +1,4 @@
+// part 08
 // A name on an argument is a field name in a construction and nothing in a call, so a
 // call refuses it instead of binding by position (part 08 §8.5).
 fn f(a: Int64, b: Int64) -> Int64 { return a * 10 + b; }

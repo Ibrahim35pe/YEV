@@ -1,4 +1,4 @@
 code: YEV3152
-line: 9
+line: 10
 column: 7
 message: `load` is deprecated: use load_v2

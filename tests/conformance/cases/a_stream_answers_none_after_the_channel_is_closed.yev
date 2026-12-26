@@ -1,3 +1,4 @@
+// part 13
 // A stream that has read every value of a closed channel answers `none`, so a loop that reads it
 // ends the way a loop that receives ends (part 13 §13.5.9).
 let queue: Channel<Int64> = channel(2);

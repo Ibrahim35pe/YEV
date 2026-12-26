@@ -1,3 +1,4 @@
+// part 12
 // `?` is the `ok` inside a `Result`, and the error returned at once (part 12 §12.8).
 fn half(n: Int64) -> Result<Int64, String> {
     if (n % 2 != 0) {

@@ -1,4 +1,4 @@
 code: YEV4050
-line: 2
+line: 3
 column: 7
 message: `text_slice` takes a range inside the text, which is 3 bytes long, and 2 to 1 is not one

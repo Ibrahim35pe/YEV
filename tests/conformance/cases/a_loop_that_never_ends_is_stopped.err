@@ -1,4 +1,4 @@
 code: YEV4042
-line: 3
+line: 4
 column: 8
 message: this program ran 20000000 statements, the most this interpreter runs: a program that needs more is one this bootstrap cannot run yet

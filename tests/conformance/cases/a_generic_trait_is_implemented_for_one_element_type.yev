@@ -1,3 +1,4 @@
+// part 10
 // `Iterable<T>` takes the element type, an implementation writes it, and a generic
 // function asks for it in a clause (part 10 §10.3).
 trait Iterable<T> {

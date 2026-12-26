@@ -1,3 +1,4 @@
+// part 10
 // A clause names the trait's arguments, and a trait takes as many as it declares
 // (part 10 §10.3).
 trait Iterable<T> {

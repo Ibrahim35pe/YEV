@@ -1,3 +1,4 @@
+// part 12
 // An assertion that does not hold stops the run the way a panic does (part 12 §12.8).
 fn check(age: Int64) -> Int64 {
     assert(age >= 0, "an age is not negative");

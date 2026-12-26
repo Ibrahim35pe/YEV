@@ -1,4 +1,4 @@
 code: YEV4063
-line: 6
+line: 7
 column: 9
 message: `sleep` is written in a `defer` block, which runs after the statements of a task body: a task suspends between those statements, not inside what it defers (in task 1, spawned by the program)

@@ -1,3 +1,4 @@
+// part 14
 // A function written `@deprecated("...")` is refused where it is called, and the diagnostic is the
 // message the attribute carries: this language writes no warnings, so a deprecation is a refusal
 // that says what to use instead (part 14 §14.1).

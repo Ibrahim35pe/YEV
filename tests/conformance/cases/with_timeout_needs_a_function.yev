@@ -1,3 +1,4 @@
+// part 13
 // `with_timeout` runs a function, and a number is not one (part 13 §13.5.10).
 let worker = spawn(fn () -> Unit {
     let answer = with_timeout(10, 7);

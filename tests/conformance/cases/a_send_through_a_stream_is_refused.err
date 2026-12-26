@@ -1,4 +1,4 @@
 code: YEV3143
-line: 6
+line: 7
 column: 10
 message: `send` works on a `Channel<T>`, and `Stream<Int64>` is not one

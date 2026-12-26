@@ -1,3 +1,4 @@
+// part 11
 // A handle declared outside a loop cannot be moved into its body: the body's scope ends
 // with every turn, so the release would land on the first turn (part 11 §11.5).
 let handle = create("/tmp/yev-conformance-while-move.txt");

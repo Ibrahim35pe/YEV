@@ -1,3 +1,4 @@
+// part 11
 // A borrow lends a resource, and a borrow is not one: `&(&handle)` is refused in the
 // same words as `&Int64` (part 11 §11.5).
 fn twice(first: &File, second: &File) -> Int64 { return 1; }

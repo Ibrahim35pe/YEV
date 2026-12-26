@@ -1,3 +1,4 @@
+// part 13
 // `receive` on an empty channel waits for a sender rather than answering nothing (part 13
 // §13.5.7).
 let queue: Channel<Int64> = channel(1);

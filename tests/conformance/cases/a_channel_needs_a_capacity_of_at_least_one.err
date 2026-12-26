@@ -1,4 +1,4 @@
 code: YEV4072
-line: 3
+line: 4
 column: 29
 message: `channel` takes a capacity of at least one, and this one is 0: this build's channels are buffered, so an unbuffered one is not built

@@ -1,4 +1,4 @@
 code: YEV3099
-line: 8
+line: 9
 column: 12
 message: `handle` was moved into `moved`, and a handle has one owner: read `moved`, or bind `handle` again with `create` or `open`

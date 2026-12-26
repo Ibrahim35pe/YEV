@@ -1,3 +1,4 @@
+// part 12
 // A clause that holds is not something the caller can see (part 12 §12.8).
 fn half(n: Int64) -> Int64
 requires n >= 0;

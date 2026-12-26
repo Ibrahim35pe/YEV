@@ -1,3 +1,4 @@
+// part 11
 // Two shared borrows of one handle in one call are allowed: neither promises that
 // nothing else is reading (part 11 §11.5).
 fn twice(first: &File, second: &File) -> String {

@@ -1,4 +1,4 @@
 code: YEV3131
-line: 6
+line: 7
 column: 14
 message: `spawn` takes a function that takes nothing, and `(Int64) -> Int64` is not one

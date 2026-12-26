@@ -1,3 +1,4 @@
+// part 14
 // A field is not a declaration that reads an attribute, so one written before it is refused where
 // it is written, with the code every misplaced attribute gets (part 14 §14.1).
 struct Point {

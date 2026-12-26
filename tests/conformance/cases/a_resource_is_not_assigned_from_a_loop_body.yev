@@ -1,3 +1,4 @@
+// part 11
 // A handle opened in a loop body belongs to that turn of the loop, so assigning it to
 // a name outside the loop is the same escape (part 11 §11.5).
 var outer = create("/tmp/yev-conformance-loop.txt");

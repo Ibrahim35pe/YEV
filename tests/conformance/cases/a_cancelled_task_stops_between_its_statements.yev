@@ -1,3 +1,4 @@
+// part 13
 // A task asked to stop stops at its next statement, which is the checkpoint cancellation
 // reaches, and what it deferred runs as it ends (part 13 §13.4.5).
 fn other() -> Unit {

@@ -1,3 +1,4 @@
+// part 13
 // The loop of an actor ends when a sender closes the mailbox and `receive` answers `none`, so the
 // values already sent are answered before it stops (part 13 §13.5.8).
 let mailbox: Channel<Int64> = channel(4);

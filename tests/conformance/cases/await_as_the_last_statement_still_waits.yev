@@ -1,3 +1,4 @@
+// part 13
 // An `await` written as a task body's last statement waits for the task it names, even
 // though the body has no statement left to run (part 13 §13.4.2).
 fn other() -> Unit {

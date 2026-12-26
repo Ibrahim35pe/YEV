@@ -1,3 +1,4 @@
+// part 10
 // A `for` over a type parameter walks it through the protocol, and the clause is what
 // grants it (part 10 §10.3).
 trait Iterable<T> {

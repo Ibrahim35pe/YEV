@@ -1,2 +1,3 @@
+// part 07
 // `push` adds an item to a list and to nothing else (part 07 §7.2).
 print(push("hi", 1));

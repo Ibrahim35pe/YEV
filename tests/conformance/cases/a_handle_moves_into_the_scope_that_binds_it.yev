@@ -1,3 +1,4 @@
+// part 11
 // A handle moved into an inner block belongs to that block, so it is released when the
 // block ends and what was written through it is in the file (part 11 §11.5).
 let out = create("/tmp/yev-conformance-moved.txt");

@@ -1,4 +1,4 @@
 code: YEV4068
-line: 4
+line: 5
 column: 18
 message: a task body reads `outer`, which is a `TaskGroup` the program made, and a group does not cross into a task: it stays in the scope that owns it (in task 1, spawned by the program)

@@ -1,4 +1,4 @@
 code: YEV3142
-line: 3
+line: 4
 column: 13
 message: `channel` makes a `Channel<T>`, and the type of the values it carries is written where it is made: `let queue: Channel<Int64> = channel(2);`

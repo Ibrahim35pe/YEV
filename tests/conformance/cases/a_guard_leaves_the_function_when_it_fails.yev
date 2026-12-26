@@ -1,3 +1,4 @@
+// part 10
 // `guard` runs its `else` when the condition does not hold, and the `else` leaves the
 // function (part 10 §10.1).
 fn half(value: Int64) -> Int64 {

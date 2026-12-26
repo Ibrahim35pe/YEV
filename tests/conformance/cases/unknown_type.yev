@@ -1,2 +1,3 @@
+// part 07
 // A type name has to be one part 07 §7.1 lists.
 let x: Number = 1;

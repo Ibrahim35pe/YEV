@@ -1,3 +1,4 @@
+// part 11
 // A borrow lends the handle for the call and the caller still owns it afterwards
 // (part 11 §11.5).
 fn read_through(file: &File) -> String {

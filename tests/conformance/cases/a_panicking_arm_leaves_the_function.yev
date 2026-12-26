@@ -1,3 +1,4 @@
+// part 12
 // A call that ends the run leaves the function, so an arm that panics needs no dead
 // `return` after it (part 12 §12.8).
 enum Size {

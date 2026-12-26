@@ -1,3 +1,4 @@
+// part 13
 // An anonymous function copies every name it can see, so a group in scope is refused
 // (part 13 §13.4.7).
 let g = group();

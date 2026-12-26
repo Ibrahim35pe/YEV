@@ -1,3 +1,4 @@
+// part 05
 // A program's entry point is its top-level statements, and a `main` function is never
 // called, so this program would run to completion and print nothing (part 05 §5.6).
 fn main() {

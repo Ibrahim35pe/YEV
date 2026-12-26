@@ -1,4 +1,4 @@
 code: YEV3100
-line: 7
+line: 8
 column: 17
 message: `handle` is declared outside the loop, and a move into the loop's body would release the handle when the turn ends: move it before the loop, or open it inside the body

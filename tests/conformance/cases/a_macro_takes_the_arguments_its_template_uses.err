@@ -1,4 +1,4 @@
 code: YEV3161
-line: 7
+line: 8
 column: 7
 message: `one!` passes 2 arguments and the macro takes 1, one for each of `$a`

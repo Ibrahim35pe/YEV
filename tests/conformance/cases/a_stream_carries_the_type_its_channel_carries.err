@@ -1,4 +1,4 @@
 code: YEV3147
-line: 4
+line: 5
 column: 29
 message: `stream` reads `Int64` from its channel, and this one is written `Stream<String>`: a stream carries the type its channel carries

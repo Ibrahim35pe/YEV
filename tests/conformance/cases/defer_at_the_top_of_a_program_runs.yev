@@ -1,3 +1,4 @@
+// part 10
 // The statements of a program are its own scope, so a `defer` written among them runs when the
 // program ends, the last one written first (part 10 §10.1).
 defer { print("second"); }

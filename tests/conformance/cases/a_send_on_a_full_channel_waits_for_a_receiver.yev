@@ -1,3 +1,4 @@
+// part 13
 // A bounded channel makes `send` a wait: the task comes back to the same statement when a
 // receiver has made room (part 13 §13.5.7).
 let queue: Channel<Int64> = channel(1);

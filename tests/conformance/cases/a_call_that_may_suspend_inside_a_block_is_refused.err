@@ -1,4 +1,4 @@
 code: YEV4069
-line: 16
+line: 17
 column: 9
 message: `helper` may suspend, and a call that may suspend is a statement of the frame it is written in: a task suspends between those statements, and a block, a branch or a `defer` has no position in the frame (in task 2, spawned by the program)

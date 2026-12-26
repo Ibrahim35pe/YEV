@@ -1,3 +1,4 @@
+// part 10
 // A type a program declares is walked through its own `items`, so `for (n in c)` works
 // wherever `c.items()` does (part 10 §10.3).
 trait Iterable<T> {

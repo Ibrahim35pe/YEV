@@ -1,4 +1,4 @@
 code: YEV3146
-line: 2
+line: 3
 column: 35
 message: `stream` reads from a `Channel<T>`, and `Int64` is not one

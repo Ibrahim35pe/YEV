@@ -1,3 +1,4 @@
+// part 10
 // `defer` runs when the enclosing scope exits, and the last one written runs first
 // (part 10 §10.1).
 fn work() -> Int64 {

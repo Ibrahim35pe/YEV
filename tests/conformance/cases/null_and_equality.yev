@@ -1,3 +1,4 @@
+// part 07
 // An optional holds a value or `none`, and equality compares what it holds. There
 // is no `null`: absence is `none` of an optional type (part 07 YEV-TYPE-03).
 fn absent() -> ?Int64 {

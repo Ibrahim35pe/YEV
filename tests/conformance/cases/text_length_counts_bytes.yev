@@ -1,3 +1,4 @@
+// part 09
 // `text_length` counts the bytes of a text, and a text is UTF-8 (part 09 §9.4).
 print(text_length("yev"));
 print(text_length(""));

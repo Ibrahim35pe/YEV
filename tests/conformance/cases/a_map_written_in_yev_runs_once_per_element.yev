@@ -1,3 +1,4 @@
+// part 10
 // `map` is an ordinary function a program writes over `List<T>` with `push`, and it is
 // eager: the body runs once per element, immediately, in order (part 10 §10.4).
 fn map<T, U>(items: List<T>, f: (T) -> U) -> List<U> {

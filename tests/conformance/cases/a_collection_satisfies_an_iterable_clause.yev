@@ -1,3 +1,4 @@
+// part 10
 // A collection satisfies `Iterable<T>` for its own element type, so a generic function
 // that asks for it accepts a list, a set and a range (part 10 §10.3).
 trait Iterable<T> {

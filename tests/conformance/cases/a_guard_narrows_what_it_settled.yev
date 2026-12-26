@@ -1,3 +1,4 @@
+// part 10
 // What a guard settled holds for the rest of the scope, the way the checker narrows it:
 // `guard maybe != none` leaves `maybe` as the value inside (part 10 §10.1).
 fn value_or_zero(maybe: Option<Int64>) -> Int64 {

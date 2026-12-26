@@ -1,3 +1,4 @@
+// part 10, part 13
 // A stopped task runs the blocks it deferred, and two of them run last in, first out
 // (part 10 §10.1, part 13 §13.4.5).
 fn other() -> Unit {

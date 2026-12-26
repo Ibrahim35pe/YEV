@@ -1,4 +1,4 @@
 code: YEV3016
-line: 17
+line: 18
 column: 19
 message: expected `() -> Int64`, found `() -> Int64 (may suspend)`

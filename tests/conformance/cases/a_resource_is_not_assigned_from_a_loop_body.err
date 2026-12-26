@@ -1,4 +1,4 @@
 code: YEV3096
-line: 6
+line: 7
 column: 13
 message: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function

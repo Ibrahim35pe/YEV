@@ -1,3 +1,4 @@
+// part 13
 // A stream is the receive-only view of a channel, so a program cannot send on it (part 13
 // §13.5.9).
 let queue: Channel<Int64> = channel(2);

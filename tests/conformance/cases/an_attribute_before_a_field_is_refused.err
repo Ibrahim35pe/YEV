@@ -1,4 +1,4 @@
 code: YEV2048
-line: 4
+line: 5
 column: 5
 message: an attribute is written before a function or a type declaration that reads it, and this one is written where nothing reads it
