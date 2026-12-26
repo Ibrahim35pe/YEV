@@ -659,6 +659,16 @@ fn a_binding_of_a_type_yir_cannot_carry_is_refused_at_the_binding() {
             error.message
         );
     }
+    // The message quotes the type as it was written, `?` and all.
+    let source = Source::new("case.yev", "let b: ?Int8 = none;\nprint(1);");
+    let compiled = yev::compile(&source).expect("the checker accepts it");
+    let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    assert_eq!(error.code, "YEV5016");
+    assert!(
+        error.message.contains("a binding of type `?Int8`"),
+        "{}",
+        error.message
+    );
     // The same program with a type YIR carries is lowered, and the two paths agree.
     agree("let b: Int64 = 100;\nprint(b + b);", "200\n");
     agree("let f: Float64 = 2.5;\nprint(f + f);", "5\n");
@@ -793,5 +803,62 @@ fn a_conversion_yir_does_not_carry_is_refused_at_the_conversion() {
         error.message.contains("a conversion to `Int8`"),
         "{}",
         error.message
+    );
+}
+
+#[test]
+fn an_optional_is_the_same_both_ways() {
+    agree(
+        "let a: ?Int64 = none;\nlet b: ?Int64 = some(5);\nprint(b ?? 0, a ?? 0);",
+        "5 0\n",
+    );
+    agree("let b: ?Int64 = some(5);\nprint(b ?? 7);", "5\n");
+    agree("let a: ?Int64 = none;\nprint(a ?? 7);", "7\n");
+    agree(
+        "fn pick(maybe: ?Int64) -> Int64 { return maybe ?? 9; }\nprint(pick(some(3)), pick(none));",
+        "3 9\n",
+    );
+    agree(
+        "let t: ?String = some(\"hi\");\nlet f: ?String = none;\nprint(t ?? \"-\", f ?? \"-\");",
+        "hi -\n",
+    );
+}
+
+#[test]
+fn the_fallback_reads_the_right_side_only_when_it_has_to() {
+    // `1 / 0` stops a run, so a program that prints here is one where the fallback was not read.
+    agree("let b: ?Int64 = some(5);\nprint(b ?? (1 / 0));", "5\n");
+    agree("let a: ?Int64 = none;\nprint(a ?? 8);", "8\n");
+}
+
+#[test]
+fn a_none_a_return_or_an_assignment_writes_is_the_same_both_ways() {
+    // The place a `none` is written gives it its type: a return in a function whose result is an
+    // optional, and an assignment to a binding of one.
+    agree(
+        "fn f(n: Int64) -> ?Int64 { if (0 < n) { return some(n); } return none; }\nprint(f(4) ?? 0, f(0) ?? 0);",
+        "4 0\n",
+    );
+    agree("var b: ?Int64 = some(1);\nb = none;\nprint(b ?? 8);", "8\n");
+    agree("var b: ?Int64 = none;\nb = some(2);\nprint(b ?? 8);", "2\n");
+}
+
+#[test]
+fn an_optional_in_a_condition_a_guard_and_a_loop_is_the_same_both_ways() {
+    agree(
+        "let a: ?Int64 = some(3);\nvar i = 0;\nwhile (i < (a ?? 0)) { i = i + 1; }\nprint(i);",
+        "3\n",
+    );
+    agree(
+        "let a: ?Int64 = none;\nvar i = 0;\nwhile (i < (a ?? 2)) { i = i + 1; }\nprint(i);",
+        "2\n",
+    );
+    agree(
+        "let a: ?Int64 = some(2);\nvar n = 0;\nmatch (a) { when v if (0 < (v ?? 0)) { n = 1; } when v { n = 2; } }\nprint(n);",
+        "1\n",
+    );
+    agree(
+        "let a: ?Int64 = some(1);\nvar total = 0;\nloop { total = total + (a ?? 0); if (2 < total) { break; } }\nprint(total);",
+        "3\n",
     );
 }

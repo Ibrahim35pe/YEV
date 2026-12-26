@@ -30,6 +30,8 @@ pub enum Type {
     Struct(String),
     /// An enum the module declares, by name.
     Enum(String),
+    /// `?T`: either a `T` or nothing.
+    Optional(Box<Type>),
 }
 
 impl Type {
@@ -43,6 +45,7 @@ impl Type {
             Type::String => "String".to_string(),
             Type::Struct(name) => name.clone(),
             Type::Enum(name) => name.clone(),
+            Type::Optional(inner) => format!("?{}", inner.written()),
         }
     }
 }
@@ -183,6 +186,14 @@ pub enum Inst {
         value: ValueId,
         index: usize,
     },
+    /// A value of an optional type that is there.
+    Some { dst: ValueId, value: ValueId },
+    /// A value of an optional type that is not there.
+    None { dst: ValueId, ty: Type },
+    /// Whether an optional value is there.
+    IsSome { dst: ValueId, value: ValueId },
+    /// The value an optional holds, which is read only where `is_some` said it is there.
+    Unwrap { dst: ValueId, value: ValueId },
     /// The value converted to another type, when both are types this instruction carries.
     Convert {
         dst: ValueId,
@@ -248,7 +259,11 @@ impl Inst {
             | Inst::IsCase { dst, .. }
             | Inst::CaseField { dst, .. }
             | Inst::Not { dst, .. }
-            | Inst::Convert { dst, .. } => Some(*dst),
+            | Inst::Convert { dst, .. }
+            | Inst::Some { dst, .. }
+            | Inst::None { dst, .. }
+            | Inst::IsSome { dst, .. }
+            | Inst::Unwrap { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -281,6 +296,9 @@ impl Inst {
             Inst::CaseField { value, .. } => vec![*value],
             Inst::Not { value, .. } => vec![*value],
             Inst::Convert { value, .. } => vec![*value],
+            Inst::Some { value, .. } => vec![*value],
+            Inst::None { .. } => Vec::new(),
+            Inst::IsSome { value, .. } | Inst::Unwrap { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -361,7 +379,7 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     (
         "YEV5004",
-        "an operation's two operands have one type, and it is a type the operation takes, and a branch tests a Bool",
+        "a value an instruction takes has the type the instruction takes, and a branch tests a Bool",
     ),
     (
         "YEV5005",
@@ -648,7 +666,22 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
-                Inst::Print { .. } => {}
+                Inst::Print { values: printed } => {
+                    // The source `print` writes a number, a `Bool` or a `String` and nothing else,
+                    // so a module that prints an optional is refused here rather than printing a
+                    // value the source could not.
+                    for used in printed {
+                        let found = types[used.0 as usize].clone();
+                        if matches!(found, Type::Optional(_)) {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", used.0, found.written()),
+                            ));
+                        }
+                    }
+                }
                 Inst::Build { dst, name, fields } => {
                     let Some(definition) = module.structs.iter().find(|other| &other.name == name)
                     else {
@@ -737,6 +770,70 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         function,
                         block,
                     )?;
+                }
+                Inst::Some { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Optional(Box::new(found)),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::None { dst, ty } => {
+                    if !matches!(ty, Type::Optional(_)) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("a `none` of {}", ty.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        ty.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::IsSome { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    if !matches!(found, Type::Optional(_)) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Bool,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Unwrap { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    let Type::Optional(inner) = found else {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!(
+                                "`%{}` is a {}, and a value is read from an optional",
+                                value.0,
+                                found.written()
+                            ),
+                        ));
+                    };
+                    push_value(&mut types, &mut defined_in, *dst, *inner, function, block)?;
                 }
                 Inst::Convert { dst, value, to } => {
                     let found = types[value.0 as usize].clone();

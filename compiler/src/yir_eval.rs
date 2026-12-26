@@ -23,6 +23,10 @@ pub enum Value {
     Unit,
     /// A UTF-8 text.
     Str(String),
+    /// An optional that is there.
+    Some(Box<Value>),
+    /// An optional that is not there.
+    None,
     /// A struct: its name and its fields, in order.
     Struct(String, Vec<(String, Value)>),
     /// A case of an enum: the enum's name, the case's name and the case's fields.
@@ -42,6 +46,8 @@ impl Value {
             Value::Bool(_) => Type::Bool,
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
+            Value::Some(inner) => Type::Optional(Box::new(inner.ty())),
+            Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
             Value::Case { enumeration, .. } => Type::Enum(enumeration.clone()),
         }
@@ -62,6 +68,8 @@ impl Value {
             Value::Float(value) => crate::value::Value::Float(*value),
             Value::Bool(value) => crate::value::Value::Bool(*value),
             Value::Unit => crate::value::Value::Unit,
+            Value::Some(inner) => crate::value::Value::Some(Box::new(inner.as_language_value())),
+            Value::None => crate::value::Value::None,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
             Value::Case { case, fields, .. } => crate::value::Value::Enum {
                 case: case.clone(),
@@ -128,6 +136,7 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5021",
         "a run converts a number the type it asks for cannot hold",
     ),
+    ("YEV5022", "a run reads the value of a `none`"),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -148,6 +157,8 @@ pub const TRAP: usize = 6;
 pub const OVERFLOW: usize = 7;
 /// The index of the fault for a conversion the type it asks for cannot hold.
 pub const CONVERSION: usize = 8;
+/// The index of the fault for reading the value of a `none`.
+pub const UNWRAP: usize = 9;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -283,6 +294,28 @@ fn call(
                         .map(|(_, value)| values[value.0 as usize].clone())
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
+                }
+                Inst::Some { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    define(&mut values, *dst, Value::Some(Box::new(found)));
+                }
+                Inst::None { dst, .. } => {
+                    define(&mut values, *dst, Value::None);
+                }
+                Inst::IsSome { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Bool(matches!(found, Value::Some(_))),
+                    );
+                }
+                Inst::Unwrap { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let Value::Some(inner) = found else {
+                        return Err(fault(UNWRAP, format!("function `{}`", function.name)));
+                    };
+                    define(&mut values, *dst, *inner);
                 }
                 Inst::Convert { dst, value, to } => {
                     let found = values[value.0 as usize].clone();

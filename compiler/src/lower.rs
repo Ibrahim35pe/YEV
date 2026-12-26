@@ -2,7 +2,7 @@
 //!
 //! What this reaches today, and nothing more: a function whose parameters and return type are
 //! written and name `Int64`, `Bool`, `Float64`, `String`, `Unit`, a struct or an enum the module
-//! declares; integer, float, boolean and string literals; `+ - * /` on `Int64` and `Float64`, `%`
+//! declares, an optional of one of them; integer, float, boolean and string literals; `+ - * /` on `Int64` and `Float64`, `%`
 //! on `Int64`, and `+` on two strings; `==` and `!=` on two values of one type, `<` and `<=` on two
 //! numbers, and `>` and `>=` written as the `<` and `<=` they mean; `!` on a `Bool`, and `&&` and
 //! `||`, which read the right side only when the left does not decide the answer; `print`; a call to
@@ -39,7 +39,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -201,6 +201,11 @@ fn item_span(item: &Item) -> Span {
 
 /// The type a written type names, when YIR has it.
 fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Option<Type> {
+    if syntax.optional {
+        let mut inner = syntax.clone();
+        inner.optional = false;
+        return yir_type(&inner, structs, enums).map(|ty| Type::Optional(Box::new(ty)));
+    }
     if syntax.borrow.is_some()
         || syntax.tuple.is_some()
         || syntax.length.is_some()
@@ -287,6 +292,8 @@ struct Body<'a> {
     signatures: &'a [Signature],
     structs: &'a [StructDef],
     enums: &'a [EnumDef],
+    /// The type the function returns, which is what a `return` in it is a place for.
+    result: Type,
     blocks: Vec<Block>,
     next_block: u32,
     next_value: u32,
@@ -303,11 +310,17 @@ struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
-    fn new(signatures: &'a [Signature], structs: &'a [StructDef], enums: &'a [EnumDef]) -> Self {
+    fn new(
+        signatures: &'a [Signature],
+        structs: &'a [StructDef],
+        enums: &'a [EnumDef],
+        result: Type,
+    ) -> Self {
         Body {
             signatures,
             structs,
             enums,
+            result,
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
@@ -474,22 +487,26 @@ impl<'a> Body<'a> {
                 value,
                 ..
             } => {
-                let lowered = self.lower_expression(value)?;
                 // A written type is the type the name holds. YIR carries `Int64`, `Float64`,
-                // `Bool`, `String`, `Unit`, a struct and an enum, and nothing narrower, so a binding
-                // whose type is `Int8` is refused here rather than lowered as an `Int64`: widening
-                // it would make the arithmetic answer a number the interpreter refuses, which is a
-                // wrong answer and not a smaller one.
-                let ty = match annotation {
+                // `Bool`, `String`, `Unit`, a struct, an enum and an optional of one of them, and
+                // nothing narrower, so a binding whose type is `Int8` is refused here rather than
+                // lowered as an `Int64`: widening it would make the arithmetic answer a number the
+                // interpreter refuses, which is a wrong answer and not a smaller one.
+                let written = match annotation {
                     Some(annotation) => match yir_type(annotation, self.structs, self.enums) {
-                        Some(ty) => ty,
+                        Some(ty) => Some(ty),
                         None => {
                             return Err(not_lowered(
-                                &format!("a binding of type `{}`", annotation.name),
+                                &format!("a binding of type `{}`", written_type(annotation)),
                                 annotation.span,
                             ));
                         }
                     },
+                    None => None,
+                };
+                let lowered = self.lower_wanted(value, written.as_ref())?;
+                let ty = match written {
+                    Some(ty) => ty,
                     None => self.type_of(value).unwrap_or(Type::Unit),
                 };
                 self.bind(name.clone(), lowered, ty, *kind == BindKind::Var);
@@ -498,7 +515,8 @@ impl<'a> Body<'a> {
             Stmt::Assign {
                 name, value, span, ..
             } => {
-                let lowered = self.lower_expression(value)?;
+                let wanted = self.lookup(name).map(|binding| binding.ty);
+                let lowered = self.lower_wanted(value, wanted.as_ref())?;
                 self.assign(name, lowered, *span)
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
@@ -545,8 +563,9 @@ impl<'a> Body<'a> {
             } => self.lower_if(cond, then_branch, else_branch.as_ref()),
             Stmt::Match { value, arms, .. } => self.lower_match(value, arms),
             Stmt::Return { value, .. } => {
+                let wanted = self.result.clone();
                 let value = match value {
-                    Some(expression) => Some(self.lower_expression(expression)?),
+                    Some(expression) => Some(self.lower_wanted(expression, Some(&wanted))?),
                     None => None,
                 };
                 // The value is read before the deferred blocks run, and every scope between here
@@ -715,6 +734,24 @@ impl<'a> Body<'a> {
             incoming: vec![(from, decided), (right_from, right)],
         });
         Ok(dst)
+    }
+
+    /// Lower an expression in a place that wants a type. A `none` has no type of its own, so the
+    /// place it is written gives it one; anything else is lowered as it is.
+    fn lower_wanted(
+        &mut self,
+        expression: &Expr,
+        wanted: Option<&Type>,
+    ) -> Result<ValueId, Diagnostic> {
+        if let (Some(ty @ Type::Optional(_)), Expr::None(_)) = (wanted, expression) {
+            let dst = self.value();
+            self.emit(Inst::None {
+                dst,
+                ty: ty.clone(),
+            });
+            return Ok(dst);
+        }
+        self.lower_expression(expression)
     }
 
     /// Name the current value of each name in this block, so a `phi` can take it from here.
@@ -1493,12 +1530,28 @@ impl<'a> Body<'a> {
             Expr::Call {
                 callee, args, span, ..
             } => {
+                // The types the callee takes, read before the arguments are: a `none` written as an
+                // argument has no type of its own, so the parameter's type is what it is built with.
+                let expected: Vec<Type> = if let Some(definition) =
+                    self.structs.iter().find(|other| &other.name == callee)
+                {
+                    definition.fields.iter().map(|(_, ty)| ty.clone()).collect()
+                } else if let Some(signature) =
+                    self.signatures.iter().find(|other| &other.name == callee)
+                {
+                    signature.params.clone()
+                } else if let [(_, fields)] = self.cases_named(callee).as_slice() {
+                    fields.clone()
+                } else {
+                    Vec::new()
+                };
                 let mut lowered = Vec::new();
-                for arg in args {
+                for (position, arg) in args.iter().enumerate() {
                     if arg.name.is_some() {
                         return Err(not_lowered("a named argument", *span));
                     }
-                    lowered.push(self.lower_expression(&arg.value)?);
+                    let wanted = expected.get(position).cloned();
+                    lowered.push(self.lower_wanted(&arg.value, wanted.as_ref())?);
                 }
                 if let Some(definition) = self.structs.iter().find(|other| &other.name == callee) {
                     if definition.fields.len() != lowered.len() {
@@ -1535,6 +1588,23 @@ impl<'a> Body<'a> {
                     self.emit(Inst::Const {
                         dst,
                         value: Constant::Unit,
+                    });
+                    return Ok(dst);
+                }
+                if callee == "some" {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`some` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Some {
+                        dst,
+                        value: lowered[0],
                     });
                     return Ok(dst);
                 }
@@ -1648,6 +1718,66 @@ impl<'a> Body<'a> {
                 self.emit(Inst::Field { dst, value, index });
                 Ok(dst)
             }
+            Expr::Fallback {
+                value,
+                fallback,
+                span,
+            } => {
+                let Some(Type::Optional(inner)) = self.type_of(value) else {
+                    return Err(not_lowered(
+                        "a `??` on something that is not an optional",
+                        *span,
+                    ));
+                };
+                let lowered = self.lower_expression(value)?;
+                let is_some = self.value();
+                self.emit(Inst::IsSome {
+                    dst: is_some,
+                    value: lowered,
+                });
+                let some_block = self.reserve_block();
+                let none_block = self.reserve_block();
+                let join = self.reserve_block();
+                self.terminate(Inst::Branch {
+                    cond: is_some,
+                    then_block: some_block,
+                    else_block: none_block,
+                });
+                self.open_block(some_block);
+                let unwrapped = self.value();
+                self.emit(Inst::Unwrap {
+                    dst: unwrapped,
+                    value: lowered,
+                });
+                let from_some = self.blocks[self.current].id;
+                self.terminate(Inst::Jump { target: join });
+                self.open_block(none_block);
+                let other = self.lower_expression(fallback)?;
+                // A `phi` takes its value from the block it comes from, and the fallback may open
+                // blocks of its own, so the value is named again in the block that jumps.
+                let other = {
+                    let copy = self.value();
+                    self.emit(Inst::Copy {
+                        dst: copy,
+                        value: other,
+                    });
+                    copy
+                };
+                let from_none = self.blocks[self.current].id;
+                self.terminate(Inst::Jump { target: join });
+                self.open_block(join);
+                let dst = self.value();
+                self.emit(Inst::Phi {
+                    dst,
+                    ty: (*inner).clone(),
+                    incoming: vec![(from_some, unwrapped), (from_none, other)],
+                });
+                Ok(dst)
+            }
+            Expr::None(span) => Err(not_lowered(
+                "a `none` whose type the lowering does not read from the place it is written",
+                *span,
+            )),
             Expr::Cast {
                 value,
                 fallible,
@@ -1736,9 +1866,15 @@ impl<'a> Body<'a> {
                 BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => self.type_of(lhs),
                 _ => Some(Type::Bool),
             },
-            Expr::Call { callee, .. } => {
+            Expr::Call { callee, args, .. } => {
                 if callee == "print" {
                     return Some(Type::Unit);
+                }
+                if callee == "some" {
+                    return args
+                        .first()
+                        .and_then(|arg| self.type_of(&arg.value))
+                        .map(|inner| Type::Optional(Box::new(inner)));
                 }
                 if self.structs.iter().any(|other| &other.name == callee) {
                     return Some(Type::Struct(callee.clone()));
@@ -1755,6 +1891,10 @@ impl<'a> Body<'a> {
                         }
                     })
             }
+            Expr::Fallback { value, .. } => match self.type_of(value) {
+                Some(Type::Optional(inner)) => Some(*inner),
+                _ => None,
+            },
             // A conversion to a type YIR carries has that type, so an expression written on one
             // has a type the rest of the lowering can read.
             Expr::Cast {
@@ -1815,7 +1955,7 @@ fn lower_function(
     enums: &[EnumDef],
 ) -> Result<Function, Diagnostic> {
     let signature = signature(decl, structs, enums)?;
-    let mut body = Body::new(signatures, structs, enums);
+    let mut body = Body::new(signatures, structs, enums, signature.result.clone());
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {
@@ -1845,7 +1985,7 @@ fn lower_main(
     structs: &[StructDef],
     enums: &[EnumDef],
 ) -> Result<Function, Diagnostic> {
-    let mut body = Body::new(signatures, structs, enums);
+    let mut body = Body::new(signatures, structs, enums, Type::Unit);
     for statement in statements {
         body.lower_statement(statement)?;
     }
@@ -1911,6 +2051,15 @@ fn leaves_its_scope(statements: &[Stmt], inside_loop: bool) -> bool {
         }
         _ => false,
     })
+}
+
+/// A written type as the program writes it, `?` and all.
+fn written_type(syntax: &TypeSyntax) -> String {
+    if syntax.optional {
+        format!("?{}", syntax.name)
+    } else {
+        syntax.name.clone()
+    }
 }
 
 /// What an expression is called in a refusal.

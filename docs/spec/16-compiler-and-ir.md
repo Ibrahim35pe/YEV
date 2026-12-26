@@ -35,9 +35,12 @@ Part [31](31-independence-and-native-toolchain.md) fixes the final policy.
 What YIR is here, exactly. A module is a list of functions; a function has a name, the types of its
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
-`Bool`, `String` and `Unit`, together with a struct and an enum the module declares; and the instructions are a
+`Bool`, `String` and `Unit`, together with a struct, an enum the module declares, and an optional of
+one of those; and the instructions are a
 constant, a binary operation, a parameter, a call, `print`, `copy`, `phi`, `build` (a struct from
-its fields, in order), `field` (one field of a struct, by its position in the declaration), `case` (a case of an enum from
+its fields, in order), `field` (one field of a struct, by its position in the declaration), `some` (an optional that is there), `none` (an optional that is not, of the type it names), `is_some`
+(whether an optional is there), `unwrap` (the value an optional holds, read only where `is_some` said
+it is), `case` (a case of an enum from
 its fields), `is_case` (whether a value is a case) and `case_field` (one field of a named case), and the
 four terminators `jump`, `branch`, `return` and `trap`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
@@ -136,6 +139,17 @@ A `case_field` names the case it reads, because a validator cannot know which ca
 what it can check is that the named case declares that field with that type, and that the value has
 the enum's type. Whether the value really is that case is known only when the program runs, so the
 run checks it and stops with `YEV5018` where a hand-built module reads a case the value is not.
+
+An optional is a type of its own, `?T`, and the lowering reaches `some(x)`, a `none` whose type the
+place it is written gives it (a binding of an optional type, or an argument to a parameter of one),
+and `??`, which branches on `is_some`: the branch where it is there reads the value out with
+`unwrap`, the other reads the fallback, and a `phi` joins the two. The fallback is read only when it
+is needed, so a `??` whose right side would stop the run does not stop it where the left side is
+there. A `none` takes its type from the place it is written: a binding, an assignment, an argument to a
+parameter, and a `return` in a function whose result is an optional. A `none` written where no type
+reaches it is refused with `YEV5016`, and a run that reads the value of a `none` stops with
+`YEV5022`. `print` writes a number, a `Bool` or a `String`, so a module that prints an optional is
+refused by the validator rather than printing a value the source could not.
 
 A conversion is one instruction with the type it converts to, and it is the only conversion YIR
 carries: `Int64` and `Float64`, either way. A float is truncated toward zero, and a number the type
