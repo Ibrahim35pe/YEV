@@ -107,13 +107,37 @@ fn a_branch_binding_shadows_without_changing_the_outer_one() {
 }
 
 #[test]
+fn a_loop_carries_what_its_body_changes() {
+    agree("var i = 0;\nwhile (i < 3) { i = i + 1; }\nprint(i);", "3\n");
+    agree(
+        "var total = 0;\nvar i = 0;\nwhile (i < 10) { total = total + i; i = i + 1; }\nprint(total);",
+        "45\n",
+    );
+    // A second loop reads what the first one left, which is a value defined in the first loop's
+    // header, so the lowering copies it into the second loop's preheader.
+    agree(
+        "var i = 0;\nwhile (i < 3) { i = i + 1; }\nwhile (i < 5) { i = i + 1; }\nprint(i);",
+        "5\n",
+    );
+    agree(
+        "fn sum(n: Int64) -> Int64 {\n  var total = 0;\n  var i = 0;\n  while (i < n) { total = total + i; i = i + 1; }\n  return total;\n}\nprint(sum(0), sum(4));",
+        "0 6\n",
+    );
+}
+
+#[test]
+fn a_loop_body_that_only_reads_is_the_same_both_ways() {
+    agree(
+        "var i = 0;\nwhile (i < 2) { print(i); i = i + 1; }\nprint(9);",
+        "0\n1\n9\n",
+    );
+}
+
+#[test]
 fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     // The interpreter runs it, so the refusal is the lowering's, and it names the construct
     // instead of lowering it into something that means less than the source does.
-    let source = Source::new(
-        "case.yev",
-        "var i = 0;\nwhile (i < 3) { i = i + 1; }\nprint(i);",
-    );
+    let source = Source::new("case.yev", "var xs = [1, 2];\nprint(xs[0]);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::interp::run(
@@ -123,7 +147,7 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
         &mut interpreted,
     )
     .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "3\n");
+    assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
 }

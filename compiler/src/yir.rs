@@ -111,7 +111,8 @@ impl Op {
     }
 }
 
-/// One instruction. The first four define a value, `print` writes values and defines nothing, `phi`
+/// One instruction. The first four define a value, `copy` names one again, `print` writes values and
+/// defines nothing, `phi`
 /// chooses a value by the block the block was entered from, and the last three end a block.
 #[derive(Clone, Debug)]
 pub enum Inst {
@@ -134,6 +135,8 @@ pub enum Inst {
     },
     /// Write the values to the program's output, separated by a space, and end the line.
     Print { values: Vec<ValueId> },
+    /// A value under another name, so a `phi` can name a value defined in the block it comes from.
+    Copy { dst: ValueId, value: ValueId },
     /// The value the block was entered with: one incoming value per block that can enter it.
     Phi {
         dst: ValueId,
@@ -159,7 +162,8 @@ impl Inst {
             Inst::Const { dst, .. }
             | Inst::Bin { dst, .. }
             | Inst::Param { dst, .. }
-            | Inst::Call { dst, .. } => Some(*dst),
+            | Inst::Call { dst, .. }
+            | Inst::Copy { dst, .. } => Some(*dst),
             Inst::Print { .. } | Inst::Jump { .. } | Inst::Branch { .. } | Inst::Return { .. } => {
                 None
             }
@@ -182,6 +186,7 @@ impl Inst {
             Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
             Inst::Call { args, .. } => args.clone(),
             Inst::Print { values } => values.clone(),
+            Inst::Copy { value, .. } => vec![*value],
             Inst::Phi { incoming, .. } => incoming.iter().map(|(_, value)| *value).collect(),
             Inst::Jump { .. } => Vec::new(),
             Inst::Branch { cond, .. } => vec![*cond],
@@ -492,6 +497,10 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     )?;
                 }
                 Inst::Print { .. } => {}
+                Inst::Copy { dst, value } => {
+                    let ty = types[value.0 as usize];
+                    push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
+                }
                 Inst::Phi { dst, ty, incoming } => {
                     phis.push(Phi {
                         block,

@@ -232,6 +232,10 @@ fn call(
                         .expect("validated: a phi names a value for every block that enters it");
                     define(&mut values, *dst, value);
                 }
+                Inst::Copy { dst, value } => {
+                    let value = values[value.0 as usize];
+                    define(&mut values, *dst, value);
+                }
                 Inst::Print { values: printed } => {
                     let rendered: Vec<String> = printed
                         .iter()

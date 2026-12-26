@@ -36,7 +36,7 @@ What YIR is here, exactly. A module is a list of functions; a function has a nam
 parameters, the type it returns, and a list of blocks whose first block is where it starts; a block
 is a list of instructions that ends with exactly one terminator. The types are `Int64`, `Float64`,
 `Bool` and `Unit`, and the instructions are a constant, a binary operation, a parameter, a call,
-`print`, `phi`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
+`print`, `copy`, `phi`, and the three terminators `jump`, `branch` and `return`. `print` writes its values to the
 program's output separated by a space and ends the line, which is what the source `print` does, and
 a value is written the way the language writes it rather than by a second rendering of its own. Values are numbered per function in the order
 they are defined, which is the SSA form this subset carries: a value is defined once, and an operand
@@ -76,12 +76,18 @@ step limit a run may execute.
 What is lowered today, and nothing more: a function whose parameters and return type are written
 and name `Int64`, `Bool`, `Float64` or `Unit`; integer, float and boolean literals; `+ - * /` on
 `Int64`; `==`, `<` and the `>` that means `<`; `print`; a call to a function of the module;
-`return`; `let`; and `if`/`else`. The statements of a file become `main`. A construct outside that
+`return`; `let`, `var` and an assignment to a `var`; `if`/`else`; and `while`. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
 construct dropped: what the checker accepted and the lowering ignored would be the defect this
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a
 prefix operator on a `Float64`, and the subset carries `-` on `Int64` only, so the program runs in
 the interpreter and is refused by the lowering until float arithmetic is lowered.
+
+A loop carries what its body changes: every name the body assigns gets a `phi` in the loop header,
+one incoming value from before the loop and one from the end of the body, and the value is copied
+into the block before the loop so that the incoming value is defined in the block it comes from.
+Two things a loop cannot carry yet are refused rather than lowered wrongly: a loop inside a loop,
+and an assignment under a branch inside a loop, which needs a phi at the branch's join.
 
 A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the path
 that did not take the branch, and the binding it introduces ends with the branch, which is what

@@ -37,6 +37,14 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
     )
 }
 
+/// What a name is bound to: its value, its type, and whether a later statement may change it.
+#[derive(Clone, Copy, Debug)]
+struct Binding {
+    value: ValueId,
+    ty: Type,
+    mutable: bool,
+}
+
 /// A function's name, the types of its parameters and the type it returns.
 #[derive(Clone, Debug)]
 struct Signature {
@@ -193,7 +201,7 @@ struct Body<'a> {
     next_value: u32,
     /// The names bound so far, innermost scope last: a `let` in a branch is a binding of that
     /// branch, and the name it shadows keeps its value on the path that did not take the branch.
-    locals: Vec<HashMap<String, (ValueId, Type)>>,
+    locals: Vec<HashMap<String, Binding>>,
     current: usize,
     terminated: bool,
 }
@@ -225,19 +233,50 @@ impl<'a> Body<'a> {
     }
 
     /// Bind a name in the innermost scope.
-    fn bind(&mut self, name: String, value: ValueId, ty: Type) {
+    fn bind(&mut self, name: String, value: ValueId, ty: Type, mutable: bool) {
         self.locals
             .last_mut()
             .expect("the body has a scope")
-            .insert(name, (value, ty));
+            .insert(name, Binding { value, ty, mutable });
     }
 
-    /// The value and type a name is bound to, innermost binding first.
-    fn lookup(&self, name: &str) -> Option<(ValueId, Type)> {
+    /// Bind a name where it is already bound, and in the innermost scope otherwise.
+    fn set(&mut self, name: &str, value: ValueId, ty: Type, mutable: bool) {
+        for scope in self.locals.iter_mut().rev() {
+            if let Some(binding) = scope.get_mut(name) {
+                *binding = Binding { value, ty, mutable };
+                return;
+            }
+        }
+        self.bind(name.to_string(), value, ty, mutable);
+    }
+
+    /// What a name is bound to, innermost binding first.
+    fn lookup(&self, name: &str) -> Option<Binding> {
         self.locals
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).copied())
+    }
+
+    /// Change what a mutable name is bound to.
+    fn assign(&mut self, name: &str, value: ValueId, span: Span) -> Result<(), Diagnostic> {
+        for scope in self.locals.iter_mut().rev() {
+            if let Some(binding) = scope.get_mut(name) {
+                if !binding.mutable {
+                    return Err(not_lowered(
+                        &format!("an assignment to `{name}`, which is not a `var`"),
+                        span,
+                    ));
+                }
+                binding.value = value;
+                return Ok(());
+            }
+        }
+        Err(not_lowered(
+            &format!("an assignment to `{name}`, which no `var` in scope binds"),
+            span,
+        ))
     }
 
     /// A number for a new value.
@@ -292,23 +331,20 @@ impl<'a> Body<'a> {
         }
         match statement {
             Stmt::Let {
-                kind,
-                name,
-                value,
-                span,
-                ..
+                kind, name, value, ..
             } => {
-                if *kind == BindKind::Var {
-                    return Err(not_lowered(
-                        "a `var` that a later statement may change",
-                        *span,
-                    ));
-                }
                 let lowered = self.lower_expression(value)?;
                 let ty = self.type_of(value).unwrap_or(Type::Unit);
-                self.bind(name.clone(), lowered, ty);
+                self.bind(name.clone(), lowered, ty, *kind == BindKind::Var);
                 Ok(())
             }
+            Stmt::Assign {
+                name, value, span, ..
+            } => {
+                let lowered = self.lower_expression(value)?;
+                self.assign(name, lowered, *span)
+            }
+            Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
             Stmt::Expr(expression) => {
                 self.lower_expression(expression)?;
                 Ok(())
@@ -377,6 +413,128 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
+    /// `while (cond) { body }`: the names the body changes are carried by a `phi` in the header,
+    /// one incoming value from before the loop and one from the end of the body.
+    fn lower_while(&mut self, cond: &Expr, body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
+        let mut assigned: Vec<String> = Vec::new();
+        for statement in body {
+            self.assigned_in(statement, &mut assigned)?;
+        }
+        let preheader = self.blocks[self.current].id;
+        let header = self.reserve_block();
+        let body_block = self.reserve_block();
+        let exit = self.reserve_block();
+        // A copy in the preheader for each name the loop carries, so the phi's incoming value is
+        // defined in the block it comes from wherever the value was made.
+        let mut carried: Vec<(String, Type, ValueId)> = Vec::new();
+        for name in &assigned {
+            let Some(binding) = self.lookup(name) else {
+                return Err(not_lowered(
+                    &format!("an assignment to `{name}`, which no `var` in scope binds"),
+                    span,
+                ));
+            };
+            if !binding.mutable {
+                return Err(not_lowered(
+                    &format!("an assignment to `{name}`, which is not a `var`"),
+                    span,
+                ));
+            }
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: binding.value,
+            });
+            carried.push((name.clone(), binding.ty, copy));
+        }
+        self.terminate(Inst::Jump { target: header });
+        self.open_block(header);
+        let header_index = self.current;
+        let mut at_exit: Vec<(String, Type, ValueId)> = Vec::new();
+        for (name, ty, incoming) in &carried {
+            let dst = self.value();
+            self.emit(Inst::Phi {
+                dst,
+                ty: *ty,
+                incoming: vec![(preheader, *incoming), (body_block, *incoming)],
+            });
+            self.set(name, dst, *ty, true);
+            at_exit.push((name.clone(), *ty, dst));
+        }
+        let condition = self.lower_expression(cond)?;
+        self.terminate(Inst::Branch {
+            cond: condition,
+            then_block: body_block,
+            else_block: exit,
+        });
+        self.open_block(body_block);
+        self.push_scope();
+        self.lower_block(body)?;
+        self.pop_scope();
+        if !self.terminated {
+            self.terminate(Inst::Jump { target: header });
+        }
+        for (position, (name, _, _)) in carried.iter().enumerate() {
+            let binding = self
+                .lookup(name)
+                .expect("a carried name stays bound for the whole loop");
+            let insts = &mut self.blocks[header_index].insts;
+            if let Inst::Phi { incoming, .. } = &mut insts[position] {
+                incoming[1].1 = binding.value;
+            }
+        }
+        self.open_block(exit);
+        for (name, ty, dst) in at_exit {
+            self.set(&name, dst, ty, true);
+        }
+        Ok(())
+    }
+
+    /// The names a statement changes, refusing what a loop cannot carry yet.
+    fn assigned_in(&self, statement: &Stmt, out: &mut Vec<String>) -> Result<(), Diagnostic> {
+        match statement {
+            Stmt::Assign { name, .. } => {
+                if !out.contains(name) {
+                    out.push(name.clone());
+                }
+                Ok(())
+            }
+            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => {
+                Err(not_lowered("a loop inside a loop", statement.span()))
+            }
+            Stmt::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let mut under: Vec<String> = Vec::new();
+                for inner in then_branch {
+                    self.assigned_in(inner, &mut under)?;
+                }
+                if let Some(branch) = else_branch {
+                    match branch {
+                        ElseBranch::Block(statements) => {
+                            for inner in statements {
+                                self.assigned_in(inner, &mut under)?;
+                            }
+                        }
+                        ElseBranch::If(inner) => self.assigned_in(inner, &mut under)?,
+                    }
+                }
+                if under.is_empty() {
+                    Ok(())
+                } else {
+                    Err(not_lowered(
+                        "an assignment under a branch inside a loop, which needs a phi at the branch's join",
+                        statement.span(),
+                    ))
+                }
+            }
+            Stmt::Block { .. } => Err(not_lowered("a block inside a loop", statement.span())),
+            _ => Ok(()),
+        }
+    }
+
     fn lower_expression(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
         match expression {
             Expr::Int(value, span) => {
@@ -388,7 +546,7 @@ impl<'a> Body<'a> {
             Expr::Float(value, _) => Ok(self.constant(Constant::Float(*value))),
             Expr::Bool(value, _) => Ok(self.constant(Constant::Bool(*value))),
             Expr::Var { name, span } => match self.lookup(name) {
-                Some((value, _)) => Ok(value),
+                Some(binding) => Ok(binding.value),
                 None => Err(not_lowered(
                     &format!("the name `{name}`, which is not a `let` this block lowered"),
                     *span,
@@ -496,7 +654,7 @@ impl<'a> Body<'a> {
             Expr::Int(..) => Some(Type::I64),
             Expr::Float(..) => Some(Type::F64),
             Expr::Bool(..) => Some(Type::Bool),
-            Expr::Var { name, .. } => self.lookup(name).map(|(_, ty)| ty),
+            Expr::Var { name, .. } => self.lookup(name).map(|binding| binding.ty),
             Expr::Unary { op, operand, .. } => match op {
                 UnOp::Neg => self.type_of(operand),
                 UnOp::Not => Some(Type::Bool),
@@ -547,7 +705,7 @@ fn lower_function(decl: &FnDecl, signatures: &[Signature]) -> Result<Function, D
             dst: value,
             index: position,
         });
-        body.bind(param.name.clone(), value, signature.params[position]);
+        body.bind(param.name.clone(), value, signature.params[position], false);
     }
     body.lower_block(&decl.body)?;
     let mut function = body.finish(signature.result, decl.span)?;
