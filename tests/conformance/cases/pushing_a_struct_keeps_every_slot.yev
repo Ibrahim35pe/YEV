@@ -1,0 +1,14 @@
+// part 07
+// A value wider than one slot is pushed whole: every slot of the struct arrives in the new list,
+// and the list it was pushed onto is untouched (part 07 §7.2).
+struct Pair {
+    left: Int64,
+    right: Int64,
+}
+
+var pairs: List<Pair> = [];
+pairs = push(pairs, Pair(1, 2));
+pairs = push(pairs, Pair(3, 4));
+print(len(pairs));
+print(pairs[0].left, pairs[0].right);
+print(pairs[1].left, pairs[1].right);

@@ -277,6 +277,9 @@ fn types_of(
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::Append { dst, value, .. } => {
+                    set(*dst, types[value.0 as usize].clone(), &mut types)
+                }
                 Inst::At { dst, value, .. } => {
                     let Type::List(element) = types[value.0 as usize].clone() else {
                         unreachable!("the lowering only reads a list by position")
@@ -958,6 +961,46 @@ fn emit_inst(
                 "    jmp 2f\n1:\n    mov %rdx, %rdi\n    mov {}, %rsi\n    call yev_fault_at\n2:\n",
                 layout.slot(*index)
             ));
+        }
+        Inst::Append {
+            dst,
+            value,
+            element,
+        } => {
+            let Type::List(item) = &types[value.0 as usize] else {
+                return Err(refuse(
+                    &Inst::Append {
+                        dst: *dst,
+                        value: *value,
+                        element: *element,
+                    },
+                    function,
+                ));
+            };
+            let size = slots_of(module, item);
+            let stride = 8 * size;
+            // `push` answers a new list rather than writing into the one it was given, because a
+            // list is a value: the values are copied into a run one element longer, and the run the
+            // operand names is untouched (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%rdx), %rax\n    imul ${stride}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+            out.push_str(&format!(
+                "    mov %r8, %rcx\n    imul ${stride}, %rcx\n    xor %rsi, %rsi\n1:\n    cmp %rcx, %rsi\n    jae 2f\n    mov 8(%r9,%rsi), %rdi\n    mov %rdi, 8(%rax,%rsi)\n    add $8, %rsi\n    jmp 1b\n2:\n    mov %r8, %rdx\n    imul ${stride}, %rdx\n    add $8, %rdx\n"
+            ));
+            for slot in 0..size {
+                let from = if slot == 0 {
+                    layout.slot(*element)
+                } else {
+                    layout.field(*element, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {from}, %rdi\n    mov %rdi, {}(%rax,%rdx)\n",
+                    8 * slot
+                ));
+            }
         }
         Inst::Length { dst, value } => {
             out.push_str(&format!(

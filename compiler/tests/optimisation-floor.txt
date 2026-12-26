@@ -84,6 +84,7 @@ case optional_fallback.yev
 case precedence.yev
 case print_text.yev
 case push_answers_a_new_list.yev
+case pushing_a_struct_keeps_every_slot.yev
 case range_is_lazy.yev
 case recursion_before_declaration.yev
 case reserved_word_neighbours.yev
