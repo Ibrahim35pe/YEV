@@ -1,8 +1,12 @@
 # The codes each file of the specification quotes, one line per file.
-# Generated at e80cd2a. A code that stops being quoted is usually a paragraph that was deleted
-# rather than edited, and this file is the floor the test holds each file to: a code listed here
-# for a file has to stay quoted by it, and the codes the specification quotes have to be exactly
-# the ones listed here. Trimming a floor is a change to this file, not to the test.
+# Generated from docs/spec by the test in compiler/tests/diagnostics_doc.rs: do not edit it
+# by hand. A code that stops being quoted is usually a paragraph that was deleted rather
+# than edited, so the test regenerates this file and compares it with what is here, and a
+# code that went missing is named in the diff.
+01-vision-and-scope.md
+02-prior-art.md
+03-design-principles.md
+04-ecosystem-architecture.md
 05-projects-modules-and-imports.md YEV1025 YEV2019 YEV2022 YEV2023 YEV2024 YEV2027 YEV2028 YEV2030 YEV2033 YEV2035 YEV3125 YEV3126 YEV3127 YEV3167
 06-lexical-structure.md YEV1003 YEV1010 YEV1016 YEV1021 YEV1023 YEV3010 YEV3011 YEV3012 YEV3013 YEV3015 YEV3026
 07-types-and-values.md YEV2009 YEV3016 YEV3020 YEV3026 YEV3054 YEV3057 YEV3064 YEV3067 YEV3073 YEV3078 YEV3079 YEV3080 YEV3081 YEV3082 YEV3083 YEV4005 YEV4017 YEV4026 YEV4032 YEV4051
@@ -13,9 +17,23 @@
 12-errors-and-contracts.md YEV3108 YEV4047 YEV4048
 13-concurrency.md YEV1010 YEV3016 YEV3017 YEV3095 YEV3096 YEV3131 YEV3135 YEV3137 YEV3140 YEV3143 YEV3144 YEV3146 YEV3147 YEV3148 YEV3149 YEV4055 YEV4058 YEV4059 YEV4060 YEV4061 YEV4062 YEV4063 YEV4064 YEV4066 YEV4068 YEV4071 YEV4072 YEV4074 YEV4077
 14-metaprogramming-and-reflection.md YEV2048 YEV3057 YEV3125 YEV3150 YEV3151 YEV3152 YEV3153 YEV3154 YEV3157 YEV3158 YEV3160 YEV3161 YEV3162 YEV3163 YEV3164 YEV3165
+15-packages-and-supply-chain.md
 16-compiler-and-ir.md YEV2007 YEV3015 YEV4017 YEV4021 YEV4078 YEV5001 YEV5002 YEV5003 YEV5004 YEV5005 YEV5006 YEV5007 YEV5008 YEV5009 YEV5010 YEV5011 YEV5012 YEV5013 YEV5014 YEV5015 YEV5016 YEV5017 YEV5018 YEV5019 YEV5020 YEV5021 YEV5022
 17-core-and-runtime.md YEV4042
+18-engines.md
+19-user-interface.md
 20-standard-library.md YEV2005 YEV3016 YEV3037 YEV3080
+21-interop-and-platform-boundaries.md
+22-tooling.md
+23-testing-debugging-and-performance.md
+24-security-privacy-and-accessibility.md
+25-platform-targets-and-packaging.md
+26-governance-and-versioning.md
+27-milestones-and-acceptance.md
 28-risks-and-open-decisions.md YEV3010 YEV3011
+29-glossary.md
+30-references.md
+31-independence-and-native-toolchain.md
+32-mobile-platform.md
 OPEN-QUESTIONS.md YEV3010 YEV3011 YEV3021
-conformance/README.md YEV1025 YEV3013
+README.md

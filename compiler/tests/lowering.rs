@@ -1369,7 +1369,7 @@ fn a_subsequence_outside_the_list_stops_both_ways() {
     for answer in [&interpreted, &evaluated] {
         assert!(
             answer.contains(
-                "`subsequence` takes positions from 0 to 3, and this sequence has 2 values"
+                "`subsequence` copies a range inside 0 to 2, and this call asked for 0 to 3"
             ),
             "{answer}"
         );

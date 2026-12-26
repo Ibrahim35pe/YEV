@@ -38,6 +38,56 @@ const DOC: &str = include_str!("../../docs/diagnostics.md");
 /// changing either.
 const QUOTED_FILE: &str = include_str!("../../docs/spec/quoted-codes.txt");
 
+/// Every part of the specification: the `.md` files under `docs/spec`, by name, in order.
+///
+/// The list is read from the directory rather than from `quoted-codes.txt`, so a part with no line
+/// in that file is a part the test notices instead of a part with no floor: a line deleted from the
+/// data file used to mean "this part is not checked", which is the one thing it must not mean.
+fn parts() -> Vec<String> {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/spec");
+    let mut parts: Vec<String> = std::fs::read_dir(&directory)
+        .expect("the specification directory is there")
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path.file_name()?.to_str()?.to_string();
+            (path.extension().and_then(|other| other.to_str()) == Some("md")).then_some(name)
+        })
+        .collect();
+    parts.sort();
+    parts
+}
+
+/// The data file the specification's quotes generate, byte for byte.
+///
+/// This is the snapshot `quoted-codes.txt` has to be: the header, then one line per part with the
+/// codes it quotes, sorted. A paragraph deleted with the codes it quoted taken out of the data file
+/// as well is a change to both and a reviewer sees it in the diff; a paragraph deleted without them
+/// is a change to one, and this comparison names the codes that went missing.
+fn generated(parts: &[String]) -> String {
+    let mut out = String::from(
+        "# The codes each file of the specification quotes, one line per file.\n\
+         # Generated from docs/spec by the test in compiler/tests/diagnostics_doc.rs: do not edit it\n\
+         # by hand. A code that stops being quoted is usually a paragraph that was deleted rather\n\
+         # than edited, so the test regenerates this file and compares it with what is here, and a\n\
+         # code that went missing is named in the diff.\n",
+    );
+    for part in parts {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/spec")
+            .join(part);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let codes: BTreeSet<String> = codes_in(&text).into_iter().collect();
+        out.push_str(part);
+        for code in codes {
+            out.push(' ');
+            out.push_str(&code);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// The floors: each part, and the codes it quotes.
 fn floors() -> Vec<(String, BTreeSet<String>)> {
     QUOTED_FILE
@@ -103,10 +153,18 @@ fn the_parts_still_quote_the_codes_they_quote() {
     let documented: BTreeSet<String> = codes_in(DOC).into_iter().collect();
     let quoted: BTreeSet<String> = codes_in(&spec).into_iter().collect();
     let floors = floors();
+    let parts = parts();
     assert!(
-        floors.len() >= 10,
-        "quoted-codes.txt lists {} parts, so this test would pass on an empty file",
-        floors.len()
+        parts.len() >= 10,
+        "the specification has {} parts, so this test would pass on an empty directory",
+        parts.len()
+    );
+    let listed: BTreeSet<&String> = floors.iter().map(|(part, _)| part).collect();
+    let without: Vec<&String> = parts.iter().filter(|part| !listed.contains(part)).collect();
+    assert!(
+        without.is_empty(),
+        "these parts have no line in docs/spec/quoted-codes.txt, and a part with no line is a part \
+         nothing holds to its codes: {without:?}"
     );
     // Each part quotes exactly the codes the file lists for it, in both directions: a code the part
     // stopped quoting fails, and a code the part quotes that the file does not list for it fails, so
@@ -138,6 +196,42 @@ fn the_parts_still_quote_the_codes_they_quote() {
     assert!(
         undocumented.is_empty(),
         "these codes are quoted by a part and are not in docs/diagnostics.md: {undocumented:?}"
+    );
+}
+
+#[test]
+fn the_quoted_codes_file_is_what_the_specification_quotes() {
+    let parts = parts();
+    let expected = generated(&parts);
+    if expected == QUOTED_FILE {
+        return;
+    }
+    // Name what moved, per part, so the failure is the diff a reader needs rather than two walls of
+    // text: a code that stopped being quoted and a code that started.
+    let before: std::collections::BTreeMap<String, BTreeSet<String>> =
+        floors().into_iter().collect();
+    let mut moved = Vec::new();
+    for part in &parts {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../docs/spec")
+            .join(part);
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let now: BTreeSet<String> = codes_in(&text).into_iter().collect();
+        let then = before.get(part).cloned().unwrap_or_default();
+        for code in then.difference(&now) {
+            moved.push(format!("{part}: {code} is no longer quoted"));
+        }
+        for code in now.difference(&then) {
+            moved.push(format!("{part}: {code} is quoted and not in the file"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "docs/spec/quoted-codes.txt is not what the specification generates: {moved:?}"
+    );
+    panic!(
+        "docs/spec/quoted-codes.txt differs from what the specification generates in its header or \
+         order, and no code moved: replace it with the output of the generator in this file"
     );
 }
 

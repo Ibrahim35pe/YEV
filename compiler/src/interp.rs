@@ -2781,10 +2781,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         Phase::Runtime,
                         "YEV4032",
                         format!(
-                            "`subsequence` takes positions from {} to {}, and this sequence has {} values",
+                            "`subsequence` copies a range inside 0 to {}, and this call asked for {} to {}",
+                            items.len(),
                             from,
-                            to,
-                            items.len()
+                            to
                         ),
                         span,
                     ));

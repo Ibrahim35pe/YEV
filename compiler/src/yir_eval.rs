@@ -235,7 +235,7 @@ pub const FAULTS: &[(&str, &str)] = &[
     // program stops in both layers with the same words and each layer's own number.
     (
         "YEV5024",
-        "`subsequence` takes positions from {from} to {to}, and this sequence has {length} values",
+        "`subsequence` copies a range inside 0 to {length}, and this call asked for {from} to {to}",
     ),
 ];
 
