@@ -530,6 +530,15 @@ value - a capture shared rather than copied - makes `a_closure_captures_a_copy` 
 `a_lambda_written_in_a_loop_captures_that_turn` disagree with the interpreter, and reversing the
 order the copies are written in makes `a_closure_captures_a_copy` disagree.
 
+The block is built in the arena, the same one a list and a map use, and nothing is freed, so a loop
+that builds a closure every turn consumes the arena like a list does: 8,388,608 bytes, measured to the
+byte by a loop that allocates one 3-element list a turn and runs 262,144 times, which fills it exactly.
+A closure is 32 bytes plus 8 for each name in scope where it is written, and today the lowering copies
+every name in scope rather than the names the body reads: measured, a closure written where two locals
+are live costs 48 bytes, so the arena holds 174,762 of them, and one written where a single local is
+live costs 40, so it holds 209,715. A loop of 200,000 no-capture closures therefore stops with
+`YEV5029` before it finishes, which is the arena and not a smaller one.
+
 A map and a set are compared by what they hold: `yev_map_equal` walks one container's entries, looks
 each key up in the other with the same routine a lookup uses, and compares the value by kind - a
 number or a `Bool` by its slot, a text by its bytes - so two maps with the same entries built in

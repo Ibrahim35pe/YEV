@@ -680,8 +680,8 @@ linker take that place, and nothing in the back end assumes they stay.
 
 Measured on the corpus at this stage: of 537 conformance cases, 108 reach a module and 107 of those are
 compiled; the other one is refused by name, a loop whose end the back end cannot prove unreachable,
-which is a limit of this stage stated rather than a defect: it does not count statements. A `for` over
-a list is not a piece of work of its own: it lowers to `len` and a position read, so it came free with
+which is a limit of this stage stated rather than a defect: it does not count statements. The `for`
+over a list among those 107 is not a piece of work of its own: it lowers to `len` and a position read, so it came free with
 those two, and what is actually left of `for` is the walk over a map or a set, which is
 waiting on the map and the set themselves. The remaining work
 of the phase is the rest of that subset construct by construct, the profiles of §16.4, and the object
