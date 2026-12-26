@@ -1,0 +1,4 @@
+code: YEV3045
+line: 4
+column: 9
+message: `Opt` has no fields; `Opt` is an enum, and a case's field is read by matching on the case: `match (value) { when Case(field) { .. } }`

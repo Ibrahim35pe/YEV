@@ -1,0 +1,4 @@
+// A case's field is read by matching on the case, not by name.
+enum Opt { None, Some(value: Int64) }
+let o = Some(1);
+print(o.value);

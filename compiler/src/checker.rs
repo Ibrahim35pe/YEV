@@ -2493,7 +2493,7 @@ impl Checker {
                     other => Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3045",
-                        format!("`{other}` has no fields"),
+                        format!("`{other}` has no fields{}", ""),
                         *index_span,
                     )),
                 }
@@ -2583,10 +2583,19 @@ impl Checker {
             } => {
                 let owner = self.check_expr(value, None)?;
                 let Type::Struct(type_name) = &owner else {
+                    // A case's field is not reached by name: the case a value is has to be
+                    // known first, and only `match` asks that. Say so rather than sending the
+                    // reader back to the declaration looking for a field that is not there.
+                    let hint = match &owner {
+                        Type::Enum(name) => format!(
+                            "; `{name}` is an enum, and a case's field is read by matching on the case: `match (value) {{ when Case(field) {{ .. }} }}`"
+                        ),
+                        _ => String::new(),
+                    };
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3045",
-                        format!("`{owner}` has no fields"),
+                        format!("`{owner}` has no fields{}", hint),
                         *name_span,
                     ));
                 };
