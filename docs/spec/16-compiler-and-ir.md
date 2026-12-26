@@ -76,7 +76,8 @@ step limit a run may execute.
 What is lowered today, and nothing more: a function whose parameters and return type are written
 and name `Int64`, `Bool`, `Float64` or `Unit`; integer, float and boolean literals; `+ - * /` on
 `Int64`; `==`, `<` and the `>` that means `<`; `print`; a call to a function of the module;
-`return`; `let`, `var` and an assignment to a `var`; `if`/`else`; and `while`. A construct outside that
+`return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while`; and a bare `{ .. }`
+block. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
 construct dropped: what the checker accepted and the lowering ignored would be the defect this
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a
@@ -86,8 +87,16 @@ the interpreter and is refused by the lowering until float arithmetic is lowered
 A loop carries what its body changes: every name the body assigns gets a `phi` in the loop header,
 one incoming value from before the loop and one from the end of the body, and the value is copied
 into the block before the loop so that the incoming value is defined in the block it comes from.
-Two things a loop cannot carry yet are refused rather than lowered wrongly: a loop inside a loop,
-and an assignment under a branch inside a loop, which needs a phi at the branch's join.
+A branch that changes a name carries it to the join the same way: a `phi` in the join block with
+one incoming value for each branch that reaches it, copied in that branch's own block, and a branch
+that returns reaches nothing and contributes nothing. A name a branch declares itself is that
+branch's binding and the join does not carry it. Each branch starts from the value the name had
+where the branch was written, so one branch changing a name does not change what the other branch
+starts from.
+
+A loop of its own inside a loop or inside a branch is refused rather than lowered wrongly: its
+values leave through its own exit, and carrying them into an enclosing join is the increment that
+follows.
 
 A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the path
 that did not take the branch, and the binding it introduces ends with the branch, which is what

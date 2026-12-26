@@ -31,7 +31,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64 or Unit, integer, float and boolean literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, and if"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64 or Unit, integer, float and boolean literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, and a bare block"
         ),
         span,
     )
@@ -44,6 +44,9 @@ struct Binding {
     ty: Type,
     mutable: bool,
 }
+
+/// What one block brings to a join: the values of the names the join carries, in order.
+type Carried = Vec<(String, Type, ValueId)>;
 
 /// A function's name, the types of its parameters and the type it returns.
 #[derive(Clone, Debug)]
@@ -345,6 +348,12 @@ impl<'a> Body<'a> {
                 self.assign(name, lowered, *span)
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
+            Stmt::Block { stmts, .. } => {
+                self.push_scope();
+                self.lower_block(stmts)?;
+                self.pop_scope();
+                Ok(())
+            }
             Stmt::Expr(expression) => {
                 self.lower_expression(expression)?;
                 Ok(())
@@ -367,30 +376,75 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// `if (cond) { .. } else { .. }`: a name the branches change is carried to the join by a
+    /// `phi`, one incoming value for each branch that reaches it, copied in the branch's own block
+    /// so the value is defined where the phi says it comes from.
     fn lower_if(
         &mut self,
         cond: &Expr,
         then_branch: &[Stmt],
         else_branch: Option<&ElseBranch>,
     ) -> Result<(), Diagnostic> {
+        let mut assigned: Vec<String> = Vec::new();
+        for statement in then_branch {
+            self.names_assigned(statement, &mut assigned)?;
+        }
+        if let Some(branch) = else_branch {
+            match branch {
+                ElseBranch::Block(statements) => {
+                    for statement in statements {
+                        self.names_assigned(statement, &mut assigned)?;
+                    }
+                }
+                ElseBranch::If(statement) => self.names_assigned(statement, &mut assigned)?,
+            }
+        }
+        // A `var` a branch declares itself is that branch's, and nothing outside it reads the
+        // name, so the join does not carry it.
+        assigned.retain(|name| self.lookup(name).is_some());
+        // What each name holds before either branch runs: a branch that changes it changes it on
+        // its own path only, and the other branch starts from the value the name had here.
+        let before: Vec<(String, Binding)> = assigned
+            .iter()
+            .filter_map(|name| self.lookup(name).map(|binding| (name.clone(), binding)))
+            .collect();
         let condition = self.lower_expression(cond)?;
         let then_block = self.reserve_block();
         let else_block = else_branch.map(|_| self.reserve_block());
         let join = self.reserve_block();
         let else_target = else_block.unwrap_or(join);
+        let branching_block = self.blocks[self.current].id;
+        // The path that falls straight to the join, with no branch of its own, names its values
+        // here: the phi's incoming value has to be defined in the block it comes from.
+        let straight = if else_branch.is_none() {
+            self.carry(&assigned)?
+        } else {
+            Vec::new()
+        };
         self.terminate(Inst::Branch {
             cond: condition,
             then_block,
             else_block: else_target,
         });
-        let mut reaches_join = false;
+        let mut incoming: Vec<(BlockId, Carried)> = Vec::new();
         self.open_block(then_block);
         self.push_scope();
         self.lower_block(then_branch)?;
         self.pop_scope();
-        if !self.terminated {
+        // The values are read after the branch's scope is closed: a name the branch declared
+        // itself is that branch's, and the join carries the enclosing binding or nothing.
+        let carried = if self.terminated {
+            None
+        } else {
+            let from = self.blocks[self.current].id;
+            Some((from, self.carry(&assigned)?))
+        };
+        if let Some((from, carried)) = carried {
+            incoming.push((from, carried));
             self.terminate(Inst::Jump { target: join });
-            reaches_join = true;
+        }
+        for (name, binding) in &before {
+            self.set(name, binding.value, binding.ty, binding.mutable);
         }
         if let Some(else_branch) = else_branch {
             self.open_block(else_block.expect("reserved above"));
@@ -400,17 +454,55 @@ impl<'a> Body<'a> {
                 ElseBranch::If(statement) => self.lower_statement(statement)?,
             }
             self.pop_scope();
-            if !self.terminated {
+            let carried = if self.terminated {
+                None
+            } else {
+                let from = self.blocks[self.current].id;
+                Some((from, self.carry(&assigned)?))
+            };
+            if let Some((from, carried)) = carried {
+                incoming.push((from, carried));
                 self.terminate(Inst::Jump { target: join });
-                reaches_join = true;
             }
         } else {
-            reaches_join = true;
+            incoming.push((branching_block, straight));
         }
-        if reaches_join {
-            self.open_block(join);
+        if incoming.is_empty() {
+            return Ok(());
+        }
+        self.open_block(join);
+        for (position, name) in assigned.iter().enumerate() {
+            let ty = incoming[0].1[position].1;
+            let values: Vec<(BlockId, ValueId)> = incoming
+                .iter()
+                .map(|(block, carried)| (*block, carried[position].2))
+                .collect();
+            let dst = self.value();
+            self.emit(Inst::Phi {
+                dst,
+                ty,
+                incoming: values,
+            });
+            self.set(name, dst, ty, true);
         }
         Ok(())
+    }
+
+    /// Name the current value of each name in this block, so a `phi` can take it from here.
+    fn carry(&mut self, names: &[String]) -> Result<Carried, Diagnostic> {
+        let mut carried = Vec::new();
+        for name in names {
+            let Some(binding) = self.lookup(name) else {
+                continue;
+            };
+            let copy = self.value();
+            self.emit(Inst::Copy {
+                dst: copy,
+                value: binding.value,
+            });
+            carried.push((name.clone(), binding.ty, copy));
+        }
+        Ok(carried)
     }
 
     /// `while (cond) { body }`: the names the body changes are carried by a `phi` in the header,
@@ -418,7 +510,7 @@ impl<'a> Body<'a> {
     fn lower_while(&mut self, cond: &Expr, body: &[Stmt], span: Span) -> Result<(), Diagnostic> {
         let mut assigned: Vec<String> = Vec::new();
         for statement in body {
-            self.assigned_in(statement, &mut assigned)?;
+            self.names_assigned(statement, &mut assigned)?;
         }
         let preheader = self.blocks[self.current].id;
         let header = self.reserve_block();
@@ -426,7 +518,7 @@ impl<'a> Body<'a> {
         let exit = self.reserve_block();
         // A copy in the preheader for each name the loop carries, so the phi's incoming value is
         // defined in the block it comes from wherever the value was made.
-        let mut carried: Vec<(String, Type, ValueId)> = Vec::new();
+        let mut carried: Carried = Vec::new();
         for name in &assigned {
             let Some(binding) = self.lookup(name) else {
                 return Err(not_lowered(
@@ -450,7 +542,7 @@ impl<'a> Body<'a> {
         self.terminate(Inst::Jump { target: header });
         self.open_block(header);
         let header_index = self.current;
-        let mut at_exit: Vec<(String, Type, ValueId)> = Vec::new();
+        let mut at_exit: Carried = Vec::new();
         for (name, ty, incoming) in &carried {
             let dst = self.value();
             self.emit(Inst::Phi {
@@ -471,16 +563,28 @@ impl<'a> Body<'a> {
         self.push_scope();
         self.lower_block(body)?;
         self.pop_scope();
-        if !self.terminated {
+        // The block that goes back to the header is the body's last block, which is a branch's
+        // join when the body ends in one, and it is what the header's phi has to name.
+        let back = if self.terminated {
+            None
+        } else {
+            let back = self.blocks[self.current].id;
             self.terminate(Inst::Jump { target: header });
-        }
+            Some(back)
+        };
         for (position, (name, _, _)) in carried.iter().enumerate() {
             let binding = self
                 .lookup(name)
                 .expect("a carried name stays bound for the whole loop");
             let insts = &mut self.blocks[header_index].insts;
             if let Inst::Phi { incoming, .. } = &mut insts[position] {
-                incoming[1].1 = binding.value;
+                match back {
+                    Some(back) => {
+                        incoming[1].0 = back;
+                        incoming[1].1 = binding.value;
+                    }
+                    None => incoming.truncate(1),
+                }
             }
         }
         self.open_block(exit);
@@ -490,8 +594,11 @@ impl<'a> Body<'a> {
         Ok(())
     }
 
-    /// The names a statement changes, refusing what a loop cannot carry yet.
-    fn assigned_in(&self, statement: &Stmt, out: &mut Vec<String>) -> Result<(), Diagnostic> {
+    /// The names a statement changes, through the branches and blocks it contains.
+    ///
+    /// A loop of its own inside one of these is refused: its values leave through its own exit,
+    /// and carrying them into an enclosing branch's join is the increment that follows.
+    fn names_assigned(&self, statement: &Stmt, out: &mut Vec<String>) -> Result<(), Diagnostic> {
         match statement {
             Stmt::Assign { name, .. } => {
                 if !out.contains(name) {
@@ -499,38 +606,36 @@ impl<'a> Body<'a> {
                 }
                 Ok(())
             }
-            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => {
-                Err(not_lowered("a loop inside a loop", statement.span()))
-            }
+            Stmt::While { .. } | Stmt::For { .. } | Stmt::Loop { .. } => Err(not_lowered(
+                "a loop inside a branch, whose values would have to leave through its own exit",
+                statement.span(),
+            )),
             Stmt::If {
                 then_branch,
                 else_branch,
                 ..
             } => {
-                let mut under: Vec<String> = Vec::new();
                 for inner in then_branch {
-                    self.assigned_in(inner, &mut under)?;
+                    self.names_assigned(inner, out)?;
                 }
                 if let Some(branch) = else_branch {
                     match branch {
                         ElseBranch::Block(statements) => {
                             for inner in statements {
-                                self.assigned_in(inner, &mut under)?;
+                                self.names_assigned(inner, out)?;
                             }
                         }
-                        ElseBranch::If(inner) => self.assigned_in(inner, &mut under)?,
+                        ElseBranch::If(inner) => self.names_assigned(inner, out)?,
                     }
                 }
-                if under.is_empty() {
-                    Ok(())
-                } else {
-                    Err(not_lowered(
-                        "an assignment under a branch inside a loop, which needs a phi at the branch's join",
-                        statement.span(),
-                    ))
-                }
+                Ok(())
             }
-            Stmt::Block { .. } => Err(not_lowered("a block inside a loop", statement.span())),
+            Stmt::Block { stmts, .. } => {
+                for inner in stmts {
+                    self.names_assigned(inner, out)?;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }

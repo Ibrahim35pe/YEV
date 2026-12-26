@@ -134,6 +134,84 @@ fn a_loop_body_that_only_reads_is_the_same_both_ways() {
 }
 
 #[test]
+fn a_branch_that_changes_a_name_carries_it_to_the_join() {
+    agree("var x = 1;\nif (1 < 2) { x = 5; }\nprint(x);", "5\n");
+    agree(
+        "var x = 1;\nif (2 < 1) { x = 5; } else { x = 7; }\nprint(x);",
+        "7\n",
+    );
+    // One branch returns, so only the other one reaches the join.
+    agree(
+        "fn f(n: Int64) -> Int64 {\n  var x = 0;\n  if (n < 0) { x = 1; return x; }\n  x = 2;\n  return x;\n}\nprint(f(0 - 1), f(1));",
+        "1 2\n",
+    );
+}
+
+#[test]
+fn a_branch_inside_a_loop_carries_its_value_too() {
+    agree(
+        "var i = 0;\nvar hits = 0;\nwhile (i < 5) {\n  if (i < 3) { hits = hits + 1; }\n  i = i + 1;\n}\nprint(hits);",
+        "3\n",
+    );
+    agree(
+        "var n = 0;\nvar r = 0;\nwhile (n < 3) {\n  if (n < 1) { r = r + 10; } else { r = r + 1; }\n  n = n + 1;\n}\nprint(r);",
+        "12\n",
+    );
+}
+
+#[test]
+fn a_branch_that_declares_and_assigns_its_own_var_does_not_write_it_out() {
+    // The branch's own `var` is the branch's. Assigning it changes that binding, and the outer
+    // name keeps the value it had on the path that did not change it.
+    agree(
+        "var x = 1;\nif (1 < 2) { var x = 9; x = 10; print(x); }\nprint(x);",
+        "10\n1\n",
+    );
+    agree(
+        "var x = 1;\nif (1 < 2) { var x = 9; x = 10; }\nprint(x);",
+        "1\n",
+    );
+    agree(
+        "var x = 1;\nif (2 < 1) { print(0); } else { var x = 9; x = 10; print(x); }\nprint(x);",
+        "10\n1\n",
+    );
+    agree(
+        "var x = 1;\nif (1 < 2) { if (1 < 2) { var x = 9; x = 10; print(x); } }\nprint(x);",
+        "10\n1\n",
+    );
+    agree(
+        "let x = 1;\nif (1 < 2) { var x = 9; x = 10; print(x); }\nprint(x);",
+        "10\n1\n",
+    );
+    agree(
+        "var x = 1;\nif (1 < 2) { var x = 9; x = 10; }\nvar i = 0;\nwhile (i < 2) { i = i + 1; }\nprint(x);",
+        "1\n",
+    );
+    agree(
+        "var x = 1;\nvar y = 2;\nif (1 < 2) { var x = 9; var y = 8; x = 10; y = 7; print(x, y); }\nprint(x, y);",
+        "10 7\n1 2\n",
+    );
+    agree(
+        "var x = 1;\nif (2 < 1) { print(0); } else if (1 < 2) { var x = 9; x = 10; print(x); }\nprint(x);",
+        "10\n1\n",
+    );
+    agree(
+        "var x = 1;\nvar i = 0;\nwhile (i < 2) { if (1 < 2) { var x = 9; x = 10; } i = i + 1; }\nprint(x);",
+        "1\n",
+    );
+    // The mirror: the branch changes the outer name and then declares its own shadow.
+    agree(
+        "var x = 1;\nif (1 < 2) { x = 10; var x = 9; print(x); }\nprint(x);",
+        "9\n10\n",
+    );
+}
+
+#[test]
+fn a_bare_block_is_a_scope_of_its_own() {
+    agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
+}
+
+#[test]
 fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     // The interpreter runs it, so the refusal is the lowering's, and it names the construct
     // instead of lowering it into something that means less than the source does.
