@@ -204,8 +204,17 @@ fn slots_of(module: &Module, ty: &Type) -> usize {
             .structs
             .iter()
             .find(|other| &other.name == name)
-            .map(|other| other.fields.len())
+            .map(|other| {
+                1 + other
+                    .fields
+                    .iter()
+                    .map(|(_, field)| slots_of(module, field))
+                    .sum::<usize>()
+            })
             .unwrap_or(1),
+        // An optional is a tag and, when it holds one, the value: the tag says which, and the payload
+        // is read only where the tag says it is there (part 07 §7.3).
+        Type::Optional(inner) => 1 + slots_of(module, inner),
         // The first slot of a value is the one `slot` names and `field` counts on from, so a tuple
         // takes that slot and then one run per element (part 16 §16.5).
         Type::Tuple(elements) => {
@@ -251,6 +260,46 @@ fn types_of(
                 } => set(*dst, Type::Enum(enumeration.clone()), &mut types),
                 Inst::IsCase { dst, .. } => set(*dst, Type::Bool, &mut types),
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
+                Inst::Build { dst, name, .. } => set(*dst, Type::Struct(name.clone()), &mut types),
+                Inst::Field { dst, value, index } => {
+                    let Type::Struct(name) = types[value.0 as usize].clone() else {
+                        return Err(refuse(
+                            &Inst::Field {
+                                dst: *dst,
+                                value: *value,
+                                index: *index,
+                            },
+                            function,
+                        ));
+                    };
+                    let field = module
+                        .structs
+                        .iter()
+                        .find(|other| other.name == name)
+                        .and_then(|other| other.fields.get(*index))
+                        .map(|(_, ty)| ty.clone())
+                        .unwrap_or(Type::Unit);
+                    set(*dst, field, &mut types);
+                }
+                Inst::Some { dst, value } => set(
+                    *dst,
+                    Type::Optional(Box::new(types[value.0 as usize].clone())),
+                    &mut types,
+                ),
+                Inst::None { dst, ty } => set(*dst, ty.clone(), &mut types),
+                Inst::IsSome { dst, .. } => set(*dst, Type::Bool, &mut types),
+                Inst::Unwrap { dst, value } => {
+                    let Type::Optional(inner) = types[value.0 as usize].clone() else {
+                        return Err(refuse(
+                            &Inst::Unwrap {
+                                dst: *dst,
+                                value: *value,
+                            },
+                            function,
+                        ));
+                    };
+                    set(*dst, *inner, &mut types);
+                }
                 Inst::Tuple { dst, values } => set(
                     *dst,
                     Type::Tuple(
@@ -721,12 +770,23 @@ fn emit_inst(
                 "    mov ${tag}, %rax\n    mov %rax, {}\n",
                 layout.slot(*dst)
             ));
-            for (index, field) in fields.iter().enumerate() {
-                out.push_str(&format!(
-                    "    mov {}, %rax\n    mov %rax, {}\n",
-                    layout.slot(*field),
-                    layout.field(*dst, index)
-                ));
+            // A field takes the slots its type needs, so a case that carries a struct carries all of
+            // it (part 16 §16.5).
+            let mut offset = 0;
+            for field in fields {
+                let size = slots_of(module, &types[field.0 as usize]);
+                for slot in 0..size {
+                    let from = if slot == 0 {
+                        layout.slot(*field)
+                    } else {
+                        layout.field(*field, slot - 1)
+                    };
+                    out.push_str(&format!(
+                        "    mov {from}, %rax\n    mov %rax, {}\n",
+                        layout.field(*dst, offset + slot)
+                    ));
+                }
+                offset += size;
             }
         }
         Inst::IsCase { dst, value, case } => {
@@ -758,13 +818,173 @@ fn emit_inst(
             ));
         }
         Inst::CaseField {
-            dst, value, index, ..
+            dst,
+            value,
+            case,
+            index,
         } => {
+            // Where a field sits depends on the widths of the fields declared before it in that case,
+            // so the case's declaration is what says where it is (part 16 §16.5).
+            let Type::Enum(name) = types[value.0 as usize].clone() else {
+                return Err(refuse(
+                    &Inst::CaseField {
+                        dst: *dst,
+                        value: *value,
+                        case: case.clone(),
+                        index: *index,
+                    },
+                    function,
+                ));
+            };
+            let fields = module
+                .enums
+                .iter()
+                .find(|other| other.name == name)
+                .and_then(|other| other.cases.iter().find(|(named, _)| named == case))
+                .map(|(_, fields)| fields.clone())
+                .unwrap_or_default();
+            let offset: usize = fields[..*index]
+                .iter()
+                .map(|field| slots_of(module, field))
+                .sum();
+            let size = fields
+                .get(*index)
+                .map(|field| slots_of(module, field))
+                .unwrap_or(1);
+            for slot in 0..size {
+                let to = if slot == 0 {
+                    layout.slot(*dst)
+                } else {
+                    layout.field(*dst, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {}, %rax\n    mov %rax, {to}\n",
+                    layout.field(*value, offset + slot)
+                ));
+            }
+        }
+        Inst::Build { dst, name, fields } => {
+            // A struct is its fields in the declaration's order, each taking the slots its type needs,
+            // after the value's own slot (part 07 §7.2).
+            let definition = module
+                .structs
+                .iter()
+                .find(|other| &other.name == name)
+                .ok_or_else(|| {
+                    refuse(
+                        &Inst::Build {
+                            dst: *dst,
+                            name: name.clone(),
+                            fields: fields.clone(),
+                        },
+                        function,
+                    )
+                })?;
+            let mut offset = 0;
+            for (index, field) in fields.iter().enumerate() {
+                let ty = definition
+                    .fields
+                    .get(index)
+                    .map(|(_, ty)| ty.clone())
+                    .unwrap_or(Type::Unit);
+                let size = slots_of(module, &ty);
+                for slot in 0..size {
+                    let from = if slot == 0 {
+                        layout.slot(*field)
+                    } else {
+                        layout.field(*field, slot - 1)
+                    };
+                    out.push_str(&format!(
+                        "    mov {from}, %rax\n    mov %rax, {}\n",
+                        layout.field(*dst, offset + slot)
+                    ));
+                }
+                offset += size;
+            }
+        }
+        Inst::Field { dst, value, index } => {
+            let Type::Struct(name) = types[value.0 as usize].clone() else {
+                return Err(refuse(
+                    &Inst::Field {
+                        dst: *dst,
+                        value: *value,
+                        index: *index,
+                    },
+                    function,
+                ));
+            };
+            let Some(definition) = module.structs.iter().find(|other| other.name == name) else {
+                return Err(refuse(
+                    &Inst::Field {
+                        dst: *dst,
+                        value: *value,
+                        index: *index,
+                    },
+                    function,
+                ));
+            };
+            let offset: usize = definition.fields[..*index]
+                .iter()
+                .map(|(_, ty)| slots_of(module, ty))
+                .sum();
+            let size = definition
+                .fields
+                .get(*index)
+                .map(|(_, ty)| slots_of(module, ty))
+                .unwrap_or(1);
+            for slot in 0..size {
+                let to = if slot == 0 {
+                    layout.slot(*dst)
+                } else {
+                    layout.field(*dst, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {}, %rax\n    mov %rax, {to}\n",
+                    layout.field(*value, offset + slot)
+                ));
+            }
+        }
+        Inst::Some { dst, value } => {
             out.push_str(&format!(
-                "    mov {}, %rax\n    mov %rax, {}\n",
-                layout.field(*value, *index),
+                "    mov $1, %rax\n    mov %rax, {}\n",
                 layout.slot(*dst)
             ));
+            let size = slots_of(module, &types[value.0 as usize]);
+            for slot in 0..size {
+                let from = if slot == 0 {
+                    layout.slot(*value)
+                } else {
+                    layout.field(*value, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {from}, %rax\n    mov %rax, {}\n",
+                    layout.field(*dst, slot)
+                ));
+            }
+        }
+        Inst::None { dst, .. } => {
+            out.push_str(&format!("    movq $0, {}\n", layout.slot(*dst)));
+        }
+        Inst::IsSome { dst, value } => {
+            out.push_str(&format!(
+                "    mov {}, %rax\n    test %rax, %rax\n    setne %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::Unwrap { dst, value } => {
+            let size = slots_of(module, &types[value.0 as usize]) - 1;
+            for slot in 0..size {
+                let to = if slot == 0 {
+                    layout.slot(*dst)
+                } else {
+                    layout.field(*dst, slot - 1)
+                };
+                out.push_str(&format!(
+                    "    mov {}, %rax\n    mov %rax, {to}\n",
+                    layout.field(*value, slot)
+                ));
+            }
         }
         Inst::Tuple { dst, values } => {
             // The values in the tuple's own slots, in order and each taking the slots its type needs,
