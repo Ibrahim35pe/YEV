@@ -48,6 +48,17 @@ struct Binding {
 /// What one block brings to a join: the values of the names the join carries, in order.
 type Carried = Vec<(String, Type, ValueId)>;
 
+/// The loop being lowered, so `break` and `continue` know where to go and what to carry there.
+struct LoopContext {
+    header: BlockId,
+    exit: BlockId,
+    carried: Vec<String>,
+    /// The blocks a `break` jumps from, with the values they carry to the exit.
+    breaks: Vec<(BlockId, Carried)>,
+    /// The blocks a `continue` jumps from, with the values they carry to the header.
+    continues: Vec<(BlockId, Carried)>,
+}
+
 /// A function's name, the types of its parameters and the type it returns.
 #[derive(Clone, Debug)]
 struct Signature {
@@ -207,6 +218,8 @@ struct Body<'a> {
     locals: Vec<HashMap<String, Binding>>,
     current: usize,
     terminated: bool,
+    /// The loops being lowered, innermost last.
+    loops: Vec<LoopContext>,
 }
 
 impl<'a> Body<'a> {
@@ -222,6 +235,7 @@ impl<'a> Body<'a> {
             locals: vec![HashMap::new()],
             current: 0,
             terminated: false,
+            loops: Vec::new(),
         }
     }
 
@@ -348,6 +362,8 @@ impl<'a> Body<'a> {
                 self.assign(name, lowered, *span)
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
+            Stmt::Break(_) => self.lower_jump_out(true, statement.span()),
+            Stmt::Continue(_) => self.lower_jump_out(false, statement.span()),
             Stmt::Block { stmts, .. } => {
                 self.push_scope();
                 self.lower_block(stmts)?;
@@ -545,16 +561,16 @@ impl<'a> Body<'a> {
         self.terminate(Inst::Jump { target: header });
         self.open_block(header);
         let header_index = self.current;
-        let mut at_exit: Carried = Vec::new();
+        let mut phis: Carried = Vec::new();
         for (name, ty, incoming) in &carried {
             let dst = self.value();
             self.emit(Inst::Phi {
                 dst,
                 ty: *ty,
-                incoming: vec![(preheader, *incoming), (body_block, *incoming)],
+                incoming: vec![(preheader, *incoming)],
             });
             self.set(name, dst, *ty, true);
-            at_exit.push((name.clone(), *ty, dst));
+            phis.push((name.clone(), *ty, dst));
         }
         let condition = self.lower_expression(cond)?;
         self.terminate(Inst::Branch {
@@ -562,44 +578,88 @@ impl<'a> Body<'a> {
             then_block: body_block,
             else_block: exit,
         });
+        self.loops.push(LoopContext {
+            header,
+            exit,
+            carried: phis.iter().map(|(name, _, _)| name.clone()).collect(),
+            breaks: Vec::new(),
+            continues: Vec::new(),
+        });
         self.open_block(body_block);
         self.push_scope();
         self.lower_block(body)?;
         self.pop_scope();
+        let context = self.loops.pop().expect("the loop was pushed above");
         // The block that goes back to the header is the body's last block, which is a branch's
         // join when the body ends in one, and it is what the header's phi has to name.
         let back = if self.terminated {
             None
         } else {
             let back = self.blocks[self.current].id;
+            let values = self.carry(&context.carried)?;
             self.terminate(Inst::Jump { target: header });
-            Some(back)
+            Some((back, values))
         };
-        for (position, (name, _, _)) in carried.iter().enumerate() {
-            let binding = self
-                .lookup(name)
-                .expect("a carried name stays bound for the whole loop");
+        for (position, (_, _, _)) in phis.iter().enumerate() {
+            let mut incoming = vec![(preheader, carried[position].2)];
+            for (block, values) in &context.continues {
+                incoming.push((*block, values[position].2));
+            }
+            if let Some((block, values)) = &back {
+                incoming.push((*block, values[position].2));
+            }
             let insts = &mut self.blocks[header_index].insts;
-            if let Inst::Phi { incoming, .. } = &mut insts[position] {
-                match back {
-                    Some(back) => {
-                        incoming[1].0 = back;
-                        incoming[1].1 = binding.value;
-                    }
-                    None => incoming.truncate(1),
-                }
+            if let Inst::Phi { incoming: slot, .. } = &mut insts[position] {
+                *slot = incoming;
             }
         }
+        // What the loop leaves behind is a phi in the block after it, one incoming value from the
+        // header's test and one from each `break`, so a loop that encloses this one, or a branch
+        // that does, takes the value from the block it is defined in.
         self.open_block(exit);
-        // What the loop leaves behind is named in the block after it, so a loop that encloses this
-        // one, or a branch that does, has a value defined in the block it comes from.
-        for (name, ty, dst) in at_exit {
-            let copy = self.value();
-            self.emit(Inst::Copy {
-                dst: copy,
-                value: dst,
+        for (position, (name, ty, dst)) in phis.iter().enumerate() {
+            let mut incoming = vec![(header, *dst)];
+            for (block, values) in &context.breaks {
+                incoming.push((*block, values[position].2));
+            }
+            let value = self.value();
+            self.emit(Inst::Phi {
+                dst: value,
+                ty: *ty,
+                incoming,
             });
-            self.set(&name, copy, ty, true);
+            self.set(name, value, *ty, true);
+        }
+        Ok(())
+    }
+
+    /// `break` leaves the loop; `continue` goes back to its test. Both carry the values the loop
+    /// keeps, so the block they jump from is a predecessor of the block they land in.
+    fn lower_jump_out(&mut self, is_break: bool, span: Span) -> Result<(), Diagnostic> {
+        let Some(context) = self.loops.last() else {
+            return Err(not_lowered(
+                if is_break {
+                    "a `break` outside a loop"
+                } else {
+                    "a `continue` outside a loop"
+                },
+                span,
+            ));
+        };
+        let names = context.carried.clone();
+        let target = if is_break {
+            context.exit
+        } else {
+            context.header
+        };
+        let values = self.carry(&names)?;
+        let from = self.blocks[self.current].id;
+        self.terminate(Inst::Jump { target });
+        let context = self.loops.last_mut().expect("the loop is still open");
+        if is_break {
+            context.breaks.push((from, values));
+        } else {
+            context.continues.push((from, values));
         }
         Ok(())
     }

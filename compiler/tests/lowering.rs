@@ -223,6 +223,22 @@ fn a_loop_inside_a_loop_or_a_branch_carries_its_values_out() {
 }
 
 #[test]
+fn a_break_and_a_continue_leave_and_repeat_the_loop() {
+    agree(
+        "var i = 0;\nvar total = 0;\nwhile (i < 10) {\n  if (i == 3) { break; }\n  total = total + i;\n  i = i + 1;\n}\nprint(total, i);",
+        "3 3\n",
+    );
+    agree(
+        "var i = 0;\nvar seen = 0;\nwhile (i < 6) {\n  i = i + 1;\n  if (i == 2) { continue; }\n  seen = seen + 1;\n}\nprint(seen, i);",
+        "5 6\n",
+    );
+    agree(
+        "var n = 0;\nvar hits = 0;\nwhile (n < 2) {\n  var k = 0;\n  while (k < 5) {\n    k = k + 1;\n    if (k == 2) { break; }\n    hits = hits + 1;\n  }\n  n = n + 1;\n}\nprint(hits);",
+        "2\n",
+    );
+}
+
+#[test]
 fn a_bare_block_is_a_scope_of_its_own() {
     agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
 }
