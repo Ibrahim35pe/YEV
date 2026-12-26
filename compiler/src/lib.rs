@@ -143,8 +143,9 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
 /// checked the way a single file is: a module is a unit of compilation, and what runs is
 /// the entry module's statements with every module's declarations in scope.
 pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnostic> {
-    let mut program = project.program()?;
-    derive::expand(&mut program.items)?;
+    // The derivations were expanded module by module when the project was read, before the
+    // linker gave each declaration its module, so nothing is expanded here.
+    let program = project.program()?;
     resolver::resolve(&program)?;
     let checked = checker::check_in(&program, project.modules_of_declarations(), &project.entry)?;
     Ok(Compiled {

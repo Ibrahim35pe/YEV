@@ -536,13 +536,23 @@ pub fn read_project_with(
         diagnostic: Box::new(diagnostic),
         source: Some(Box::new(source.clone())),
     })?;
-    let ordered: Vec<crate::modules::ModuleSource> = ordered
-        .into_iter()
-        .map(|module| crate::modules::ModuleSource {
+    // `@derive` is expanded here, module by module and before the linker runs, so a generated
+    // method carries the module it belongs to and the name the linker gives its type: a project
+    // that derives `Eq` in a module is a program the module's own callers can reach
+    // (part 14 §14.4).
+    let mut with_derives = Vec::with_capacity(ordered.len());
+    for module in ordered {
+        let mut program = module.program.clone();
+        crate::derive::expand(&mut program.items).map_err(|diagnostic| ProjectError {
+            diagnostic: Box::new(diagnostic),
+            source: Some(Box::new(source.clone())),
+        })?;
+        with_derives.push(crate::modules::ModuleSource {
             name: module.name.clone(),
-            program: module.program.clone(),
-        })
-        .collect();
+            program,
+        });
+    }
+    let ordered: Vec<crate::modules::ModuleSource> = with_derives;
     // What every name means once the modules are one program, and then the rewrite that
     // makes the tree say it.
     let link = crate::link::analyse(&ordered, &entry).map_err(|diagnostic| ProjectError {

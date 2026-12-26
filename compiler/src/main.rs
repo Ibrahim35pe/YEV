@@ -224,7 +224,11 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!("    yev run <file>      compile and run a YEV program");
+    println!(
+        "    yev run <dir>       compile and run a project: every module its `yev.toml` names"
+    );
     println!("    yev check <file>    compile a YEV program without running it");
+    println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");

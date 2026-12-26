@@ -1387,3 +1387,29 @@ fn a_project_reads_the_math_library() {
     assert_eq!(String::from_utf8(output).unwrap(), "4\n2.5\n3\n5\n7\n-1\n");
     std::fs::remove_dir_all(&directory).expect("cleanup");
 }
+
+/// A type that derives `Eq` in a module is reachable from that module: the generated method
+/// carries the module the linker gave it, so a private extension is as reachable as the type it
+/// extends (part 14 §14.4, part 05 §5.6).
+#[test]
+fn a_derived_comparison_is_reachable_in_the_module_that_declares_it() {
+    let directory = std::env::temp_dir().join("yev-project-derive");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("src")).expect("a directory");
+    std::fs::write(
+        directory.join("yev.toml"),
+        "name = \"demo\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    std::fs::write(
+        directory.join("src/main.yev"),
+        "@derive(Eq)\nstruct Here {\n    x: Int64,\n}\n\nprint(Here(1).equal(Here(1)));\nprint(Here(1).equal(Here(2)));\n",
+    )
+    .expect("a file");
+    let project = read_project(&directory).expect("a project");
+    let compiled = yev::compile_project(&project).expect("the project compiles");
+    let mut output = Vec::new();
+    yev::execute(&compiled, &mut output).expect("the project runs");
+    assert_eq!(String::from_utf8(output).unwrap(), "true\nfalse\n");
+    std::fs::remove_dir_all(&directory).expect("cleanup");
+}

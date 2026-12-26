@@ -76,7 +76,7 @@ roadmap's table says which phase each of these came from.
 
 | Area | Built |
 | --- | --- |
-| Values | `Int8` to `Int64`, `UInt8` to `UInt64`, `Float32` and `Float64`, `Bool`, `String`, `Unit`, `Option`, `Result`, `List`, `Set`, `Map`, `Array`, tuples, structs, enums |
+| Values | `Int8` to `Int128`, `UInt8` to `UInt128`, `Float16`, `Float32` and `Float64`, `Bool`, `String`, `Unit`, `Option`, `Result`, `List`, `Set`, `Map`, `Array`, tuples, structs, enums |
 | Types | static types with inference inside a body, generics with `where` clauses, traits and their implementations, function types, `Self` |
 | Objects | `struct` and `enum` declarations, pattern matching with guards, `extension` methods, `trait` implementations |
 | Functions | declarations, parameters, `return`, recursion, overloading, closures that capture, `defer`, the `inline`, `noinline` and `tailrec` hints |
