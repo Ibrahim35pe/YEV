@@ -199,13 +199,18 @@ captures belong to a value, not to a signature. Every function value has one sha
 function and the copies it captured, so `call_value` calls one kind of thing rather than two. A named function named as a
 value is built by `func`, which carries no captures. A lambda is built by `closure`: the lowering
 writes it as a function whose parameters are the captured values followed by the lambda's own, and
-the value carries that function's name and the copies, in the same order. The lift takes the value of
-every name in scope where the lambda is written, in a fixed order, rather than working out which ones
-the body reads: a copy the body never reads is a value nobody reads, and the language does not
-observe it, while a name the body reads and the lift missed would be a value that runs in the
-interpreter and fails to lower. That is also the rule the checker already holds a lambda to when it
-refuses one written beside a `File` or a `TaskGroup`, where any capture at all would take the
-resource out of the scope that owns it. `call_value` passes the captures first and the call's arguments after them, and
+the value carries that function's name and the copies, in the same order.
+
+The lift copies the value of every name in scope where the lambda is written, in a fixed order, and
+that is a decision rather than an implementation detail: it does not work out which names the body
+reads. The reason is that an unread copy is invisible, since a copy is a value nobody reads and the
+language does not observe it, while a name the body reads and the lift missed is a program that runs
+in the interpreter and fails to lower, which is the split between the two paths this stage exists to
+prevent. A later phase will be tempted to compute the free names properly, for the size of a lifted
+signature; that computation is a second, silent rule about which names exist, and the cost of getting
+it wrong is a wrong answer rather than a larger module. It is also the rule the checker already holds
+a lambda to when it refuses one written beside a `File` or a `TaskGroup`, where any capture at all
+would take the resource out of the scope that owns it. `call_value` passes the captures first and the call's arguments after them, and
 the validator refuses a name the module does not declare, a function whose signature is not the type
 the value states, captures that are not the lifted function's first parameters, a call through
 something that is not a function, and a call whose arguments are not the function's parameters. What is not reached is refused at the place it appears (`YEV5016`) with the

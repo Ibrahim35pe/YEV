@@ -182,6 +182,15 @@ program is made of more than one. `yev run <file>` still reads one file, and a f
 that imports anything is refused there (`YEV3125`) because there is no project to resolve
 the name in.
 
+**A program's entry point is its statements, not a `main`.** The top-level statements of the file
+are what runs, and a function named `main` is never called: a program that declares one is telling its
+author the opposite, and one made of nothing but that function would run to completion and print
+nothing, so a `main` is refused wherever it is declared with `YEV3167`, in the checker, at the
+declaration, which is the same answer from `yev run` and from `yev lower`. A function the author wants
+under that name costs a rename, and the trap costs a program that does nothing while exiting 0. A file
+that declares types and functions and runs no statements is a different case and is allowed: nothing
+in it claims to run, so checking it is a legitimate thing to do and running it does nothing.
+
 **`pub` reaches methods and signatures too.** A method of an extension that does not say
 `pub` is reachable only in the module that declares it: a call from another module is
 refused (YEV3126), because the module that wrote the extension travels with it into method

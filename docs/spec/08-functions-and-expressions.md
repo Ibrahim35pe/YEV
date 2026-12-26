@@ -94,7 +94,7 @@ A name the body reads from outside the anonymous function is captured as a **cop
 taken once, where the anonymous function is written. That is the bootstrap's rule and it is what
 makes a write to a captured name a refusal: `YEV3093` is a property of capturing a copy rather than a
 rule of the language, so it is retired if a later phase lets a closure share state with the scope it
-was written in. That is what this bootstrap can
+was written in. It is also what this bootstrap can
 state honestly: there is no borrow, so there is nothing to capture by reference, and a
 capture that must see a later change is the phase that builds ownership. The copy is
 fixed at the moment the value is written, so an assignment to the original after that

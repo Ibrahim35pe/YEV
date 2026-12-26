@@ -1,0 +1,6 @@
+// A prefix `-` on a `Float64` is the negative of the value, and `-0.0` is the zero the
+// language prints as `0` (part 08 §8.1, part 07 §7.3).
+print(-0.5);
+print(-0.0);
+let half = 0.5;
+print(-half);

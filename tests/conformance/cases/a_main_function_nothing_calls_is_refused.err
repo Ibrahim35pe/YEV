@@ -1,0 +1,4 @@
+code: YEV3167
+line: 3
+column: 4
+message: a program's entry point is its top-level statements, and a `main` function is never called: name it something else, because a program that declares one is a program that claims an entry point it does not have

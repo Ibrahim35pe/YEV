@@ -1,0 +1,6 @@
+// The entry point is the top-level statements, so a `main` function is never called even
+// when the program does have statements of its own (part 05 §5.6).
+fn main() {
+    print(2);
+}
+print(1);

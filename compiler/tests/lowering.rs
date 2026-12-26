@@ -336,23 +336,34 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
 }
 
 #[test]
-fn a_negative_float_is_refused_rather_than_lowered_as_an_int64() {
-    // `-0.5` is a prefix `-` on a `Float64`, and the subset carries `-` on `Int64` only: the
-    // interpreter prints it and the lowering refuses it, which is the stated limitation and not a
-    // wrong answer.
+fn a_negative_float_lowers_as_the_subtraction_it_means() {
+    // `-0.5` is a prefix `-` on a `Float64`, and YIR has no instruction that negates a value: it is
+    // zero minus the operand, in the operand's type, which answers what `-` answers (part 16 §16.2).
     let source = Source::new("case.yev", "print(-0.5);");
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let mut interpreted = Vec::new();
-    yev::interp::run(
-        compiled.program(),
-        compiled.checked(),
-        &source,
-        &mut interpreted,
-    )
-    .expect("the program runs");
-    assert_eq!(String::from_utf8(interpreted).unwrap(), "-0.5\n");
-    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
-    assert_eq!(error.code, "YEV5016");
+    let module = yev::lower::lower(compiled.program()).expect("it lowers");
+    let mut evaluated = Vec::new();
+    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    assert_eq!(String::from_utf8(evaluated).unwrap(), "-0.5\n");
+    let subtracts_from_zero = module
+        .functions
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .any(|block| {
+            block.insts.iter().any(|inst| {
+                matches!(
+                    inst,
+                    yev::yir::Inst::Bin {
+                        op: yev::yir::Op::Sub,
+                        ..
+                    }
+                )
+            })
+        });
+    assert!(
+        subtracts_from_zero,
+        "the negation is a subtraction from zero"
+    );
 }
 
 /// Run a program both ways, and answer what each of them stopped with: the code and the sentence,
@@ -1303,4 +1314,13 @@ fn a_lambda_captured_beside_a_mutable_name_keeps_the_value_it_saw() {
         "var i = 0;\nlet seen = fn () -> Int64 { return i; };\ni = 1;\ni = 2;\nprint(seen(), i);",
         "0 2\n",
     );
+}
+
+#[test]
+fn a_prefix_minus_on_a_float_is_the_same_both_ways() {
+    agree("print(-0.5);", "-0.5\n");
+    agree("print(-0.0);", "0\n");
+    agree("let x = 2.5;\nprint(-x);", "-2.5\n");
+    agree("print(1.5 - -2.5);", "4\n");
+    agree("print(-(2.5 + 0.5));", "-3\n");
 }

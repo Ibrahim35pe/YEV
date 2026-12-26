@@ -3,7 +3,7 @@
 # rather than edited, and this file is the floor the test holds each file to: a code listed here
 # for a file has to stay quoted by it, and the codes the specification quotes have to be exactly
 # the ones listed here. Trimming a floor is a change to this file, not to the test.
-05-projects-modules-and-imports.md YEV1025 YEV2019 YEV2022 YEV2023 YEV2024 YEV2027 YEV2028 YEV2030 YEV2033 YEV2035 YEV3125 YEV3126 YEV3127
+05-projects-modules-and-imports.md YEV1025 YEV2019 YEV2022 YEV2023 YEV2024 YEV2027 YEV2028 YEV2030 YEV2033 YEV2035 YEV3125 YEV3126 YEV3127 YEV3167
 06-lexical-structure.md YEV1003 YEV1010 YEV1016 YEV1021 YEV1023 YEV3010 YEV3011 YEV3012 YEV3013 YEV3015 YEV3026
 07-types-and-values.md YEV2009 YEV3016 YEV3020 YEV3026 YEV3054 YEV3057 YEV3064 YEV3067 YEV3073 YEV3078 YEV3079 YEV3080 YEV3081 YEV3082 YEV3083 YEV4005 YEV4017 YEV4026 YEV4032 YEV4051
 08-functions-and-expressions.md YEV3011 YEV3057 YEV3093 YEV3098

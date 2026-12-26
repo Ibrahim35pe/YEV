@@ -613,6 +613,21 @@ impl Checker {
     }
 
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
+        // A program's entry point is its top-level statements, and a `main` function is never
+        // called: a program that declares one tells its author the opposite, and a program made of
+        // nothing but that function would run to completion and print nothing. One rule covers both
+        // shapes, and it is here rather than in the lowering so that `yev run` and `yev lower`
+        // refuse the same program with the same code (part 05 §5.6).
+        for declaration in program.functions() {
+            if declaration.name == "main" {
+                return Err(Diagnostic::new(
+                    Phase::Resolve,
+                    "YEV3167",
+                    "a program's entry point is its top-level statements, and a `main` function is never called: name it something else, because a program that declares one is a program that claims an entry point it does not have".to_string(),
+                    declaration.name_span,
+                ));
+            }
+        }
         // Which functions may suspend is worked out before any body is checked, because a
         // call to one of them pushes a frame and the interpreter needs the whole answer
         // rather than what has been checked so far (part 13 §13.5.1).

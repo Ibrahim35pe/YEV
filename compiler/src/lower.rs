@@ -156,12 +156,8 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
         }
     }
     let mut signatures: Vec<Signature> = Vec::new();
-    let mut main_declared: Option<Span> = None;
     for item in &program.items {
         if let Item::Fn(decl) = item {
-            if decl.name == "main" {
-                main_declared = Some(decl.name_span);
-            }
             signatures.push(signature(decl, &structs, &enums)?);
         }
     }
@@ -189,12 +185,6 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
         }
     }
     if !statements.is_empty() {
-        if let Some(span) = main_declared {
-            return Err(not_lowered(
-                "a function named main beside statements of the file, which would both be main",
-                span,
-            ));
-        }
         functions.push(lower_main(
             &statements,
             &signatures,
@@ -1827,13 +1817,21 @@ impl<'a> Body<'a> {
             Expr::Unary { op, operand, span } => match op {
                 UnOp::Neg => {
                     let value = self.lower_expression(operand)?;
-                    if self.type_of(operand) != Some(Type::I64) {
-                        return Err(not_lowered(
-                            "a `-` on something that is not an Int64",
-                            *span,
-                        ));
-                    }
-                    let zero = self.constant(Constant::Int(0));
+                    // YIR has no instruction that negates a value, so a prefix `-` is the
+                    // subtraction it means: zero minus the operand, in the operand's own type. On
+                    // `Float64` that answers what `-` answers, `-0.0` included, which the language
+                    // prints as `0` (part 07 §7.3).
+                    let zero = match self.type_of(operand) {
+                        Some(Type::I64) => Constant::Int(0),
+                        Some(Type::F64) => Constant::Float(0.0),
+                        _ => {
+                            return Err(not_lowered(
+                                "a `-` on something that is not a number",
+                                *span,
+                            ));
+                        }
+                    };
+                    let zero = self.constant(zero);
                     Ok(self.binary(Op::Sub, zero, value))
                 }
                 UnOp::Not => {
