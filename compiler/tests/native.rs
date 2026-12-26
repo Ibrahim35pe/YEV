@@ -579,7 +579,9 @@ fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
     // end answers neither from the first slot nor from a guess: it refuses by name and carries the
     // type. The check is the type and not the slot count, so a struct of one field - two slots with
     // its tag - is refused too. This test is what holds the refusal in place: the day content
-    // equality lands, it has to be deleted on purpose rather than quietly passing (part 16 §16.5).
+    // equality lands, it has to be deleted on purpose rather than quietly passing (part 16 §16.5),
+    // and that is what happened for the map of whole numbers - its entry now names a map whose
+    // value is a list, which is still refused.
     for (program, named) in [
         ("print([1, 2] == [1, 2]);", "[Int64]"),
         (
@@ -587,9 +589,11 @@ fn comparing_a_value_wider_than_a_slot_is_refused_by_name() {
             "P",
         ),
         ("struct One { a: Int64 }\nprint(One(1) == One(1));", "One"),
+        // A map of whole numbers is compared by content now, so what stays refused is a map whose
+        // value is a type this stage cannot compare: the refusal names the map, not the list.
         (
-            "let m: Map<String, Int64> = [\"a\": 1];\nprint(m == m);",
-            "Map<String, Int64>",
+            "let m: Map<String, List<Int64>> = [\"a\": [1]];\nprint(m == m);",
+            "Map<String, [Int64]>",
         ),
         // The witness that the refusal is keyed on the type and not on how many slots the value
         // takes: a case of an enum with no fields is one slot wide, and the interpreter answers

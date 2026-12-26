@@ -502,8 +502,20 @@ are one key however many handles they are. Both are built in the arena and nothi
 fills it with maps and sets stops with `YEV5029` exactly as a run that fills it with lists does.
 `a_key_written_twice_keeps_its_place` is the neighbour that keeps the comparison honest: a scan that
 appended a second entry, or one that matched keys by handle, answers a longer map and the wrong value.
+A map and a set are compared by what they hold: `yev_map_equal` walks one container's entries, looks
+each key up in the other with the same routine a lookup uses, and compares the value by kind - a
+number or a `Bool` by its slot, a text by its bytes - so two maps with the same entries built in
+different orders are equal and a value that differs is a difference. A set is the same routine with
+no value to compare. A map whose value is a type this stage cannot compare is refused by name, and
+the refusal names the map: `==` on a `Map<String, [Int64]>` is refused rather than answered from the
+key. `a_map_and_a_set_are_compared_by_what_they_hold` is what holds the rule: dropping the value
+comparison makes it answer `true` where the interpreter answers `false`, and comparing entry `i` of
+one map with entry `i` of the other instead of finding the key makes both it and
+`map_literal_and_lookup` disagree with the interpreter, which is the case a map built in the other
+order is there for.
+
 Comparing two values of a type wider than one slot is refused by name, and the refusal carries the type: a
-list, a map, a set, a struct, an enum, a tuple and an optional are each refused, and the check is the type
+list, a struct, an enum, a tuple and an optional are each refused, and the check is the type
 and not the slot count: a case of an enum with no fields is one slot wide, and `Dot == Dot` on a `Shape` is
 refused naming `Shape` where the interpreter answers `true`, while a struct of one field - two slots with
 its tag - is refused as well. Before that guard, such a comparison was

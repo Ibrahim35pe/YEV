@@ -1,0 +1,18 @@
+// part 07 §7.9
+// Two maps are equal when they hold the same entries, whatever order they were built in, and two
+// sets when they hold the same values. The comparison is by content, so a key is found by what it
+// holds rather than by where it sits, and a value that differs is a difference (YEV-TYPE-13).
+let ages = ["sam": 31, "ada": 36];
+let same = ["ada": 36, "sam": 31];
+let other = ["ada": 36, "sam": 32];
+let shorter = ["sam": 31];
+print(ages == same);
+print(ages == other);
+print(ages != other);
+print(ages == shorter);
+let letters: Set<String> = ["a", "b"];
+let also: Set<String> = ["b", "a"];
+let fewer: Set<String> = ["a"];
+print(letters == also);
+print(letters == fewer);
+print(letters != fewer);

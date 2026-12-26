@@ -1964,6 +1964,49 @@ fn emit_bin(
         ));
         return Ok(());
     }
+    // Two maps are equal when they hold the same entries, whatever order they were built in, and
+    // two sets when they hold the same values: each entry of one is looked up in the other, so a
+    // map is compared by what it holds and not by where it keeps it (part 07 YEV-TYPE-13, part 10
+    // §10.3). A key and a value are compared by kind, and a value of a type this stage cannot
+    // compare is refused by name below rather than answered from a slot. A key or a value that has a
+    // kind is a number, a `Bool` or a text, and each of those takes one slot, so the slot counts the
+    // routine is given are one.
+    if matches!(op, Op::Eq | Op::NotEq) {
+        if let Type::Map(key, value) = ty {
+            if let (Some(key_kind), Some(value_kind)) = (key_kind(key), key_kind(value)) {
+                out.push_str(&format!(
+                    "    mov {}, %rdi\n    mov {}, %rsi\n    mov $1, %rdx\n    mov $1, %rcx\n    mov ${key_kind}, %r8\n    mov ${value_kind}, %r9\n    call yev_map_equal\n",
+                    layout.slot(lhs),
+                    layout.slot(rhs)
+                ));
+                if matches!(op, Op::NotEq) {
+                    out.push_str("    xor $1, %al\n");
+                }
+                out.push_str(&format!(
+                    "    movzbq %al, %rax\n    mov %rax, {}\n",
+                    layout.slot(dst)
+                ));
+                return Ok(());
+            }
+        }
+        if let Type::Set(element) = ty {
+            if let Some(kind) = key_kind(element) {
+                out.push_str(&format!(
+                    "    mov {}, %rdi\n    mov {}, %rsi\n    mov $1, %rdx\n    xor %rcx, %rcx\n    mov ${kind}, %r8\n    mov $3, %r9\n    call yev_map_equal\n",
+                    layout.slot(lhs),
+                    layout.slot(rhs)
+                ));
+                if matches!(op, Op::NotEq) {
+                    out.push_str("    xor $1, %al\n");
+                }
+                out.push_str(&format!(
+                    "    movzbq %al, %rax\n    mov %rax, {}\n",
+                    layout.slot(dst)
+                ));
+                return Ok(());
+            }
+        }
+    }
     // A comparison of one slot each is a comparison of the whole value only for a type that is one
     // slot wide and holds its own value. A map, a set, a list, a struct, an enum, a tuple and an
     // optional are more than that, and a text is compared above, so each of those is refused by name
@@ -2826,6 +2869,88 @@ yev_ft_inside_no:
     pop %r13
     pop %r12
     pop %rbx
+    ret
+
+# equal: two maps, or two sets, hold the same entries.
+#
+# %rdi and %rsi are the two handles, %rdx the key's slots, %rcx the value's slots, %r8 the key's
+# kind (0 Int64, 1 Bool, 2 String) and %r9 the value's kind, with 3 meaning there is no value to
+# compare, which is how a set is compared. The answer is 1 in %al when every entry of the first is
+# in the second with the same value, and the counts agree: a map is compared by what it holds and
+# not by the order it keeps (part 07 YEV-TYPE-13, part 10 §10.3).
+yev_map_equal:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    sub $32, %rsp
+    mov %rdi, %r12
+    mov %rsi, %r13
+    mov %rdx, %r14
+    mov %rcx, %r15
+    mov %r8, -8(%rbp)
+    mov %r9, -16(%rbp)
+    mov (%r12), %rax
+    cmp (%r13), %rax
+    jne yev_me_no
+    xor %rbx, %rbx
+yev_me_entry:
+    mov (%r12), %rax
+    cmp %rax, %rbx
+    jae yev_me_yes
+    lea (%r14,%r15), %rax
+    imul %rbx, %rax
+    lea 8(%r12,%rax,8), %rsi
+    mov %r13, %rdi
+    mov %r14, %rdx
+    mov %r15, %rcx
+    mov -8(%rbp), %r8
+    call yev_map_find
+    cmp $-1, %rax
+    je yev_me_no
+    cmpq $3, -16(%rbp)
+    je yev_me_next
+    mov %rax, %rdx
+    lea (%r14,%r15), %rax
+    imul %rbx, %rax
+    lea 8(%r12,%rax,8), %rcx
+    lea (%rcx,%r14,8), %rdi
+    lea (%r14,%r15), %rax
+    imul %rdx, %rax
+    lea 8(%r13,%rax,8), %rcx
+    lea (%rcx,%r14,8), %rsi
+    cmpq $2, -16(%rbp)
+    je yev_me_text
+    mov (%rdi), %rax
+    cmp (%rsi), %rax
+    jne yev_me_no
+    jmp yev_me_next
+yev_me_text:
+    mov (%rdi), %rdi
+    mov (%rsi), %rsi
+    call yev_text_equal
+    test %al, %al
+    jz yev_me_no
+yev_me_next:
+    inc %rbx
+    jmp yev_me_entry
+yev_me_yes:
+    mov $1, %eax
+    jmp yev_me_done
+yev_me_no:
+    xor %eax, %eax
+yev_me_done:
+    add $32, %rsp
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    mov %rbp, %rsp
+    pop %rbp
     ret
 
 # print_float: %rdi is the value's bits, and the text is the interpreter's (part 07 §7.1).
