@@ -267,6 +267,18 @@ fn joining_two_strings_is_refused_rather_than_lowered_as_an_int64() {
 }
 
 #[test]
+fn a_guard_leaves_the_function_when_it_does_not_hold() {
+    agree(
+        "fn f(n: Int64) -> Int64 {\n  guard (n > 0) else { return 0; }\n  return n;\n}\nprint(f(5), f(0 - 1));",
+        "5 0\n",
+    );
+    agree(
+        "var i = 0;\nwhile (i < 5) {\n  i = i + 1;\n  guard (i < 3) else { break; }\n  print(i);\n}\nprint(i);",
+        "1\n2\n3\n",
+    );
+}
+
+#[test]
 fn a_bare_block_is_a_scope_of_its_own() {
     agree("{\n  let a = 1;\n  print(a);\n}\nprint(2);", "1\n2\n");
 }

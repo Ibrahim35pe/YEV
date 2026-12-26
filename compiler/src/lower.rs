@@ -31,7 +31,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String or Unit, integer, float, boolean and string literals, + - * / and == and < on Int64, print, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, guard, and a bare block"
         ),
         span,
     )
@@ -364,6 +364,11 @@ impl<'a> Body<'a> {
             }
             Stmt::While { cond, body, .. } => self.lower_while(cond, body, statement.span()),
             Stmt::Break(_) => self.lower_jump_out(true, statement.span()),
+            Stmt::Guard {
+                condition,
+                otherwise,
+                ..
+            } => self.lower_guard(condition, otherwise, statement.span()),
             Stmt::Continue(_) => self.lower_jump_out(false, statement.span()),
             Stmt::Block { stmts, .. } => {
                 self.push_scope();
@@ -631,6 +636,39 @@ impl<'a> Body<'a> {
             });
             self.set(name, value, *ty, true);
         }
+        Ok(())
+    }
+
+    /// `guard (cond) else { .. }`: the else runs when the condition does not hold, and it leaves
+    /// the scope it guards, so the rest of the block runs only on the path where it held.
+    fn lower_guard(
+        &mut self,
+        condition: &Expr,
+        otherwise: &[Stmt],
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        if self.type_of(condition) != Some(Type::Bool) {
+            return Err(not_lowered("a `guard` whose condition is not a Bool", span));
+        }
+        let condition = self.lower_expression(condition)?;
+        let rest = self.reserve_block();
+        let otherwise_block = self.reserve_block();
+        self.terminate(Inst::Branch {
+            cond: condition,
+            then_block: rest,
+            else_block: otherwise_block,
+        });
+        self.open_block(otherwise_block);
+        self.push_scope();
+        self.lower_block(otherwise)?;
+        self.pop_scope();
+        if !self.terminated {
+            return Err(not_lowered(
+                "a `guard` whose else falls through instead of leaving",
+                span,
+            ));
+        }
+        self.open_block(rest);
         Ok(())
     }
 

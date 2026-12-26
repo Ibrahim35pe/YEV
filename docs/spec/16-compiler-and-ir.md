@@ -78,7 +78,8 @@ and name `Int64`, `Bool`, `Float64`, `String` or `Unit`; integer, float, boolean
 literals; `+ - * /` on
 `Int64`; `==`, `<` and the `>` that means `<`; `print`; a call to a function of the module;
 `return`; `let`, `var` and an assignment to a `var`; `if`/`else`; `while` with `break` and
-`continue`; and a bare `{ .. }` block. A construct outside that
+`continue`; `guard` on a `Bool`, whose `else` leaves the scope it guards; and a bare `{ .. }`
+block. A construct outside that
 is refused with `YEV5016` at the place it appears, which is a limitation stated rather than a
 construct dropped: what the checker accepted and the lowering ignored would be the defect this
 stage exists to prevent. `print(-0.5)` is one of those refusals and not an accident: the `-` is a
@@ -100,7 +101,8 @@ inside a loop or inside a branch lowers the same way: what the inner loop leaves
 block the enclosing join or back edge takes it from. `break` leaves the loop and `continue` goes back to its test; each carries the
 values the loop keeps, so the block it jumps from is a predecessor of the block it lands in, and
 the exit starts with a phi that takes one value from the header's test and one from each `break`.
-`for` and `loop` are refused, and so are `match`, `guard` and `defer`.
+`for` and `loop` are refused, and so are `match` and `defer`, a `guard` whose condition is not a
+`Bool`, and a `guard` whose `else` falls through instead of leaving.
 
 A `let` in a branch is a binding of that branch. The name it shadows keeps its value on the path
 that did not take the branch, and the binding it introduces ends with the branch, which is what
