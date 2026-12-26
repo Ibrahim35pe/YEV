@@ -21,6 +21,113 @@ pub fn fold(module: &Module) -> Module {
     }
 }
 
+/// Remove the instructions nothing reads, where removing one cannot change what the program
+/// answers.
+///
+/// A value nothing reads is a value no program can observe, so the instruction that defines it is
+/// dead — unless it can fault or has an effect. A fault is the answer where a program stops, so an
+/// instruction that could fault is kept even when nothing reads it: removing it would answer a
+/// value where the run stops (YEV-CMP-05). The sweep runs until it removes nothing, because
+/// removing one instruction can leave its own operands unread (part 16 §16.3).
+pub fn dead_code(module: &Module) -> Module {
+    Module {
+        structs: module.structs.clone(),
+        enums: module.enums.clone(),
+        functions: module.functions.iter().map(dead_in).collect(),
+    }
+}
+
+/// Remove the dead instructions of one function.
+fn dead_in(function: &Function) -> Function {
+    let mut blocks = function.blocks.clone();
+    loop {
+        let mut read: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for block in &blocks {
+            for inst in &block.insts {
+                for value in inst.uses() {
+                    read.insert(value.0);
+                }
+            }
+        }
+        let mut removed = false;
+        for block in &mut blocks {
+            let before = block.insts.len();
+            block.insts.retain(|inst| {
+                let unread = inst
+                    .defined()
+                    .is_some_and(|defined| !read.contains(&defined.0));
+                !(unread && removable(inst))
+            });
+            removed |= block.insts.len() != before;
+        }
+        if !removed {
+            break;
+        }
+    }
+    // A value is defined once and in order (part 16 §16.2), so the numbers are closed up after the
+    // removals: what is left keeps its order and loses the gaps.
+    let mut moved: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut next = 0u32;
+    for block in &blocks {
+        for inst in &block.insts {
+            if let Some(defined) = inst.defined() {
+                moved.insert(defined.0, next);
+                next += 1;
+            }
+        }
+    }
+    for block in &mut blocks {
+        for inst in &mut block.insts {
+            inst.remap(&moved);
+        }
+    }
+    Function {
+        name: function.name.clone(),
+        params: function.params.clone(),
+        result: function.result.clone(),
+        blocks,
+    }
+}
+
+/// Whether an instruction nothing reads can be removed: it must have no effect on the program, and
+/// it must not be able to fault, because where a program stops is part of what it answers. A
+/// parameter's instruction stays whatever happens to it: a function's parameters are all defined, so
+/// removing one would leave a signature nothing binds (part 16 §16.2).
+fn removable(inst: &Inst) -> bool {
+    match inst {
+        Inst::Const { .. }
+        | Inst::Copy { .. }
+        | Inst::Build { .. }
+        | Inst::Field { .. }
+        | Inst::List { .. }
+        | Inst::Length { .. }
+        | Inst::Func { .. }
+        | Inst::Closure { .. }
+        | Inst::SetHas { .. }
+        | Inst::SetValues { .. }
+        | Inst::Map { .. }
+        | Inst::MapHas { .. }
+        | Inst::MapKeys { .. }
+        | Inst::MapValues { .. }
+        | Inst::Range { .. }
+        | Inst::RangeFrom { .. }
+        | Inst::RangeTo { .. }
+        | Inst::Tuple { .. }
+        | Inst::Some { .. }
+        | Inst::None { .. }
+        | Inst::IsSome { .. }
+        | Inst::Case { .. }
+        | Inst::IsCase { .. }
+        | Inst::Phi { .. }
+        | Inst::Not { .. } => true,
+        // A comparison answers, and cannot fault. The arithmetic is left alone even when nothing
+        // reads it: an `Int64` sum can overflow and a division can be by zero, and the fault is the
+        // answer there.
+        Inst::Bin { op, .. } => matches!(op, Op::Eq | Op::NotEq | Op::Lt | Op::Le),
+        _ => false,
+    }
+}
+
 /// Fold one function: the constants it defines are known in the order its blocks define them, and an
 /// instruction whose operands are all known is replaced by the constant it computes, in the same
 /// place and with the same value number, so nothing else in the function has to change.

@@ -254,3 +254,107 @@ fn compare_the_corpus() {
         "the pass changed no module in {compared} programs, so it is not folding anything"
     );
 }
+
+/// Every instruction of a module, so a test can see what a pass removed.
+fn instructions(module: &yev::yir::Module) -> usize {
+    module
+        .functions
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .map(|block| block.insts.len())
+        .sum()
+}
+
+/// The sums a program lowers to, with the passes off and with them on.
+fn sums(text: &str) -> (usize, usize) {
+    let source = yev::source::Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let count = |module: &yev::yir::Module| {
+        module
+            .functions
+            .iter()
+            .flat_map(|function| &function.blocks)
+            .flat_map(|block| &block.insts)
+            .filter(|inst| {
+                matches!(
+                    inst,
+                    yev::yir::Inst::Bin {
+                        op: yev::yir::Op::Add,
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    (
+        count(&yev::lower::lower(compiled.program()).expect("it lowers")),
+        count(&yev::lower_optimised(compiled.program()).expect("it lowers the same way")),
+    )
+}
+
+/// A program lowered with the passes off and with them on, and what each answered.
+fn both_ways(text: &str) -> (usize, usize, Answer, Answer) {
+    let source = yev::source::Source::new("case.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    let mut without = Vec::new();
+    let without_stopped = yev::run_module(&plain, &source, &mut without)
+        .err()
+        .map(|fault| fault.report());
+    let mut with = Vec::new();
+    let with_stopped = yev::run_module(&optimised, &source, &mut with)
+        .err()
+        .map(|fault| fault.report());
+    (
+        instructions(&plain),
+        instructions(&optimised),
+        Answer {
+            output: String::from_utf8(without).expect("UTF-8"),
+            stopped: without_stopped,
+        },
+        Answer {
+            output: String::from_utf8(with).expect("UTF-8"),
+            stopped: with_stopped,
+        },
+    )
+}
+
+#[test]
+fn a_comparison_nothing_reads_is_removed_and_the_answer_is_the_same() {
+    // A comparison cannot fault, so a comparison nothing reads is dead: it goes, and the program
+    // answers what it answered before (part 16 §16.3).
+    let text = "fn f(n: Int64) -> Int64 {\n  let unused = n == 1;\n  return n;\n}\nprint(f(2));";
+    let (before, after, without, with) = both_ways(text);
+    assert!(
+        after < before,
+        "the pass removed nothing: {before} instructions either way"
+    );
+    assert!(with.same_as(&without), "the passes changed the answer");
+    assert_eq!(with.output, "2\n");
+    assert!(with.stopped.is_none());
+}
+
+#[test]
+fn a_sum_nothing_reads_stays_because_the_fault_is_the_answer() {
+    // An `Int64` sum can overflow, and the fault is the answer there, so an instruction that could
+    // fault is kept even when nothing reads it: removing it would answer a value where the program
+    // stops (YEV-CMP-05).
+    let text = "fn f(n: Int64) -> Int64 {\n  let unused = n + 1;\n  return n;\n}\nprint(f(9223372036854775807));";
+    let (before, after, without, with) = both_ways(text);
+    assert!(
+        after < before,
+        "the dead unit a `let` leaves behind is removed too"
+    );
+    assert_eq!(
+        sums(text),
+        (1, 1),
+        "the sum was removed, and it is an instruction that could fault"
+    );
+    assert!(with.same_as(&without), "the passes changed the answer");
+    assert!(
+        with.stopped.is_some(),
+        "the run stops on the overflow: {:?}",
+        with.output
+    );
+}

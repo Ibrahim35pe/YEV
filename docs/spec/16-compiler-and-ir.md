@@ -312,9 +312,16 @@ expectation is moved to match what the lowering printed.
 program, and a mismatch between an optimised and an unoptimised build is a
 compiler defect, not a language difference.
 
-**What a pass may do, and what it must show.** The first pass this build has is constant folding
-over the YIR the lowering produces. It obeys four rules, and every later pass is held to the same
-four. A fold runs only where it can show the module answers the same program, and a fold that cannot
+**What a pass may do, and what it must show.** This build has two passes, and they run in this order
+over the YIR the lowering produces: constant folding, then dead code elimination. Folding replaces an
+instruction whose operands are all constants with the constant it computes. Dead code elimination
+removes an instruction nothing reads, and only when that instruction has no effect and cannot fault: a
+value nothing reads is a value no program can observe, while a fault is part of what a program
+answers, so an instruction that could overflow, divide by zero or leave the range a float holds stays
+even when its value is thrown away. A parameter's instruction stays whatever happens to it, because a
+function's parameters are all defined, and removing an instruction closes the numbering behind it,
+because a value is defined once and in order (§16.2). Both passes obey four rules, and every later
+pass is held to the same four. A fold runs only where it can show the module answers the same program, and a fold that cannot
 show that leaves the instruction alone. A fold must not change which faults happen or where they are
 reported, so an instruction that could fault is left to the run. An `Int64` operation that could
 overflow, and a division or a remainder that could be by zero, on a float as well, are exactly those

@@ -171,7 +171,11 @@ where
 /// Lower a checked program to YIR and apply the optimisation passes of part 16 §16.3: what a module
 /// is run through when the passes are on, as against `lower::lower` for a run with them off.
 pub fn lower_optimised(program: &ast::Program) -> Result<yir::Module, Diagnostic> {
-    Ok(optimise::fold(&lower::lower(program)?))
+    // The passes of part 16 §16.3 run in this order: the constants are folded first, so the values
+    // a later pass sees are the ones a run would have, and then the instructions nothing reads are
+    // removed.
+    let module = optimise::fold(&lower::lower(program)?);
+    Ok(optimise::dead_code(&module))
 }
 
 /// Lex, parse and check a whole project, module by module (part 05 §5.6).

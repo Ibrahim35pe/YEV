@@ -445,6 +445,184 @@ impl Inst {
         }
     }
 
+    /// Rewrite every value this instruction names, both the one it defines and the ones it reads,
+    /// through a map from the numbers a pass found to the numbers it left.
+    ///
+    /// A value is defined once and in order (part 16 §16.2), so a pass that removes an instruction
+    /// closes the gap it left behind rather than leaving a number nothing defines.
+    pub fn remap(&mut self, map: &std::collections::HashMap<u32, u32>) {
+        fn renumber(id: &mut ValueId, map: &std::collections::HashMap<u32, u32>) {
+            if let Some(moved) = map.get(&id.0) {
+                id.0 = *moved;
+            }
+        }
+        fn renumber_all(values: &mut [ValueId], map: &std::collections::HashMap<u32, u32>) {
+            for value in values {
+                renumber(value, map);
+            }
+        }
+        match self {
+            Inst::Const { dst, .. }
+            | Inst::Param { dst, .. }
+            | Inst::Func { dst, .. }
+            | Inst::None { dst, .. } => renumber(dst, map),
+            Inst::Bin { dst, lhs, rhs, .. } => {
+                renumber(dst, map);
+                renumber(lhs, map);
+                renumber(rhs, map);
+            }
+            Inst::Call { dst, args, .. } => {
+                renumber(dst, map);
+                renumber_all(args, map);
+            }
+            Inst::Print { values } => renumber_all(values, map),
+            Inst::Copy { dst, value } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::Build { dst, fields, .. } => {
+                renumber(dst, map);
+                renumber_all(fields, map);
+            }
+            Inst::Field { dst, value, .. } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::List { dst, values, .. } => {
+                renumber(dst, map);
+                renumber_all(values, map);
+            }
+            Inst::Length { dst, value } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::At { dst, value, index } => {
+                renumber(dst, map);
+                renumber(value, map);
+                renumber(index, map);
+            }
+            Inst::Subsequence {
+                dst,
+                list,
+                from,
+                to,
+                ..
+            } => {
+                renumber(dst, map);
+                renumber(list, map);
+                renumber(from, map);
+                renumber(to, map);
+            }
+            Inst::Append {
+                dst,
+                value,
+                element,
+            } => {
+                renumber(dst, map);
+                renumber(value, map);
+                renumber(element, map);
+            }
+            Inst::Set { dst, values, .. } => {
+                renumber(dst, map);
+                renumber_all(values, map);
+            }
+            Inst::Closure { dst, captures, .. } => {
+                renumber(dst, map);
+                renumber_all(captures, map);
+            }
+            Inst::CallValue {
+                dst, callee, args, ..
+            } => {
+                renumber(dst, map);
+                renumber(callee, map);
+                renumber_all(args, map);
+            }
+            Inst::SetHas { dst, set, value } => {
+                renumber(dst, map);
+                renumber(set, map);
+                renumber(value, map);
+            }
+            Inst::SetValues { dst, set } => {
+                renumber(dst, map);
+                renumber(set, map);
+            }
+            Inst::Map {
+                dst, keys, values, ..
+            } => {
+                renumber(dst, map);
+                renumber_all(keys, map);
+                renumber_all(values, map);
+            }
+            Inst::MapGet {
+                dst,
+                map: from,
+                key,
+                ..
+            }
+            | Inst::MapHas {
+                dst,
+                map: from,
+                key,
+            } => {
+                renumber(dst, map);
+                renumber(from, map);
+                renumber(key, map);
+            }
+            Inst::MapKeys { dst, map: from } | Inst::MapValues { dst, map: from } => {
+                renumber(dst, map);
+                renumber(from, map);
+            }
+            Inst::Range { dst, from, to } => {
+                renumber(dst, map);
+                renumber(from, map);
+                renumber(to, map);
+            }
+            Inst::RangeFrom { dst, value } | Inst::RangeTo { dst, value } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::Tuple { dst, values } => {
+                renumber(dst, map);
+                renumber_all(values, map);
+            }
+            Inst::Element { dst, value, .. } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::Some { dst, value }
+            | Inst::IsSome { dst, value }
+            | Inst::Unwrap { dst, value }
+            | Inst::Not { dst, value }
+            | Inst::IsCase { dst, value, .. }
+            | Inst::CaseField { dst, value, .. } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::Convert { dst, value, .. } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::Case { dst, fields, .. } => {
+                renumber(dst, map);
+                renumber_all(fields, map);
+            }
+            Inst::Phi { dst, incoming, .. } => {
+                renumber(dst, map);
+                for (_, value) in incoming {
+                    renumber(value, map);
+                }
+            }
+            Inst::Branch { cond, .. } => renumber(cond, map),
+            Inst::Panic { message, .. } => renumber(message, map),
+            Inst::Return { value } => {
+                if let Some(value) = value {
+                    renumber(value, map);
+                }
+            }
+            Inst::Jump { .. } | Inst::Trap { .. } => {}
+        }
+    }
+
     /// Whether the instruction ends a block.
     pub fn is_terminator(&self) -> bool {
         matches!(
