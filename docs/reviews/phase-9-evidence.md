@@ -1,7 +1,7 @@
 # Phase 9: concurrency, the queue and suspension
 
 Each row names what the specification requires, the command that checks it, and what the
-command printed. Generated at tree `ecf1310bb0a8575f99f28d52a0713b483a20a602`, the tree of the commit the rows were generated at
+command printed. Generated at tree `f4c274a57a9889787692b7f0e81518d38bfa2ee1`, the tree of the commit the rows were generated at
 in the builder's own repository; the commit pushed for that tree has a different sha and the same
 tree, because a push rewrites commits and a tree sha names the same content whatever it rewrites
 them to. A row is regenerated with every commit that touches a test target, because a row that
@@ -13,7 +13,7 @@ no longer reproduces is worse than no row.
 | The lints are clean | `cargo clippy --all-targets -- -D warnings` | exit 0, no warning |
 | The formatting is what `cargo fmt` writes | `cargo fmt --all --check` | exit 0, no output |
 | Every check the repository runs passes | `bash tools/check.sh` | `All checks passed.` |
-| The conformance suite holds 488 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `488` |
+| The conformance suite holds 493 case programs | `ls tests/conformance/cases/*.yev \| wc -l` | `493` |
 | A task body suspends at its `await` and the queue runs the task it waits for | `./target/debug/yev run tests/conformance/cases/a_task_awaits_another_and_the_queue_carries_on.yev` | `waiter start / other / waiter done / main` |
 | `await` on a task that has already finished runs the next statement at once | `./target/debug/yev run tests/conformance/cases/await_of_a_finished_task_does_not_suspend.yev` | `other / waiter start / waiter done` |
 | A task body may be a closure, and the names it captured come with it | `./target/debug/yev run tests/conformance/cases/a_task_body_may_be_a_closure.yev` | `7 / main` |
@@ -60,7 +60,7 @@ no longer reproduces is worse than no row.
 | The program cannot call an `async` function | `./target/debug/yev run tests/conformance/cases/an_async_call_in_a_function_that_cannot_suspend_is_refused.yev` | "error[YEV3141]: `load` may suspend, and the program's own statements keep no frame: a call that may suspend pushes a frame, and a body keeps one when it is a task body or is declared `async`" |
 | A call that may suspend inside a block is refused at the call | `./target/debug/yev run tests/conformance/cases/a_call_that_may_suspend_inside_a_block_is_refused.yev` | "error[YEV4069]: `helper` may suspend, and a call that may suspend is a statement of the frame it is written in: a task suspends between those statements, and a block, a branch or a `defer` has no position in the frame (in task 2, spawned by the program)" |
 | A child that awaits its parent cannot finish | `./target/debug/yev run tests/conformance/cases/a_child_that_awaits_its_parent_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 2 (spawned by task 1), task 1 (spawned by the program) are waiting, and nothing is left to run" |
-| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.38s` |
+| Every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.37s` |
 | An empty option of a handle holds no handle | `./target/debug/yev run tests/conformance/cases/an_empty_option_of_a_handle_holds_no_handle.yev` | `ok` |
 | A handle is not an `Option` payload | `./target/debug/yev run tests/conformance/cases/some_of_a_file_is_refused.yev` | "error[YEV3096]: a `File` is a resource, and a resource stays in the scope that opened it: it is not passed, returned, assigned to another name, stored in a container or a tuple, or captured by an anonymous function" |
 | A handle is not the `ok` half of a `Result` | `./target/debug/yev run tests/conformance/cases/ok_of_a_file_is_refused.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
@@ -104,6 +104,11 @@ no longer reproduces is worse than no row.
 | A plain struct between two derived ones leaves the order alone | `./target/debug/yev run tests/conformance/cases/a_plain_struct_between_two_derived_ones.yev` | `false / true` |
 | A macro is replaced by its template | `./target/debug/yev run tests/conformance/cases/a_macro_is_replaced_by_its_template.yev` | `8 / 6` |
 | A macro argument keeps the names around it | `./target/debug/yev run tests/conformance/cases/a_macro_argument_keeps_the_names_around_it.yev` | `7` |
+| A type that asks for its description runs | `./target/debug/yev run tests/conformance/cases/a_type_that_asks_for_its_description_runs.yev` | `1` |
+| A template forwards its parameter to another macro | `./target/debug/yev run tests/conformance/cases/a_template_forwards_its_parameter_to_another_macro.yev` | `3` |
+| A template forwards an expression that contains its parameter | `./target/debug/yev run tests/conformance/cases/a_template_forwards_an_expression_that_contains_its_parameter.yev` | `3` |
+| A template forwards three levels deep | `./target/debug/yev run tests/conformance/cases/a_template_forwards_three_levels_deep.yev` | `4` |
+| Two templates forward to each other and terminate | `./target/debug/yev run tests/conformance/cases/two_templates_forward_to_each_other_and_terminate.yev` | `9` |
 | Sending on a closed channel is refused | `./target/debug/yev run tests/conformance/cases/sending_on_a_closed_channel_is_refused.yev` | "error[YEV4071]: `send` puts a value on a channel, and this one is closed: no task will receive it (in task 1, spawned by the program)" |
 | A channel needs a capacity of at least one | `./target/debug/yev run tests/conformance/cases/a_channel_needs_a_capacity_of_at_least_one.yev` | "error[YEV4072]: `channel` takes a capacity of at least one, and this one is 0: this build's channels are buffered, so an unbuffered one is not built" |
 | A task waiting on a channel that nobody sends to cannot finish | `./target/debug/yev run tests/conformance/cases/a_task_waiting_on_a_channel_that_nobody_sends_to_cannot_finish.yev` | "error[YEV4060]: no task on the queue can finish: task 1 (spawned by the program) is waiting, and nothing is left to run" |
@@ -147,7 +152,7 @@ no longer reproduces is worse than no row.
 | A type carries one `@derive` for each comparison | `./target/debug/yev run tests/conformance/cases/a_type_carries_one_derive_for_each_comparison.yev` | "error[YEV3153]: `@derive` is written twice on one declaration, and an attribute written twice is the same attribute written twice" |
 | A type is reflected once | `./target/debug/yev run tests/conformance/cases/a_type_is_reflected_once.yev` | "error[YEV3153]: `@reflect` is written twice on one declaration, and an attribute written twice is the same attribute written twice" |
 | The source `@derive(Eq)` generates is the same bytes twice | `cargo test --test derive the_generated_source_is_the_same_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s` |
-| A program is stopped at the number of expansions it may make | `cargo test --test macros a_program_is_stopped_at_the_number_of_expansions_it_may_make` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.04s` |
+| A program is stopped at the number of expansions it may make | `cargo test --test macros a_program_is_stopped_at_the_number_of_expansions_it_may_make` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.03s` |
 | A macro that reaches itself is stopped at a depth | `cargo test --test macros a_macro_that_reaches_itself_is_stopped_at_a_depth` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
 | The description `@reflect` emits is the same bytes twice and only for what asked | `cargo test --test reflection the_description_is_the_same_twice_and_only_what_asked` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
 | A program that asks for no description emits nothing | `cargo test --test reflection a_program_that_asks_for_nothing_emits_nothing` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s` |
@@ -156,4 +161,8 @@ no longer reproduces is worse than no row.
 | Phase 9 acceptance 1: a task is not created outside a parent scope | `./target/debug/yev run tests/conformance/cases/a_parent_does_not_finish_before_the_child_it_spawned.yev` | `parent body ends / child / watcher saw the parent finish / done` |
 | Phase 9 acceptance 2: a value that is not `Sendable` does not cross a task boundary | `./target/debug/yev run tests/conformance/cases/a_file_inside_a_result_does_not_cross_into_a_task.yev` | "error[YEV3095]: a `File` is a resource, and a resource stays in the scope that opened it: `File` is written on a `let` or a `var`, not on a parameter, a return type, a field or an element of another type" |
 | Phase 9 acceptance 3: a cancelled group leaves no live member | `cargo test --test project a_project_cancels_a_group_and_drains_it` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 66 filtered out; finished in 0.00s` |
-| Phase 9 acceptance 4: every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.38s` |
+| Phase 9 acceptance 4: every case program that prints produces the same output twice | `cargo test --test conformance every_program_that_runs_produces_the_same_output_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.37s` |
+| Phase 10 acceptance 1: a macro that tries to read a file is refused | `./target/debug/yev check tests/conformance/cases/a_macro_may_not_carry_a_handle_or_a_wait.yev` | "error[YEV3163]: `open` cannot stand in a macro's body: a macro is a rewrite of the source, so it may not carry a handle, a wait or the clock" |
+| Phase 10 acceptance 2: two builds of one file produce identical generated source | `cargo test --test derive the_generated_source_is_the_same_twice` | `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s` |
+| Phase 10 acceptance 3, the measurement this phase can make: the description a type that asks for one emits | `./target/debug/yev metadata tests/conformance/cases/a_type_that_asks_for_its_description_runs.yev \| wc -c` | `41` bytes |
+| Phase 10 acceptance 3, the other side of the measurement: a program that asks for none emits nothing | `./target/debug/yev metadata tests/conformance/cases/a_macro_is_replaced_by_its_template.yev \| wc -c` | `0` bytes |

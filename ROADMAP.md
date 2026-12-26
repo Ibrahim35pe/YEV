@@ -23,7 +23,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
 | 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | finished; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword and the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline, answers `none` when the time is out and stops the tasks the operation started (§13.5.10); the record is `docs/reviews/phase-9-evidence.md` |
-| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | started; attributes are built — a closed registry, an unknown attribute refused (`YEV3150`), the placement rule `YEV2048` enforced wherever an attribute stands without a declaration that reads it, and `@deprecated` with its message refused at every use of the name, once per declaration (`YEV3151`, `YEV3152`, `YEV3153`) — `@derive(Eq)` is built, generating `equal` as an extension of the type and printed by `yev derive <file>` (`YEV3154`), `@reflect` is built, its description printed by `yev metadata <file>` and emitted for no type that does not write it (`YEV3157`, `YEV3158`), and macros are built as hygienic rewrites expanded before the program is checked, with depth and count limits (`YEV3160`–`YEV3165`) |
+| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | finished; attributes with a closed registry and the placement rule `YEV2048`, `@deprecated` refused at every use of the name (`YEV3151`–`YEV3153`), `@derive(Eq)` generating `equal` and printed by `yev derive <file>` (`YEV3154`), `@reflect` printed by `yev metadata <file>` (`YEV3157`, `YEV3158`), and hygienic macro rewrites expanded before the program is checked (`YEV3160`–`YEV3165`); the record is `docs/reviews/phase-9-evidence.md` |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | not started |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
 | 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | not started; it owns Stages 1 to 3, the compiler written in YEV building itself to a reproducible fixed point, and nothing beyond them |
@@ -619,16 +619,18 @@ by a test that tries. A generated `derive` output is reproducible: two builds pr
 identical generated source. Reflection disabled in a release build produces a smaller
 artefact, and a test measures it.
 
-**State.** Started. Attributes are built: the closed registry (`YEV3150`), the placement rule
+**State.** Finished. Attributes are built: the closed registry (`YEV3150`), the placement rule
 (`YEV2048`) at every place an attribute can stand without a declaration that reads it, and
-`@deprecated` refused at every use of the name (`YEV3151`, `YEV3152`, `YEV3153`). `@derive(Eq)` is
-built: `equal` is generated as an extension of the type, `yev derive <file>` prints that source,
-and `compiler/tests/derive.rs` compares two builds of one file byte for byte. `@reflect` is built:
-`yev metadata <file>` prints the description of the types that write it and nothing for a program
-that asks for none, and `compiler/tests/reflection.rs` compares two builds byte for byte. Macros
-are built: a macro is a template expanded before the program is checked, with the arguments
-inserted as trees, a body that may not carry a handle, a wait or the clock, and a depth and a
-count that stop an expansion with no end (`compiler/tests/macros.rs`).
+`@deprecated` refused at every use of the name, once per declaration (`YEV3151`, `YEV3152`,
+`YEV3153`). `@derive(Eq)` is built: `equal` is generated as an extension of the type, `yev derive
+<file>` prints that source, and `compiler/tests/derive.rs` compares two builds of one file byte for
+byte. `@reflect` is built: `yev metadata <file>` prints the description of the types that write it
+and nothing for a program that asks for none, and `compiler/tests/reflection.rs` compares two builds
+byte for byte. Macros are built: a template expanded before the program is checked, with the
+arguments inserted as trees, a body that may not carry a handle, a wait or the clock, a depth and a
+count that stop an expansion with no end, and one rule refusing any attribute written twice
+(`compiler/tests/macros.rs`). The phase's three acceptance items each have a row in
+`docs/reviews/phase-9-evidence.md`, and the artefact measurement is Phase 11's, as §14.6 records.
 
 **Depends on.** Phase 9.
 

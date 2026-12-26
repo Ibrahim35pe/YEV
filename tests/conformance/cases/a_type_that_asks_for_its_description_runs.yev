@@ -1,0 +1,9 @@
+// Asking for a type's description is a build-time request: the program means the same with the
+// attribute and without it, and `yev metadata` is what answers it (part 14 §14.3).
+@reflect
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+print(Point(1, 2).x);
