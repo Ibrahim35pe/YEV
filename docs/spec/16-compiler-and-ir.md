@@ -410,8 +410,17 @@ writes `.file` and a `.loc` whenever the line changes, which the host's assemble
 are right or not: `a_debug_build_maps_an_address_back_to_the_line_it_was_written_on` decodes the
 object with `readelf --debug-dump=decodedline`, requires lines 2 and 3 by number, requires line 2's
 address to be its own and to come before line 3's, and requires the release object to carry no
-`.debug_line` at all. Three mutations are caught by name: every `.loc` written as line 1, one `.loc`
-per block instead of one per line, and a release build that carries the table too. The passes carry
+`.debug_line` at all. The table covers the program and nothing else: a debug build puts the runtime in a section of its own,
+`.text.yev_runtime`, so the assembler ends the program's line sequence at the program's last
+instruction instead of at the end of all the code, and the function's prologue is given the line the
+body opens on — the first instruction in the entry block that carries a line, since a function with a
+parameter opens with the copy of the parameter, which has no line of its own. Measured on a debug
+build of a three-line program: the sequence ends at `0xa5`, one past the program's last instruction,
+where before the directive it ended at `0xda4`, the end of all code. Two assertions hold the tail, and
+both move when the directive is removed: the sequence's end must be strictly less than the end of all
+the code in the object, and no instruction of the program may be attributed to line 0. `readelf` shows the first row at `yev_main`'s own address, so no runtime routine is
+attributed to a line of the program. Three mutations are caught by name: every `.loc` written as line
+1, one `.loc` per block instead of one per line, and a release build that carries the table too. The passes carry
 the lines with the instructions they keep, which is a rule with teeth: the first version dropped
 instructions and left their lines behind, and the validator refused the module.
 

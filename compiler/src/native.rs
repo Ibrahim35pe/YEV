@@ -175,7 +175,17 @@ pub fn assembly_for(
         ));
     }
     out.push_str("    .text\n");
-    out.push_str(&runtime(module));
+    // The runtime is its own section in a debug build, so the assembler ends the program's line
+    // sequence at the program's last instruction instead of at the end of all the code: otherwise
+    // every runtime routine is attributed to the program's last line (part 31 §31.2). The runtime
+    // writes `.text` of its own for the section its code goes in, so the directive replaces that
+    // line rather than preceding it.
+    let runtime_section = if debug_file.is_some() {
+        "    .section .text.yev_runtime,\"ax\",@progbits\n"
+    } else {
+        "    .text\n"
+    };
+    out.push_str(&runtime(module, runtime_section));
     Ok(out)
 }
 
@@ -626,6 +636,22 @@ fn emit_function(
     let frame = layout.frame;
     let name = label(&function.name);
     out.push_str(&format!("    .globl {name}\n{name}:\n"));
+    // The prologue belongs to the line the function opens on, so a debugger maps the whole body
+    // from its first instruction (part 31 §31.2).
+    let mut written_line: Option<u32> = None;
+    if debug {
+        // The line the body opens on is the first instruction that carries one: a function with a
+        // parameter opens with the copy of the parameter, which has no line of its own, and a
+        // debugger stepping into the body should land on the body.
+        if let Some(line) = function
+            .blocks
+            .first()
+            .and_then(|block| block.lines.iter().copied().find(|line| *line != 0))
+        {
+            out.push_str(&format!("    .loc 1 {line} 0\n"));
+            written_line = Some(line);
+        }
+    }
     out.push_str("    push %rbp\n    mov %rsp, %rbp\n");
     if frame > 0 {
         out.push_str(&format!("    sub ${frame}, %rsp\n"));
@@ -655,7 +681,6 @@ fn emit_function(
             }
         }
     }
-    let mut written_line: Option<u32> = None;
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
@@ -2236,7 +2261,7 @@ fn emit_bin(
 ///
 /// The words are the interpreter's, because a program that stops says the same thing whichever path
 /// ran it, and the code is the one the interpreter gives that stop.
-fn runtime(module: &Module) -> String {
+fn runtime(module: &Module, code_section: &str) -> String {
     let mut out = String::from(
         r#"
     .section .rodata
@@ -2339,8 +2364,7 @@ yev_false:
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
     out.push_str(&format!(
         r#"
-    .text
-    .globl _start
+{code_section}    .globl _start
 _start:
     call yev_main
     mov $60, %rax

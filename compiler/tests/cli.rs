@@ -304,7 +304,11 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     let directory = std::env::temp_dir().join("yev-lines-test");
     fs::create_dir_all(&directory).expect("the test directory is writable");
     let program = directory.join("lines.yev");
-    fs::write(&program, "var a = 1;\nprint(a);\nprint(a + 1);\n").expect("the program is written");
+    fs::write(
+        &program,
+        "fn twice(n: Int64) -> Int64 { return n * 2; }\nvar a = 1;\nprint(twice(a));\nprint(a + 1);\n",
+    )
+    .expect("the program is written");
     let debug = directory.join("lines-debug");
     let release = directory.join("lines-release");
     for (profile, binary) in [("debug", &debug), ("release", &release)] {
@@ -365,6 +369,94 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     assert!(
         address_of("2") > 0,
         "line 2 has an address of its own rather than the start of the function"
+    );
+    // The table covers the program and nothing else: it starts at `yev_main`, so no runtime routine
+    // is attributed to a line of the program, and it ends where the program's code ends.
+    let symbols = Command::new("readelf")
+        .args(["-s", &debug.with_extension("o").to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let listing = String::from_utf8_lossy(&symbols.stdout).into_owned();
+    let main_address = listing
+        .lines()
+        .find(|line| line.trim_end().ends_with(" yev_main"))
+        .and_then(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next()?;
+            let value = fields.next()?;
+            u64::from_str_radix(value, 16).ok()
+        })
+        .expect("the object defines `yev_main`");
+    // The table lives in the program's own code: it starts at or after the first function of the
+    // module and before the runtime, whatever order the functions were emitted in.
+    let first = rows
+        .first()
+        .and_then(|(_, address)| u64::from_str_radix(address.trim_start_matches("0x"), 16).ok())
+        .expect("the table has a first row");
+    assert!(
+        first <= main_address,
+        "the table starts at the program's code, not after it: {first:#x} against `yev_main` at \
+         {main_address:#x}"
+    );
+    // The sequence ends where the program's code ends and not at the end of all the code: the
+    // runtime is its own section, so its routines are not attributed to the program's last line.
+    // The sequence ends at the end of the program's own section, not at the end of all the code:
+    // the runtime is `.text.yev_runtime`, so its routines are not lines of the program. The
+    // comparison is against `.text`'s size, because an object's symbols are section-relative.
+    // `-W` keeps each section on one line: without it `readelf` splits a section over two, and the
+    // size lands on the next line.
+    let sections = Command::new("readelf")
+        .args(["-SW", &debug.with_extension("o").to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let listing = String::from_utf8_lossy(&sections.stdout).into_owned();
+    let section_size = |name: &str| {
+        listing
+            .lines()
+            .find(|line| line.contains(&format!(" {name} ")))
+            .and_then(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                let kind = fields.iter().position(|field| *field == "PROGBITS")?;
+                u64::from_str_radix(fields.get(kind + 3)?, 16).ok()
+            })
+    };
+    let text_size = section_size(".text").expect("the object has a `.text` section");
+    let end = table
+        .lines()
+        .filter(|line| line.contains("lines.yev") && line.contains("0x") && line.contains(" - "))
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next()?;
+            fields.next()?;
+            let address = fields.next()?;
+            u64::from_str_radix(address.trim_start_matches("0x"), 16).ok()
+        })
+        .next()
+        .expect("the table ends its sequence");
+    assert_eq!(
+        end, text_size,
+        "the sequence ends where the program's code ends, at the size of `.text`: {end:#x} \
+         against {text_size:#x}"
+    );
+    // And that comparison has to move when the fix is removed: with the runtime in `.text` the
+    // sequence would end at the end of all the code, which is `.text` plus the runtime's own
+    // section. This is the assertion that fails when the directive goes.
+    let runtime_size = section_size(".text.yev_runtime").unwrap_or(0);
+    assert!(
+        end < text_size + runtime_size,
+        "the sequence ends before the end of all the code in the object: {end:#x} against \
+         {:#x} of code",
+        text_size + runtime_size
+    );
+    // The program's own code carries lines: a function that opens with a parameter copy still has
+    // its prologue attributed to the line the body opens on, not to line 0.
+    assert!(
+        !rows.iter().any(|(number, _)| *number == "0"),
+        "no instruction of the program is attributed to line 0: {table}"
+    );
+    assert!(
+        listing.contains(".text.yev_runtime"),
+        "the runtime is a section of its own in a debug build: {listing}"
     );
     let sections = Command::new("readelf")
         .args(["-S", &release.with_extension("o").to_string_lossy()])
