@@ -660,6 +660,14 @@ an unoptimised build of the same program produce identical output across the who
 suite, which is the test that YEV-CMP-05 demands. The compiler produces object files,
 and a test links and runs them.
 
+**State.** Started. The YIR definition, its validator and the evaluator that runs a module are in
+place, and the lowering reaches the subset part 16 §16.2 lists, construct by construct, with a test
+that the interpreter and the module answer the same thing for each. The first optimisation pass is
+constant folding (`compiler/src/optimise.rs`), held to the four rules §16.3 states and checked by
+`compiler/tests/optimisation.rs`, which runs every corpus program that reaches a module with the
+passes on and with them off and compares both answers. What is not started is the back end: object
+files, instruction selection, register allocation and the profiles of §16.4.
+
 **Depends on.** Phase 10.
 
 ---

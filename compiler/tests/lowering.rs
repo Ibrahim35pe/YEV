@@ -12,16 +12,10 @@ fn both_ways(text: &str) -> (String, String) {
     let source = Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
-    yev::interp::run(
-        compiled.program(),
-        compiled.checked(),
-        &source,
-        &mut interpreted,
-    )
-    .expect("the program runs");
+    yev::execute(&compiled, &mut interpreted).expect("the program runs");
     let module = yev::lower::lower(compiled.program()).expect("the program lowers");
     let mut evaluated = Vec::new();
-    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &mut evaluated).expect("the module runs");
     (
         String::from_utf8(interpreted).expect("what the interpreter wrote is UTF-8"),
         String::from_utf8(evaluated).expect("what the evaluator wrote is UTF-8"),
@@ -256,13 +250,7 @@ fn a_fallible_conversion_is_refused_rather_than_lowered_as_a_conversion() {
     let source = Source::new("case.yev", "let maybe = 1 as? Float64;\nprint(2);");
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
-    yev::interp::run(
-        compiled.program(),
-        compiled.checked(),
-        &source,
-        &mut interpreted,
-    )
-    .expect("the program runs");
+    yev::execute(&compiled, &mut interpreted).expect("the program runs");
     assert_eq!(String::from_utf8(interpreted).unwrap(), "2\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
@@ -326,13 +314,7 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
-    yev::interp::run(
-        compiled.program(),
-        compiled.checked(),
-        &source,
-        &mut interpreted,
-    )
-    .expect("the program runs");
+    yev::execute(&compiled, &mut interpreted).expect("the program runs");
     assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
     let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
@@ -351,7 +333,7 @@ fn a_negative_float_lowers_as_the_subtraction_it_means() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower::lower(compiled.program()).expect("it lowers");
     let mut evaluated = Vec::new();
-    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &mut evaluated).expect("the module runs");
     assert_eq!(String::from_utf8(evaluated).unwrap(), "-0.5\n");
     let subtracts_from_zero = module
         .functions
@@ -380,17 +362,10 @@ fn stops_both_ways(text: &str) -> (String, String) {
     let source = Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
-    let stopped = yev::interp::run(
-        compiled.program(),
-        compiled.checked(),
-        &source,
-        &mut interpreted,
-    )
-    .expect_err("the interpreter stops");
+    let stopped = yev::execute(&compiled, &mut interpreted).expect_err("the interpreter stops");
     let module = yev::lower::lower(compiled.program()).expect("the program lowers");
     let mut evaluated = Vec::new();
-    let fault =
-        yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect_err("the module stops");
+    let fault = yev::run_module(&module, &mut evaluated).expect_err("the module stops");
     (
         format!("{}: {}", stopped.code, stopped.message),
         format!("{}: {}", fault.code, fault.message),
@@ -994,7 +969,7 @@ fn an_anonymous_function_is_lifted_into_a_function_of_the_module() {
         });
     assert!(carries, "main builds the closure with the one copy it took");
     let mut evaluated = Vec::new();
-    yev::yir_eval::run(&module, "main", &[], &mut evaluated).expect("the module runs");
+    yev::run_module(&module, &mut evaluated).expect("the module runs");
     assert_eq!(String::from_utf8(evaluated).unwrap(), "6\n");
 }
 
@@ -1374,4 +1349,56 @@ fn a_subsequence_outside_the_list_stops_both_ways() {
             "{answer}"
         );
     }
+}
+
+#[test]
+fn a_float_that_leaves_its_range_stops_both_ways() {
+    let (interpreted, evaluated) = stops_both_ways("print(1.0e308 * 10.0);");
+    assert!(
+        interpreted.starts_with("YEV4017: "),
+        "the interpreter stops: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5026: "),
+        "the module stops: {evaluated}"
+    );
+    for answer in [&interpreted, &evaluated] {
+        assert!(
+            answer.contains("the value `inf` is outside the range of `Float64`"),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn a_conversion_of_a_constant_is_the_same_both_ways_and_folds() {
+    // The fold's conversion arm, measured on a program that reaches a module: `x as Float64` where
+    // `x` is a `let` of a constant lowers to a `Convert` whose operand is a constant.
+    agree("let x: Int64 = 2;\nprint(x as Float64);", "2\n");
+    let source = Source::new("case.yev", "let x: Int64 = 2;\nprint(x as Float64);");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let converts = |module: &yev::yir::Module| {
+        module
+            .functions
+            .iter()
+            .flat_map(|function| &function.blocks)
+            .flat_map(|block| &block.insts)
+            .filter(|inst| matches!(inst, yev::yir::Inst::Convert { .. }))
+            .count()
+    };
+    assert_eq!(converts(&plain), 1, "the conversion is an instruction");
+    assert_eq!(converts(&optimised), 0, "and the fold takes it away");
+}
+
+#[test]
+fn a_recursion_the_language_allows_answers_in_a_debug_build() {
+    // Depth 150 is inside the 200 the language documents, so it answers: the interpreter runs on a
+    // thread with the stack the compiler gives it, which is what keeps a legal program from taking
+    // the process down in a debug build (part 08 §8.5).
+    agree(
+        "fn down(n: Int64) -> Int64 {\n  if (n == 0) { return 0; }\n  return down(n - 1);\n}\nprint(down(150));",
+        "0\n",
+    );
 }

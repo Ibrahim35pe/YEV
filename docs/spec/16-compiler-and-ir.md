@@ -219,6 +219,14 @@ something that is not a function, and a call whose arguments are not the functio
 construct named: a generic function, an `as?`, a `where` clause and a `requires` or `ensures`
 clause, each until the phase that carries it.
 
+A run of either layer happens on a thread with the stack the compiler gives it, so the call depth the
+language documents is reached before the host's stack is: the documented depth is the language's
+number, and the host's stack is not a limit the language has. That raises the ceiling rather than
+removing the dependence on it, because stack use grows with expression nesting as well as with call
+depth, and what the thread buys is that a legal program at the documented depth answers in a debug
+build instead of taking the process down. Removing the dependence is a trampoline, which is a real
+back end's job and not this one's.
+
 A tuple is a type of its own, `(A, B)`, and a value of it is built from its values in order and read
 by position: the position is checked against the tuple's type, so a module that reads a position a
 tuple does not have is refused by the validator rather than reading past its values. A tuple has at
@@ -291,6 +299,21 @@ expectation is moved to match what the lowering printed.
 **YEV-CMP-05.** An optimisation MUST NOT change the observable behaviour of a
 program, and a mismatch between an optimised and an unoptimised build is a
 compiler defect, not a language difference.
+
+**What a pass may do, and what it must show.** The first pass this build has is constant folding
+over the YIR the lowering produces. It obeys four rules, and every later pass is held to the same
+four. A fold runs only where it can show the module answers the same program, and a fold that cannot
+show that leaves the instruction alone. A fold must not change which faults happen or where they are
+reported, so an instruction that could fault is left to the run. An `Int64` operation that could
+overflow, and a division or a remainder that could be by zero, on a float as well, are exactly those
+instructions: the fault is the answer there, and a fold that removed it would answer a value where
+the program stops. And the suite runs every program it already runs with the passes on and with them
+off and compares both answers, over the conformance corpus and not only over the tests the pass's
+author wrote: a pass that changes one corpus program has found its counter-example and is wrong.
+That comparison covers exactly the programs the lowering reaches, which is the right slice while the
+lowering reaches a subset: a program the lowering refuses has no module for a pass to change, and the
+moment it lowers it joins the comparison. A `Float64` result beyond the range the type holds is one of
+the instructions a fold leaves alone, for the reason every other fault is left alone.
 
 ## 16.4 Build profiles
 

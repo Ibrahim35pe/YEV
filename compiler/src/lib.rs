@@ -28,6 +28,7 @@ pub mod link;
 pub mod lower;
 pub mod macros;
 pub mod modules;
+pub mod optimise;
 pub mod parser;
 pub mod project;
 pub mod reflect;
@@ -148,6 +149,21 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
     })
 }
 
+/// Run a lowered module's entry. The entry point gives the run a thread with the stack it needs, so
+/// this is the whole of what a caller has to do (part 16 §16.2).
+pub fn run_module<W>(module: &yir::Module, out: &mut W) -> Result<(), yir_eval::Fault>
+where
+    W: Write + Send,
+{
+    yir_eval::run(module, "main", &[], out).map(|_| ())
+}
+
+/// Lower a checked program to YIR and apply the optimisation passes of part 16 §16.3: what a module
+/// is run through when the passes are on, as against `lower::lower` for a run with them off.
+pub fn lower_optimised(program: &ast::Program) -> Result<yir::Module, Diagnostic> {
+    Ok(optimise::fold(&lower::lower(program)?))
+}
+
 /// Lex, parse and check a whole project, module by module (part 05 §5.6).
 ///
 /// The modules are read in an order the names decide, merged into one program, and then
@@ -173,7 +189,7 @@ pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnosti
 /// large is what makes the documented call-depth limit a guarantee instead of a
 /// hope: the interpreter's own limit is reached long before the host stack is,
 /// in a debug build as well as a release build.
-const INTERPRETER_STACK_BYTES: usize = 32 * 1024 * 1024;
+pub use interp::RUN_STACK_BYTES as INTERPRETER_STACK_BYTES;
 
 /// Compile and run a program, writing everything `print` produces to `out`.
 ///
@@ -195,21 +211,13 @@ where
     W: Write + Send,
 {
     let compiled = compile(source)?;
-    let program = &compiled.program;
-    let checked = &compiled.checked;
-    std::thread::scope(|scope| {
-        let handle = std::thread::Builder::new()
-            .name("yev-interpreter".to_string())
-            .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || {
-                interp::run_in(program, checked, &compiled.source, base, out)
-            })
-            .expect("the interpreter thread starts");
-        match handle.join() {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    })
+    interp::run_in(
+        &compiled.program,
+        &compiled.checked,
+        &compiled.source,
+        base,
+        out,
+    )
 }
 
 /// Run a program and answer how many files it left open: the interpreter's own count,
@@ -219,21 +227,7 @@ where
     W: Write + Send,
 {
     let compiled = compile(source)?;
-    let program = &compiled.program;
-    let checked = &compiled.checked;
-    std::thread::scope(|scope| {
-        let handle = std::thread::Builder::new()
-            .name("yev-interpreter".to_string())
-            .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || {
-                interp::run_counting_handles(program, checked, &compiled.source, out)
-            })
-            .expect("the interpreter thread starts");
-        match handle.join() {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    })
+    interp::run_counting_handles(&compiled.program, &compiled.checked, &compiled.source, out)
 }
 
 /// Run a program that has already compiled, writing everything `print` produces
@@ -242,21 +236,7 @@ pub fn execute<W>(compiled: &Compiled, out: &mut W) -> Result<(), Diagnostic>
 where
     W: Write + Send,
 {
-    let program = &compiled.program;
-    let checked = &compiled.checked;
-    std::thread::scope(|scope| {
-        let handle = std::thread::Builder::new()
-            .name("yev-interpreter".to_string())
-            .stack_size(INTERPRETER_STACK_BYTES)
-            .spawn_scoped(scope, || {
-                interp::run(program, checked, &compiled.source, out)
-            })
-            .expect("the interpreter thread starts");
-        match handle.join() {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    })
+    interp::run(&compiled.program, &compiled.checked, &compiled.source, out)
 }
 
 #[cfg(test)]

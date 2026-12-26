@@ -1,0 +1,424 @@
+//! The optimisation passes of part 16 §16.3, and the rule every pass obeys.
+//!
+//! An optimisation may not change what a program answers (YEV-CMP-05), and this build holds every
+//! pass to that rule in the strongest form it can: a fold runs only where it can show the module
+//! answers the same, and a fold that cannot show that leaves the instruction alone. A fold that
+//! would remove a fault, or move where it is reported, is not a fold: it is a different program, so
+//! an operation that could overflow, or a division or remainder that could be by zero, is left to
+//! the run where the fault is the answer.
+//!
+//! The suite runs every program it already runs with the passes on and with them off and compares
+//! both answers (`tests/optimisation.rs`), which is the test YEV-CMP-05 asks for.
+
+use crate::yir::{Block, Constant, Function, Inst, Module, Op, ValueId};
+
+/// Apply the passes of part 16 §16.3 to a module.
+pub fn fold(module: &Module) -> Module {
+    Module {
+        structs: module.structs.clone(),
+        enums: module.enums.clone(),
+        functions: module.functions.iter().map(fold_function).collect(),
+    }
+}
+
+/// Fold one function: the constants it defines are known in the order its blocks define them, and an
+/// instruction whose operands are all known is replaced by the constant it computes, in the same
+/// place and with the same value number, so nothing else in the function has to change.
+fn fold_function(function: &Function) -> Function {
+    // The value numbers of a function are dense, so the constants it defines are held by number
+    // rather than in a map: `None` is a value that is not a constant.
+    let mut known: Vec<Option<Constant>> = Vec::new();
+    let mut blocks = Vec::with_capacity(function.blocks.len());
+    for block in &function.blocks {
+        let mut insts = Vec::with_capacity(block.insts.len());
+        for inst in &block.insts {
+            let inst = fold_inst(inst, &known).unwrap_or_else(|| inst.clone());
+            if let Inst::Const { dst, value } = &inst {
+                let position = dst.0 as usize;
+                if known.len() <= position {
+                    known.resize(position + 1, None);
+                }
+                known[position] = Some(value.clone());
+            }
+            insts.push(inst);
+        }
+        blocks.push(Block {
+            id: block.id,
+            insts,
+        });
+    }
+    Function {
+        name: function.name.clone(),
+        params: function.params.clone(),
+        result: function.result.clone(),
+        blocks,
+    }
+}
+
+/// The folded instruction, when every operand is a constant and the answer is one this pass can
+/// show is the same one the run would produce.
+fn fold_inst(inst: &Inst, known: &[Option<Constant>]) -> Option<Inst> {
+    let constant = |value: &ValueId| -> Option<&Constant> {
+        known.get(value.0 as usize).and_then(Option::as_ref)
+    };
+    match inst {
+        Inst::Bin { dst, op, lhs, rhs } => {
+            let value = binary(*op, constant(lhs)?, constant(rhs)?)?;
+            Some(Inst::Const { dst: *dst, value })
+        }
+        Inst::Not { dst, value } => match constant(value)? {
+            Constant::Bool(answer) => Some(Inst::Const {
+                dst: *dst,
+                value: Constant::Bool(!answer),
+            }),
+            _ => None,
+        },
+        Inst::Convert { dst, value, to } => {
+            let converted = convert(constant(value)?, to)?;
+            Some(Inst::Const {
+                dst: *dst,
+                value: converted,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// What an operation on two constants answers, when the answer is the one the run would produce.
+///
+/// The arms that answer `None` are the ones where the run has something to say that a constant does
+/// not: an `Int64` operation whose result does not fit faults when it runs, and so does a division
+/// or a remainder by zero, on a float as well. Folding those would answer a value where the program
+/// stops, so the instruction stays and the run says what it says.
+fn binary(op: Op, left: &Constant, right: &Constant) -> Option<Constant> {
+    match (op, left, right) {
+        (Op::Add, Constant::Int(a), Constant::Int(b)) => a.checked_add(*b).map(Constant::Int),
+        (Op::Sub, Constant::Int(a), Constant::Int(b)) => a.checked_sub(*b).map(Constant::Int),
+        (Op::Mul, Constant::Int(a), Constant::Int(b)) => a.checked_mul(*b).map(Constant::Int),
+        (Op::Div, Constant::Int(a), Constant::Int(b)) => a.checked_div(*b).map(Constant::Int),
+        (Op::Rem, Constant::Int(a), Constant::Int(b)) => a.checked_rem(*b).map(Constant::Int),
+        // A `Float64` holds the finite range (part 07 §7.1), so an arithmetic result beyond it
+        // stops the run rather than answering an infinity: that result is not a constant here, and
+        // neither is a float divided by zero, which stops the run as well.
+        (Op::Add, Constant::Float(a), Constant::Float(b)) => finite(a + b),
+        (Op::Sub, Constant::Float(a), Constant::Float(b)) => finite(a - b),
+        (Op::Mul, Constant::Float(a), Constant::Float(b)) => finite(a * b),
+        (Op::Div, Constant::Float(a), Constant::Float(b)) if *b != 0.0 => finite(a / b),
+        (Op::Add, Constant::Str(a), Constant::Str(b)) => Some(Constant::Str(format!("{a}{b}"))),
+        (Op::Eq, left, right) => same_kind(left, right).then(|| Constant::Bool(left == right)),
+        (Op::NotEq, left, right) => same_kind(left, right).then(|| Constant::Bool(left != right)),
+        (Op::Lt, Constant::Int(a), Constant::Int(b)) => Some(Constant::Bool(a < b)),
+        (Op::Le, Constant::Int(a), Constant::Int(b)) => Some(Constant::Bool(a <= b)),
+        (Op::Lt, Constant::Float(a), Constant::Float(b)) => Some(Constant::Bool(a < b)),
+        (Op::Le, Constant::Float(a), Constant::Float(b)) => Some(Constant::Bool(a <= b)),
+        _ => None,
+    }
+}
+
+/// A float constant, when the run would answer it: a result beyond the range the type holds stops
+/// the run, so it stays an instruction.
+fn finite(number: f64) -> Option<Constant> {
+    (number.abs() <= f64::MAX).then_some(Constant::Float(number))
+}
+
+/// Whether two constants are values of one type, which is what `==` and `!=` take.
+fn same_kind(left: &Constant, right: &Constant) -> bool {
+    matches!(
+        (left, right),
+        (Constant::Int(_), Constant::Int(_))
+            | (Constant::Float(_), Constant::Float(_))
+            | (Constant::Bool(_), Constant::Bool(_))
+            | (Constant::Str(_), Constant::Str(_))
+    )
+}
+
+/// A conversion of a constant, when the run would not stop on it: a float that truncates outside
+/// `Int64` faults when it runs, so the conversion stays where it is.
+fn convert(value: &Constant, to: &crate::yir::Type) -> Option<Constant> {
+    use crate::yir::Type;
+    match (value, to) {
+        (Constant::Int(number), Type::F64) => Some(Constant::Float(*number as f64)),
+        (Constant::Float(number), Type::I64) => {
+            let truncated = number.trunc();
+            let fits = truncated.is_finite()
+                && truncated >= i64::MIN as f64
+                && truncated <= i64::MAX as f64;
+            fits.then_some(Constant::Int(truncated as i64))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::yir::{BlockId, Type};
+
+    /// A module of one function whose instructions are the ones given, so a fold can be watched.
+    fn module_of(insts: Vec<Inst>) -> Module {
+        Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![Function {
+                name: "main".to_string(),
+                params: Vec::new(),
+                result: Type::Unit,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts,
+                }],
+            }],
+        }
+    }
+
+    fn consts(module: &Module) -> Vec<Constant> {
+        module.functions[0].blocks[0]
+            .insts
+            .iter()
+            .filter_map(|inst| match inst {
+                Inst::Const { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_addition_of_two_constants_becomes_the_number_it_is() {
+        let folded = fold(&module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Int(2),
+            },
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Int(3),
+            },
+            Inst::Bin {
+                dst: ValueId(2),
+                op: Op::Add,
+                lhs: ValueId(0),
+                rhs: ValueId(1),
+            },
+            Inst::Return { value: None },
+        ]));
+        assert!(consts(&folded).contains(&Constant::Int(5)));
+        assert!(
+            !folded.functions[0].blocks[0]
+                .insts
+                .iter()
+                .any(|inst| matches!(inst, Inst::Bin { .. })),
+            "the addition is gone"
+        );
+    }
+
+    #[test]
+    fn an_operation_that_would_overflow_stays_where_the_fault_is() {
+        let module = module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Int(i64::MAX),
+            },
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Int(1),
+            },
+            Inst::Bin {
+                dst: ValueId(2),
+                op: Op::Add,
+                lhs: ValueId(0),
+                rhs: ValueId(1),
+            },
+            Inst::Return { value: None },
+        ]);
+        let folded = fold(&module);
+        assert!(
+            folded.functions[0].blocks[0]
+                .insts
+                .iter()
+                .any(|inst| matches!(inst, Inst::Bin { .. })),
+            "the addition is left to the run, which stops on it"
+        );
+    }
+
+    #[test]
+    fn a_division_by_zero_stays_where_the_fault_is() {
+        for (op, left, right) in [
+            (Op::Div, Constant::Int(1), Constant::Int(0)),
+            (Op::Rem, Constant::Int(1), Constant::Int(0)),
+            (Op::Div, Constant::Float(1.0), Constant::Float(0.0)),
+        ] {
+            let module = module_of(vec![
+                Inst::Const {
+                    dst: ValueId(0),
+                    value: left,
+                },
+                Inst::Const {
+                    dst: ValueId(1),
+                    value: right,
+                },
+                Inst::Bin {
+                    dst: ValueId(2),
+                    op,
+                    lhs: ValueId(0),
+                    rhs: ValueId(1),
+                },
+                Inst::Return { value: None },
+            ]);
+            let folded = fold(&module);
+            assert!(
+                folded.functions[0].blocks[0]
+                    .insts
+                    .iter()
+                    .any(|inst| matches!(inst, Inst::Bin { .. })),
+                "{op:?} by zero is left to the run"
+            );
+        }
+    }
+
+    #[test]
+    fn an_operation_with_an_operand_that_is_not_a_constant_is_left_alone() {
+        let module = Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![Function {
+                name: "main".to_string(),
+                params: vec![Type::I64],
+                result: Type::Unit,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts: vec![
+                        Inst::Param {
+                            dst: ValueId(0),
+                            index: 0,
+                        },
+                        Inst::Const {
+                            dst: ValueId(1),
+                            value: Constant::Int(1),
+                        },
+                        Inst::Bin {
+                            dst: ValueId(2),
+                            op: Op::Add,
+                            lhs: ValueId(0),
+                            rhs: ValueId(1),
+                        },
+                        Inst::Return { value: None },
+                    ],
+                }],
+            }],
+        };
+        let folded = fold(&module);
+        assert!(folded.functions[0].blocks[0]
+            .insts
+            .iter()
+            .any(|inst| matches!(inst, Inst::Bin { .. })));
+    }
+
+    #[test]
+    fn a_conversion_that_faults_is_left_to_the_run() {
+        let module = module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Float(1.0e300),
+            },
+            Inst::Convert {
+                dst: ValueId(1),
+                value: ValueId(0),
+                to: Type::I64,
+            },
+            Inst::Return { value: None },
+        ]);
+        let folded = fold(&module);
+        assert!(folded.functions[0].blocks[0]
+            .insts
+            .iter()
+            .any(|inst| matches!(inst, Inst::Convert { .. })));
+    }
+
+    #[test]
+    fn a_float_result_beyond_the_range_the_type_holds_stays_where_the_fault_is() {
+        let module = module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Float(1.0e308),
+            },
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Float(10.0),
+            },
+            Inst::Bin {
+                dst: ValueId(2),
+                op: Op::Mul,
+                lhs: ValueId(0),
+                rhs: ValueId(1),
+            },
+            Inst::Return { value: None },
+        ]);
+        let folded = fold(&module);
+        assert!(
+            folded.functions[0].blocks[0]
+                .insts
+                .iter()
+                .any(|inst| matches!(inst, Inst::Bin { .. })),
+            "the multiplication is left to the run, which stops on it"
+        );
+    }
+
+    #[test]
+    fn a_conversion_of_a_constant_becomes_the_value_it_is() {
+        let folded = fold(&module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Int(2),
+            },
+            Inst::Convert {
+                dst: ValueId(1),
+                value: ValueId(0),
+                to: Type::F64,
+            },
+            Inst::Return { value: None },
+        ]));
+        assert!(consts(&folded).contains(&Constant::Float(2.0)));
+        assert!(!folded.functions[0].blocks[0]
+            .insts
+            .iter()
+            .any(|inst| matches!(inst, Inst::Convert { .. })));
+    }
+
+    #[test]
+    fn a_comparison_of_two_constants_becomes_the_answer_it_is() {
+        let folded = fold(&module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Int(2),
+            },
+            Inst::Const {
+                dst: ValueId(1),
+                value: Constant::Int(3),
+            },
+            Inst::Bin {
+                dst: ValueId(2),
+                op: Op::Lt,
+                lhs: ValueId(0),
+                rhs: ValueId(1),
+            },
+            Inst::Return { value: None },
+        ]));
+        assert!(consts(&folded).contains(&Constant::Bool(true)));
+    }
+
+    #[test]
+    fn a_not_of_a_constant_becomes_the_answer_it_is() {
+        let folded = fold(&module_of(vec![
+            Inst::Const {
+                dst: ValueId(0),
+                value: Constant::Bool(true),
+            },
+            Inst::Not {
+                dst: ValueId(1),
+                value: ValueId(0),
+            },
+            Inst::Return { value: None },
+        ]));
+        assert!(consts(&folded).contains(&Constant::Bool(false)));
+    }
+}

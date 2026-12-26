@@ -1,0 +1,3 @@
+// A `Float64` holds the finite range, so a computation that leaves it stops the program
+// rather than answering an infinity (part 07 §7.1).
+print(1.0e308 * 10.0);

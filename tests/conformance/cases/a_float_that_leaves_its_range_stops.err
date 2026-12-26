@@ -1,0 +1,4 @@
+code: YEV4017
+line: 3
+column: 7
+message: the value `inf` is outside the range of `Float64`, which holds -1.7976931348623157e308 to 1.7976931348623157e308

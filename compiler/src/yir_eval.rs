@@ -31,21 +31,21 @@ pub enum Value {
     Closure {
         ty: Type,
         name: String,
-        captures: std::rc::Rc<Vec<Value>>,
+        captures: std::sync::Arc<Vec<Value>>,
     },
     /// A set: its type, and its values in the order they were first written, each value once.
     Set {
         ty: Type,
-        entries: std::rc::Rc<Vec<Value>>,
+        entries: std::sync::Arc<Vec<Value>>,
     },
     /// A map: its type, and its keys and values in the order the keys were first written.
     Map {
         ty: Type,
-        entries: std::rc::Rc<Vec<(Value, Value)>>,
+        entries: std::sync::Arc<Vec<(Value, Value)>>,
     },
     /// A list: storage holding values of one type in order. The module never changes storage it has
     /// handed out, so a list can be shared and copied as the handle it is.
-    List(std::rc::Rc<Vec<Value>>),
+    List(std::sync::Arc<Vec<Value>>),
     /// An optional that is there.
     Some(Box<Value>),
     /// An optional that is not there.
@@ -237,6 +237,19 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5024",
         "`subsequence` copies a range inside 0 to {length}, and this call asked for {from} to {to}",
     ),
+    // The interpreter's sentence for the same condition, word for word (part 08 §8.5): a run that
+    // recurses without a base case stops at the depth the language documents rather than growing
+    // the host's stack until the process is killed.
+    (
+        "YEV5025",
+        "maximum call depth ({depth}) reached in `{name}`; is a recursive call missing its base case?",
+    ),
+    // The interpreter's sentence for the same condition, word for word (part 07 §7.1): a `Float64`
+    // holds the finite range, so a computation that leaves it stops rather than answering infinity.
+    (
+        "YEV5026",
+        "the value `{value}` is outside the range of `{type}`, which holds {range}",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -263,6 +276,10 @@ pub const UNWRAP: usize = 9;
 pub const OUTSIDE: usize = 10;
 /// The index of the fault for a range a list does not have.
 pub const SUBSEQUENCE_OUTSIDE: usize = 11;
+/// The index of the fault for a run that recurses past the call-depth limit.
+pub const DEPTH: usize = 12;
+/// The index of the fault for a `Float64` that leaves the range the type holds.
+pub const FLOAT_RANGE: usize = 13;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -276,6 +293,11 @@ fn fault(kind: usize, where_: String) -> Fault {
 /// than running until the process is killed.
 pub const MAX_STEPS: usize = 10_000_000;
 
+/// How many calls deep a run may go, which is the depth the language documents for the interpreter
+/// as well (part 08 §8.5): the limit is a property of the language, not of the layer that enforces
+/// it, so a module that recurses without a base case stops with the same sentence.
+pub const MAX_CALL_DEPTH: usize = crate::interp::MAX_CALL_DEPTH;
+
 /// Run `entry` with `args`, and answer what it returns.
 ///
 /// The module is validated first, so every structural rule this evaluator relies on below (a jump
@@ -288,6 +310,30 @@ pub const MAX_STEPS: usize = 10_000_000;
 /// What the program prints goes to `out`, in the rendering the language itself gives a value, so a
 /// run and the interpreter can be compared by their output (part 16 §16.3).
 pub fn run(
+    module: &Module,
+    entry: &str,
+    args: &[Value],
+    out: &mut (dyn Write + Send),
+) -> Result<Value, Fault> {
+    // The run gets the stack the compiler gives it, so the depth the language documents is reached
+    // before the host's stack is: the limit is the language's number and the host's stack is not a
+    // limit the language has. It raises the ceiling rather than removing the dependence, which is
+    // what a trampoline in a real back end would do (part 16 §16.2).
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("yev-module".to_string())
+            .stack_size(crate::interp::RUN_STACK_BYTES)
+            .spawn_scoped(scope, || run_here(module, entry, args, out))
+            .expect("the module thread starts");
+        match handle.join() {
+            Ok(answer) => answer,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+/// A run, on the stack its caller gave it.
+fn run_here(
     module: &Module,
     entry: &str,
     args: &[Value],
@@ -316,7 +362,7 @@ pub fn run(
         ));
     }
     let mut steps = 0usize;
-    call(module, function, args, out, &mut steps)
+    call(module, function, args, out, &mut steps, 0)
 }
 
 fn call(
@@ -325,7 +371,17 @@ fn call(
     args: &[Value],
     out: &mut dyn Write,
     steps: &mut usize,
+    depth: usize,
 ) -> Result<Value, Fault> {
+    if depth > MAX_CALL_DEPTH {
+        return Err(Fault {
+            code: FAULTS[DEPTH].0,
+            message: FAULTS[DEPTH]
+                .1
+                .replace("{depth}", &MAX_CALL_DEPTH.to_string())
+                .replace("{name}", &function.name),
+        });
+    }
     // One slot per value the function defines, in the numbering the validator checked, so a block
     // that runs out of textual order still writes its value where the uses read it.
     let slots = function
@@ -386,7 +442,7 @@ fn call(
                         .iter()
                         .map(|arg| values[arg.0 as usize].clone())
                         .collect();
-                    let value = call(module, callee, &arguments, out, steps)?;
+                    let value = call(module, callee, &arguments, out, steps, depth + 1)?;
                     define(&mut values, *dst, value);
                 }
                 Inst::Phi { dst, incoming, .. } => {
@@ -406,7 +462,7 @@ fn call(
                         Value::Closure {
                             ty: ty.clone(),
                             name: name.clone(),
-                            captures: std::rc::Rc::new(Vec::new()),
+                            captures: std::sync::Arc::new(Vec::new()),
                         },
                     );
                 }
@@ -426,7 +482,7 @@ fn call(
                         Value::Closure {
                             ty: ty.clone(),
                             name: name.clone(),
-                            captures: std::rc::Rc::new(captured),
+                            captures: std::sync::Arc::new(captured),
                         },
                     );
                 }
@@ -449,7 +505,7 @@ fn call(
                     // order the lifted function takes them in.
                     let mut arguments: Vec<Value> = captures.as_ref().clone();
                     arguments.extend(args.iter().map(|arg| values[arg.0 as usize].clone()));
-                    let value = call(module, target, &arguments, out, steps)?;
+                    let value = call(module, target, &arguments, out, steps, depth + 1)?;
                     define(&mut values, *dst, value);
                 }
                 Inst::Set {
@@ -469,7 +525,7 @@ fn call(
                         *dst,
                         Value::Set {
                             ty: ty.clone(),
-                            entries: std::rc::Rc::new(entries),
+                            entries: std::sync::Arc::new(entries),
                         },
                     );
                 }
@@ -490,7 +546,7 @@ fn call(
                     define(
                         &mut values,
                         *dst,
-                        Value::List(std::rc::Rc::new(entries.as_ref().clone())),
+                        Value::List(std::sync::Arc::new(entries.as_ref().clone())),
                     );
                 }
                 Inst::Map {
@@ -515,7 +571,7 @@ fn call(
                         *dst,
                         Value::Map {
                             ty: ty.clone(),
-                            entries: std::rc::Rc::new(entries),
+                            entries: std::sync::Arc::new(entries),
                         },
                     );
                 }
@@ -555,7 +611,7 @@ fn call(
                     } else {
                         entries.iter().map(|(_, value)| value.clone()).collect()
                     };
-                    define(&mut values, *dst, Value::List(std::rc::Rc::new(items)));
+                    define(&mut values, *dst, Value::List(std::sync::Arc::new(items)));
                 }
                 Inst::Range { dst, from, to } => {
                     let (Value::Int(from), Value::Int(to)) = (
@@ -585,7 +641,7 @@ fn call(
                         .iter()
                         .map(|value| values[value.0 as usize].clone())
                         .collect();
-                    define(&mut values, *dst, Value::List(std::rc::Rc::new(items)));
+                    define(&mut values, *dst, Value::List(std::sync::Arc::new(items)));
                 }
                 Inst::Length { dst, value } => {
                     let found = values[value.0 as usize].clone();
@@ -628,7 +684,7 @@ fn call(
                         });
                     }
                     let copy = items[first as usize..last as usize].to_vec();
-                    define(&mut values, *dst, Value::List(std::rc::Rc::new(copy)));
+                    define(&mut values, *dst, Value::List(std::sync::Arc::new(copy)));
                 }
                 Inst::At { dst, value, index } => {
                     let found = values[value.0 as usize].clone();
@@ -657,7 +713,7 @@ fn call(
                     };
                     let mut added = (*items).clone();
                     added.push(values[element.0 as usize].clone());
-                    define(&mut values, *dst, Value::List(std::rc::Rc::new(added)));
+                    define(&mut values, *dst, Value::List(std::sync::Arc::new(added)));
                 }
                 Inst::Tuple { dst, values: built } => {
                     let items: Vec<Value> = built
@@ -892,18 +948,18 @@ fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Valu
     Ok(match op {
         Op::Add => match (left, right) {
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_add(b), function, op)?),
-            (Value::Float(a), Value::Float(b)) => Value::Float(a + b),
+            (Value::Float(a), Value::Float(b)) => finite(a + b)?,
             (Value::Str(a), Value::Str(b)) => Value::Str(a + &b),
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },
         Op::Sub => match (left, right) {
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_sub(b), function, op)?),
-            (Value::Float(a), Value::Float(b)) => Value::Float(a - b),
+            (Value::Float(a), Value::Float(b)) => finite(a - b)?,
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },
         Op::Mul => match (left, right) {
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_mul(b), function, op)?),
-            (Value::Float(a), Value::Float(b)) => Value::Float(a * b),
+            (Value::Float(a), Value::Float(b)) => finite(a * b)?,
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },
         Op::Div => match (left, right) {
@@ -911,7 +967,7 @@ fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Valu
                 return Err(fault(DIVISION, where_()))
             }
             (Value::Int(a), Value::Int(b)) => Value::Int(whole(a.checked_div(b), function, op)?),
-            (Value::Float(a), Value::Float(b)) => Value::Float(a / b),
+            (Value::Float(a), Value::Float(b)) => finite(a / b)?,
             _ => unreachable!("validated: an operation's operands have the type it takes"),
         },
         Op::Rem => match (left, right) {
@@ -942,6 +998,28 @@ fn binary(function: &Function, op: Op, left: Value, right: Value) -> Result<Valu
             Value::Bool(answer)
         }
     })
+}
+
+/// A `Float64` an operation computed, or the fault that it left the range the type holds.
+///
+/// `Float64` holds the finite range (part 07 §7.1), so an arithmetic result beyond it stops the run
+/// with the interpreter's sentence rather than becoming an infinity the language does not have. A
+/// `NaN` is not outside the range: it is not ordered against it, and the interpreter answers it, so
+/// this does too.
+fn finite(number: f64) -> Result<Value, Fault> {
+    const BOUND: f64 = f64::MAX;
+    if number.abs() > BOUND {
+        let range = format!("-{BOUND:e} to {BOUND:e}");
+        return Err(Fault {
+            code: FAULTS[FLOAT_RANGE].0,
+            message: FAULTS[FLOAT_RANGE]
+                .1
+                .replace("{value}", &number.to_string())
+                .replace("{type}", "Float64")
+                .replace("{range}", &range),
+        });
+    }
+    Ok(Value::Float(number))
 }
 
 /// The integer an operation computed, or the fault that it does not fit the type it is computed in.

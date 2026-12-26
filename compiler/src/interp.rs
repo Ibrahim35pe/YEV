@@ -57,15 +57,42 @@ pub const MAX_STEPS: u64 = 20_000_000;
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
 pub const MAX_CALL_DEPTH: usize = 200;
 
+/// The stack every run gets, so the depth the language documents is reached before the host's stack
+/// is. What this buys is exactly that and no more: stack use grows with expression nesting as well
+/// as with call depth, so the thread raises the ceiling rather than removing the dependence on it.
+/// Removing it is a trampoline, which is a real back end's job (part 16 §16.2).
+pub const RUN_STACK_BYTES: usize = 32 * 1024 * 1024;
+
+/// Run `work` on a thread with the stack a run gets.
+fn on_a_run_stack<T, F>(work: F) -> T
+where
+    F: FnOnce() -> T + Send,
+    T: Send,
+{
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("yev-run".to_string())
+            .stack_size(RUN_STACK_BYTES)
+            .spawn_scoped(scope, work)
+            .expect("the run thread starts");
+        match handle.join() {
+            Ok(answer) => answer,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
 /// Run a checked program, writing everything `print` produces to `out`.
 pub fn run(
     program: &Program,
     checked: &Checked,
     source: &Source,
-    out: &mut dyn Write,
+    out: &mut (dyn Write + Send),
 ) -> Result<(), Diagnostic> {
-    let mut interpreter = Interpreter::new(program, checked, source, out);
-    interpreter.run_program(program)
+    on_a_run_stack(|| {
+        let mut interpreter = Interpreter::new(program, checked, source, out);
+        interpreter.run_program(program)
+    })
 }
 
 /// Run a program with a directory of its own for the paths it writes relative ones against, so
@@ -75,11 +102,13 @@ pub fn run_in(
     checked: &Checked,
     source: &Source,
     base: &std::path::Path,
-    out: &mut dyn Write,
+    out: &mut (dyn Write + Send),
 ) -> Result<(), Diagnostic> {
-    let mut interpreter = Interpreter::new(program, checked, source, out);
-    interpreter.base = base.to_path_buf();
-    interpreter.run_program(program)
+    on_a_run_stack(|| {
+        let mut interpreter = Interpreter::new(program, checked, source, out);
+        interpreter.base = base.to_path_buf();
+        interpreter.run_program(program)
+    })
 }
 
 /// Run a checked program and answer how many files it left open. A scope that ends
@@ -90,15 +119,17 @@ pub fn run_counting_handles(
     program: &Program,
     checked: &Checked,
     source: &Source,
-    out: &mut dyn Write,
+    out: &mut (dyn Write + Send),
 ) -> Result<usize, Diagnostic> {
-    let mut interpreter = Interpreter::new(program, checked, source, out);
-    interpreter.run_program(program)?;
-    Ok(interpreter
-        .files
-        .iter()
-        .filter(|file| file.is_some())
-        .count())
+    on_a_run_stack(|| {
+        let mut interpreter = Interpreter::new(program, checked, source, out);
+        interpreter.run_program(program)?;
+        Ok(interpreter
+            .files
+            .iter()
+            .filter(|file| file.is_some())
+            .count())
+    })
 }
 
 impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
@@ -106,7 +137,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         program: &'p Program,
         checked: &'c Checked,
         source: &'s Source,
-        out: &'o mut dyn Write,
+        out: &'o mut (dyn Write + Send),
     ) -> Self {
         Interpreter {
             functions: program.functions().fold(

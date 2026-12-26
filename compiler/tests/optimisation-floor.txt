@@ -1,0 +1,7 @@
+# The coverage floors of the optimisation comparison, generated: do not edit by hand.
+# Both are floors, not counts. A fall is a regression in the lowering or in the
+# comparison; a rise, or a part leaving the second line, is written here in the same
+# commit that earns it, with
+#   YEV_BLESS=1 cargo test --test optimisation
+compared 77
+unreached 09 11 12 13
