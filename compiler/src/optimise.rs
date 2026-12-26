@@ -177,25 +177,11 @@ fn close_numbers(function: &Function, mut blocks: Vec<Block>) -> Function {
 /// without stopping the program, up to the size limit below, and the value it returns becomes the
 /// value the call defined.
 pub fn inline(module: &Module) -> Module {
-    // A sweep inlines the calls a function makes, and what it inlines can leave a caller small
-    // enough to be inlined in turn: the sweeps run until one changes nothing, so the answer is the
-    // fixed point rather than the first layer of it (part 16 §16.3).
-    let mut functions: Vec<Function> = module.functions.clone();
-    for _ in 0..MAX_SWEEPS {
-        let mut changed = false;
-        let current = functions.clone();
-        functions = current
-            .iter()
-            .map(|function| {
-                let (inlined, changed_here) = inline_in(function, &current);
-                changed |= changed_here;
-                inlined
-            })
-            .collect();
-        if !changed {
-            break;
-        }
-    }
+    let functions: Vec<Function> = module
+        .functions
+        .iter()
+        .map(|function| inline_in(function, &module.functions))
+        .collect();
     Module {
         structs: module.structs.clone(),
         enums: module.enums.clone(),
@@ -203,17 +189,13 @@ pub fn inline(module: &Module) -> Module {
     }
 }
 
-/// How many sweeps of inlining a module takes at most: a chain of calls is as long as the functions
-/// in it, so the limit is the module's own size rather than a number chosen here.
-const MAX_SWEEPS: usize = 32;
-
 /// How many instructions a function may have and still be inlined: past this the copy costs more
 /// than the call it replaces, and the pass is about the calls a program writes in a loop rather than
 /// about moving every body into its caller.
 const INLINE_LIMIT: usize = 8;
 
-/// Inline the calls one function makes, and whether it inlined one.
-fn inline_in(caller: &Function, module: &[Function]) -> (Function, bool) {
+/// Inline the calls one function makes.
+fn inline_in(caller: &Function, module: &[Function]) -> Function {
     let mut blocks = caller.blocks.clone();
     let mut next = blocks
         .iter()
@@ -300,9 +282,9 @@ fn inline_in(caller: &Function, module: &[Function]) -> (Function, bool) {
         block.insts = insts;
     }
     if inlined {
-        (close_numbers(caller, blocks), true)
+        close_numbers(caller, blocks)
     } else {
-        (caller.clone(), false)
+        caller.clone()
     }
 }
 

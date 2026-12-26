@@ -3,7 +3,6 @@
 //! ```text
 //! yev run <file>    compile and run a program
 //! yev run <dir>     compile and run a project: every module its `yev.toml` names
-//! yev build <file>  compile a program to a machine-code executable
 //! yev check <file>  compile a program without running it
 //! yev check <dir>   compile a project without running it
 //! yev derive <file> print the source `@derive` generates, and nothing else
@@ -61,14 +60,6 @@ fn main() -> ExitCode {
             None => {
                 eprintln!("error: `yev derive` needs a file to work on");
                 eprintln!("usage: yev derive <file>");
-                ExitCode::from(EXIT_USAGE)
-            }
-        },
-        Some("build") => match args.get(1) {
-            Some(path) => build(path, args.get(3).map(String::as_str)),
-            None => {
-                eprintln!("error: `yev build` needs a file to work on");
-                eprintln!("usage: yev build <file> [-o <path>]");
                 ExitCode::from(EXIT_USAGE)
             }
         },
@@ -139,97 +130,6 @@ fn execute(command: &str, path: &str) -> ExitCode {
         eprintln!("error: could not write program output: {error}");
         return ExitCode::from(EXIT_ERROR);
     }
-    ExitCode::from(EXIT_OK)
-}
-
-/// Compile a program to a machine-code executable (part 31 §31.2).
-///
-/// The target is fixed by the back end: `x86_64-unknown-linux-gnu`. The host's `as` and `ld` turn
-/// the emitted assembly into the file, and that is a stopgap rather than the design — part 31
-/// §31.3 to §31.6 give YEV its own assembler and linker, and this command is where they will plug
-/// in.
-fn build(path: &str, output: Option<&str>) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(diagnostic) => {
-            report_unreadable(&diagnostic, path);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
-    let compiled = match compile(&source) {
-        Ok(compiled) => compiled,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
-    report_warnings(compiled.warnings(), &source);
-    let module = match yev::lower_optimised(compiled.program()) {
-        Ok(module) => module,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
-    let assembly = match yev::native::assembly(&module) {
-        Ok(assembly) => assembly,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
-    let binary = match output {
-        Some(path) => Path::new(path).to_path_buf(),
-        None => Path::new(path).with_extension(""),
-    };
-    let assembly_path = binary.with_extension("s");
-    let object_path = binary.with_extension("o");
-    if let Err(error) = std::fs::write(&assembly_path, &assembly) {
-        eprintln!(
-            "error: could not write {}: {error}",
-            assembly_path.display()
-        );
-        return ExitCode::from(EXIT_ERROR);
-    }
-    for (program, arguments) in [
-        (
-            "as",
-            vec![
-                "-o".to_string(),
-                object_path.display().to_string(),
-                assembly_path.display().to_string(),
-            ],
-        ),
-        (
-            "ld",
-            vec![
-                "-o".to_string(),
-                binary.display().to_string(),
-                object_path.display().to_string(),
-            ],
-        ),
-    ] {
-        match std::process::Command::new(program)
-            .args(&arguments)
-            .output()
-        {
-            Ok(finished) if finished.status.success() => {}
-            Ok(finished) => {
-                eprintln!(
-                    "error: {} refused the program: {}",
-                    program,
-                    String::from_utf8_lossy(&finished.stderr).trim()
-                );
-                return ExitCode::from(EXIT_ERROR);
-            }
-            Err(error) => {
-                eprintln!("error: {program} could not run: {error}");
-                return ExitCode::from(EXIT_ERROR);
-            }
-        }
-    }
-    let _ = std::fs::remove_file(&object_path);
-    println!("{}", binary.display());
     ExitCode::from(EXIT_OK)
 }
 
@@ -358,7 +258,6 @@ fn print_help() {
     println!(
         "    yev run <dir>       compile and run a project: every module its `yev.toml` names"
     );
-    println!("    yev build <file>    compile a YEV program to a machine-code executable");
     println!("    yev check <file>    compile a YEV program without running it");
     println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");
