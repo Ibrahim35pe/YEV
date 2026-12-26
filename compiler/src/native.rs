@@ -48,6 +48,30 @@ pub const MEMORY: &str =
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
 
+/// What a run says before the report a `panic` or an `assert` carries. The numbers are the
+/// interpreter's, so a stop reads the same on either path, and the report itself is the sentence the
+/// lowering built (part 12 §12.8).
+fn panic_head(assertion: bool) -> String {
+    format!(
+        "error[{}]: ",
+        if assertion {
+            crate::interp::ASSERT_CODE
+        } else {
+            crate::interp::PANIC_CODE
+        }
+    )
+}
+
+/// The punctuation a frame of a report is written with, so a native run says what the interpreter
+/// says without carrying the program's text (part 12 §12.8).
+pub const FRAME_HEAD: &str = " (at `";
+pub const FRAME_MIDDLE: &str = "`, line ";
+pub const FRAME_TAIL: &str = ")";
+
+/// How many frames a run can name: one more than the call depth the language allows, so the frame of
+/// the call that would pass the limit still has a place (part 08 §8.5).
+const FRAMES: usize = crate::interp::MAX_CALL_DEPTH + 2;
+
 /// What a run says when it asks for a range a list does not have. It is the interpreter's sentence,
 /// with the numbers this run actually had (part 16 §16.5).
 pub const SUBSEQUENCE_HEAD: &str = "error[YEV4032]: `subsequence` copies a range inside 0 to ";
@@ -84,6 +108,17 @@ pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic
     for function in &module.functions {
         emit_function(&mut out, module, function)?;
     }
+    // The name a frame of a report prints, once per function: the program's name, not the label the
+    // machine calls it by, so a report reads what the interpreter's reads (part 12 §12.8).
+    out.push_str("    .section .rodata\n");
+    for function in &module.functions {
+        out.push_str(&format!(
+            "yev_function_name_{}:\n    .ascii {:?}\n",
+            label(&function.name),
+            crate::link::written_name(&function.name)
+        ));
+    }
+    out.push_str("    .text\n");
     out.push_str(&runtime(module));
     Ok(out)
 }
@@ -686,6 +721,7 @@ fn emit_inst(
             dst,
             function: callee,
             args,
+            line,
             ..
         } => {
             let callee = module
@@ -713,6 +749,17 @@ fn emit_inst(
                     pushed += 1;
                 }
             }
+            // The frame a report names: the callee, its written name's length, and the line the
+            // call is written on, stored where this call enters the depth. A report walks these
+            // innermost first, so a run says what the interpreter says with the numbers a module
+            // carries and not the program's text (part 12 §12.8, part 16 §16.5).
+            let written = crate::link::written_name(&callee.name);
+            out.push_str(&format!(
+                "    mov yev_depth(%rip), %rax\n    imul $24, %rax\n    lea yev_frames(%rip), %rcx\n    add %rax, %rcx\n    lea yev_function_name_{}(%rip), %rax\n    mov %rax, (%rcx)\n    movq ${}, 8(%rcx)\n    movq ${}, 16(%rcx)\n",
+                label(&callee.name),
+                written.len(),
+                line
+            ));
             out.push_str(&format!("    call {}\n", label(&callee.name)));
             if pushed > 0 {
                 out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
@@ -733,6 +780,20 @@ fn emit_inst(
                 ));
             }
             out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
+        }
+        Inst::Panic {
+            message, assertion, ..
+        } => {
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    lea {}(%rip), %rsi\n    mov ${}, %rdx\n    call yev_panic\n",
+                layout.slot(*message),
+                if *assertion {
+                    "yev_assert_head"
+                } else {
+                    "yev_panic_head"
+                },
+                panic_head(*assertion).len()
+            ));
         }
         Inst::Print { values } => {
             for (position, value) in values.iter().enumerate() {
@@ -1593,8 +1654,24 @@ yev_false:
     }
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\n");
     out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
+    out.push_str(&format!("yev_frames:\n    .space {}\n", 24 * FRAMES));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
+    out.push_str(&format!(
+        "yev_panic_head:\n    .ascii {:?}\n",
+        panic_head(false)
+    ));
+    out.push_str(&format!(
+        "yev_assert_head:\n    .ascii {:?}\n",
+        panic_head(true)
+    ));
+    out.push_str(&format!("yev_frame_head:\n    .ascii {:?}\n", FRAME_HEAD));
+    out.push_str(&format!(
+        "yev_frame_middle:\n    .ascii {:?}\n",
+        FRAME_MIDDLE
+    ));
+    out.push_str(&format!("yev_frame_tail:\n    .ascii {:?}\n", FRAME_TAIL));
+    out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
     out.push_str(&format!(
         "yev_subsequence_head:\n    .ascii {:?}\n",
         SUBSEQUENCE_HEAD
@@ -1743,6 +1820,68 @@ yev_print_i64_err:
     pop %rbp
     ret
 
+# panic: %rdi is the handle of the report the lowering built, %rsi the head to print before it and
+# %rdx the head's length. The frames are the calls in progress, innermost first, which is what the
+# interpreter names: the stack is walked from the depth this run is at, and each frame carries the
+# callee's written name and the line its call is written on (part 12 §12.8).
+yev_panic:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov %rdx, -24(%rbp)
+    mov -16(%rbp), %rsi
+    mov -24(%rbp), %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rsi
+    mov -8(%rsi), %rdx
+    mov $2, %rdi
+    call yev_write
+    mov yev_depth(%rip), %rbx
+1:
+    cmp $1, %rbx
+    jbe 2f
+    dec %rbx
+    mov %rbx, %rax
+    imul $24, %rax
+    lea yev_frames(%rip), %rcx
+    add %rax, %rcx
+    push %rcx
+    lea yev_frame_head(%rip), %rsi
+    mov ${frame_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    pop %rcx
+    push %rcx
+    mov (%rcx), %rsi
+    mov 8(%rcx), %rdx
+    mov $2, %rdi
+    call yev_write
+    pop %rcx
+    push %rcx
+    lea yev_frame_middle(%rip), %rsi
+    mov ${frame_middle}, %rdx
+    mov $2, %rdi
+    call yev_write
+    pop %rcx
+    mov 16(%rcx), %rdi
+    call yev_print_i64_err
+    lea yev_frame_tail(%rip), %rsi
+    mov ${frame_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    jmp 1b
+2:
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
 # fault_subsequence: %rdi is the length of the list, %rsi the first bound asked for and %rdx the
 # second. The sentence is the interpreter's, so a stop on either path reads the same (part 16 §16.5).
 yev_fault_subsequence:
@@ -1867,6 +2006,9 @@ yev_fault:
         overflow = OVERFLOW.len(),
         arena = ARENA,
         memory = MEMORY.len(),
+        frame_head = FRAME_HEAD.len(),
+        frame_middle = FRAME_MIDDLE.len(),
+        frame_tail = FRAME_TAIL.len(),
         subsequence_head = SUBSEQUENCE_HEAD.len(),
         subsequence_middle = SUBSEQUENCE_MIDDLE.len(),
         subsequence_between = SUBSEQUENCE_BETWEEN.len(),

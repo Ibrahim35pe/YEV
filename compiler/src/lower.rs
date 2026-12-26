@@ -32,6 +32,7 @@ use crate::ast::{
     TypeSyntax, UnOp,
 };
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::source::Source;
 use crate::span::Span;
 use crate::yir::{
     Block, BlockId, Constant, EnumDef, Function, Inst, Module, Op, StructDef, Type, ValueId,
@@ -122,7 +123,7 @@ struct Signature {
 pub const NOT_COMPILED: &str = "YEV5028";
 
 /// Lower a whole program to one YIR module.
-pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
+pub fn lower(program: &Program, source: &Source) -> Result<Module, Diagnostic> {
     let mut structs: Vec<StructDef> = Vec::new();
     let mut enums: Vec<EnumDef> = Vec::new();
     // The declarations are read in the order they are written, so a type names a struct or an enum
@@ -193,6 +194,7 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
         match item {
             Item::Fn(decl) => functions.push(lower_function(
                 decl,
+                source,
                 &signatures,
                 &structs,
                 &enums,
@@ -205,6 +207,7 @@ pub fn lower(program: &Program) -> Result<Module, Diagnostic> {
     if !statements.is_empty() {
         functions.push(lower_main(
             &statements,
+            source,
             &signatures,
             &structs,
             &enums,
@@ -368,6 +371,9 @@ fn signature(
 
 /// One function's body, being turned into blocks.
 struct Body<'a> {
+    /// The text the program came from, so a call records the line it is written on: a module
+    /// carries that number rather than the text (part 12 §12.8).
+    source: &'a Source,
     signatures: &'a [Signature],
     structs: &'a [StructDef],
     enums: &'a [EnumDef],
@@ -394,6 +400,7 @@ struct Body<'a> {
 
 impl<'a> Body<'a> {
     fn new(
+        source: &'a Source,
         signatures: &'a [Signature],
         structs: &'a [StructDef],
         enums: &'a [EnumDef],
@@ -401,6 +408,7 @@ impl<'a> Body<'a> {
         lift: Lift,
     ) -> Self {
         Body {
+            source,
             signatures,
             structs,
             enums,
@@ -2235,6 +2243,7 @@ impl<'a> Body<'a> {
                     self.terminate(Inst::Panic {
                         message,
                         offset: span.start as u32,
+                        assertion: false,
                     });
                     return Ok(unit);
                 }
@@ -2266,6 +2275,7 @@ impl<'a> Body<'a> {
                     self.terminate(Inst::Panic {
                         message,
                         offset: span.start as u32,
+                        assertion: true,
                     });
                     self.open_block(carry_on);
                     return Ok(self.constant(Constant::Unit));
@@ -2391,6 +2401,7 @@ impl<'a> Body<'a> {
                     function: callee.clone(),
                     args: lowered,
                     offset: span.start as u32,
+                    line: self.source.line_col(span.start).0,
                 });
                 Ok(dst)
             }
@@ -2508,6 +2519,7 @@ impl<'a> Body<'a> {
                 let name = lifted(self.lift.next.get());
                 self.lift.next.set(self.lift.next.get() + 1);
                 let mut body = Body::new(
+                    self.source,
                     self.signatures,
                     self.structs,
                     self.enums,
@@ -3000,13 +3012,21 @@ impl<'a> Body<'a> {
 
 fn lower_function(
     decl: &FnDecl,
+    source: &Source,
     signatures: &[Signature],
     structs: &[StructDef],
     enums: &[EnumDef],
     lift: Lift,
 ) -> Result<Function, Diagnostic> {
     let signature = signature(decl, structs, enums)?;
-    let mut body = Body::new(signatures, structs, enums, signature.result.clone(), lift);
+    let mut body = Body::new(
+        source,
+        signatures,
+        structs,
+        enums,
+        signature.result.clone(),
+        lift,
+    );
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {
@@ -3032,12 +3052,13 @@ fn lower_function(
 
 fn lower_main(
     statements: &[&Stmt],
+    source: &Source,
     signatures: &[Signature],
     structs: &[StructDef],
     enums: &[EnumDef],
     lift: Lift,
 ) -> Result<Function, Diagnostic> {
-    let mut body = Body::new(signatures, structs, enums, Type::Unit, lift);
+    let mut body = Body::new(source, signatures, structs, enums, Type::Unit, lift);
     for statement in statements {
         body.lower_statement(statement)?;
     }

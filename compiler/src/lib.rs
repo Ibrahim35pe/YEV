@@ -171,13 +171,14 @@ where
 
 /// Lower a checked program to YIR and apply the optimisation passes of part 16 §16.3: what a module
 /// is run through when the passes are on, as against `lower::lower` for a run with them off.
-pub fn lower_optimised(program: &ast::Program) -> Result<yir::Module, Diagnostic> {
+pub fn lower_optimised(compiled: &Compiled) -> Result<yir::Module, Diagnostic> {
+    let program = compiled.program();
     // The passes of part 16 §16.3 run in this order: the constants are folded first, so the values
     // a later pass sees are the ones a run would have; then a constant is propagated to the places
     // that name it, which is what a `phi` and a copy hide; then folding runs again, because a value
     // that has just become a constant may fold with the one beside it; and last the instructions
     // nothing reads are removed.
-    let module = optimise::fold(&lower::lower(program)?);
+    let module = optimise::fold(&lower::lower(program, compiled.source())?);
     let module = optimise::propagate(&module);
     let module = optimise::fold(&module);
     // A call whose callee is small, pure and cannot stop the run becomes the callee's body, and the

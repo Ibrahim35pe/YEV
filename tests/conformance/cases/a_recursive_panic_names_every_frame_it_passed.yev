@@ -1,0 +1,11 @@
+// part 12
+// A report names the calls in progress, and a call that recurses appears once for every time it was
+// entered: a frame written once per call site instead of once per call answers one frame where the
+// interpreter answers four (part 12 §12.8).
+fn down(n: Int64) -> Int64 {
+    if (n == 0) {
+        panic("bottom");
+    }
+    return down(n - 1);
+}
+print(down(3));

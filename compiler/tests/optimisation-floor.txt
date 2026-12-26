@@ -33,6 +33,7 @@ case a_pub_declaration_is_callable_in_its_own_module.yev
 case a_range_a_loop_was_given_does_not_change.yev
 case a_range_is_a_value.yev
 case a_recursion_at_the_depth_the_language_allows_answers.yev
+case a_recursive_panic_names_every_frame_it_passed.yev
 case a_remainder_at_the_edge_of_the_range.yev
 case a_statement_after_a_match_that_ends_never_runs.yev
 case a_statement_after_a_return_never_runs.yev

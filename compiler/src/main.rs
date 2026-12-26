@@ -164,7 +164,7 @@ fn build(path: &str, output: Option<&str>) -> ExitCode {
         }
     };
     report_warnings(compiled.warnings(), &source);
-    let module = match yev::lower_optimised(compiled.program()) {
+    let module = match yev::lower_optimised(&compiled) {
         Ok(module) => module,
         Err(diagnostic) => {
             report(&diagnostic, &source);

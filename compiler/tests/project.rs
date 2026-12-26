@@ -369,7 +369,8 @@ fn a_report_in_a_project_names_the_file_each_call_is_written_in() {
     let mut interpreted = Vec::new();
     let stopped = yev::execute(&compiled, &mut interpreted).expect_err("the interpreter stops");
     assert_eq!(stopped.code, "YEV4043");
-    let module = yev::lower::lower(compiled.program()).expect("the project lowers");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the project lowers");
     let mut evaluated = Vec::new();
     let fault =
         yev::run_module(&module, compiled.source(), &mut evaluated).expect_err("the module stops");

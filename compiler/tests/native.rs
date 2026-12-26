@@ -88,7 +88,7 @@ fn interpreted(source: &Source, name: &str) -> Answer {
 /// What the emitter does with a case: the assembly it writes, or the construct it refuses by name.
 /// Nothing here runs the host's assembler or linker, so this set does not move with them.
 fn emitted(compiled: &yev::Compiled) -> Result<String, String> {
-    let module = yev::lower_optimised(compiled.program())
+    let module = yev::lower_optimised(compiled)
         .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))?;
     yev::native::assembly(&module)
         .map_err(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))
@@ -505,7 +505,7 @@ fn a_loop_that_cannot_leave_is_refused_rather_than_left_to_run() {
     // emitted as something that runs where the interpreter would stop (part 16 §16.5).
     let source = Source::new("case.yev", "while (true) {\n}\n");
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
     let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
     assert_eq!(refusal.code, yev::native::NOT_COMPILED);
     assert!(
@@ -519,7 +519,7 @@ fn a_loop_that_cannot_leave_is_refused_rather_than_left_to_run() {
         "var i = 0;\nwhile (true) {\n    i = i + 1;\n    if (i == 3) {\n        break;\n    }\n}\nprint(i);\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
     yev::native::assembly(&module).expect("a loop that leaves by `break` is compiled");
 }
 
@@ -551,7 +551,7 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
         "the interpreter runs the same program to its end, because the language has no arena"
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
     match built("arena-ceiling", &assembly).expect("the host builds it") {
         Built::Ran(answer) => {
@@ -579,7 +579,7 @@ fn a_construct_the_back_end_cannot_emit_is_refused_by_name() {
     // function rather than emitting something that runs and is wrong (part 31 §31.2).
     let source = Source::new("case.yev", "print(1.5);");
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
     let refusal = yev::native::assembly(&module).expect_err("the back end refuses it");
     assert_eq!(refusal.code, yev::native::NOT_COMPILED);
     assert!(

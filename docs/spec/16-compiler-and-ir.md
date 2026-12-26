@@ -438,8 +438,17 @@ new element arriving whole however many slots its type takes, and the run the op
 untouched, because a list is a value. `subsequence` copies a range the same way, every slot of every
 value it copies, and a range the list does not have - one whose start comes after its end, or whose end
 comes after the length - stops the run in the interpreter's words, `error[YEV4032]: `subsequence` copies
-a range inside 0 to 2, and this call asked for 0 to 3`. Every other construct is refused with `YEV5028` by
-name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
+a range inside 0 to 2, and this call asked for 0 to 3`. A report names the calls in progress and the line
+each call is written on, and a module carries the numbers that makes possible rather than the program's
+text: the lowering records the line of every call, each call writes a frame of the callee's name and that
+line where it enters the call depth, and a report walks those frames innermost first. A call that recurses
+therefore appears once for every time it was entered, which is what the interpreter prints, and the two
+kinds of report keep the interpreter's numbers, `error[YEV4043]` for a `panic` and `error[YEV4044]` for an
+`assert`. Nothing of the source is in the binary: a frame holds a pointer to the callee's written name, the
+name's length, and the line number the call is on, which is a mapping and not the text.
+`a_recursive_panic_names_every_frame_it_passed` is what keeps that honest - a frame written once per call
+site instead of once per call answers one frame where the interpreter answers four. Every other construct
+is refused with `YEV5028` by name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
 statements. A body that stops the run counts as leaving, so a loop whose first pass divides by zero,
@@ -464,13 +473,13 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 527 cases, and the back end's share of it is measured against the 98 that reach a
-module: 75 it emits, and 23 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
+The corpus holds 528 cases, and the back end's share of it is measured against the 99 that reach a
+module: 81 it emits, and 18 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
 reader or the checker must reject, and the conformance suite holds each to the diagnostic in its
 `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and
 not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
 UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
-refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 527 and requires each to be one
+refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 528 and requires each to be one
 of those four, so no case disappears from both sets with nothing saying why.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the

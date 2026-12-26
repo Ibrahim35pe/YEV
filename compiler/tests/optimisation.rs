@@ -159,10 +159,10 @@ fn compare_the_corpus() {
             continue;
         };
         compilable += 1;
-        let Ok(plain) = yev::lower::lower(compiled.program()) else {
+        let Ok(plain) = yev::lower::lower(compiled.program(), compiled.source()) else {
             continue;
         };
-        let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+        let optimised = yev::lower_optimised(&compiled).expect("it lowers the same way");
         // A fold replaces one instruction with one instruction, so what moves is not the count of
         // instructions but the count of the ones that compute something: a module the pass touched
         // has fewer operations and more constants.
@@ -226,7 +226,7 @@ fn compare_the_corpus() {
             continue;
         };
         cited.extend(parts.iter().cloned());
-        if yev::lower::lower(compiled.program()).is_ok() {
+        if yev::lower::lower(compiled.program(), compiled.source()).is_ok() {
             reached_parts.extend(parts);
         }
     }
@@ -287,8 +287,8 @@ fn sums(text: &str) -> (usize, usize) {
             .count()
     };
     (
-        count(&yev::lower::lower(compiled.program()).expect("it lowers")),
-        count(&yev::lower_optimised(compiled.program()).expect("it lowers the same way")),
+        count(&yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers")),
+        count(&yev::lower_optimised(&compiled).expect("it lowers the same way")),
     )
 }
 
@@ -296,8 +296,8 @@ fn sums(text: &str) -> (usize, usize) {
 fn both_ways(text: &str) -> (usize, usize, Answer, Answer) {
     let source = yev::source::Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
-    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let optimised = yev::lower_optimised(&compiled).expect("it lowers the same way");
     let mut without = Vec::new();
     let without_stopped = yev::run_module(&plain, &source, &mut without)
         .err()
@@ -378,8 +378,8 @@ fn a_constant_through_a_phi_is_propagated_and_the_answer_is_the_same() {
     let text = "fn divide(c: Bool) -> Int64 {\n  var d = 2;\n  if (c) { d = 2; } else { d = 2; }\n  return 10 / d;\n}\nprint(divide(true));";
     let source = yev::source::Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
-    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let optimised = yev::lower_optimised(&compiled).expect("it lowers the same way");
     assert_eq!(
         count_of(&plain, |inst| matches!(inst, yev::yir::Inst::Phi { .. })),
         1,
@@ -425,8 +425,8 @@ fn a_small_pure_function_is_inlined_and_the_answer_is_the_same() {
     let text = "fn one() -> Int64 {\n  return 1;\n}\nprint(one());";
     let source = yev::source::Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
-    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers the same way");
+    let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let optimised = yev::lower_optimised(&compiled).expect("it lowers the same way");
     assert!(
         plain
             .functions
@@ -465,7 +465,7 @@ fn a_function_that_can_fault_is_not_inlined_and_the_report_is_the_same() {
         "fn divide(a: Int64, b: Int64) -> Int64 {\n  return a / b;\n}\nprint(divide(10, 0));";
     let source = yev::source::Source::new("case.yev", text);
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let optimised = yev::lower_optimised(&compiled).expect("it lowers");
     assert_eq!(
         count_of(&optimised, |inst| matches!(
             inst,
@@ -481,7 +481,7 @@ fn a_function_that_can_fault_is_not_inlined_and_the_report_is_the_same() {
             .any(|function| function.name == "divide"),
         "the function the call names is still there"
     );
-    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
+    let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
     let mut without = Vec::new();
     let without_stopped = yev::run_module(&plain, &source, &mut without)
         .err()

@@ -678,8 +678,11 @@ name with `YEV5028` rather than emit something that runs and is wrong. The host'
 the module into a file, and they are a stated stopgap: Phase 12 is where YEV's own assembler and
 linker take that place, and nothing in the back end assumes they stay.
 
-Measured on the corpus at this stage: of 527 conformance cases, 98 reach a module and 75 of those are
-compiled; the other 23 are refused by name, which is what the next increments move. The remaining work
+Measured on the corpus at this stage: of 528 conformance cases, 99 reach a module and 81 of those are
+compiled; the other 18 are refused by name, which is what the next increments move. One of those 99 is a
+`for` over a list, which is not a piece of work of its own: it lowers to `len` and a position read, so it
+came free with those two, and what is actually left of `for` is the walk over a map or a set, which is
+waiting on the map and the set themselves. The remaining work
 of the phase is the rest of that subset construct by construct, the profiles of §16.4, and the object
 files, instruction selection, register allocation and unwind and debug information that part 31 §31.2
 describes.

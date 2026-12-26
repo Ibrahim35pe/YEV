@@ -474,6 +474,7 @@ fn call(
                     function: callee,
                     args: passed,
                     offset,
+                    line: _,
                 } => {
                     let callee = module
                         .functions
@@ -927,7 +928,11 @@ fn call(
                     next = Some(*target);
                     break;
                 }
-                Inst::Panic { message, offset: _ } => {
+                Inst::Panic {
+                    message,
+                    offset: _,
+                    assertion,
+                } => {
                     let Value::Str(text) = values[message.0 as usize].clone() else {
                         unreachable!("validated: a panic's message is a String");
                     };
@@ -954,6 +959,11 @@ fn call(
                                 .map(|source| source.name_at(*at as usize).to_string()),
                         })
                         .collect();
+                    // The module has its own number for a report of either kind, and the sentence
+                    // it carries says which it is; a native program speaks the interpreter's
+                    // numbers, as it does for every other fault it reports (part 12 §12.8,
+                    // part 16 §16.5).
+                    let _ = assertion;
                     return Err(Fault {
                         code: FAULTS[PANIC].0,
                         message: text,

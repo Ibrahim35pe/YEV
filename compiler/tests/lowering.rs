@@ -13,7 +13,8 @@ fn both_ways(text: &str) -> (String, String) {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     yev::execute(&compiled, &mut interpreted).expect("the program runs");
-    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the program lowers");
     let mut evaluated = Vec::new();
     yev::run_module(&module, &source, &mut evaluated).expect("the module runs");
     (
@@ -252,7 +253,8 @@ fn a_fallible_conversion_is_refused_rather_than_lowered_as_a_conversion() {
     let mut interpreted = Vec::new();
     yev::execute(&compiled, &mut interpreted).expect("the program runs");
     assert_eq!(String::from_utf8(interpreted).unwrap(), "2\n");
-    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
     assert!(error.message.contains("an `as?`"), "{}", error.message);
 }
@@ -316,7 +318,8 @@ fn a_construct_the_lowering_does_not_reach_is_refused_rather_than_dropped() {
     let mut interpreted = Vec::new();
     yev::execute(&compiled, &mut interpreted).expect("the program runs");
     assert_eq!(String::from_utf8(interpreted).unwrap(), "1\n");
-    let error = yev::lower::lower(compiled.program()).expect_err("it does not lower yet");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("it does not lower yet");
     assert_eq!(error.code, "YEV5016");
     assert!(
         error.message.contains("a generic function"),
@@ -331,7 +334,7 @@ fn a_negative_float_lowers_as_the_subtraction_it_means() {
     // zero minus the operand, in the operand's type, which answers what `-` answers (part 16 §16.2).
     let source = Source::new("case.yev", "print(-0.5);");
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower::lower(compiled.program()).expect("it lowers");
+    let module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
     let mut evaluated = Vec::new();
     yev::run_module(&module, &source, &mut evaluated).expect("the module runs");
     assert_eq!(String::from_utf8(evaluated).unwrap(), "-0.5\n");
@@ -363,7 +366,8 @@ fn stops_both_ways(text: &str) -> (String, String) {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let mut interpreted = Vec::new();
     let stopped = yev::execute(&compiled, &mut interpreted).expect_err("the interpreter stops");
-    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the program lowers");
     let mut evaluated = Vec::new();
     let fault = yev::run_module(&module, &source, &mut evaluated).expect_err("the module stops");
     (
@@ -568,12 +572,9 @@ fn a_defer_that_leaves_its_own_block_is_refused_rather_than_run_in_the_wrong_ord
         "case.yev",
         "fn f() { { defer { return; } print(1); } }\nf();",
     );
-    let error = yev::lower::lower(
-        yev::compile(&source)
-            .expect("the program is accepted")
-            .program(),
-    )
-    .expect_err("the lowering refuses it");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("the lowering refuses it");
     assert_eq!(error.code, "YEV5016");
 }
 
@@ -645,7 +646,8 @@ fn a_binding_of_a_type_yir_cannot_carry_is_refused_at_the_binding() {
     ] {
         let source = Source::new("case.yev", declaration);
         let compiled = yev::compile(&source).expect("the checker accepts it");
-        let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+        let error = yev::lower::lower(compiled.program(), compiled.source())
+            .expect_err("the lowering refuses it");
         assert_eq!(error.code, "YEV5016", "{declaration}");
         assert!(
             error.message.contains("a binding of type"),
@@ -656,7 +658,8 @@ fn a_binding_of_a_type_yir_cannot_carry_is_refused_at_the_binding() {
     // The message quotes the type as it was written, `?` and all.
     let source = Source::new("case.yev", "let b: ?Int8 = none;\nprint(1);");
     let compiled = yev::compile(&source).expect("the checker accepts it");
-    let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("the lowering refuses it");
     assert_eq!(error.code, "YEV5016");
     assert!(
         error.message.contains("a binding of type `?Int8`"),
@@ -791,7 +794,8 @@ fn a_conversion_the_type_cannot_hold_stops_both_ways() {
 fn a_conversion_yir_does_not_carry_is_refused_at_the_conversion() {
     let source = Source::new("case.yev", "print(1 as Int8);");
     let compiled = yev::compile(&source).expect("the checker accepts it");
-    let error = yev::lower::lower(compiled.program()).expect_err("the lowering refuses it");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("the lowering refuses it");
     assert_eq!(error.code, "YEV5016");
     assert!(
         error.message.contains("a conversion to `Int8`"),
@@ -941,7 +945,8 @@ fn an_anonymous_function_is_lifted_into_a_function_of_the_module() {
         "var n = 4;\nlet f = fn (x: Int64) -> Int64 { return x + n; };\nprint(f(2));",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower::lower(compiled.program()).expect("the program lowers");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the program lowers");
     let lifted: Vec<&yev::yir::Function> = module
         .functions
         .iter()
@@ -1377,8 +1382,8 @@ fn a_conversion_of_a_constant_is_the_same_both_ways_and_folds() {
     agree("let x: Int64 = 2;\nprint(x as Float64);", "2\n");
     let source = Source::new("case.yev", "let x: Int64 = 2;\nprint(x as Float64);");
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let plain = yev::lower::lower(compiled.program()).expect("it lowers");
-    let optimised = yev::lower_optimised(compiled.program()).expect("it lowers");
+    let plain = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let optimised = yev::lower_optimised(&compiled).expect("it lowers");
     let converts = |module: &yev::yir::Module| {
         module
             .functions

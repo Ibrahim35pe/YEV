@@ -57,6 +57,12 @@ pub const MAX_STEPS: u64 = 20_000_000;
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
 pub const MAX_CALL_DEPTH: usize = 200;
 
+/// The number a `panic` reports with, and the number an `assert` does: the two are different
+/// sentences with different numbers, and every layer that reports them names the same ones
+/// (part 12 §12.8).
+pub const PANIC_CODE: &str = "YEV4043";
+pub const ASSERT_CODE: &str = "YEV4044";
+
 /// The stack every run gets, so the depth the language documents is reached before the host's stack
 /// is. What this buys is exactly that and no more: stack use grows with expression nesting as well
 /// as with call depth, so the thread raises the ceiling rather than removing the dependence on it.
@@ -2825,7 +2831,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             }
             PANIC => {
                 let message = expect_text(args.into_iter().next().expect("one argument"), span)?;
-                return Err(self.panic_report("YEV4043", "panic", &message, span));
+                return Err(self.panic_report(PANIC_CODE, "panic", &message, span));
             }
             ASSERT => {
                 let mut values = args.into_iter();
@@ -2835,7 +2841,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     Value::Bool(true) => return Ok(Value::Unit),
                     Value::Bool(false) => {
                         return Err(self.panic_report(
-                            "YEV4044",
+                            ASSERT_CODE,
                             "an assertion failed",
                             &message,
                             span,

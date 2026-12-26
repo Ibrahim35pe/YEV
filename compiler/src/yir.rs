@@ -199,6 +199,10 @@ pub enum Inst {
         /// the calls in progress names this position, so the module says what the interpreter says
         /// (part 12 §12.8).
         offset: u32,
+        /// The line that offset falls on, recorded when the module is built. A module carries the
+        /// number and not the text, so a report can name the line a call is written on without the
+        /// source being present at run time (part 12 §12.8, part 16 §16.5).
+        line: usize,
     },
     /// Write the values to the program's output, separated by a space, and end the line.
     Print { values: Vec<ValueId> },
@@ -389,7 +393,14 @@ pub enum Inst {
     Trap { reason: String },
     /// Stop the run the way `panic` does: the message the program built, and where it is written, so
     /// the report names the position and every call in progress (part 12 §12.8).
-    Panic { message: ValueId, offset: u32 },
+    Panic {
+        message: ValueId,
+        offset: u32,
+        /// Whether the report is an assertion's rather than a `panic`'s: the two are different
+        /// sentences with different numbers, and a module that carried only the text would have to
+        /// read its own message to know which it is (part 12 §12.8).
+        assertion: bool,
+    },
     /// Leave the function with a value, or with nothing.
     Return { value: Option<ValueId> },
 }
@@ -2377,6 +2388,7 @@ mod tests {
                                 function: "add".to_string(),
                                 args: vec![ValueId(0), ValueId(1)],
                                 offset: 0,
+                                line: 1,
                             },
                             Inst::Print {
                                 values: vec![ValueId(2)],
@@ -2653,6 +2665,7 @@ mod tests {
             function: "subtract".to_string(),
             args: vec![ValueId(0), ValueId(1)],
             offset: 0,
+            line: 1,
         };
         assert_eq!(validate(&broken).unwrap_err().rule, CALL);
     }
@@ -2665,6 +2678,7 @@ mod tests {
             function: "add".to_string(),
             args: vec![ValueId(0)],
             offset: 0,
+            line: 1,
         };
         assert_eq!(validate(&broken).unwrap_err().rule, CALL);
     }
