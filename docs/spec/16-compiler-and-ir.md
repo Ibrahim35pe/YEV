@@ -435,7 +435,10 @@ list does not have stops the run with the interpreter's own sentence, so a stop 
 path: `error[YEV4026]: this list has 2 values, and this reads position 5`. `push` answers a new list
 rather than writing into the one it was given: the values are copied into a run one element longer, the
 new element arriving whole however many slots its type takes, and the run the operand names is
-untouched, because a list is a value. Every other construct is refused with `YEV5028` by
+untouched, because a list is a value. `subsequence` copies a range the same way, every slot of every
+value it copies, and a range the list does not have - one whose start comes after its end, or whose end
+comes after the length - stops the run in the interpreter's words, `error[YEV4032]: `subsequence` copies
+a range inside 0 to 2, and this call asked for 0 to 3`. Every other construct is refused with `YEV5028` by
 name. A loop that cannot leave, a branch on the constant `true` whose false edge nothing else enters
 and whose body can neither return, jump out, nor stop the run, is refused by name too: the interpreter
 stops such a run at its ceiling with `YEV4042` (part 17 §17.4), and this back end does not count
@@ -461,13 +464,13 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 526 cases, and the back end's share of it is measured against the 97 that reach a
-module: 72 it emits, and 25 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
+The corpus holds 527 cases, and the back end's share of it is measured against the 98 that reach a
+module: 75 it emits, and 23 it refuses by name with `YEV5028`. Of the rest, 259 are programs the
 reader or the checker must reject, and the conformance suite holds each to the diagnostic in its
 `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts 09, 11 and 13 and
 not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
 UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
-refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 526 and requires each to be one
+refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 527 and requires each to be one
 of those four, so no case disappears from both sets with nothing saying why.
 
 The conformance suite that pins this part down starts in Phase 1, and YIR with the

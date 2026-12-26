@@ -1,0 +1,14 @@
+// part 07
+// A copy of a range moves every slot of each value it copies, not one: a `Pair` is two slots wide,
+// so a copy that moved one slot would answer a field as zero (part 07 §7.2).
+struct Pair {
+    left: Int64,
+    right: Int64,
+}
+
+let pairs = [Pair(1, 2), Pair(3, 4), Pair(5, 6)];
+let middle = subsequence(pairs, 1, 3);
+print(len(middle));
+print(middle[0].left, middle[0].right);
+print(middle[1].left, middle[1].right);
+print(len(pairs));

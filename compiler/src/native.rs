@@ -48,6 +48,13 @@ pub const MEMORY: &str =
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
 
+/// What a run says when it asks for a range a list does not have. It is the interpreter's sentence,
+/// with the numbers this run actually had (part 16 §16.5).
+pub const SUBSEQUENCE_HEAD: &str = "error[YEV4032]: `subsequence` copies a range inside 0 to ";
+pub const SUBSEQUENCE_MIDDLE: &str = ", and this call asked for ";
+pub const SUBSEQUENCE_BETWEEN: &str = " to ";
+pub const SUBSEQUENCE_TAIL: &str = "\n";
+
 /// What a run says when it reads a position a list does not have. It is the interpreter's sentence,
 /// with the numbers this run actually had, so a stop on either path reads the same (part 16 §16.5).
 pub const AT_HEAD: &str = "error[YEV4026]: this list has ";
@@ -277,6 +284,7 @@ fn types_of(
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Append { dst, value, .. } => {
                     set(*dst, types[value.0 as usize].clone(), &mut types)
                 }
@@ -962,6 +970,40 @@ fn emit_inst(
                 layout.slot(*index)
             ));
         }
+        Inst::Subsequence {
+            dst,
+            ty,
+            list,
+            from,
+            to,
+        } => {
+            let Type::List(element) = ty else {
+                return Err(refuse(
+                    &Inst::Subsequence {
+                        dst: *dst,
+                        ty: ty.clone(),
+                        list: *list,
+                        from: *from,
+                        to: *to,
+                    },
+                    function,
+                ));
+            };
+            let size = slots_of(module, element);
+            let stride = 8 * size;
+            // The range has to be inside the list: `from` cannot come after `to`, and `to` cannot
+            // come after the length. Both are read unsigned, so a negative bound is not inside
+            // anything, and a run that asks for a range the list does not have stops in the
+            // interpreter's words rather than copying something else (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {}, %rcx\n    mov (%rcx), %r8\n    mov {}, %r9\n    mov {}, %r10\n    cmp %r10, %r9\n    ja 1f\n    cmp %r8, %r10\n    ja 1f\n    mov %r10, %rax\n    sub %r9, %rax\n    imul ${stride}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov %r10, %rcx\n    sub %r9, %rcx\n    mov %rcx, (%rax)\n    mov {}, %rsi\n    mov %r9, %rdi\n    imul ${stride}, %rdi\n    add $8, %rdi\n    mov %rcx, %rdx\n    imul ${stride}, %rdx\n    xor %r11, %r11\n2:\n    cmp %rdx, %r11\n    jae 3f\n    mov (%rsi,%rdi,1), %rbx\n    mov %rbx, 8(%rax,%r11,1)\n    add $8, %rdi\n    add $8, %r11\n    jmp 2b\n3:\n    jmp 4f\n1:\n    mov %r8, %rdi\n    mov %r9, %rsi\n    mov %r10, %rdx\n    call yev_fault_subsequence\n4:\n",
+                layout.slot(*list),
+                layout.slot(*from),
+                layout.slot(*to),
+                layout.slot(*dst),
+                layout.slot(*list)
+            ));
+        }
         Inst::Append {
             dst,
             value,
@@ -1553,6 +1595,22 @@ yev_false:
     out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
+    out.push_str(&format!(
+        "yev_subsequence_head:\n    .ascii {:?}\n",
+        SUBSEQUENCE_HEAD
+    ));
+    out.push_str(&format!(
+        "yev_subsequence_middle:\n    .ascii {:?}\n",
+        SUBSEQUENCE_MIDDLE
+    ));
+    out.push_str(&format!(
+        "yev_subsequence_between:\n    .ascii {:?}\n",
+        SUBSEQUENCE_BETWEEN
+    ));
+    out.push_str(&format!(
+        "yev_subsequence_tail:\n    .ascii {:?}\n",
+        SUBSEQUENCE_TAIL
+    ));
     out.push_str(&format!("yev_at_head:\n    .ascii {:?}\n", AT_HEAD));
     out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
@@ -1685,6 +1743,41 @@ yev_print_i64_err:
     pop %rbp
     ret
 
+# fault_subsequence: %rdi is the length of the list, %rsi the first bound asked for and %rdx the
+# second. The sentence is the interpreter's, so a stop on either path reads the same (part 16 §16.5).
+yev_fault_subsequence:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov %rdx, -24(%rbp)
+    lea yev_subsequence_head(%rip), %rsi
+    mov ${subsequence_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_subsequence_middle(%rip), %rsi
+    mov ${subsequence_middle}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -16(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_subsequence_between(%rip), %rsi
+    mov ${subsequence_between}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -24(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_subsequence_tail(%rip), %rsi
+    mov ${subsequence_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
 # fault_at: %rdi is the length of the list, %rsi the position that was read. The sentence is the
 # interpreter's, so a stop on either path reads the same (part 16 §16.5).
 yev_fault_at:
@@ -1774,6 +1867,10 @@ yev_fault:
         overflow = OVERFLOW.len(),
         arena = ARENA,
         memory = MEMORY.len(),
+        subsequence_head = SUBSEQUENCE_HEAD.len(),
+        subsequence_middle = SUBSEQUENCE_MIDDLE.len(),
+        subsequence_between = SUBSEQUENCE_BETWEEN.len(),
+        subsequence_tail = SUBSEQUENCE_TAIL.len(),
         at_head = AT_HEAD.len(),
         at_middle = AT_MIDDLE.len(),
         at_tail = AT_TAIL.len()
