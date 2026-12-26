@@ -2587,9 +2587,40 @@ impl Checker {
                     // known first, and only `match` asks that. Say so rather than sending the
                     // reader back to the declaration looking for a field that is not there.
                     let hint = match &owner {
-                        Type::Enum(name) => format!(
-                            "; `{name}` is an enum, and a case's field is read by matching on the case: `match (value) {{ when Case(field) {{ .. }} }}`"
-                        ),
+                        Type::Enum(name) => {
+                            // The sketch is the enum's own cases, so the line a reader copies is
+                            // YEV that parses and checks: `..` is not syntax the language has.
+                            let arms = self
+                                .enums
+                                .get(name)
+                                .map(|info| {
+                                    info.cases
+                                        .iter()
+                                        .map(|case| {
+                                            if case.fields.is_empty() {
+                                                format!("when {} {{ }}", case.name)
+                                            } else {
+                                                let bindings: Vec<String> = case
+                                                    .fields
+                                                    .iter()
+                                                    .map(|(field, _)| field.clone())
+                                                    .collect();
+                                                format!(
+                                                    "when {}({}) {{ print({}); }}",
+                                                    case.name,
+                                                    bindings.join(", "),
+                                                    bindings[0]
+                                                )
+                                            }
+                                        })
+                                        .collect::<Vec<String>>()
+                                        .join(" ")
+                                })
+                                .unwrap_or_default();
+                            format!(
+                                "; `{name}` is an enum, and a case's field is read by matching on the case: `match (x) {{ {arms} }}`"
+                            )
+                        }
                         _ => String::new(),
                     };
                     return Err(Diagnostic::new(
