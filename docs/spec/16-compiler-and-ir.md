@@ -486,7 +486,16 @@ forgotten. The job runs ten thousand values of each sweep, named by `YEV_SWEEP_P
 full two hundred thousand: on the tree the quadratic line lookup was fixed on, a hundred thousand
 values cost 65 s through the interpreter's formatter and 78 s through the emitted one in a debug build,
 so the full pair is about four minutes on a runner that also has to build the tree. The full count
-stays in the tree and is what the local per-increment run uses. Each mutation of the routine is caught by a
+stays in the tree and is what the local per-increment run uses.
+
+The lowering's cost is held by a shape and not by a benchmark:
+`the_lowering_is_not_quadratic_in_the_size_of_the_program` lowers a program of eight thousand
+statements and requires it inside two seconds. Measured on the tree this was written against, that
+program lowers in about twenty milliseconds; with the line lookup counting newlines from the start of
+the file it took 18.7 seconds, and that failing run is the message the reverted lookup produces. The
+bound is therefore about a hundred times the cost of the shape that is right and nine times below the
+cost of the shape that is wrong, which is what makes it a guard rather than a measurement of the
+machine. Each mutation of the routine is caught by a
 value chosen for it: a lower bound moved by one names `0.30000000000000004`, the even/odd closure
 inverted names `1e23`, the widening below a binade bottom dropped names the binade bottom itself, the
 search one digit early names `-2.5` and one digit late names `1.0`.
