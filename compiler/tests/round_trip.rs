@@ -615,35 +615,61 @@ fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
     })
 }
 
+/// How many cases the back end emits today.
+///
+/// This is the number the acceptance sentence is held to. When the corpus grows and more cases reach
+/// the back end, raise it: the point of pinning it is that a case which stops being emitted, or
+/// starts being refused, is a named failure rather than a smaller run that still passes.
+const EMITTED: usize = 115;
+
 /// The phase's acceptance sentence: every case the back end emits, assembled by this assembler,
 /// linked by this linker, and run, answering what the interpreter answers.
 #[test]
 fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
+    let mut emitted = 0;
     let mut checked = 0;
     let mut unexpected: Vec<String> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
     for path in cases() {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
+        // A case that stops before the back end is named rather than dropped: the corpus holds
+        // programs that are refused on purpose, so the set that reaches the emitter is a fact about
+        // the compiler that this test pins instead of one it accepts.
+        let stopped = |skipped: &mut Vec<String>, at: &str| skipped.push(format!("{name}: {at}"));
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(_) => continue,
+            Err(_) => {
+                stopped(&mut skipped, "not readable");
+                continue;
+            }
         };
         let source = Source::new(path.to_string_lossy().to_string(), text);
         let compiled = match yev::compile(&source) {
             Ok(compiled) => compiled,
-            Err(_) => continue,
+            Err(_) => {
+                stopped(&mut skipped, "refused by the front end");
+                continue;
+            }
         };
         let module = match yev::lower_optimised(&compiled) {
             Ok(module) => module,
-            Err(_) => continue,
+            Err(_) => {
+                stopped(&mut skipped, "refused by the lowering");
+                continue;
+            }
         };
         let assembly = match yev::native::assembly(&module) {
             Ok(assembly) => assembly,
-            Err(_) => continue,
+            Err(_) => {
+                stopped(&mut skipped, "refused by the back end");
+                continue;
+            }
         };
+        emitted += 1;
         match linked_by_yev(&name, &assembly) {
             Ok(answer) => {
                 checked += 1;
@@ -657,15 +683,18 @@ fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
             Err(reason) => refused.push(format!("{name}: {reason}")),
         }
     }
-    assert!(
-        checked > 100,
-        "the acceptance sentence reached {checked} cases and refused {}:\n{}",
-        refused.len(),
-        refused.join("\n")
+    assert_eq!(
+        emitted, EMITTED,
+        "the back end emits {emitted} cases and this test pins {EMITTED}: when the corpus grows and \
+         more cases reach the back end, raise EMITTED; when it shrinks, the cases that stopped are \
+         the defect. The {} cases that stopped before the emitter:\n{}",
+        skipped.len(),
+        skipped.join("\n")
     );
-    assert!(
-        refused.is_empty(),
-        "{} cases the back end emits were refused by this assembler or this linker:\n{}",
+    assert_eq!(
+        checked,
+        emitted,
+        "{} of {emitted} cases the back end emits were refused:\n{}",
         refused.len(),
         refused.join("\n")
     );
