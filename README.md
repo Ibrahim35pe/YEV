@@ -8,7 +8,7 @@ engines are designed for YEV, not borrowed from another language.
 
 ---
 
-## Status: phases 0 to 11 are built, and phase 12 has started: the assembler's text, its parser, its encoder and an ELF64 object file are on main
+## Status: phases 0 to 11 are built, and phase 12 is closing: the assembler, its object file and the linker are on main, and every case the back end emits runs linked by YEV's own linker
 
 The compiler really runs programs, and each phase that is finished says so in the
 roadmap with the specification parts it implements and the tests that prove it:

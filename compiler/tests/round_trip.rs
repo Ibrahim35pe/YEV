@@ -528,3 +528,151 @@ fn frames(name: &str, assembly: &str) -> Result<(Frames, Frames), String> {
     let _ = std::fs::remove_dir_all(&directory);
     Ok((ours, theirs))
 }
+
+/// Builds one case through the YEV assembler and the YEV linker, and runs it.
+///
+/// This is the phase's acceptance sentence: the object is this assembler's, the executable is this
+/// linker's, and the only thing on the host's side is the kernel that runs the program.
+fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
+    let directory = std::env::temp_dir().join(format!("yev-acceptance-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let text = to_yma(assembly);
+    let parsed = yev::yma::parse(&text).map_err(|diagnostic| {
+        format!(
+            "the assembler refused the text: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    })?;
+    let object = yev::elf::object(&parsed).map_err(|diagnostic| {
+        format!(
+            "the object was refused: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    })?;
+    let read = yev::linker::open(&object, &format!("{name}.o")).map_err(|diagnostic| {
+        format!(
+            "the linker refused the object: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    })?;
+    let binary = yev::linker::link(&[read], &[format!("{name}.o")]).map_err(|diagnostic| {
+        format!(
+            "the link was refused: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    })?;
+    let binary_path = directory.join("program");
+    std::fs::write(&binary_path, &binary).map_err(|error| error.to_string())?;
+    let mut permissions = std::fs::metadata(&binary_path)
+        .map_err(|error| error.to_string())?
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    std::fs::set_permissions(&binary_path, permissions).map_err(|error| error.to_string())?;
+    let output_path = directory.join("stdout");
+    let stopped_path = directory.join("stderr");
+    let output_file = std::fs::File::create(&output_path).map_err(|error| error.to_string())?;
+    let stopped_file = std::fs::File::create(&stopped_path).map_err(|error| error.to_string())?;
+    let mut child = Command::new(&binary_path)
+        .current_dir(&directory)
+        .stdout(output_file)
+        .stderr(stopped_file)
+        .spawn()
+        .map_err(|error| format!("the program did not run: {error}"))?;
+    let started = std::time::Instant::now();
+    let mut overran = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() >= DEADLINE => {
+                overran = true;
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(error) => return Err(format!("the program could not be waited for: {error}")),
+        }
+    };
+    let output = std::fs::read_to_string(&output_path).unwrap_or_default();
+    let stopped = std::fs::read_to_string(&stopped_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    if overran {
+        return Ok(Answer {
+            output,
+            stopped: format!(
+                "{}the program was still running after {} s and was stopped",
+                stopped,
+                DEADLINE.as_secs()
+            ),
+            status: -1,
+        });
+    }
+    Ok(Answer {
+        output,
+        stopped,
+        status: status.and_then(|status| status.code()).unwrap_or(-1),
+    })
+}
+
+/// The phase's acceptance sentence: every case the back end emits, assembled by this assembler,
+/// linked by this linker, and run, answering what the interpreter answers.
+#[test]
+fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
+    let mut checked = 0;
+    let mut unexpected: Vec<String> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    for path in cases() {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let compiled = match yev::compile(&source) {
+            Ok(compiled) => compiled,
+            Err(_) => continue,
+        };
+        let module = match yev::lower_optimised(&compiled) {
+            Ok(module) => module,
+            Err(_) => continue,
+        };
+        let assembly = match yev::native::assembly(&module) {
+            Ok(assembly) => assembly,
+            Err(_) => continue,
+        };
+        match linked_by_yev(&name, &assembly) {
+            Ok(answer) => {
+                checked += 1;
+                let expected = interpreted(&source, &name);
+                if answer != expected {
+                    unexpected.push(format!(
+                        "{name}: expected {expected:?}, the linked program answered {answer:?}"
+                    ));
+                }
+            }
+            Err(reason) => refused.push(format!("{name}: {reason}")),
+        }
+    }
+    assert!(
+        checked > 100,
+        "the acceptance sentence reached {checked} cases and refused {}:\n{}",
+        refused.len(),
+        refused.join("\n")
+    );
+    assert!(
+        refused.is_empty(),
+        "{} cases the back end emits were refused by this assembler or this linker:\n{}",
+        refused.len(),
+        refused.join("\n")
+    );
+    assert!(
+        unexpected.is_empty(),
+        "{} of {checked} cases did not answer what the interpreter answers:\n{}",
+        unexpected.len(),
+        unexpected.join("\n")
+    );
+}
