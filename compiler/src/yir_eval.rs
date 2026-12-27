@@ -758,6 +758,20 @@ fn call(
                     };
                     values[dst.0 as usize] = Value::Int(byte as i64);
                 }
+                Inst::ReadBytes { dst, path } => {
+                    let Value::Str(named) = values[path.0 as usize].clone() else {
+                        unreachable!("validated: a file is read from a path")
+                    };
+                    let answer = match std::fs::read(&named) {
+                        Ok(bytes) => {
+                            let items: Vec<Value> =
+                                bytes.iter().map(|byte| Value::Int(*byte as i64)).collect();
+                            Value::Some(Box::new(Value::List(std::sync::Arc::new(items))))
+                        }
+                        Err(_) => Value::None,
+                    };
+                    values[dst.0 as usize] = answer;
+                }
                 Inst::TextSlice {
                     dst,
                     text,

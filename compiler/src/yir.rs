@@ -240,6 +240,9 @@ pub enum Inst {
         text: ValueId,
         position: ValueId,
     },
+    /// The bytes of the file a text names, as a list of numbers, or none when it cannot be read
+    /// (part 20 §20.5).
+    ReadBytes { dst: ValueId, path: ValueId },
     /// The bytes between two positions of a text: `text_slice` (part 09 §9.4). A range the text does
     /// not have stops the run, and so does a cut that falls inside a character.
     TextSlice {
@@ -469,6 +472,7 @@ impl Inst {
             | Inst::TextLength { dst, .. }
             | Inst::TextByte { dst, .. }
             | Inst::TextSlice { dst, .. }
+            | Inst::ReadBytes { dst, .. }
             | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
@@ -545,6 +549,10 @@ impl Inst {
                 renumber(dst, map);
                 renumber(text, map);
                 renumber(position, map);
+            }
+            Inst::ReadBytes { dst, path } => {
+                renumber(dst, map);
+                renumber(path, map);
             }
             Inst::TextSlice {
                 dst,
@@ -739,6 +747,7 @@ impl Inst {
             Inst::TextLength { value, .. } => vec![*value],
             Inst::TextByte { text, position, .. } => vec![*text, *position],
             Inst::TextSlice { text, from, to, .. } => vec![*text, *from, *to],
+            Inst::ReadBytes { path, .. } => vec![*path],
             Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
@@ -1761,6 +1770,25 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::ReadBytes { dst, path } => {
+                    let found = types[path.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", path.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Optional(Box::new(Type::List(Box::new(Type::I64)))),
                         function,
                         block,
                     )?;

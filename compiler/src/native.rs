@@ -48,6 +48,14 @@ pub const MEMORY: &str =
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
 
+/// The most bytes one `read_bytes` call will hold: a file larger than this stops the run rather than
+/// answering a shortened file, because a shortened file is a wrong answer and not a small one.
+pub const READ_LIMIT: usize = 1024 * 1024;
+
+/// What a run says when the file it read is larger than a run will hold for it.
+pub const FILE_SIZE: &str =
+    "error[YEV5034]: this run read a file larger than the bytes a run holds for one: ";
+
 /// How a key of a map or a value of a set is compared: the kind the runtime's equality routine is
 /// given, or nothing when this stage has no equality for the type. A key is compared by what it
 /// holds, so two texts with the same bytes are one key even when they are two handles (part 10 §10.3).
@@ -434,6 +442,11 @@ fn types_of(
                 Inst::TextLength { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
+                Inst::ReadBytes { dst, .. } => set(
+                    *dst,
+                    Type::Optional(Box::new(Type::List(Box::new(Type::I64)))),
+                    &mut types,
+                ),
                 Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Map { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::MapGet { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
@@ -620,6 +633,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::TextLength { .. } => "`text_length` in a native build".to_string(),
         Inst::TextByte { .. } => "`text_byte` in a native build".to_string(),
         Inst::TextSlice { .. } => "`text_slice` in a native build".to_string(),
+        Inst::ReadBytes { .. } => "`read_bytes` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
         Inst::Append { .. } => "`push` in a native build".to_string(),
@@ -1842,6 +1856,24 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        Inst::ReadBytes { dst, path } => {
+            // The runtime opens the file and answers a run holding its length and then its bytes, or
+            // 0 when the file cannot be opened. A list holds a slot for each value, so the bytes are
+            // widened into slots here, and the answer is a tag and a handle: `some` of the list, or
+            // `none` (part 20 §20.5). The registers are the ones the rest of the emitter keeps its
+            // values out of, and %r9 and %r10 carry the run and the count across the allocation.
+            let at = format!("{}_{}", label(&function.name), dst.0);
+            out.push_str(&format!(
+                "    mov {path}, %rdi\n    mov -8(%rdi), %rsi\n    call yev_read_file\n    test %rax, %rax\n    jz {none}\n    mov %rax, %r9\n    mov (%r9), %r10\n    mov %r10, %rdi\n    imul $8, %rdi\n    add $8, %rdi\n    call yev_alloc\n    mov %r10, (%rax)\n    xor %rdx, %rdx\n{copy}:\n    cmp %r10, %rdx\n    jae {copied}\n    movzbl 8(%r9,%rdx), %esi\n    mov %rsi, 8(%rax,%rdx,8)\n    inc %rdx\n    jmp {copy}\n{copied}:\n    movq $1, {dst}\n    mov %rax, {field}\n    jmp {done}\n{none}:\n    movq $0, {dst}\n{done}:\n",
+                path = layout.slot(*path),
+                dst = layout.slot(*dst),
+                field = layout.field(*dst, 0),
+                copy = format!("read_copy_{at}"),
+                copied = format!("read_copied_{at}"),
+                none = format!("read_none_{at}"),
+                done = format!("read_done_{at}")
+            ));
+        }
         Inst::TextSlice {
             dst,
             text,
@@ -2614,7 +2646,18 @@ fn with_unwind(runtime: &str) -> String {
             }
             if trimmed == "mov %rsp, %rbp" && !framed {
                 out.push_str(line);
-                out.push_str("\n    .cfi_def_cfa_register %rbp\n");
+                out.push_str("\n    .cfi_def_cfa %rbp, 16\n");
+                framed = true;
+                below = 16;
+                continue;
+            }
+            if trimmed == "mov %rbp, %rsp" && !framed {
+                // The second epilogue of a routine with two exits starts here, after the `ret` of
+                // the first put the count back to the state at entry: the frame pointer still
+                // holds the frame, so the address is its again and the caller's frame pointer is
+                // saved sixteen below it, the way the opening `push` and `mov` described.
+                out.push_str(line);
+                out.push_str("\n    .cfi_def_cfa %rbp, 16\n");
                 framed = true;
                 below = 16;
                 continue;
@@ -2745,6 +2788,7 @@ yev_false:
     out.push_str(&format!("yev_frames:\n    .space {}\n", 24 * FRAMES));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
+    out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
     out.push_str(&format!(
         "yev_panic_head:\n    .ascii {:?}\n",
         panic_head(false)
@@ -2836,6 +2880,98 @@ _start:
 yev_write:
     mov $1, %rax
     syscall
+    ret
+
+# read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
+# opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
+# A file larger than the bytes a run holds for one stops the run rather than answering part of it.
+yev_read_file:
+    push %rbp
+    mov %rsp, %rbp
+    sub $64, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov %rsi, %rdi
+    add $1, %rdi
+    call yev_alloc
+    mov %rax, -48(%rbp)
+    mov -8(%rbp), %rsi
+    xor %rdx, %rdx
+yev_read_file_path:
+    cmp -16(%rbp), %rdx
+    jae yev_read_file_terminated
+    movzbl (%rsi,%rdx), %ecx
+    mov %cl, (%rax,%rdx)
+    inc %rdx
+    jmp yev_read_file_path
+yev_read_file_terminated:
+    movb $0, (%rax,%rdx)
+    mov $2, %rax
+    mov -48(%rbp), %rdi
+    mov $0, %rsi
+    mov $0, %rdx
+    syscall
+    test %rax, %rax
+    js yev_read_file_none
+    mov %rax, -24(%rbp)
+    mov ${read_limit}, %rdi
+    call yev_alloc
+    mov %rax, -32(%rbp)
+    xor %r9, %r9
+yev_read_file_loop:
+    cmp ${read_limit}, %r9
+    jae yev_read_file_full
+    mov $0, %rax
+    mov -24(%rbp), %rdi
+    mov -32(%rbp), %rsi
+    add %r9, %rsi
+    mov ${read_limit}, %rdx
+    sub %r9, %rdx
+    syscall
+    test %rax, %rax
+    jle yev_read_file_done
+    add %rax, %r9
+    jmp yev_read_file_loop
+yev_read_file_full:
+    mov -24(%rbp), %rdi
+    mov $3, %rax
+    syscall
+    lea yev_file_size(%rip), %rsi
+    mov ${file_size}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov ${read_limit}, %rdi
+    call yev_print_i64_err
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+yev_read_file_done:
+    mov -24(%rbp), %rdi
+    mov $3, %rax
+    syscall
+    mov -32(%rbp), %r8
+    mov %r9, -40(%rbp)
+    mov %r9, %rdi
+    add $8, %rdi
+    call yev_alloc
+    mov -40(%rbp), %r9
+    mov %r9, (%rax)
+    xor %rdx, %rdx
+yev_read_file_copy:
+    cmp %r9, %rdx
+    jae yev_read_file_copied
+    movzbl (%r8,%rdx), %esi
+    mov %sil, 8(%rax,%rdx)
+    inc %rdx
+    jmp yev_read_file_copy
+yev_read_file_copied:
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+yev_read_file_none:
+    xor %rax, %rax
+    mov %rbp, %rsp
+    pop %rbp
     ret
 
 # alloc: %rdi is the size in bytes, and the answer is the handle of a run of slots this program owns.
@@ -4069,7 +4205,9 @@ yev_pf_done:
         text_slice_not_one = TEXT_SLICE_NOT_ONE.len(),
         text_slice_cut_head = TEXT_SLICE_CUT_HEAD.len(),
         text_slice_cut_and = TEXT_SLICE_CUT_AND.len(),
-        text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len()
+        text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
+        read_limit = READ_LIMIT,
+        file_size = FILE_SIZE.len()
     ));
     out
 }

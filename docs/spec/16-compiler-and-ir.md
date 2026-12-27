@@ -583,7 +583,15 @@ names it: `addsd` written for `subsd`, a comparison's operands swapped, the pari
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
-bytes, and nothing is allocated. All three text operations reach the back end now, and the difference between them is what each one
+bytes, and nothing is allocated. `read_bytes` reaches the back end too, and it is the first construct there that makes a syscall of
+its own: the runtime opens the path the program named, reads it a mebibyte at a time into the arena,
+closes it, and answers `none` when the open fails or a run of the file's bytes when it does not. A
+file larger than the mebibyte a call holds stops the run with `YEV5034` rather than answering part of
+it, and that ceiling is this back end's the way the arena is. The path is copied into the arena and
+terminated there before the open, because a text in this language carries its length rather than a
+zero after it. Phase 13 added it as the second prerequisite of its second item.
+
+All three text operations reach the back end now, and the difference between them is what each one
 costs. `text_length` is one load: a text's length is the eight bytes in front of the handle.
 `text_byte` is that load, a check of the position against the length, and one load at the position.
 `text_slice` is the two bounds checked against the length, each cut checked against the shape of the

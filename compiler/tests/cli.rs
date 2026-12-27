@@ -596,6 +596,15 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
                     below -= size.parse::<i64>().unwrap_or(0);
                 }
             } else if instruction.starts_with("mov")
+                && instruction.ends_with("%rsp")
+                && instruction.contains("%rbp")
+            {
+                // A routine with two exits reaches its second epilogue through this, after the
+                // `ret` of the first: the frame pointer still holds the frame, so the address is
+                // its plus sixteen and the caller's frame pointer is still saved there.
+                framed = true;
+                below = 16;
+            } else if instruction.starts_with("mov")
                 && instruction.ends_with("%rbp")
                 && instruction.contains("%rsp")
             {

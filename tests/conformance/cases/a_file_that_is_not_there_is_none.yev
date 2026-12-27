@@ -1,0 +1,6 @@
+// part 20
+// A file that cannot be read answers `none`, which is what makes a missing source file ordinary
+// rather than a mistake: the default below is a list of one value, so a run that answered an empty
+// list instead of `none` would print 0.
+let bytes: ?List<Int64> = read_bytes("/yev/this/file/is/not/here");
+print(len(bytes ?? [7]));

@@ -839,3 +839,59 @@ fn a_call_through_a_value_writes_its_frame_from_the_block() {
         "the frame takes the name from the block's name slot and the length from its length slot"
     );
 }
+
+#[test]
+fn read_bytes_answers_the_same_bytes_natively_as_in_the_interpreter() {
+    // The file is one the program reads rather than one the harness hands it, which is what the
+    // bootstrap needs: a compiler is given a path and opens it. Three cases in one program, because
+    // the answers have to stay apart: a file with bytes answers them, a file that is not there
+    // answers `none`, and a file of no bytes answers `some` of nothing - which is why the default
+    // passed to `??` is a list of one value, so a missing file answers 1 and an empty one answers 0.
+    let directory = std::env::temp_dir().join("yev-read-bytes-files");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let full = directory.join("full.bin");
+    std::fs::write(&full, [65u8, 66]).expect("the file is written");
+    let empty = directory.join("empty.bin");
+    std::fs::write(&empty, []).expect("the empty file is written");
+    let program = format!(
+        r#"
+let present: ?List<Int64> = read_bytes("{full}");
+let missing: ?List<Int64> = read_bytes("{full}.absent");
+let nothing: ?List<Int64> = read_bytes("{empty}");
+print(len(present ?? [9]));
+print(len(missing ?? [9]));
+print(len(nothing ?? [9]));
+let found: List<Int64> = present ?? [0];
+print(found[0]);
+print(found[1]);
+"#,
+        full = full.display(),
+        empty = empty.display()
+    );
+    let source = Source::new("case.yev", program);
+    let interpreted = interpreted(&source, "read-bytes");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, "2\n1\n0\n65\n66\n"),
+        "the interpreter reads the same three files"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("read-bytes", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (0, "2\n1\n0\n65\n66\n", ""),
+                "the native run answers what the interpreter answers"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}

@@ -11,6 +11,7 @@ case a_closure_captures_a_copy.yev
 case a_closure_is_a_function_value.yev
 case a_deprecated_function_that_is_never_called_runs.yev
 case a_divisor_that_propagation_makes_zero.yev
+case a_file_that_is_not_there_is_none.yev
 case a_float_division_by_zero_stops.yev
 case a_float_that_leaves_its_range_stops.yev
 case a_guard_leaves_the_function_when_it_fails.yev
