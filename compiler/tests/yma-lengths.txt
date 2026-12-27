@@ -1170,6 +1170,7 @@
 7	lea yev_newline(%rip), %rsi
 7	lea yev_overflow(%rip), %rsi
 7	lea yev_panic_head(%rip), %rsi
+7	lea yev_read_scratch(%rip), %rax
 7	lea yev_subsequence_between(%rip), %rsi
 7	lea yev_subsequence_head(%rip), %rsi
 7	lea yev_subsequence_middle(%rip), %rsi

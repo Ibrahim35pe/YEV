@@ -841,6 +841,60 @@ fn a_call_through_a_value_writes_its_frame_from_the_block() {
 }
 
 #[test]
+fn reading_a_small_file_three_hundred_times_does_not_use_up_the_memory_a_run_has() {
+    // The bytes a call reads are not the arena's: one run of them in `.bss` is reused by every
+    // call, and only the answer - a list of the file's bytes - is allocated. Before that was true
+    // a three-byte file read eight times stopped the run with YEV5029, because each call took a
+    // mebibyte of the eight a run has. A lexer reads a project's files, so the budget here is not
+    // eight calls but hundreds, and 300 is the number that was watched failing.
+    let directory = std::env::temp_dir().join("yev-read-bytes-loop");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let small = directory.join("small.bin");
+    std::fs::write(&small, [65u8, 66, 67]).expect("the file is written");
+    let program = format!(
+        r#"
+var i = 0;
+var last = 0;
+while (i < 300) {{
+    let bytes: ?List<Int64> = read_bytes("{small}");
+    last = len(bytes ?? [9]);
+    i = i + 1;
+}}
+print(i);
+print(last);
+"#,
+        small = small.display()
+    );
+    let source = Source::new("case.yev", program);
+    let interpreted = interpreted(&source, "read-bytes-loop");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, "300\n3\n"),
+        "the interpreter answers the count and the file's length"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("read-bytes-loop", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (0, "300\n3\n", ""),
+                "a run that reads a small file three hundred times answers the interpreter and \
+                 does not stop for the memory a run has"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn read_bytes_answers_the_same_bytes_natively_as_in_the_interpreter() {
     // The file is one the program reads rather than one the harness hands it, which is what the
     // bootstrap needs: a compiler is given a path and opens it. Three cases in one program, because

@@ -2781,7 +2781,9 @@ yev_false:
         }
     }
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\n");
-    out.push_str("    .bss\nyev_arena:\n    .space 8388608\n");
+    out.push_str(
+        "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space 1048576\n",
+    );
     // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
     // the three decimals it compares, the candidate and its increment, and the text it writes.
     out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\n");
@@ -2885,6 +2887,9 @@ yev_write:
 # read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
 # opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
 # A file larger than the bytes a run holds for one stops the run rather than answering part of it.
+# The bytes are read into `yev_read_scratch`, one run of them in `.bss` that every call uses: a
+# program that reads a project's files calls this hundreds of times, and a mebibyte of the arena per
+# call would stop it at the seventh. Only the answer, a list of the file's bytes, is the arena's.
 yev_read_file:
     push %rbp
     mov %rsp, %rbp
@@ -2914,8 +2919,7 @@ yev_read_file_terminated:
     test %rax, %rax
     js yev_read_file_none
     mov %rax, -24(%rbp)
-    mov ${read_limit}, %rdi
-    call yev_alloc
+    lea yev_read_scratch(%rip), %rax
     mov %rax, -32(%rbp)
     xor %r9, %r9
 yev_read_file_loop:
