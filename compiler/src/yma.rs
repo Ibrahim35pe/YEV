@@ -318,17 +318,23 @@ fn fault(code: &'static str, message: String, start: usize, end: usize) -> Diagn
 fn split_operands(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0i32;
+    let mut quoted = false;
+    let mut previous = '\0';
     let mut start = 0;
     for (index, character) in text.char_indices() {
         match character {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            ',' if depth == 0 => {
+            // A quoted string is one operand whatever it holds: a text constant written with a comma
+            // in it is a text, not two operands (`strip_comment` reads the same way).
+            '"' if previous != '\\' => quoted = !quoted,
+            '[' if !quoted => depth += 1,
+            ']' if !quoted => depth -= 1,
+            ',' if depth == 0 && !quoted => {
                 parts.push(&text[start..index]);
                 start = index + 1;
             }
             _ => {}
         }
+        previous = character;
     }
     parts.push(&text[start..]);
     parts
@@ -373,6 +379,7 @@ fn directive(body: &str, body_start: usize, line: usize) -> Result<Directive, Di
 
 const DIRECTIVES: &[&str] = &[
     ".text",
+    ".rodata",
     ".data",
     ".bss",
     ".section",
@@ -1160,11 +1167,21 @@ fn encode_form(form: &Form, operands: &[Operand], prefix: Option<&'static str>) 
             Some(Operand::Memory(memory)) => memory.symbol.clone().expect("a name to reach"),
             _ => unreachable!("a fixup comes from a memory operand"),
         };
+        // A RIP-relative displacement is counted from the end of the whole instruction, so an
+        // immediate that follows the field is part of the distance: `movq [rip+name], 4` is eight
+        // bytes from the end of its field, not four, and a field that assumed four would name a
+        // place four bytes past the symbol.
+        let trailing = match width {
+            ImmWidth::None => 0,
+            ImmWidth::Byte => 1,
+            ImmWidth::Dword => 4,
+            ImmWidth::Qword => 8,
+        };
         fixups.push(Fixup {
             offset: bytes.len(),
             kind,
             symbol,
-            addend,
+            addend: addend - trailing,
         });
     }
     bytes.extend_from_slice(&fields.displacement);

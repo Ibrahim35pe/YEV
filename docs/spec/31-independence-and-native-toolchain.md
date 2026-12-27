@@ -124,6 +124,15 @@ target is close writes different bytes for the same text, so two builds of one p
 only in how far apart its code fell. YMA fixes the branch width, so the same text is the same bytes,
 which is what makes an object comparable byte for byte (§31.6).
 
+The cost of that decision is paid in size and it is stated rather than hidden, because the same text
+is the same bytes wherever its code falls. Measured on x86_64 GNU/Linux with GNU binutils 2.38, over
+the conformance corpus: the case whose `.text` grows most is `float_arithmetic_and_comparisons.yev`,
+6,921 bytes in the YEV assembler's object against 6,328 in the host's, 593 bytes longer over 1,550
+instructions. All 593 are branch bytes: the case holds 190 branches, which cost 1,059 bytes here
+against the host's 466, and no other instruction differs in length. The host is free to choose the
+short form because it knows the distance; this assembler writes the near form because the same text
+must be the same bytes, and a program that moves its code does not change its object.
+
 **A label is a name or a number.** `1:` defines a numeric label and `1f` and `1b` refer to the next
 and the previous one, which is what the back end writes for a target that lives for a few
 instructions; a name invented per branch would only make the text longer.
@@ -231,8 +240,11 @@ YEV can read it (YEV-IND-12, YEV-IND-24). The fields, and why each one is there:
 | String tables | `.strtab` for the symbol names and `.shstrtab` for the section names, each starting with the empty string that offset zero means. |
 | `.eh_frame` | One CIE and one FDE per frame the text described. The CIE says the frame address is the stack pointer plus eight and that the return address sits eight bytes below it; each FDE names its function with a PC-relative pointer the linker fills in, its length, and the CFI instructions the `.cfi_*` directives wrote. |
 
-The directives the assembler reads are the ones the back end emits: `.text`, `.data`, `.bss`,
-`.section`, `.globl`, `.ascii`, `.byte`, `.quad`, `.space`, and the `.cfi_*` set. `.file` and `.loc`
+The directives the assembler reads are the ones the back end emits: `.text`, `.rodata`, `.data`,
+`.bss`, `.section`, `.globl`, `.ascii`, `.byte`, `.quad`, `.space`, and the `.cfi_*` set. The four
+section names stand for the sections the object always carries, so a text that says `.rodata` reads
+the way it reads after `.text`; a section with any other name is named by `.section`, with its flags
+and its type. `.file` and `.loc`
 are read so that a debug text is a text this assembler understands, and an object built from one
 carries no `.debug_line` yet: the line table is the increment that writes the debug information, and
 saying so here is the difference between a limitation stated and a construct dropped.

@@ -287,6 +287,7 @@ impl Builder {
         let line = directive.line;
         match directive.name {
             ".text" => self.current = 0,
+            ".rodata" => self.current = 1,
             ".data" => self.current = 2,
             ".bss" => self.current = 3,
             ".section" => {
@@ -512,10 +513,17 @@ impl Builder {
 
     fn write_data(&mut self, bytes: &[u8], directive: &Directive) -> Result<(), Diagnostic> {
         if self.sections[self.current].kind == SHT_NOBITS {
+            // A section of no bytes holds zeros, so a zero is not a value written into it: it is the
+            // value the file would hold anyway, and `.quad 0` is how the back end reserves a slot it
+            // starts at zero. A value that is not zero is a different section's work.
+            if bytes.iter().all(|byte| *byte == 0) {
+                self.sections[self.current].reserve(bytes.len() as u64);
+                return Ok(());
+            }
             return Err(fault(
                 DATA_IN_BSS,
                 format!(
-                    "`{}` writes bytes into `{}`, and a section of no bytes holds none: this is where `.space` belongs (line {})",
+                    "`{}` writes a value other than zero into `{}`, and a section of no bytes holds only zeros: this is where `.space` belongs (line {})",
                     directive.name, self.sections[self.current].name, directive.line
                 ),
                 1,

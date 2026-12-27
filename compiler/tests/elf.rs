@@ -120,6 +120,78 @@ fn run(command: &mut Command, what: &str) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
+/// The four section names the object always carries are directives the assembler reads, so a text
+/// that says `.rodata` between two stretches of code means the section it names.
+///
+/// The back end writes `.section .rodata`, and a reader who has learned `.text`, `.data` and `.bss`
+/// will try the fourth by name. This guard asks the host's reader where the label landed rather than
+/// asking the assembler whether it accepted the line.
+#[test]
+fn a_bare_rodata_directive_puts_what_follows_it_in_rodata() {
+    let text = r#"
+    .text
+    .globl _start
+_start:
+    mov rax, 60
+    xor rdi, rdi
+    syscall
+    .rodata
+message:
+    .ascii "bye\n"
+"#;
+    let directory = directory("rodata-directive");
+    let path = directory.join("program.o");
+    std::fs::write(&path, object(text).expect("it assembles")).expect("it is writable");
+
+    let sections = run(
+        Command::new("readelf").arg("-S").arg("-W").arg(&path),
+        "readelf -S",
+    );
+    let line = sections
+        .lines()
+        .find(|line| line.split_whitespace().any(|field| field == ".rodata"))
+        .unwrap_or_else(|| panic!("no .rodata section:\n{sections}"));
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    let at = fields
+        .iter()
+        .position(|field| *field == ".rodata")
+        .expect("the name is on its own line");
+    assert_eq!(fields[at + 1], "PROGBITS", "{line}");
+    assert!(
+        fields[at + 6].contains('A') && !fields[at + 6].contains('X'),
+        "`.rodata` is allocated and not executable: {line}"
+    );
+
+    let symbols = run(
+        Command::new("readelf").arg("-s").arg("-W").arg(&path),
+        "readelf -s",
+    );
+    let message = symbols
+        .lines()
+        .find(|line| line.split_whitespace().last() == Some("message"))
+        .unwrap_or_else(|| panic!("no symbol `message`:\n{symbols}"));
+    let index: usize = message
+        .split_whitespace()
+        .nth(6)
+        .expect("a section index")
+        .parse()
+        .expect("a number");
+    let named: usize = fields[1].trim_end_matches(']').parse().expect("the index");
+    assert_eq!(
+        index, named,
+        "`message` sits in the object's `.rodata`: {message}"
+    );
+
+    let contents = run(
+        Command::new("readelf").arg("-x").arg(".rodata").arg(&path),
+        "readelf -x",
+    );
+    assert!(
+        contents.contains("62 79 65 0a") || contents.contains("6279650a"),
+        "`.rodata` holds the text: {contents}"
+    );
+}
+
 #[test]
 fn the_hosts_reader_decodes_the_object() {
     let directory = directory("readelf");
