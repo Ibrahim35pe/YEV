@@ -380,6 +380,39 @@ unrolled iteration still has to report the line it was written on. Vectorisation
 optimisation and the build structure that reproduces it wait for a back end and a target that make
 them mean something.
 
+### Unwind information
+
+Part 31 §31.2 lists unwind tables with the back end's units, and the emitter describes the frame as
+it builds it: `.cfi_startproc` at the function's label, the caller's frame pointer recorded at `-16`
+from the canonical frame address, the frame address moved into the frame pointer from there on, and
+`.cfi_endproc` where the function's code ends. The assembler turns those into the `.eh_frame` entries
+a debugger or a profiler walks, so a frame is found by what the code says rather than by guessing at
+the machine's state.
+
+There are two shapes to describe, and the difference is what the canonical frame address is. A
+routine that makes a frame pointer moves the address into `%rbp` once and every later offset is
+counted from there, so a saved register's place does not change again while the routine runs. A
+routine that never makes one has the stack pointer for its frame address, so the address itself
+moves with every push and every `sub` of the stack: each push is followed by an adjustment of the
+address, and a callee-saved register pushed there is described at the offset it lands on, counted
+from the address as the machine stands after the push rather than from where the routine started.
+A routine that neither makes a frame nor touches the stack - a leaf that returns what it was handed
+- carries the entry's default row and has nothing else to describe. The stack pointer begins eight below the
+address, where the return address is, so the first register a frameless routine saves is at `-16`
+and not at `-8`. A routine whose code has more than one epilogue describes the stack from its start
+again at each `ret`: only one run of pops executes, and the second must not be read as a further
+descent.
+
+The claim is not that the section exists, and not that an entry starts somewhere sensible.
+`every_address_of_every_routine_is_described_as_the_machine_stands_there` decodes the object with
+`readelf --debug-dump=frames-interp`, walks the disassembly with `objdump -d`, follows the pushes,
+pops and stack adjustments the machine actually executes, and compares the table at every
+instruction address of every routine: the canonical frame address, and every register column the
+entry has saved, each against the slot the walk has that register in. A saved register described
+eight bytes from where the machine has it is a case that fails at the address where it is wrong, so
+the two frameless routines are covered by the same test as the framed ones. The weaker check that
+every function has an entry at all stays as `a_built_object_carries_an_unwind_entry_for_every_function`.
+
 ### The register allocator
 
 Every value has a frame slot and every instruction loads it, computes and stores it, except for the
@@ -518,7 +551,10 @@ cost 32.7 s through the interpreter's formatter and 39.3 s through the emitted o
 on the continuous integration runner, and 65.9 s and 79.2 s for the same count on the machine this
 was written on. The full two hundred thousand is therefore about a minute of sweeping per formatter
 on the faster machine and about two and a half on the slower one, which is why the job runs a
-bounded share of it and the full count is left to the local run. The full count stays in the tree and is what the local per-increment run uses.
+bounded share of it and the full count is left to the local run. The two figures turned out not to be
+two classes of machine after all: the same tree measured again on the other sandbox reproduced 32.79 s
+and 39.36 s, so the slower pair was a slower instance of the same kind of machine, and the numbers
+differ by what the instance was doing rather than by what it is. The full count stays in the tree and is what the local per-increment run uses.
 
 The lowering's cost is held by a shape and not by a benchmark:
 `the_lowering_is_not_quadratic_in_the_size_of_the_program` lowers a program of eight thousand

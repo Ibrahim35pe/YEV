@@ -8,7 +8,7 @@ engines are designed for YEV, not borrowed from another language.
 
 ---
 
-## Status: phases 0 to 10 are built, phase 11 is in progress
+## Status: phases 0 to 11 are built, phase 12 is next
 
 The compiler really runs programs, and each phase that is finished says so in the
 roadmap with the specification parts it implements and the tests that prove it:
@@ -21,14 +21,19 @@ roadmap with the specification parts it implements and the tests that prove it:
   actors, streams and `with_timeout`;
 - phase 10, metaprogramming and reflection, is finished: attributes with their
   closed registry, `@derive(Eq)`, `@reflect` with `yev metadata`, and macros;
-- phase 11, YIR and the first native back end, is in progress: a program compiles
+- phase 11, YIR and the first native back end, is finished: a program compiles
   to an x86-64 executable that answers what the interpreter answers, over the
   subset `docs/spec/16-compiler-and-ir.md` §16.5 lists, with four optimisation
-  passes, `debug` and `release` profiles, an object file a test links by hand,
-  and a line table in a debug build. What remains is register allocation, unwind
-  tables, and the three profiles that are not built;
-- the verdict for each phase is in [`docs/reviews/`](docs/reviews/), and the
-  evidence file beside it lists, row by row, the requirement, the exact command
+  passes, `debug` and `release` profiles, an object file a test links by hand, a
+  line table in a debug build, unwind information for every function, and a
+  register allocator that keeps one register's worth of constants out of their
+  slots. The allocator's next increment is more registers, the callee-saved ones,
+  and a path that does not reserve a slot for a value it keeps in a register; the
+  three profiles that are not built stay refused by name;
+- each phase's record is in [`docs/reviews/`](docs/reviews/) where one has been written — phase
+  11's is [`phase-11.md`](docs/reviews/phase-11.md), which says what the phase built, what moved out
+  of it and what its acceptance rests on, and does not give a verdict, because that is the
+  reviewer's — and the evidence file beside it lists, row by row, the requirement, the exact command
   that checks it and what the command printed.
 
 [`ROADMAP.md`](ROADMAP.md) names, for every phase, the specification parts it

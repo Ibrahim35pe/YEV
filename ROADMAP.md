@@ -24,7 +24,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
 | 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | finished; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword and the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline, answers `none` when the time is out and stops the tasks the operation started (§13.5.10); the record is `docs/reviews/phase-9-evidence.md` |
 | 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | finished; attributes with a closed registry and the placement rule `YEV2048`, `@deprecated` refused at every use of the name (`YEV3151`–`YEV3153`), `@derive(Eq)` generating `equal` and printed by `yev derive <file>` (`YEV3154`), `@reflect` printed by `yev metadata <file>` (`YEV3157`, `YEV3158`), and hygienic macro rewrites expanded before the program is checked (`YEV3160`–`YEV3165`); the record is `docs/reviews/phase-9-evidence.md` |
-| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | started: YIR, its validator, the lowering, four optimisation passes and the first stage of the back end are on main; the rest of the back end is not |
+| 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | done: YIR and the validator that refuses a module violating a rule, the lowering, four optimisation passes, and a native back end over the subset §16.5 lists — instruction selection, legalisation by refusal, frame construction, encoding through the host's assembler, a line table in a debug build, unwind information for every function, and a first-cut register allocator that keeps one register's worth of constants out of their slots. Not in this close: more registers, the callee-saved ones with their save and restore, and a slot-free path for fused values, which are the allocator's next increment; and the three profiles that are refused by name. What the phase built and what it moved out is in [docs/reviews/phase-11.md](docs/reviews/phase-11.md) |
 | 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | not started |
 | 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | not started; it owns Stages 1 to 3, the compiler written in YEV building itself to a reproducible fixed point, and nothing beyond them |
 | 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | not started |
@@ -695,10 +695,14 @@ is the default; and the object file, which a build now leaves beside the program
 `.file` and `.loc`, a release build carries no debug information at all, and
 `YEV5030` holds the module to one line per instruction.
 
-The remaining work of the phase is register allocation and the unwind tables that describe the frame it
-settles, the rest of the subset construct by construct, and the three profiles of §16.4 that are not
-built: `debug` and `release` are, and `profile`, `sanitized` and `reproducible` are refused by name
-until the instrumented runtime, the sanitizer and the toolchain fingerprint exist.
+The phase closes with a register allocator that keeps one register's worth of constants out of their
+slots and with unwind information for every function and every runtime routine; what is left of the
+allocator is its next increment rather than this phase's remainder - more registers, the callee-saved
+ones with their save and restore, and a path that does not reserve a frame slot for a value it keeps
+in a register. The rest of the subset stays construct by construct, and the three profiles of §16.4
+that are not built stay refused by name: `debug` and `release` are, and `profile`, `sanitized` and
+`reproducible` are refused until the instrumented runtime, the sanitizer and the toolchain
+fingerprint exist.
 
 **The order the rest of the module path is taken in**, so it is not relitigated: part 12's errors and
 contracts first, then part 09's extensions and methods, then part 11's files and borrows, then part
