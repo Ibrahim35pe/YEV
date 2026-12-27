@@ -15,6 +15,9 @@ use std::process::Command;
 
 use yev::source::Source;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// What `print` answers for a value: the host's shortest round-trip text, `-0.0` as `0`.
 fn anchor(value: f64) -> String {
     if value == 0.0 {

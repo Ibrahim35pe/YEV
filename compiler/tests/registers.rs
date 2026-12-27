@@ -15,6 +15,9 @@ use std::process::Command;
 
 use yev::source::Source;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// The part of the assembly that is the program: everything before the runtime's first routine.
 fn program_part(assembly: &str) -> &str {
     match assembly.find("\nyev_write:") {

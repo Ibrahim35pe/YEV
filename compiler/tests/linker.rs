@@ -9,6 +9,9 @@ use std::process::Command;
 
 use yev::yma;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// A program in YMA: code that calls a name, a text in `.rodata`, a counter in `.data`, and a frame.
 const PROGRAM: &str = r#"
     .text

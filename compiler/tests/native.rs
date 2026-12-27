@@ -22,6 +22,9 @@ use std::sync::OnceLock;
 
 use yev::source::Source;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// The corpus: every program the conformance suite runs.
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -135,14 +138,17 @@ fn built(name: &str, assembly: &str) -> Result<Built, String> {
             String::from_utf8_lossy(&linked.stderr)
         )));
     }
-    let mut child = Command::new(&binary_path)
-        // The working directory a run is given, as the interpreter is given one: a program that
-        // writes a relative path writes it here, not in the source tree (part 11 §11.5).
-        .current_dir(&directory)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("the program did not run: {error}"))?;
+    // The working directory a run is given, as the interpreter is given one: a program that writes
+    // a relative path writes it here, not in the source tree (part 11 §11.5). The spawn goes
+    // through the one helper every test uses, so a busy executable is tried again rather than
+    // reported as a program that would not run.
+    let mut child = common::spawn(
+        &binary_path,
+        Some(&directory),
+        std::process::Stdio::piped(),
+        std::process::Stdio::piped(),
+    )
+    .map_err(|error| format!("the program did not run: {error}"))?;
     // A program that never ends is a failure of this back end, not a test that hangs: the
     // interpreter stops a run at its ceiling (part 17 §17.4), so a native run that is still going
     // after a minute is left where the interpreter would have stopped, and it is named.

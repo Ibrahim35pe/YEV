@@ -10,6 +10,9 @@ use std::process::Command;
 
 use yev::yma;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// A directory of this test's own, so two cases cannot see each other's files.
 fn directory(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("yev-elf-{name}"));

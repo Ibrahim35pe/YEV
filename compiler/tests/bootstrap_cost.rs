@@ -10,6 +10,9 @@
 
 use std::process::Command;
 
+#[path = "common/mod.rs"]
+mod common;
+
 const LOOKUP: &str = include_str!("../../bootstrap/cost/lookup.yev");
 
 /// The probe at one size: how many names it builds, and how many scans it does over them.

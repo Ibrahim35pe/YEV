@@ -16,6 +16,9 @@ use std::process::Command;
 
 use yev::source::Source;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// How long one program the round trip built may run before it is stopped and reported.
 ///
 /// The interpreter finishes every case in the corpus in milliseconds; ten seconds is far past any of
@@ -702,8 +705,6 @@ fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
 /// `exec`, so two cases can collide over a binary neither of them shares. Retrying is the fix, with
 /// the reason here rather than a sleep for its own sake; the descriptor closes when the other
 /// child execs, which is microseconds.
-const BUSY_ATTEMPTS: usize = 50;
-
 /// Starts a program with its output going to files of its own, retrying a busy executable.
 fn spawn_with_its_own_files(
     binary: &std::path::Path,
@@ -711,24 +712,5 @@ fn spawn_with_its_own_files(
     output: &std::path::Path,
     stopped: &std::path::Path,
 ) -> std::io::Result<std::process::Child> {
-    let mut attempts = 0;
-    loop {
-        // The files are created and closed here, so the only descriptor open when the exec happens
-        // is the program's own.
-        let output_file = std::fs::File::create(output)?;
-        let stopped_file = std::fs::File::create(stopped)?;
-        match Command::new(binary)
-            .current_dir(directory)
-            .stdout(output_file)
-            .stderr(stopped_file)
-            .spawn()
-        {
-            Ok(child) => return Ok(child),
-            Err(error) if error.raw_os_error() == Some(26) && attempts < BUSY_ATTEMPTS => {
-                attempts += 1;
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Err(error) => return Err(error),
-        }
-    }
+    common::spawn_with_its_own_files(binary, directory, output, stopped)
 }
