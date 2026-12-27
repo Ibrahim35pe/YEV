@@ -86,8 +86,10 @@ fn a_constant_whose_use_follows_a_call_keeps_its_slot() {
     // cannot live there. The call has to be one the optimiser cannot inline away and the constant
     // one it cannot fold into the call, or the rule is never consulted: `f(1)` is a call with a
     // parameter, `a + 2` is read after it, and the debug profile emits the call before the
-    // constant. The answer is the test's teeth - with the between-check disabled the debug build
-    // answers `1` and `516`, because the register holds what the call left in it.
+    // constant. The answer is the test's teeth: with the between-check disabled the debug build
+    // answers a number that is not `42`, because the register holds whatever the call left in it.
+    // The value is not written down here on purpose - it is a leftover, and it moved between two
+    // trees that differed only in the lowering's frame.
     let program =
         "fn f(n: Int64) -> Int64 { return n; }\nlet a = 40;\nprint(f(1));\nprint(a + 2);\n";
     for profile in ["debug", "release"] {

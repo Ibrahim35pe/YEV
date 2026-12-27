@@ -403,8 +403,11 @@ on the tree the change was cut from: 115 cases, 11,353 instructions before and 1
 77 cases changed and none longer, the largest saving `text_equality_after_a_choice` at 227 to 216.
 `a_constant_kept_in_a_register_is_written_once_and_read_from_there` holds the shape of the emitted
 code, and `a_constant_whose_use_follows_a_call_keeps_its_slot` holds the refusal: with the
-between-check disabled the debug build answers `1` and `516` where the interpreter answers `1` and
-`42`, which is what makes the rule's absence visible rather than merely slower.
+between-check disabled the debug build answers a number that is not `42` - it prints whatever the
+register held when the call returned - where the interpreter answers `1` and `42`, which is what makes
+the rule's absence visible rather than merely slower. The value is not quoted because it is a
+leftover, not a result: it moved between two trees that differed only in the lowering's frame, and a
+number that moves with the tree it was measured on is not a fact about the rule.
 
 ## 16.4 Build profiles
 
@@ -544,9 +547,18 @@ names it: `addsd` written for `subsd`, a comparison's operands swapped, the pari
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
-bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need routines this
-back end does not have yet - the arena and `yev_alloc` are there, and what is missing is the routine
-that joins or walks two texts - so they stay refused by name until those exist. A value of an enum takes one slot for its case and one
+bytes, and nothing is allocated. The four text operations are missing at two different places, and the difference matters
+to whoever picks them up. `text_length`, `text_slice` and `text_byte` are refused by the lowering,
+with `YEV5016`, and never reach the back end at all: the interpreter answers `3`, `ab` and `65` for
+them, and what is missing for those three is in the lowering. Concatenation reaches the emitter and is
+refused there with `YEV5028` unless the optimiser folds it, because joining two texts needs a runtime
+routine this back end does not have - the arena and `yev_alloc` are there, and the routine that writes
+one text's bytes after another's is not.
+
+Every refusal the back end makes carries a span of zero, so a report of one draws its caret on line 1
+whatever line the construct is on. That is the shape today and it is named here so a later reader does
+not read it as a caret defect; giving a refusal the span of the construct it refuses is work for the
+increment that takes the frame apart for unwind tables, where a call's position is carried already. A value of an enum takes one slot for its case and one
 for each field of that case, so building a case writes its tag and then its fields, a `match` compares
 the tag, and a field is one load; a value wider than one slot is passed as its whole run of slots, and
 a function that returns one is refused by name until a convention for that exists. A range is a value
