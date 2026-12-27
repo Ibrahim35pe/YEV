@@ -751,8 +751,63 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         "1#Float16",
         "65504#Float16",
         "70000#Float16",
+        // An unterminated block comment: `YEV1001`.
+        "/*",
+        "let x = 1; /*",
     ];
+    // The words Stage 0 refuses as reserved for later, read out of `lexer.rs`: the keyword table
+    // above is held to the words the compiler implements, and this list is the other half of
+    // `reserved_words()`, which is why a word here needs a stop of its own.
+    let lexer = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lexer.rs"))
+        .expect("the compiler source is readable");
+    let reserved: Vec<String> = {
+        let start = lexer
+            .find("const RESERVED_FOR_LATER: &[&str] = &[")
+            .expect("the reserved list is where it was");
+        let table = &lexer[start..];
+        let end = table.find("\n];").expect("the reserved list ends");
+        table[..end]
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                let word = line.strip_prefix('"')?.strip_suffix("\",")?;
+                Some(word.to_string())
+            })
+            .collect()
+    };
+    assert!(
+        reserved.len() > 20,
+        "the list read {} words out of lexer.rs, which is too few to be reading it",
+        reserved.len()
+    );
     let mut defects: Vec<String> = Vec::new();
+    for word in &reserved {
+        std::fs::write(&case, word).expect("the word is written");
+        let ran = common::output(&binary, None).expect("the scan runs");
+        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(|line| line.to_string())
+            .collect();
+        match tokens(&case) {
+            // A word that is reserved for later and also a keyword the compiler implements - `const`
+            // is both - is lexed as the keyword, and the scan writes the same stream.
+            Ok(stream) => {
+                if written != stream {
+                    defects.push(format!(
+                        "{word:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                    ));
+                }
+            }
+            Err(_) => {
+                if ran.status.success() {
+                    defects.push(format!(
+                        "{word:?}: Stage 0 refuses it as a reserved word and the scan wrote \
+                         {written:?}"
+                    ));
+                }
+            }
+        }
+    }
     for line in lexed {
         std::fs::write(&case, line).expect("the line is written");
         let expected = match tokens(&case) {

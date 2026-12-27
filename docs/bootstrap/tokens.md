@@ -63,20 +63,31 @@ spelling in the source: `42#Int` writes `IntTyped 42 Int64`, because `Int` and `
 whose names are `Int64` and `UInt64`. A letter run right after a number with no `#` is the next
 token, so `42abc` is `Int 42` and `Ident 616263`.
 
-The scan stops on every class Stage 0 refuses that it can meet, and each stop is a panic, which is
+The scan stops on the classes Stage 0 refuses that it can meet, and each stop is a panic, which is
 `YEV4043`. The classes it stops on are: a `$` with no name after it; an unknown escape; a text
-literal that is never closed; a `#` with no name after it; a suffix that names no numeric type; a
-suffix that names the other kind, `1.5#Int8` or `1#Float16`, which Stage 0 refuses as `YEV1022` and
-`YEV1017`; a byte this language has no token for; a digit separator that does not sit between two
-digits; a base prefix with no digit after it; a base literal with a point or with letters after its
-digits; a point with no digit after it; an exponent with no digit; and a value past `Int128`.
+literal that is never closed; an unterminated block comment; a `#` with no name after it; a suffix
+that names no numeric type; a suffix that names the other kind, `1.5#Int8` or `1#Float16`, which
+Stage 0 refuses as `YEV1022` and `YEV1017`; a word reserved for a part of the language that does not
+exist yet, which Stage 0 refuses as `YEV1010`; a byte this language has no token for; a digit
+separator that does not sit between two digits; a base prefix with no digit after it; a base literal
+with a point or with letters after its digits; a point with no digit after it; an exponent with no
+digit; and a value past `Int128`.
 
-That is a list of classes and not the whole of Stage 0's refusals: a suffix whose value is outside
-its own type's width is lexed by both and checked later, so `300#Int8` and `65504#Float16` are
-written as the scan writes them and refused, if at all, after the lexer. Stage 0's own codes for the same
-conditions are `YEV1024` for the `$`, `YEV1005` for the escape, `YEV1006` and `YEV1018` for the
-unterminated literals, and `YEV1003` for a value it cannot represent; the scan reports `YEV4043`
-because it does not make Stage 0's refusal - it stops.
+That is a list of classes and not the whole of Stage 0's refusals, and the one it leaves out is
+named rather than implied: a suffix whose value is outside its own type's width is lexed by both and
+checked later, so `300#Int8` and `99999999999999999999#Int64` are written the way Stage 0 writes them
+and refused, if at all, after the lexer.
+
+Two lists decide which words are which, and they are not the same list. The keyword table above is
+held to the words the compiler implements, `token.rs`'s `keyword` match. The words reserved for
+later are `lexer.rs`'s `RESERVED_FOR_LATER`, which the harness reads and requires the scan to stop
+on - except a word that is also an implemented keyword, `const` being the one that is both, which is
+written as the keyword it is.
+
+Stage 0's own codes for the same conditions are `YEV1024` for the `$`, `YEV1005` for the escape,
+`YEV1006` and `YEV1018` for the unterminated literals, `YEV1001` for the unterminated block comment,
+`YEV1010` for a reserved word and `YEV1003` for a value it cannot represent; the scan reports
+`YEV4043` because it does not make Stage 0's refusal - it stops.
 
 ## What holds it
 
@@ -129,4 +140,5 @@ loop; that mutation is a restructure of the program rather than a mutation of it
 The lines the corpus cannot reach - a letter run right after a number, an exponent after a position,
 `Int` and `UInt` as spellings, a separator in the wrong place, a value past `Int128` - are held by
 `a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 15 lines Stage 0 lexes, which the
-scan must write the same stream for, and 17 it refuses, which the scan must stop on.
+scan must write the same stream for, and 19 it refuses, which the scan must stop on, plus every word
+of `lexer.rs`'s `RESERVED_FOR_LATER` read at run time.

@@ -74,12 +74,17 @@ fn skip_trivia(bytes: List<Int64>, start: Int64) -> Int64 {
         }
         if (b == 47 && at(bytes, i + 1) == 42) {
             i = i + 2;
+            var closed: Bool = false;
             while (at(bytes, i) >= 0) {
                 if (at(bytes, i) == 42 && at(bytes, i + 1) == 47) {
                     i = i + 2;
+                    closed = true;
                     break;
                 }
                 i = i + 1;
+            }
+            if (closed == false) {
+                panic("unterminated block comment: this `/*` is never closed with `*/`");
             }
             continue;
         }
@@ -118,6 +123,161 @@ fn run_is(bytes: List<Int64>, start: Int64, end: Int64, word: String) -> Bool {
 // when the run is an identifier. This is a copy of Stage 0's table (compiler/src/token.rs) and a
 // YEV function cannot ask a Rust one, so the copy is held to the original by a test that reads both
 // tables and compares them word for word and name for name (compiler/tests/bootstrap_lexer.rs).
+// The words part 06 §6.2 reserves for a part of the language that does not exist yet. Stage 0
+// refuses them as names (`YEV1010`), so the scan stops on them rather than write an `Ident` for a
+// name the language does not have. The list is read out of `lexer.rs` by the harness, so a word
+// added there is a word this table must answer for.
+fn reserved_word(bytes: List<Int64>, start: Int64, end: Int64) -> Bool {
+    if (run_is(bytes, start, end, "module")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "package")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "export")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "internal")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "protected")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "private")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "from")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "type")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "class")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "interface")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "union")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "alias")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "extends")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "implements")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "init")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "operator")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "throws")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "try")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "catch")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "finally")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "throw")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "yield")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "const")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "static")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "lazy")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "final")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "override")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "abstract")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "readonly")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "actor")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "task")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "select")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "isolate")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "unsafe")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "application")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "screen")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "component")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "state")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "computed")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "binding")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "theme")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "resource")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "permission")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "platform")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "capability")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "foreign")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "extern")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "target")) {
+        return true;
+    }
+    if (run_is(bytes, start, end, "feature")) {
+        return true;
+    }
+    return false;
+}
+
 fn keyword_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
     if (run_is(bytes, start, end, "let")) { return "Let"; }
     if (run_is(bytes, start, end, "var")) { return "Var"; }
@@ -762,6 +922,9 @@ fn scan(bytes: List<Int64>) -> Int64 {
             if (word != "") {
                 print(word, span_text(i, end));
             } else {
+                if (reserved_word(bytes, i, end)) {
+                    panic("a reserved word is kept for a part of the language that has not been implemented yet; it cannot be used as a name");
+                }
                 print("Ident", hex_of(bytes, i, end), span_text(i, end));
             }
             found = found + 1;
