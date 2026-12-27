@@ -453,7 +453,7 @@ fn suffix_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
         return "Int64";
     }
     if (run_is(bytes, start, end, "Int")) {
-        return "Int";
+        return "Int64";
     }
     if (run_is(bytes, start, end, "Int128")) {
         return "Int128";
@@ -471,7 +471,7 @@ fn suffix_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
         return "UInt64";
     }
     if (run_is(bytes, start, end, "UInt")) {
-        return "UInt";
+        return "UInt64";
     }
     if (run_is(bytes, start, end, "UInt128")) {
         return "UInt128";
@@ -500,6 +500,33 @@ fn suffix_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
 // and no exponent. A separator may stand between two digits and nowhere else. The value is the
 // digits' own, so `007` is `7`; a float's value is the nearest float to its decimal, and the text
 // that carries it is `float_text`'s, which is the form `yev tokens` writes.
+// Whether a value written as decimal digits is past what an integer literal holds. The limit is
+// `Int128`'s maximum, which is Stage 0's `YEV1021`, and the comparison is on the digits because the
+// subset has no `Int128` to hold the value in.
+fn past_int128(text: String) -> Bool {
+    let limit: String = "170141183460469231731687303715884105727";
+    let size: Int64 = text_length(text);
+    if (size > 39) {
+        return true;
+    }
+    if (size < 39) {
+        return false;
+    }
+    var i: Int64 = 0;
+    while (i < 39) {
+        let mine: Int64 = text_byte(text, i);
+        let theirs: Int64 = text_byte(limit, i);
+        if (mine > theirs) {
+            return true;
+        }
+        if (mine < theirs) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
 fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
     var radix: Int64 = 10;
     var k: Int64 = start;
@@ -521,24 +548,64 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         k = start + 2;
     }
     let digits_start: Int64 = k;
+    // A separator sits between two digits of the base and nowhere else, which is the rule
+    // Stage 0 refuses a literal for breaking (`YEV1011`); the scan stops instead.
+    var previous_was_digit: Bool = false;
     while (k < len(bytes)) {
         let b: Int64 = at(bytes, k);
+        if (b == 95) {
+            let next: Int64 = digit_value(at(bytes, k + 1));
+            if (previous_was_digit == false || next < 0 || next >= radix) {
+                panic("a digit separator `_` must sit between two digits");
+            }
+            previous_was_digit = false;
+            k = k + 1;
+            continue;
+        }
         let d: Int64 = digit_value(b);
-        if (b == 95 || (d >= 0 && d < radix)) {
+        if (d >= 0 && d < radix) {
+            previous_was_digit = true;
             k = k + 1;
             continue;
         }
         break;
     }
     let digits_end: Int64 = k;
+    if (based) {
+        if (digits_end == digits_start) {
+            panic("a base prefix must be followed by at least one digit of that base");
+        }
+        if (at(bytes, k) == 46) {
+            panic("a base-`n` literal has no fractional part: write a decimal number instead");
+        }
+        if (is_ident_char(at(bytes, k))) {
+            panic("a base-`n` literal takes no letters after its digits: a suffix is written after `#`");
+        }
+    }
     var is_float: Bool = false;
-    if (based == false && after_dot == false) {
-        if (at(bytes, k) == 46 && digit_value(at(bytes, k + 1)) >= 0) {
+    if (based == false) {
+        // A number after a `.` is a position: it takes no fractional part. Its exponent is
+        // still an exponent, which is Stage 0's rule and not a corner the scan may drop.
+        if (after_dot == false && at(bytes, k) == 46) {
+            if (digit_value(at(bytes, k + 1)) < 0) {
+                panic("a number may not end with `.`: write `1.0` instead of `1.`");
+            }
             is_float = true;
             k = k + 1;
+            var in_fraction: Bool = false;
             while (k < len(bytes)) {
                 let b: Int64 = at(bytes, k);
-                if (b == 95 || is_digit(b)) {
+                if (b == 95) {
+                    let next: Int64 = digit_value(at(bytes, k + 1));
+                    if (in_fraction == false || next < 0 || next > 9) {
+                        panic("a digit separator `_` must sit between two digits");
+                    }
+                    in_fraction = false;
+                    k = k + 1;
+                    continue;
+                }
+                if (is_digit(b)) {
+                    in_fraction = true;
                     k = k + 1;
                     continue;
                 }
@@ -553,37 +620,55 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
             if (sign == 43 || sign == 45) {
                 k = k + 1;
             }
+            var digits_seen: Bool = false;
+            var in_exponent: Bool = false;
             while (k < len(bytes)) {
                 let b: Int64 = at(bytes, k);
-                if (b == 95 || is_digit(b)) {
+                if (b == 95) {
+                    let next: Int64 = digit_value(at(bytes, k + 1));
+                    if (in_exponent == false || next < 0 || next > 9) {
+                        panic("a digit separator `_` must sit between two digits");
+                    }
+                    in_exponent = false;
+                    k = k + 1;
+                    continue;
+                }
+                if (is_digit(b)) {
+                    digits_seen = true;
+                    in_exponent = true;
                     k = k + 1;
                     continue;
                 }
                 break;
             }
+            if (digits_seen == false) {
+                panic("an exponent needs at least one digit, as in `1e10` or `1e-3`");
+            }
         }
     }
     let number_end: Int64 = k;
+    // A suffix is written after `#` and nowhere else: a letter run right after a number with
+    // no `#` is the next token, which is what Stage 0 lexes there.
+    var suffix: String = "";
     if (at(bytes, k) == 35) {
         k = k + 1;
-    }
-    let suffix_start: Int64 = k;
-    while (k < len(bytes)) {
-        let b: Int64 = at(bytes, k);
-        if (is_ident_char(b)) {
-            k = k + 1;
-            continue;
+        let suffix_start: Int64 = k;
+        while (k < len(bytes)) {
+            if (is_ident_char(at(bytes, k))) {
+                k = k + 1;
+                continue;
+            }
+            break;
         }
-        break;
-    }
-    let span: String = span_text(start, k);
-    var suffix: String = "";
-    if (k > suffix_start) {
+        if (k == suffix_start) {
+            panic("a literal suffix needs a numeric type name after `#`");
+        }
         suffix = suffix_name(bytes, suffix_start, k);
         if (suffix == "") {
             panic("a suffix that names no numeric type");
         }
     }
+    let span: String = span_text(start, k);
     if (is_float) {
         let decimal: String = decimal_between(bytes, digits_start, number_end);
         let parsed: ?Float64 = float_parse(decimal);
@@ -601,6 +686,9 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         return k;
     }
     let written: String = value_text(bytes, digits_start, digits_end, radix);
+    if (past_int128(written)) {
+        panic("a value larger than this compiler can hold: integer literals go up to 128 bits");
+    }
     if (suffix == "") {
         print("Int", written, span);
     } else {
@@ -699,7 +787,7 @@ fn scan(bytes: List<Int64>) -> Int64 {
             }
             continue;
         }
-        i = i + 1;
+        panic("a byte this language has no token for");
     }
     return found;
 }

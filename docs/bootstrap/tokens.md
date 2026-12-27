@@ -52,11 +52,23 @@ because the subset has no `Int128` in a signature and a literal can hold the who
 float's value is the nearest `Float64` to its decimal, which is `float_parse`'s answer, and the text
 that carries it is `float_text`'s. A base named by a prefix, a separator between two digits, a point
 with a digit after it, an exponent with its own sign and a suffix after a `#` are all Stage 0's
-rules, and a number after a `.` is a position and takes no fraction.
+rules, and the scan keeps them rather than approximating them: a separator that does not sit between
+two digits of the base, a base prefix with no digit after it, a base literal with a point or with
+letters after its digits, a point with no digit after it, an exponent with no digit and a value past
+`Int128` are all stops. A number after a `.` is a position and takes no fraction; its exponent is
+still an exponent, which Stage 0 keeps and the scan keeps with it.
+
+A suffix is written after `#` and nowhere else, and the name it writes is Stage 0's name and not the
+spelling in the source: `42#Int` writes `IntTyped 42 Int64`, because `Int` and `UInt` are spellings
+whose names are `Int64` and `UInt64`. A letter run right after a number with no `#` is the next
+token, so `42abc` is `Int 42` and `Ident 616263`.
 
 The scan stops where Stage 0 refuses, and every stop it makes is a panic, which is `YEV4043`: a `$`
-with no name after it, an unknown escape, a text literal that is never closed, a suffix that names no
-numeric type, and a value outside the range the type holds. Stage 0's own codes for the same
+with no name after it, an unknown escape, a text literal that is never closed, a `#` with no name
+after it, a suffix that names no numeric type, a byte this language has no token for, a digit
+separator that does not sit between two digits, a base prefix with no digit after it, a base literal
+with a point or with letters after its digits, a point with no digit after it, an exponent with no
+digit, and a value past `Int128`. Stage 0's own codes for the same
 conditions are `YEV1024` for the `$`, `YEV1005` for the escape, `YEV1006` and `YEV1018` for the
 unterminated literals, and `YEV1003` for a value it cannot represent; the scan reports `YEV4043`
 because it does not make Stage 0's refusal - it stops.
@@ -72,3 +84,39 @@ number to drift.
 
 The two counts are pinned and not floored: a case that appears or disappears without the number
 moving is a change to what the bootstrap is held to, and the test says so instead of passing.
+
+## What the stream's shape is held by
+
+The item this slice belongs to says the scan streams with a fixed lookahead of two and keeps no token
+list. Those are two claims, and different things hold them.
+
+`compiler/tests/bootstrap_lexer.rs`'s `a_token_is_written_before_the_bytes_after_it_are_read` cuts
+nine cases at every one of their 259 token boundaries - the nine include `numeric_conversion.yev`,
+whose `as?` is the one token decided by the byte after a word - and requires the cut's stream to be
+exactly the whole case's tokens that end at or before the cut, followed by the `Eof` that says where
+the cut is. That holds "no token is decided by bytes after it": a token whose bytes needed a byte
+past its own end writes a line the whole case does not have, or writes it late.
+
+The comparison was a prefix until it was measured, and a prefix cannot tell "wrote them all" from
+"dropped the last one": a stream built as the whole case's tokens up to the cut minus the last, then
+the `Eof`, passed all 244 boundaries the eight cases had. It is an equality now.
+
+It does not hold "no token list", and this record says so rather than letting the check's name imply
+otherwise: a scan that read the whole source before writing anything would write the same stream at
+every cut, because a truncated file is simply the whole file for that run. What holds collection-first
+is the bare-`$` input, and that one is watched failing: with the scan made to write the `MacroParam`
+for a `$` that has no name after it before it stops, the harness fails on the stream it wrote,
+`MacroParam  8..9`, where Stage 0 writes nothing at all because it has collected its tokens first.
+
+The cut check is a check and not a guard. Its failure mode for a scan that holds one token back was
+watched at cut 189 of `two_positions_in_a_row.yev`, where the held-back scan writes nothing where
+the whole case has `Ident 6e6573746564 145..151` - but the whole-case comparison went red at the same
+time, so what was watched is the criterion being false for that writer, not the check saying so. A
+mutation that isolates the cut would hold every token's line until the next one is decided, and the
+numbers and strings are printed inside `scan_number` and `scan_string`, which return the end position
+to the loop; that mutation is a restructure of the program rather than a mutation of it.
+
+The lines the corpus cannot reach - a letter run right after a number, an exponent after a position,
+`Int` and `UInt` as spellings, a separator in the wrong place, a value past `Int128` - are held by
+`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: fourteen lines Stage 0 lexes, which the
+scan must write the same stream for, and eleven it refuses, which the scan must stop on.

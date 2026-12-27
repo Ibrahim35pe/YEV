@@ -680,6 +680,116 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
     );
 }
 
+/// The inputs the corpus cannot reach, because a case is one program and these are one line each.
+///
+/// Each was a defect the reviewer found by running the scan on a line the corpus has no case for:
+/// a letter run right after a number with no `#`, an exponent after a position, and the spellings
+/// `Int` and `UInt`, whose written name is `Int64` and `UInt64`.
+#[test]
+fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
+    let directory = std::env::temp_dir().join("yev-bootstrap-lines");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let case = directory.join("case.yev");
+    let program = directory.join("scan.yev");
+    std::fs::write(
+        &program,
+        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
+    )
+    .expect("the scan is written");
+    let binary = directory.join("scan");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the scan builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    // Lines Stage 0 lexes: the scan must write the same stream, and not stop on them.
+    let lexed = [
+        "42abc",
+        "1e5x",
+        "1.5q",
+        "let x = 42abc;",
+        "x.0e5",
+        "a.0.5e3",
+        "a.1E9",
+        "42#Int",
+        "42#UInt",
+        "let z = 42#Int + 42#UInt;",
+        "0x1F",
+        "42_1",
+        "170141183460469231731687303715884105727",
+    ];
+    // Lines Stage 0 refuses: the scan does not have to write Stage 0's code, but it must stop.
+    let refused = [
+        "1_",
+        "1__0",
+        "0x_FF",
+        "0xFF_",
+        "0b_1",
+        "1_.5",
+        "1e_5",
+        "5.",
+        "let y = 42 #Int8;",
+        "0x1Fz",
+        "0b",
+        "170141183460469231731687303715884105728",
+    ];
+    let mut defects: Vec<String> = Vec::new();
+    for line in lexed {
+        std::fs::write(&case, line).expect("the line is written");
+        let expected = match tokens(&case) {
+            Ok(stream) => stream,
+            Err(error) => {
+                defects.push(format!(
+                    "{line:?}: Stage 0 refuses it, so it is not one of these: {error}"
+                ));
+                continue;
+            }
+        };
+        let ran = common::output(&binary, None).expect("the scan runs");
+        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(|line| line.to_string())
+            .collect();
+        if !ran.status.success() || written != expected {
+            defects.push(format!(
+                "{line:?}: the scan wrote {written:?} and Stage 0 wrote {expected:?}: {}",
+                String::from_utf8_lossy(&ran.stderr).trim()
+            ));
+        }
+    }
+    for line in refused {
+        std::fs::write(&case, line).expect("the line is written");
+        if tokens(&case).is_ok() {
+            defects.push(format!(
+                "{line:?}: Stage 0 lexes it, so it is not one of these"
+            ));
+            continue;
+        }
+        let ran = common::output(&binary, None).expect("the scan runs");
+        if ran.status.success() {
+            let written = String::from_utf8_lossy(&ran.stdout).to_string();
+            defects.push(format!(
+                "{line:?}: Stage 0 refuses it and the scan wrote {written:?}"
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        defects.is_empty(),
+        "{} lines disagree:\n{}",
+        defects.len(),
+        defects.join("\n")
+    );
+}
+
 /// The words the scan treats as keywords, as `(word, kind name)` pairs, read out of the program.
 fn scan_keywords() -> Vec<(String, String)> {
     let mut pairs = Vec::new();
@@ -746,52 +856,69 @@ fn the_scan_keyword_table_is_stage_zeros_keyword_table() {
 }
 
 /// The names the scan treats as a number's suffix, read out of the program.
-fn scan_suffixes() -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
+/// The scan's suffix table as `(spelling, name written)`, in the order the program writes it.
+///
+/// The spelling is what the source may say after `#`; the name is what the written form carries.
+/// They are not the same table: `Int` is a spelling whose name is `Int64`.
+fn scan_suffixes() -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = Vec::new();
     let start = SCAN
         .find("fn suffix_name(")
         .expect("the suffix table is where it was");
     let table = &SCAN[start..];
     let end = table.find("\nfn ").unwrap_or(table.len());
-    for line in table[..end].lines() {
+    let mut lines = table[..end].lines();
+    while let Some(line) = lines.next() {
         let line = line.trim();
         let Some(rest) = line.strip_prefix("if (run_is(bytes, start, end, \"") else {
             continue;
         };
-        let Some((name, _)) = rest.split_once("\")) {") else {
+        let Some((spelling, _)) = rest.split_once("\")) {") else {
             continue;
         };
-        names.push(name.to_string());
+        let written = lines
+            .next()
+            .and_then(|line| line.trim().strip_prefix("return \"").map(str::to_string))
+            .and_then(|rest| rest.split_once('"').map(|(name, _)| name.to_string()))
+            .unwrap_or_default();
+        rows.push((spelling.to_string(), written));
     }
-    names
+    rows
 }
 
 /// The numeric types of part 07 §7.1 that a suffix may name, read out of the table.
-fn stage_zero_suffixes() -> Vec<String> {
+fn stage_zero_suffixes() -> Vec<(String, String)> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lexer.rs");
     let text = std::fs::read_to_string(&path).expect("the suffix table is readable");
     let start = text
         .find("pub fn numeric_suffix(name: &str) -> Option<NumericType> {")
         .expect("the suffix table is where it was");
     let table = &text[start..];
-    let mut names: Vec<String> = Vec::new();
+    let mut rows: Vec<(String, String)> = Vec::new();
     for line in table.lines() {
         let line = line.trim();
         let Some(rest) = line.strip_prefix('"') else {
             continue;
         };
-        let Some((arm, _)) = rest.split_once("=>") else {
+        let Some((arm, tail)) = rest.split_once("=>") else {
             continue;
         };
-        // An arm may name two types, `"Int64" | "Int"`, and both are names a suffix may be.
+        // The name written is the first string of the arm's body, `integer("Int64", ..)` or
+        // `float("Float64", ..)`: an arm may spell two types, `"Int64" | "Int"`, and both are
+        // spellings of the one name it writes.
+        let written = tail
+            .split_once('"')
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(name, _)| name.to_string())
+            .unwrap_or_default();
         for name in arm.split('|') {
             let name = name.trim().trim_matches('"');
             if !name.is_empty() {
-                names.push(name.to_string());
+                rows.push((name.to_string(), written.clone()));
             }
         }
     }
-    names
+    rows
 }
 
 /// A YEV function cannot ask a Rust one, so the scan carries its own copy of the names a suffix may
@@ -808,9 +935,12 @@ fn the_scan_suffix_table_is_stage_zeros_suffix_table() {
     );
     ours.sort();
     theirs.sort();
+    // The spellings a suffix may be, and the name each one writes. Holding only the spellings let a
+    // table that answered `Int` where Stage 0 writes `Int64` pass, which is a defect this test had.
     assert_eq!(
         ours, theirs,
-        "the scan's suffix table and Stage 0's are not the same table"
+        "the scan's suffix table and Stage 0's are not the same table, spelling for spelling and \
+         name for name"
     );
 }
 
@@ -870,6 +1000,9 @@ fn a_token_is_written_before_the_bytes_after_it_are_read() {
         "optional_fallback.yev",
         "a_question_mark_needs_a_result.yev",
         "two_positions_in_a_row.yev",
+        // The one rule that reads a byte at the end of a word: `as?` is one token, and whether the
+        // `?` belongs to it is decided by the byte after the word.
+        "numeric_conversion.yev",
     ];
     let mut checked = 0usize;
     let mut defects: Vec<String> = Vec::new();
@@ -892,14 +1025,23 @@ fn a_token_is_written_before_the_bytes_after_it_are_read() {
                 .lines()
                 .map(|line| line.to_string())
                 .collect();
-            // The cut source's stream is the whole case's stream up to the cut, then the `Eof`
-            // that says where the cut is: nothing before it may differ, and nothing after the cut
-            // may have been written.
-            let body = written.len().saturating_sub(1);
-            let stopped_at_the_cut = written
-                .last()
-                .is_some_and(|line| line == &format!("Eof {end}..{end}"));
-            if !stopped_at_the_cut || written[..body] != full[..body] {
+            // The cut source's stream is exactly the whole case's tokens that end at or before the
+            // cut, then the `Eof` that says where the cut is. Equality, not a prefix: a stream that
+            // dropped its last token and wrote the `Eof` would pass a prefix comparison, and that is
+            // the shape a scan that holds a token back writes.
+            let mut expected: Vec<String> = full
+                .iter()
+                .filter(|line| {
+                    line.split_whitespace()
+                        .last()
+                        .and_then(|span| span.split_once(".."))
+                        .and_then(|(_, end)| end.parse::<usize>().ok())
+                        .is_some_and(|token_end| token_end <= end)
+                })
+                .cloned()
+                .collect();
+            expected.push(format!("Eof {end}..{end}"));
+            if written != expected {
                 defects.push(format!(
                     "{name} cut at {end}: the scan wrote {written:?} and the whole case writes \
                      {full:?}"
