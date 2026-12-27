@@ -37,11 +37,11 @@ counted and pinned rather than skipped.
 ## What holds it
 
 `compiler/tests/bootstrap_tokens.rs` runs `yev tokens` over every case in `tests/conformance/cases`
-and holds four things: the count of cases is the pinned 544 and the count the lexer refuses is the
+and holds five things: the count of cases is the pinned 545, and the count the lexer refuses is the
 pinned 23; every stream ends with `Eof`; every span stays inside the source and never starts before
-the token before it; and every identifier's hex payload is exactly the bytes its span names. The last
-one is the one that would catch a span drifting away from the token it belongs to - it was watched
-failing by writing every start one byte late, and it named the case and the line for each of them.
+the token before it; every identifier's hex payload is exactly the bytes its span names; and this
+record names the two counts it is held to, so a corpus that grew says so here instead of leaving the
+number to drift.
 
 The two counts are pinned and not floored: a case that appears or disappears without the number
 moving is a change to what the bootstrap is held to, and the test says so instead of passing.

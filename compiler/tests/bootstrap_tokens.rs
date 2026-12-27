@@ -2,8 +2,8 @@
 //!
 //! The bootstrap's second item is a lexer written in YEV, held to Stage 0's tokens one at a time.
 //! That comparison needs something exact to be held to, and this is it: `yev tokens <file>` writes
-//! one line a token - the kind, its payload where it has one, a tab, and the span - and this test
-//! holds that form to the source it came from over every case in the corpus. A case the lexer
+//! one line a token - the kind, its payload where it has one, one space, and the span - and this
+//! test holds that form to the source it came from over every case in the corpus. A case the lexer
 //! refuses is held to refusing with a code, because the YEV lexer has to refuse it with the same one.
 
 use std::path::{Path, PathBuf};
@@ -149,5 +149,37 @@ fn every_case_lexes_to_a_stream_that_is_the_source_it_came_from() {
         REFUSED_BY_THE_LEXER,
         "the cases the lexer refuses are the ones the corpus says it refuses; each is named here \
          with the code and the reason it gave: {refused:#?}"
+    );
+}
+
+/// The record says what the corpus holds, and it says it in the file the lexer is written against:
+/// `docs/bootstrap/tokens.md` names both counts. A record that lags the corpus is a defect of the
+/// same class as a test that cannot fail, so the two numbers it names are read here and held to the
+/// pinned ones rather than left for a reader to notice.
+#[test]
+fn the_record_names_the_counts_the_corpus_holds() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/bootstrap/tokens.md");
+    let text = std::fs::read_to_string(&path).expect("the record is readable");
+    // The words, not the lines: the record is wrapped prose, so a count is the word after
+    // `pinned` wherever the line happens to break.
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // The prose says `pinned` in other places too ("the two counts are pinned and not floored"), so
+    // a count is a word after `pinned` that starts with a digit, and the two of them are all of
+    // them: a third would be a number this test is not holding to anything.
+    let named: Vec<usize> = words
+        .iter()
+        .enumerate()
+        .filter(|(_, word)| **word == "pinned")
+        .filter_map(|(at, _)| words.get(at + 1))
+        .filter(|next| next.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|next| {
+            let digits: String = next.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().expect("the digits are a number")
+        })
+        .collect();
+    assert_eq!(
+        named,
+        vec![CASES, REFUSED_BY_THE_LEXER],
+        "the record names the cases the corpus holds and the ones the lexer refuses, in that order"
     );
 }
