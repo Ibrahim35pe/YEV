@@ -35,6 +35,7 @@ _start:
 message:
     .ascii "hello\n"
     .data
+    .globl counter
 counter:
     .quad 7
 "#;
@@ -387,6 +388,7 @@ _start:
 local_before:
     ret
     .data
+    .globl counter
 counter:
     .quad 7
     .quad local_before
@@ -730,4 +732,136 @@ fn a_program_with_no_entry_point_is_refused_rather_than_linked_with_an_entry_of_
         "the message names the entry point: {}",
         refusal.message
     );
+}
+
+/// A program that needs nothing but its own code: no relocations, so the layout can be read without
+/// the relocations being right.
+const EXITS: &str = r#"
+    .text
+    .globl _start
+_start:
+    mov rax, 60
+    mov rdi, 0
+    syscall
+    .data
+counter:
+    .quad 0
+    .bss
+scratch:
+    .space 16
+"#;
+
+fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(format!("yev-linked-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let mut objects = Vec::new();
+    let mut names = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        let assembly = yma::parse(text).expect("it parses");
+        let bytes = yev::elf::object(&assembly).expect("it assembles");
+        objects.push(yev::linker::read(&bytes).expect("it reads"));
+        names.push(format!("input{index}.o"));
+    }
+    let binary = yev::linker::link(&objects, &names).expect("it links");
+    let path = directory.join("program");
+    std::fs::write(&path, binary).expect("it is writable");
+    let mut permissions = std::fs::metadata(&path).expect("it is there").permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    std::fs::set_permissions(&path, permissions).expect("it is executable");
+    path
+}
+
+#[test]
+fn the_executable_is_the_one_the_layout_rule_describes() {
+    let path = linked("layout", &[EXITS]);
+    let headers = run(Command::new("readelf").arg("-h").arg(&path), "readelf -h");
+    assert!(headers.contains("EXEC (Executable file)"), "{headers}");
+    assert!(
+        headers.contains("Advanced Micro Devices X86-64"),
+        "{headers}"
+    );
+    let entry = headers
+        .lines()
+        .find(|line| line.contains("Entry point address"))
+        .and_then(|line| line.split("0x").nth(1))
+        .map(|value| u64::from_str_radix(value.trim(), 16).expect("an address"))
+        .expect("an entry point");
+    assert!(
+        (yev::linker::BASE..yev::linker::BASE + 0x10000).contains(&entry),
+        "the entry point is inside the file: {entry:#x}"
+    );
+
+    // The segments, line by line: the headers read-only, one per permission after them, and the
+    // stack present and not executable.
+    let segments = run(
+        Command::new("readelf").arg("-l").arg("-W").arg(&path),
+        "readelf -l",
+    );
+    let loads: Vec<&str> = segments
+        .lines()
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .collect();
+    assert_eq!(
+        loads.len(),
+        4,
+        "the file has four loadable segments:\n{segments}"
+    );
+    for (index, line) in loads.iter().enumerate() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let offset =
+            u64::from_str_radix(fields[1].trim_start_matches("0x"), 16).expect("an offset");
+        let address =
+            u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).expect("an address");
+        let flags = fields[6..fields.len() - 1].join(" ");
+        assert_eq!(
+            address - offset,
+            yev::linker::BASE,
+            "segment {index} maps its file offset where its address says: {line}"
+        );
+        let expected = ["R", "R E", "R", "RW"][index];
+        assert_eq!(
+            flags, expected,
+            "segment {index} has its permission: {line}"
+        );
+    }
+    let stack = segments
+        .lines()
+        .find(|line| line.contains("GNU_STACK"))
+        .unwrap_or_else(|| panic!("no GNU_STACK segment:\n{segments}"));
+    assert!(
+        stack.contains("RW") && !stack.contains('E'),
+        "the stack is readable and writable and not executable: {stack}"
+    );
+
+    // The entry point is `_start`, and `_start` is where the executable's own code begins.
+    let symbols = run(
+        Command::new("readelf").arg("-s").arg("-W").arg(&path),
+        "readelf -s",
+    );
+    let start = symbols
+        .lines()
+        .find(|line| line.split_whitespace().last() == Some("_start"))
+        .unwrap_or_else(|| panic!("no `_start` in:\n{symbols}"));
+    let fields: Vec<&str> = start.split_whitespace().collect();
+    let address = u64::from_str_radix(fields[1], 16).expect("an address");
+    assert_eq!(address, entry, "`e_entry` is `_start`: {start}");
+
+    // And it runs: the program's only effect is its exit status.
+    let status = Command::new(&path).status().expect("it runs");
+    assert_eq!(status.code(), Some(0), "the linked program exits cleanly");
+    let _ = std::fs::remove_dir_all(path.parent().expect("a directory"));
+}
+
+/// A command that must succeed, and its output.
+fn run(command: &mut Command, what: &str) -> String {
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("{what}: {error}"));
+    assert!(
+        output.status.success(),
+        "{what} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).to_string()
 }

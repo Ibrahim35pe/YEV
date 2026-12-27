@@ -524,3 +524,347 @@ pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnost
     }
     Ok(map)
 }
+
+/// Where the executable is loaded: the target's conventional base, and the one the host's linker
+/// uses (part 31 §31.4).
+pub const BASE: u64 = 0x400000;
+/// The page the executable sections start on, leaving the first page for the headers.
+const TEXT_PAGE: u64 = 0x401000;
+
+const PT_LOAD: u32 = 1;
+const PT_GNU_STACK: u32 = 0x6474_e551;
+const PF_X: u32 = 1;
+const PF_W: u32 = 2;
+const PF_R: u32 = 4;
+const ET_EXEC: u16 = 2;
+const SHT_STRTAB: u32 = 3;
+
+/// One section of the executable, placed at an address.
+#[derive(Debug, Clone)]
+pub struct Placed {
+    pub name: String,
+    pub address: u64,
+    pub bytes: Vec<u8>,
+    pub size: u64,
+    pub executable: bool,
+    pub writable: bool,
+    pub align: u64,
+}
+
+/// The sections of one object, placed.
+struct Placement {
+    /// The address of every section of the object, by the file's own numbering.
+    addresses: Vec<u64>,
+}
+
+/// Link objects into an executable that the kernel loads at `BASE` and starts at `_start`.
+pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic> {
+    let map = resolve(objects, names)?;
+    let mut placed: Vec<Placed> = Vec::new();
+    let mut placements: Vec<Placement> = Vec::new();
+
+    // The sections are placed by permission in ascending address order: the executable ones first,
+    // then the read-only ones, then the writable ones. Two sections of the same permission keep the
+    // order the objects were given in, so the layout is a function of the inputs and nothing else.
+    let mut order: Vec<(usize, usize)> = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        for (section, entry) in object.sections.iter().enumerate() {
+            if entry.is_allocated() && !entry.name.is_empty() && entry.size > 0 {
+                order.push((index, section));
+            }
+        }
+    }
+    order.sort_by_key(|(index, section)| {
+        let entry = &objects[*index].sections[*section];
+        let rank = if entry.is_executable() {
+            0
+        } else if !entry.is_writable() {
+            1
+        } else {
+            2
+        };
+        (rank, *index, *section)
+    });
+
+    let mut cursor = TEXT_PAGE;
+    let mut permission = 0;
+    for (index, section) in &order {
+        let entry = &objects[*index].sections[*section];
+        let rank = if entry.is_executable() {
+            0
+        } else if !entry.is_writable() {
+            1
+        } else {
+            2
+        };
+        if rank != permission {
+            cursor = align_up(cursor, 0x1000);
+            permission = rank;
+        }
+        cursor = align_up(cursor, entry.align.max(1));
+        if placements.len() <= *index {
+            placements.resize_with(*index + 1, || Placement {
+                addresses: Vec::new(),
+            });
+        }
+        let addresses = &mut placements[*index].addresses;
+        if addresses.len() <= *section {
+            addresses.resize(objects[*index].sections.len(), 0);
+        }
+        addresses[*section] = cursor;
+        placed.push(Placed {
+            name: entry.name.clone(),
+            address: cursor,
+            bytes: entry.data.clone(),
+            size: entry.size,
+            executable: entry.is_executable(),
+            writable: entry.is_writable(),
+            align: entry.align,
+        });
+        cursor += entry.size.max(entry.data.len() as u64);
+    }
+
+    // The relocations, written into the placed bytes.
+    let address_of = |place: &Placement, section: usize, value: u64| -> u64 {
+        place.addresses.get(section).copied().unwrap_or(0) + value
+    };
+    for (index, object) in objects.iter().enumerate() {
+        for relocation in &object.relocations {
+            let symbol = &object.symbols[relocation.symbol];
+            let target = match symbol.place {
+                Place::Section(section) => address_of(&placements[index], section, symbol.value),
+                Place::Absolute => symbol.value,
+                Place::Undefined => {
+                    let resolved = map.find(&symbol.name).expect("resolution found it");
+                    match resolved.section {
+                        Some(section) => {
+                            address_of(&placements[resolved.object], section, resolved.value)
+                        }
+                        None => resolved.value,
+                    }
+                }
+                Place::Common => unreachable!("a common block is refused by resolution"),
+            };
+            let field = address_of(&placements[index], relocation.section, relocation.offset);
+            let placed_section = placed
+                .iter_mut()
+                .find(|placed| placed.address <= field && field < placed.address + placed.size)
+                .expect("the field is in a placed section");
+            let at = (field - placed_section.address) as usize;
+            let value = target.wrapping_add_signed(relocation.addend);
+            match relocation.kind {
+                R_X86_64_64 => {
+                    placed_section.bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+                }
+                R_X86_64_PC32 | R_X86_64_PLT32 => {
+                    let relative = (value as i64 - field as i64) as i32;
+                    placed_section.bytes[at..at + 4].copy_from_slice(&relative.to_le_bytes());
+                }
+                other => unreachable!("relocation {other} is refused by resolution"),
+            }
+        }
+    }
+
+    let entry_symbol = map.find(ENTRY).expect("resolution found the entry");
+    let entry = match entry_symbol.section {
+        Some(section) => address_of(
+            &placements[entry_symbol.object],
+            section,
+            entry_symbol.value,
+        ),
+        None => entry_symbol.value,
+    };
+    // The names the executable carries, so that a reader can say which address is which name: the
+    // entry point above all, since that is the place the kernel is given.
+    let symbols: Vec<(String, u64)> = map
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let address = match symbol.section {
+                Some(section) => address_of(&placements[symbol.object], section, symbol.value),
+                None => symbol.value,
+            };
+            (symbol.name.clone(), address)
+        })
+        .collect();
+    Ok(write_executable(&placed, entry, &symbols))
+}
+
+fn align_up(value: u64, align: u64) -> u64 {
+    let align = align.max(1);
+    value.div_ceil(align) * align
+}
+
+/// The file: a header, the segments, the placed sections, and the headers that describe them.
+fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) -> Vec<u8> {
+    // The segments, by permission. The headers are the first one, and the three that follow are the
+    // sections that share a permission and an address range.
+    let mut ranges: Vec<(u32, u64, usize, usize)> = Vec::new(); // flags, vaddr, first section, last
+    for (index, section) in placed.iter().enumerate() {
+        let flags = PF_R
+            | if section.executable { PF_X } else { 0 }
+            | if section.writable { PF_W } else { 0 };
+        match ranges.last_mut() {
+            Some((last, _, _, last_index))
+                if *last == flags
+                    && section.address
+                        <= placed[*last_index].address + placed[*last_index].size + 0x1000 =>
+            {
+                *last_index = index;
+            }
+            _ => ranges.push((flags, section.address, index, index)),
+        }
+    }
+    let header_bytes = 64 + 56 * (ranges.len() as u64 + 2);
+    let mut out = vec![0u8; header_bytes as usize];
+    // The sections, in address order, at the offset their address implies from the base.
+    for section in placed {
+        let want = (section.address - BASE) as usize;
+        if want > out.len() {
+            out.resize(want, 0);
+        }
+        out.extend_from_slice(&section.bytes);
+    }
+    while out.len() % 8 != 0 {
+        out.push(0);
+    }
+    // The names of the sections, for the section headers.
+    let mut names = vec![0u8];
+    let mut name_at: Vec<u64> = Vec::new();
+    for section in placed {
+        name_at.push(names.len() as u64);
+        names.extend_from_slice(section.name.as_bytes());
+        names.push(0);
+    }
+    let symtab_name = names.len() as u64;
+    names.extend_from_slice(b".symtab\0");
+    let strtab_name = names.len() as u64;
+    names.extend_from_slice(b".strtab\0");
+    let shstrtab_at = names.len() as u64;
+    names.extend_from_slice(b".shstrtab\0");
+
+    // The names: one string table for the symbols, and the table itself, so that `readelf -s` on
+    // the executable can say which address is `_start`.
+    let mut strings = vec![0u8];
+    let mut symbol_names: Vec<u32> = Vec::new();
+    for (name, _) in symbols {
+        symbol_names.push(strings.len() as u32);
+        strings.extend_from_slice(name.as_bytes());
+        strings.push(0);
+    }
+    let mut symtab = vec![0u8; 24];
+    for (index, (_, address)) in symbols.iter().enumerate() {
+        let section = placed.iter().position(|placed| {
+            *address >= placed.address && *address < placed.address + placed.size
+        });
+        let mut entry = vec![0u8; 24];
+        entry[0..4].copy_from_slice(&symbol_names[index].to_le_bytes());
+        entry[4] = 1 << 4; // STB_GLOBAL, STT_NOTYPE
+        entry[6..8].copy_from_slice(
+            &((section.map(|section| section + 1).unwrap_or(0)) as u16).to_le_bytes(),
+        );
+        entry[8..16].copy_from_slice(&address.to_le_bytes());
+        symtab.extend_from_slice(&entry);
+    }
+    let symtab_at = out.len() as u64;
+    out.extend_from_slice(&symtab);
+    let strings_at = out.len() as u64;
+    out.extend_from_slice(&strings);
+    let names_offset = out.len() as u64;
+    out.extend_from_slice(&names);
+
+    // The section headers: the null one, the placed sections, the symbol table, its strings, and
+    // the section names.
+    let mut headers = vec![0u8; 64];
+    for (index, section) in placed.iter().enumerate() {
+        let mut header = vec![0u8; 64];
+        header[0..4].copy_from_slice(&(name_at[index] as u32).to_le_bytes());
+        let kind = if section.size > section.bytes.len() as u64 {
+            8u32 // SHT_NOBITS
+        } else {
+            1u32 // SHT_PROGBITS
+        };
+        header[4..8].copy_from_slice(&kind.to_le_bytes());
+        let flags = 0x2u64
+            | if section.executable { 0x4 } else { 0 }
+            | if section.writable { 0x1 } else { 0 };
+        header[8..16].copy_from_slice(&flags.to_le_bytes());
+        header[16..24].copy_from_slice(&section.address.to_le_bytes());
+        let at = section.address - BASE;
+        header[24..32].copy_from_slice(&at.to_le_bytes());
+        header[32..40].copy_from_slice(&section.size.to_le_bytes());
+        header[48..56].copy_from_slice(&section.align.max(1).to_le_bytes());
+        headers.extend_from_slice(&header);
+    }
+    let symtab_index = (placed.len() + 1) as u64;
+    let mut symtab_header = vec![0u8; 64];
+    symtab_header[0..4].copy_from_slice(&(symtab_name as u32).to_le_bytes());
+    symtab_header[4..8].copy_from_slice(&2u32.to_le_bytes()); // SHT_SYMTAB
+    symtab_header[24..32].copy_from_slice(&symtab_at.to_le_bytes());
+    symtab_header[32..40].copy_from_slice(&(symtab.len() as u64).to_le_bytes());
+    symtab_header[40..44].copy_from_slice(&((symtab_index + 1) as u32).to_le_bytes());
+    symtab_header[44..48].copy_from_slice(&1u32.to_le_bytes()); // the first global
+    symtab_header[48..56].copy_from_slice(&8u64.to_le_bytes());
+    symtab_header[56..64].copy_from_slice(&24u64.to_le_bytes());
+    headers.extend_from_slice(&symtab_header);
+    let mut strtab_header = vec![0u8; 64];
+    strtab_header[0..4].copy_from_slice(&(strtab_name as u32).to_le_bytes());
+    strtab_header[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
+    strtab_header[24..32].copy_from_slice(&strings_at.to_le_bytes());
+    strtab_header[32..40].copy_from_slice(&(strings.len() as u64).to_le_bytes());
+    strtab_header[48..56].copy_from_slice(&1u64.to_le_bytes());
+    headers.extend_from_slice(&strtab_header);
+    let mut names_header = vec![0u8; 64];
+    names_header[0..4].copy_from_slice(&(shstrtab_at as u32).to_le_bytes());
+    names_header[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
+    names_header[24..32].copy_from_slice(&names_offset.to_le_bytes());
+    names_header[32..40].copy_from_slice(&(names.len() as u64).to_le_bytes());
+    names_header[48..56].copy_from_slice(&1u64.to_le_bytes());
+    headers.extend_from_slice(&names_header);
+    let shoff = out.len() as u64;
+    out.extend_from_slice(&headers);
+
+    // The segments: the headers, one per permission range, and the stack.
+    let mut phdrs: Vec<u8> = Vec::new();
+    let mut push = |kind: u32, flags: u32, vaddr: u64, offset: u64, size: u64, align: u64| {
+        let mut phdr = vec![0u8; 56];
+        phdr[0..4].copy_from_slice(&kind.to_le_bytes());
+        phdr[4..8].copy_from_slice(&flags.to_le_bytes());
+        phdr[8..16].copy_from_slice(&offset.to_le_bytes());
+        phdr[16..24].copy_from_slice(&vaddr.to_le_bytes());
+        phdr[32..40].copy_from_slice(&size.to_le_bytes());
+        phdr[40..48].copy_from_slice(&size.to_le_bytes());
+        phdr[48..56].copy_from_slice(&align.to_le_bytes());
+        phdrs.extend_from_slice(&phdr);
+    };
+    push(PT_LOAD, PF_R, BASE, 0, header_bytes, 0x1000);
+    for (flags, _, first, last) in &ranges {
+        let start = placed[*first].address;
+        let end = placed[*last].address + placed[*last].size;
+        push(PT_LOAD, *flags, start, start - BASE, end - start, 0x1000);
+    }
+    push(PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 16);
+
+    // The header.
+    out[0..4].copy_from_slice(b"\x7fELF");
+    out[4] = 2;
+    out[5] = 1;
+    out[6] = 1;
+    out[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
+    out[18..20].copy_from_slice(&62u16.to_le_bytes());
+    out[20..24].copy_from_slice(&1u32.to_le_bytes());
+    out[24..32].copy_from_slice(&entry.to_le_bytes());
+    out[32..40].copy_from_slice(&64u64.to_le_bytes());
+    out[40..48].copy_from_slice(&shoff.to_le_bytes());
+    out[52..54].copy_from_slice(&64u16.to_le_bytes());
+    out[54..56].copy_from_slice(&56u16.to_le_bytes());
+    let phnum = (ranges.len() as u16) + 2;
+    out[56..58].copy_from_slice(&phnum.to_le_bytes());
+    out[58..60].copy_from_slice(&64u16.to_le_bytes());
+    let shnum = (placed.len() as u16) + 4;
+    out[60..62].copy_from_slice(&shnum.to_le_bytes());
+    out[62..64].copy_from_slice(&((placed.len() as u16) + 3).to_le_bytes());
+    let phdr_bytes = phdrs.clone();
+    out[64..64 + phdr_bytes.len()].copy_from_slice(&phdr_bytes);
+    out
+}
