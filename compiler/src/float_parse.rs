@@ -1,18 +1,20 @@
 //! How a text becomes a `Float64` (part 20 §20.2).
 //!
-//! The shape is the one a source file writes and nothing else: an optional sign, digits with an
-//! optional point, and an optional exponent. `inf`, `infinity`, `nan` and every spelling of them are
-//! not decimals, so they are not values this function answers; neither is a decimal whose nearest
-//! `Float64` leaves the finite range. A `Float64` holds finite values only (part 07 YEV-TYPE-20), and
+//! The shape is an optional sign, digits with an optional point, and an optional exponent, and the
+//! point needs a digit on at least one side of it rather than on both: `.5` and `5.` are decimals
+//! here. This is a conversion of arbitrary text and not the lexer's own rule for a source file,
+//! which is stricter - a source file writes a digit before the point and reads `.5` as a point and
+//! then a number. `inf`, `infinity`, `nan` and every spelling of them are not decimals, so they are
+//! not values this function answers; neither is a decimal whose nearest `Float64` leaves the finite
+//! range. A `Float64` holds finite values only (part 07 YEV-TYPE-20), and
 //! a conversion that cannot answer is a question with no answer, not a computation that left the
 //! range: the fault YEV-TYPE-20 names belongs to arithmetic, and `float_parse` answers an optional
 //! because the text it is given is source text that may name nothing at all.
 //!
-//! The value is the nearest `Float64` to the decimal the text holds. The interpreter takes that
-//! from the host's parse of a text this module has already read as a plain decimal. The compiled
-//! path does not emit a parse yet: a native build refuses `float_parse` by name (`YEV5028`), and
-//! when the back end emits the runtime's own parse, written from this same rule, the table of
-//! boundaries and the sweep of decimal strings hold it to this one.
+//! The value is the nearest `Float64` to the decimal the text holds. The interpreter takes that from
+//! the host's parse of a text this module has already read as a plain decimal; the compiled path
+//! emits the runtime's own parse, `yev_float_parse`, which is written from the same rule and held to
+//! this one by `compiler/tests/float_parse.rs` on the same table, entry for entry.
 
 /// The nearest `Float64` to the decimal `text` holds, or `None` when `text` names no value this
 /// language holds: it is not a decimal, or its nearest float is outside the finite range.

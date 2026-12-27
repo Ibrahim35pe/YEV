@@ -8,15 +8,18 @@
 1	push %rcx
 1	ret
 2	and %cl, %al
+2	cmp %ecx, %eax
 2	cqto
 2	dec %eax
 2	dec %ecx
 2	dec %esi
 2	mov $1, %al
 2	mov %dl, (%rdi)
+2	mov %eax, %ecx
 2	mov %eax, %edx
 2	mov %ebx, %eax
 2	mov %ebx, %ecx
+2	mov %ecx, %esi
 2	neg %eax
 2	neg %ecx
 2	or %cl, %al
@@ -40,30 +43,47 @@
 2	xor %eax, %eax
 2	xor %edx, %edx
 3	add $48, %dl
+3	add %r10, %rax
 3	add %r11, %rax
+3	add %r12, %rax
 3	add %r13d, %r11d
 3	add %r9, %rdi
 3	add %r9, %rsi
+3	add %rax, %r10
 3	add %rax, %r9
 3	add %rax, %rcx
 3	add %rdi, %rcx
 3	add %rdi, %rdi
 3	and $1, %eax
+3	and %rax, %r14
 3	and %rcx, %r8
 3	and %rcx, %rax
 3	and %rcx, %rdx
+3	and %rdx, %rax
+3	and %rdx, %rcx
 3	call *(%r10)
+3	cmp $101, %eax
+3	cmp $43, %eax
+3	cmp $45, %eax
+3	cmp $46, %eax
+3	cmp $48, %eax
+3	cmp $48, %ecx
 3	cmp $53, %eax
+3	cmp $69, %eax
+3	cmp $9, %eax
+3	cmp $9, %ecx
 3	cmp %ecx, %r8d
 3	cmp %r10, %r8
 3	cmp %r10, %r9
 3	cmp %r10, %rdx
 3	cmp %r11, %rax
 3	cmp %r11d, %eax
+3	cmp %r12, %r13
 3	cmp %r14, %r8
 3	cmp %r14, %rbx
 3	cmp %r14, %rcx
 3	cmp %r15, %rcx
+3	cmp %r15d, %eax
 3	cmp %r8, %r10
 3	cmp %r8, %rcx
 3	cmp %r9, %r14
@@ -73,8 +93,10 @@
 3	cmp %r9d, %eax
 3	cmp %r9d, %edx
 3	cmp %rax, %r10
+3	cmp %rax, %r12
 3	cmp %rax, %rbx
 3	cmp %rbx, %r10
+3	cmp %rbx, %r12
 3	cmp %rbx, %r8
 3	cmp %rcx, %r8
 3	cmp %rcx, %rax
@@ -88,6 +110,7 @@
 3	cmp %rsi, %r9
 3	cmp (%rsi), %rax
 3	dec %r10
+3	dec %r14
 3	dec %r8
 3	dec %r8d
 3	dec %r9
@@ -99,6 +122,9 @@
 3	div %rsi
 3	idiv %rcx
 3	inc %r10
+3	inc %r11
+3	inc %r13
+3	inc %r14
 3	inc %r14d
 3	inc %r15
 3	inc %r8
@@ -111,7 +137,9 @@
 3	inc %rdi
 3	inc %rdx
 3	inc %rsi
+3	lea -1(%rcx), %esi
 3	mov %al, %r9b
+3	mov %al, (%rdx,%rbx)
 3	mov %cl, (%rax,%rdx)
 3	mov %dl, (%r9)
 3	mov %eax, %r11d
@@ -131,10 +159,14 @@
 3	mov %r11, %rdi
 3	mov %r11, %rsi
 3	mov %r11, (%rax)
+3	mov %r11d, %r15d
 3	mov %r12, %rax
 3	mov %r12, %rdi
+3	mov %r12, %rdx
 3	mov %r12, %rsi
 3	mov %r12d, (%r14)
+3	mov %r13, %r12
+3	mov %r13, %rax
 3	mov %r13, %rdi
 3	mov %r13, %rsi
 3	mov %r13d, %ecx
@@ -146,6 +178,7 @@
 3	mov %r14, %rdi
 3	mov %r14, %rdx
 3	mov %r14, %rsi
+3	mov %r15, %rax
 3	mov %r15, %rcx
 3	mov %r15, %rdx
 3	mov %r15, (%rax)
@@ -161,9 +194,12 @@
 3	mov %r9, (%rax)
 3	mov %r9d, %edx
 3	mov %rax, %r11
+3	mov %rax, %r13
+3	mov %rax, %r14
 3	mov %rax, %r8
 3	mov %rax, %r9
 3	mov %rax, %rcx
+3	mov %rax, %rdi
 3	mov %rax, %rdx
 3	mov %rax, (%r11)
 3	mov %rax, (%rcx)
@@ -219,9 +255,12 @@
 3	mov 0(%rsi), %rax
 3	movb $45, (%rdi)
 3	movb $49, (%rsi)
+3	movzbl (%rdi), %eax
 3	movzbl (%rsi), %edx
+3	neg %r10
 3	neg %rax
 3	or %r11d, %edx
+3	or %rax, %rdx
 3	or %rcx, %r12
 3	or %rdx, %rax
 3	rep stosq
@@ -234,10 +273,15 @@
 3	setnp %cl
 3	setp %cl
 3	shl $1, %rcx
+3	shr $1, %rax
 3	shr $5, %eax
 3	shr %cl, %r11d
 3	sub $2, %esi
+3	sub $48, %eax
+3	sub $48, %ecx
 3	sub %r11, %rax
+3	sub %r12, %rax
+3	sub %r14, %rax
 3	sub %r14d, %ecx
 3	sub %r8, %rcx
 3	sub %r8d, %ecx
@@ -249,11 +293,15 @@
 3	sub %rdx, %r10
 3	test %r11, %r11
 3	test %r11d, %r11d
+3	test %r12, %r12
 3	test %r13d, %r13d
+3	test %r14, %r14
 3	test %r8, %r8
 3	test %r8d, %r8d
+3	test %r9, %r9
 3	test %r9b, %r9b
 3	test %rax, %rax
+3	test %rbx, %rbx
 3	test %rcx, %rcx
 3	test %rdi, %rdi
 3	test %rdx, %rdx
@@ -262,6 +310,8 @@
 3	xor %r10d, %r10d
 3	xor %r11, %r11
 3	xor %r11d, %r11d
+3	xor %r13, %r13
+3	xor %r14, %r14
 3	xor %r15, %r15
 3	xor %r8, %r8
 3	xor %r9, %r9
@@ -313,6 +363,7 @@
 4	cmpb $46, (%rdi,%rcx)
 4	cmpl $0, -100(%rbp)
 4	cmpl $1, -64(%rbp)
+4	imul $10, %r10, %r10
 4	imul $16, %r8
 4	imul $2, %rdx
 4	imul $24, %rax
@@ -337,6 +388,7 @@
 4	lea (%r8,%r9), %rcx
 4	lea (%r8,%r9), %rdi
 4	lea (%r8,%rcx), %r10
+4	lea (%rax,%rax), %rdi
 4	lea (%rax,%rdi), %rcx
 4	lea (%rax,%rdx), %r9
 4	lea (%rbx,%rax), %r9
@@ -344,6 +396,7 @@
 4	lea (%rcx,%r14,8), %rsi
 4	lea (%rdi,%r14,8), %rdi
 4	lea (%rsp,%rdx,8), %rsp
+4	lea -1(%r13), %rbx
 4	lea -1(%rbp), %r10
 4	lea -1(%rbp), %rsi
 4	lea -104(%rbp), %rsi
@@ -535,6 +588,7 @@
 4	mov -8(%rbp), %rcx
 4	mov -8(%rbp), %rdi
 4	mov -8(%rbp), %rsi
+4	mov -8(%rdi), %r12
 4	mov -8(%rdi), %r8
 4	mov -8(%rdi), %rcx
 4	mov -8(%rdi), %rsi
@@ -572,6 +626,7 @@
 4	movzbq %al, %rax
 4	shl $32, %rax
 4	shr $32, %rax
+4	shr $52, %rcx
 4	shr $52, %rdx
 4	shr $63, %rcx
 4	sub $1, %rcx
@@ -611,6 +666,8 @@
 5	call yev_fault_text_slice_cut
 5	call yev_fault_text_slice_range
 5	call yev_fib
+5	call yev_fp_cmp
+5	call yev_fp_scan
 5	call yev_ft_compare
 5	call yev_ft_decimal
 5	call yev_ft_inside
@@ -718,6 +775,22 @@
 5	jmp yev_fault
 5	jmp yev_fib_b2
 5	jmp yev_fib_done
+5	jmp yev_fp_cmp_candidate_longer
+5	jmp yev_fp_cmp_digits
+5	jmp yev_fp_cmp_done
+5	jmp yev_fp_cmp_greater
+5	jmp yev_fp_cmp_text_longer
+5	jmp yev_fp_cmp_trim_candidate
+5	jmp yev_fp_cmp_trim_text
+5	jmp yev_fp_done
+5	jmp yev_fp_exp_loop
+5	jmp yev_fp_frac
+5	jmp yev_fp_int
+5	jmp yev_fp_parse_done
+5	jmp yev_fp_parse_mid
+5	jmp yev_fp_parse_search
+5	jmp yev_fp_parse_sign
+5	jmp yev_fp_parse_try
 5	jmp yev_ft_cmp_loop
 5	jmp yev_ft_dec_bs
 5	jmp yev_ft_dec_cp
@@ -809,12 +882,16 @@
 5	jmp yev_width_b5
 5	jmp yev_width_done
 5	jmp yev_work_done
+5	lea 1(%r12), %r12
 5	lea 16(%rcx,%rdx,8), %rsi
 5	lea 8(%r12,%rax,8), %rcx
 5	lea 8(%r12,%rax,8), %rsi
 5	lea 8(%r12,%rdx,8), %rdi
 5	lea 8(%r13,%rax,8), %rcx
 5	lea 8(%rcx,%rax), %rax
+5	mov $-1074, %ecx
+5	mov $-1074, %esi
+5	mov $-1075, %esi
 5	mov $1, %eax
 5	mov $1, %edi
 5	mov $1, %edx
@@ -857,13 +934,22 @@
 5	movzbl (%rax,%rsi), %r8d
 5	movzbl (%rcx,%r10), %r11d
 5	movzbl (%rdi,%r10), %eax
+5	movzbl (%rdi,%r13), %eax
 5	movzbl (%rdi,%r8), %eax
+5	movzbl (%rdi,%r8), %ecx
+5	movzbl (%rsi,%r8), %eax
 5	movzbl (%rsi,%r8), %r9d
+5	movzbl -1(%rdi,%rbx), %eax
 5	mulsd -16(%rbp), %xmm0
 5	pushq 32(%r10,%rdx,8)
 5	subsd -16(%rbp), %xmm0
 6	ja 1f
 6	ja yev_fault_memory
+6	ja yev_fp_after_int
+6	ja yev_fp_cmp_less
+6	ja yev_fp_exp
+6	ja yev_fp_exp_next
+6	ja yev_fp_no
 6	ja yev_ft_cmp_more
 6	ja yev_pf_last
 6	ja yev_read_file_no_room
@@ -914,6 +1000,18 @@
 6	jae yev_depth_yev_weight
 6	jae yev_depth_yev_width
 6	jae yev_depth_yev_work
+6	jae yev_fp_after_int
+6	jae yev_fp_cmp_candidate_longer
+6	jae yev_fp_cmp_equal
+6	jae yev_fp_cmp_text_longer
+6	jae yev_fp_end
+6	jae yev_fp_exp
+6	jae yev_fp_exp_end
+6	jae yev_fp_frac_drop
+6	jae yev_fp_int_drop
+6	jae yev_fp_no
+6	jae yev_fp_parse_found
+6	jae yev_fp_parse_none
 6	jae yev_ft_cmp_equal
 6	jae yev_ft_cmp_left
 6	jae yev_ft_cmp_right
@@ -943,6 +1041,7 @@
 6	jae yev_text_join_done
 6	jae yev_text_join_second
 6	jb 1f
+6	jb yev_fp_cmp_greater
 6	jb yev_ft_cmp_less
 6	jb yev_ft_cmp_next
 6	jb yev_ft_dec_lsl_zero
@@ -963,6 +1062,10 @@
 6	je slice_to_yev_main_7
 6	je yev_fault_division
 6	je yev_fault_overflow
+6	je yev_fp_exp_plus
+6	je yev_fp_exp_sign
+6	je yev_fp_parse_yes
+6	je yev_fp_sign_plus
 6	je yev_ft_inside_no
 6	je yev_me_next
 6	je yev_me_no
@@ -975,6 +1078,9 @@
 6	jg slice_fault_yev_main_11
 6	jg slice_fault_yev_main_3
 6	jg slice_fault_yev_main_7
+6	jg yev_fp_cmp_greater
+6	jg yev_fp_parse_answer_up
+6	jg yev_fp_parse_one
 6	jg yev_ft_cmp_more
 6	jg yev_ft_inside_high
 6	jg yev_ft_inside_no
@@ -982,6 +1088,10 @@
 6	jl slice_fault_yev_main_11
 6	jl slice_fault_yev_main_3
 6	jl slice_fault_yev_main_7
+6	jl yev_fp_cmp_less
+6	jl yev_fp_parse_answer_low
+6	jl yev_fp_parse_below_min
+6	jl yev_fp_parse_down
 6	jl yev_ft_cmp_less
 6	jl yev_ft_inside_yes
 6	jl yev_pf_split
@@ -1009,6 +1119,17 @@
 6	jne yev_divide_b1
 6	jne yev_down_b1
 6	jne yev_fib_b1
+6	jne yev_fp_cmp_candidate_trimmed
+6	jne yev_fp_cmp_equal
+6	jne yev_fp_cmp_greater
+6	jne yev_fp_cmp_less
+6	jne yev_fp_cmp_text_trimmed
+6	jne yev_fp_end
+6	jne yev_fp_exp
+6	jne yev_fp_exp_digits
+6	jne yev_fp_int
+6	jne yev_fp_no
+6	jne yev_fp_parse_zero
 6	jne yev_ft_dec_chunk
 6	jne yev_ft_dec_copy
 6	jne yev_half_b1
@@ -1042,6 +1163,8 @@
 6	jns yev_pf_exponent_abs
 6	jnz 2b
 6	jnz 8f
+6	jnz yev_fp_frac_put
+6	jnz yev_fp_int_put
 6	jnz yev_ft_dec_dig
 6	jnz yev_ft_dec_div
 6	jnz yev_ft_dec_emit
@@ -1069,6 +1192,19 @@
 6	jz slice_from_yev_main_11
 6	jz slice_from_yev_main_3
 6	jz slice_from_yev_main_7
+6	jz yev_fp_cmp_candidate_trimmed
+6	jz yev_fp_cmp_text_trimmed
+6	jz yev_fp_cmp_zero
+6	jz yev_fp_end
+6	jz yev_fp_frac
+6	jz yev_fp_frac_store
+6	jz yev_fp_int
+6	jz yev_fp_int_store
+6	jz yev_fp_no
+6	jz yev_fp_parse_answer_low
+6	jz yev_fp_parse_mid_sub
+6	jz yev_fp_parse_none
+6	jz yev_fp_parse_sub
 6	jz yev_ft_dec_bits
 6	jz yev_ft_dec_digits
 6	jz yev_ft_dec_m5c
@@ -1087,6 +1223,8 @@
 6	mov $48, %r11d
 6	mov $9, %r8d
 6	mov %eax, yev_ft_inclusive(%rip)
+6	mov yev_fp_point(%rip), %eax
+6	movzbl -1(%rsi,%r14), %eax
 6	movzbl 8(%r9,%rdx), %esi
 7	add $1048576, %rsi
 7	add $128, %rsp
@@ -1094,9 +1232,11 @@
 7	add -168(%rbp), %rax
 7	add -208(%rbp), %rax
 7	and $192, %r8d
+7	cmp $100000, %r10
 7	cmp $1048576, %r9
 7	cmp $128, %r8d
 7	cmp $201, %rcx
+7	cmp $800, %rbx
 7	cmp -136(%rbp), %rax
 7	cmp -152(%rbp), %rax
 7	cmpl $0, yev_ft_inclusive(%rip)
@@ -1180,12 +1320,15 @@
 7	lea yev_float_neg_inf(%rip), %rsi
 7	lea yev_float_range_head(%rip), %rsi
 7	lea yev_float_range_tail(%rip), %rsi
+7	lea yev_fp_digits(%rip), %rdi
+7	lea yev_fp_digits(%rip), %rdx
 7	lea yev_frame_head(%rip), %rsi
 7	lea yev_frame_middle(%rip), %rsi
 7	lea yev_frame_tail(%rip), %rsi
 7	lea yev_frames(%rip), %rcx
 7	lea yev_ft_da(%rip), %r10
 7	lea yev_ft_da(%rip), %rcx
+7	lea yev_ft_da(%rip), %rsi
 7	lea yev_ft_db(%rip), %rcx
 7	lea yev_ft_dc(%rip), %rcx
 7	lea yev_ft_limbs(%rip), %rdx
@@ -1303,6 +1446,7 @@
 7	mov $0, %rdx
 7	mov $0, %rsi
 7	mov $1, %r11
+7	mov $1, %r12
 7	mov $1, %r8
 7	mov $1, %rax
 7	mov $1, %rcx
@@ -1432,8 +1576,10 @@
 7	mov %rax, -360(%rbp)
 7	mov %rax, -368(%rbp)
 7	mov %rax, -376(%rbp)
+7	mov %rax, yev_fp_point(%rip)
 7	mov %rax, yev_ft_high_len(%rip)
 7	mov %rax, yev_ft_low_len(%rip)
+7	mov %rbx, yev_fp_count(%rip)
 7	mov %rcx, -136(%rbp)
 7	mov %rcx, -144(%rbp)
 7	mov %rcx, -152(%rbp)
@@ -1527,6 +1673,7 @@
 7	mov yev_depth(%rip), %rax
 7	mov yev_depth(%rip), %rbx
 7	mov yev_depth(%rip), %rcx
+7	mov yev_fp_count(%rip), %rbx
 7	mov yev_ft_high_len(%rip), %r8
 7	mov yev_ft_high_point(%rip), %r9d
 7	mov yev_ft_low_len(%rip), %r8
@@ -1540,6 +1687,7 @@
 7	movq $1, (%rax)
 7	movq $2, (%rax)
 7	movq $3, (%rax)
+7	sub $1075, %rcx
 7	sub $128, %rsp
 7	sub $144, %rsp
 7	sub $160, %rsp
@@ -1551,6 +1699,8 @@
 7	sub $304, %rsp
 7	sub $336, %rsp
 7	sub $384, %rsp
+8	cmpq $0, yev_fp_sign(%rip)
+8	cmpq $0, yev_fp_zero(%rip)
 8	cmpq $0, yev_ft_answer(%rip)
 8	cmpq $2, yev_ft_answer(%rip)
 8	movl $0, (%r14,%r10,4)
@@ -1619,6 +1769,12 @@
 10	mov $4294967295, %r11
 10	mov $9223372036854775807, %r11
 10	movabs $0, %rax
+10	movabs $0x10000000000000, %rdx
+10	movabs $0x7FEFFFFFFFFFFFFF, %rbx
+10	movabs $0x7FF, %rdx
+10	movabs $0x7FF0000000000000, %rax
+10	movabs $0x8000000000000000, %rax
+10	movabs $0xFFFFFFFFFFFFF, %rdx
 10	movabs $0xffe0000000000000, %rdx
 10	movabs $13826050856027422720, %rax
 10	movabs $13830554455654793216, %rax
@@ -1648,8 +1804,15 @@
 10	movabs $9223372036854775807, %rcx
 11	movq $0, -152(%rbp)
 11	movq $0, -160(%rbp)
+11	movq $0, yev_fp_point(%rip)
+11	movq $0, yev_fp_sign(%rip)
+11	movq $0, yev_fp_sticky(%rip)
+11	movq $0, yev_fp_zero(%rip)
 11	movq $0, yev_ft_answer(%rip)
 11	movq $1, -160(%rbp)
+11	movq $1, yev_fp_sign(%rip)
+11	movq $1, yev_fp_sticky(%rip)
+11	movq $1, yev_fp_zero(%rip)
 11	movq $1, yev_ft_answer(%rip)
 11	movq $2, yev_ft_answer(%rip)
 11	movq $2, yev_ft_stream(%rip)

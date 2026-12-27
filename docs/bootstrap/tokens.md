@@ -47,7 +47,8 @@ test rather than counted.
 
 A number is not written yet. Its written form carries its value, and a float's value is the nearest
 `Float64` to the decimal in the source and not the source's own digits, so the value comes from
-`float_parse`, which the compiled path refuses by name (`YEV5028`). The scan stops at a number
+`float_parse` and then `float_text`; the compiled path emits both now, and the numbers increment is
+where the scan starts writing one. The scan stops at a number
 rather than write a kind the written form does not have, and every stop the scan makes is a panic,
 which is `YEV4043`. The stops are a number, a `$` with no name after it, an unknown escape, and a
 text literal that is never closed; Stage 0 refuses the unknown escape and the unterminated literal

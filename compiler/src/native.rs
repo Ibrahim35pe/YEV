@@ -1948,8 +1948,16 @@ fn emit_inst(
         // one decimal string in twelve. It is refused by name rather than answered wrongly, and the
         // refusal is the general one (`YEV5028`) because the condition is the general one - a
         // construct this back end does not emit yet (part 16 §16.3).
-        Inst::FloatParse { .. } => {
-            return Err(refuse(inst, function));
+        Inst::FloatParse { dst, text } => {
+            // An optional is two slots - the tag and then the value - and the runtime answers both,
+            // so the tag is the routine's own answer rather than something the back end guesses
+            // (part 20 §20.2).
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    call yev_float_parse\n    mov %rax, {}\n    mov %rdx, {}\n",
+                layout.slot(*text),
+                layout.slot(*dst),
+                layout.field(*dst, 0)
+            ));
         }
         Inst::FloatText { dst, value } => {
             // The digits are the runtime's: `yev_float_text` sets the flag the float formatter
@@ -2848,7 +2856,7 @@ yev_false:
     ));
     // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
     // the three decimals it compares, the candidate and its increment, and the text it writes.
-    out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\n");
+    out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\nyev_fp_digits:\n    .space 800\nyev_fp_point:\n    .quad 0\nyev_fp_count:\n    .quad 0\nyev_fp_sign:\n    .quad 0\nyev_fp_zero:\n    .quad 0\nyev_fp_sticky:\n    .quad 0\n");
     out.push_str(&format!("yev_frames:\n    .space {}\n", 24 * FRAMES));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
@@ -3117,6 +3125,448 @@ yev_ft_range_ok:
     call yev_print_float
     movq $0, yev_ft_answer(%rip)
     mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# fp_scan: %rdi is a text handle, and the answer is 1 in %rax when the whole text is a decimal and 0
+# when it is not (part 20 §20.2). A decimal is an optional sign, digits with an optional point, and
+# an optional exponent carrying a sign of its own and at least one digit; anything else, and a text
+# with no digit at all, is not one.
+#
+# The number is left in the static area so that the parse can compare it without reading the text
+# again: yev_fp_digits holds its significant digits as their characters with the leading zeros
+# stripped, yev_fp_count of them, so the value is `0.<digits> * 10^point` with yev_fp_point that
+# point. yev_fp_sign is 1 when the text began with a minus, yev_fp_zero is 1 when every digit was
+# zero, and yev_fp_sticky is 1 when a nonzero digit was dropped because the buffer was full - a digit
+# the comparison still has to see, which is what the flag is for.
+yev_fp_scan:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r9
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov -8(%rdi), %r12
+    xor %r13, %r13
+    xor %r14, %r14
+    xor %r15, %r15
+    xor %r9, %r9
+    xor %rbx, %rbx
+    xor %r10, %r10
+    movq $0, yev_fp_point(%rip)
+    movq $0, yev_fp_sign(%rip)
+    movq $0, yev_fp_sticky(%rip)
+    movq $1, yev_fp_zero(%rip)
+    test %r12, %r12
+    jz yev_fp_no
+    movzbl (%rdi), %eax
+    cmp $43, %eax
+    je yev_fp_sign_plus
+    cmp $45, %eax
+    jne yev_fp_int
+    movq $1, yev_fp_sign(%rip)
+yev_fp_sign_plus:
+    inc %r13
+yev_fp_int:
+    cmp %r12, %r13
+    jae yev_fp_after_int
+    movzbl (%rdi,%r13), %eax
+    mov %eax, %ecx
+    sub $48, %ecx
+    cmp $9, %ecx
+    ja yev_fp_after_int
+    inc %r13
+    inc %r15
+    inc %r9
+    test %ecx, %ecx
+    jnz yev_fp_int_put
+    test %rbx, %rbx
+    jnz yev_fp_int_put
+    inc %r14
+    jmp yev_fp_int
+yev_fp_int_put:
+    test %ecx, %ecx
+    jz yev_fp_int_store
+    movq $0, yev_fp_zero(%rip)
+yev_fp_int_store:
+    cmp $800, %rbx
+    jae yev_fp_int_drop
+    lea yev_fp_digits(%rip), %rdx
+    mov %al, (%rdx,%rbx)
+    inc %rbx
+    jmp yev_fp_int
+yev_fp_int_drop:
+    test %ecx, %ecx
+    jz yev_fp_int
+    movq $1, yev_fp_sticky(%rip)
+    jmp yev_fp_int
+yev_fp_after_int:
+    cmp %r12, %r13
+    jae yev_fp_exp
+    movzbl (%rdi,%r13), %eax
+    cmp $46, %eax
+    jne yev_fp_exp
+    inc %r13
+yev_fp_frac:
+    cmp %r12, %r13
+    jae yev_fp_exp
+    movzbl (%rdi,%r13), %eax
+    mov %eax, %ecx
+    sub $48, %ecx
+    cmp $9, %ecx
+    ja yev_fp_exp
+    inc %r13
+    inc %r9
+    test %ecx, %ecx
+    jnz yev_fp_frac_put
+    test %rbx, %rbx
+    jnz yev_fp_frac_put
+    inc %r14
+    jmp yev_fp_frac
+yev_fp_frac_put:
+    test %ecx, %ecx
+    jz yev_fp_frac_store
+    movq $0, yev_fp_zero(%rip)
+yev_fp_frac_store:
+    cmp $800, %rbx
+    jae yev_fp_frac_drop
+    lea yev_fp_digits(%rip), %rdx
+    mov %al, (%rdx,%rbx)
+    inc %rbx
+    jmp yev_fp_frac
+yev_fp_frac_drop:
+    test %ecx, %ecx
+    jz yev_fp_frac
+    movq $1, yev_fp_sticky(%rip)
+    jmp yev_fp_frac
+yev_fp_exp:
+    cmp %r12, %r13
+    jae yev_fp_end
+    movzbl (%rdi,%r13), %eax
+    cmp $101, %eax
+    je yev_fp_exp_sign
+    cmp $69, %eax
+    jne yev_fp_end
+yev_fp_exp_sign:
+    inc %r13
+    xor %r8, %r8
+    cmp %r12, %r13
+    jae yev_fp_no
+    movzbl (%rdi,%r13), %eax
+    cmp $43, %eax
+    je yev_fp_exp_plus
+    cmp $45, %eax
+    jne yev_fp_exp_digits
+    mov $1, %r8
+yev_fp_exp_plus:
+    inc %r13
+yev_fp_exp_digits:
+    xor %r10, %r10
+    xor %r11, %r11
+yev_fp_exp_loop:
+    cmp %r12, %r13
+    jae yev_fp_exp_end
+    movzbl (%rdi,%r13), %eax
+    sub $48, %eax
+    cmp $9, %eax
+    ja yev_fp_no
+    # An exponent past a hundred thousand puts the value outside the type whatever the digits are,
+    # so it stops accumulating rather than overflowing the register.
+    cmp $100000, %r10
+    ja yev_fp_exp_next
+    imul $10, %r10, %r10
+    add %rax, %r10
+yev_fp_exp_next:
+    inc %r13
+    inc %r11
+    jmp yev_fp_exp_loop
+yev_fp_exp_end:
+    test %r11, %r11
+    jz yev_fp_no
+    test %r8, %r8
+    jz yev_fp_end
+    neg %r10
+yev_fp_end:
+    cmp %r12, %r13
+    jne yev_fp_no
+    test %r9, %r9
+    jz yev_fp_no
+    mov %r15, %rax
+    sub %r14, %rax
+    add %r10, %rax
+    mov %rax, yev_fp_point(%rip)
+    mov %rbx, yev_fp_count(%rip)
+    mov $1, %rax
+    jmp yev_fp_done
+yev_fp_no:
+    xor %eax, %eax
+yev_fp_done:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r9
+    pop %rbx
+    pop %rbp
+    ret
+
+# fp_cmp: %rdi is a candidate's mantissa and %esi its exponent, so the candidate is `%rdi * 2^%esi`,
+# and the answer is -1 in %rax when the text's decimal is below it, 0 when the two are the same
+# value, and 1 when the text's decimal is above it.
+#
+# The comparison is exact and it is a comparison of digit strings: the candidate's expansion is the
+# formatter's own exact one (part 07 §7.1), and the text's decimal is the scanner's digits and point.
+# A digit string with its leading zeros gone is `0.<digits> * 10^point`, and `0.<digits>` is at least
+# a tenth and below one, so the larger point is the larger value and equal points are compared digit
+# by digit with the shorter side padded by zeros. Nothing here rounds.
+yev_fp_cmp:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    mov %rdi, %r12
+    mov %esi, %r13d
+    # A candidate of zero has no digits to expand, and the formatter's expansion of it would be the
+    # zero's own text: the comparison against zero is the text's own zero flag and sign.
+    test %r12, %r12
+    jz yev_fp_cmp_zero
+    lea yev_ft_limbs(%rip), %rdx
+    lea yev_ft_da(%rip), %rcx
+    mov %r12, %rdi
+    mov %r13d, %esi
+    call yev_ft_decimal
+    mov %rax, %r14
+    mov %r11d, %r15d
+    # The candidate's digits end where the trailing zeros begin: they are the same value without them,
+    # and the text's own trailing zeros are dropped the same way below.
+    lea yev_ft_da(%rip), %rsi
+    jmp yev_fp_cmp_trim_candidate
+yev_fp_cmp_trim_candidate:
+    test %r14, %r14
+    jz yev_fp_cmp_candidate_trimmed
+    movzbl -1(%rsi,%r14), %eax
+    cmp $48, %eax
+    jne yev_fp_cmp_candidate_trimmed
+    dec %r14
+    jmp yev_fp_cmp_trim_candidate
+yev_fp_cmp_candidate_trimmed:
+    # The text's own digits, in the scanner's buffer, with the same trailing zeros dropped.
+    mov yev_fp_count(%rip), %rbx
+    lea yev_fp_digits(%rip), %rdi
+yev_fp_cmp_trim_text:
+    test %rbx, %rbx
+    jz yev_fp_cmp_text_trimmed
+    movzbl -1(%rdi,%rbx), %eax
+    cmp $48, %eax
+    jne yev_fp_cmp_text_trimmed
+    dec %rbx
+    jmp yev_fp_cmp_trim_text
+yev_fp_cmp_text_trimmed:
+    # A text of no digits at all is a zero, and the candidate is not one here, so the text is below.
+    cmpq $0, yev_fp_zero(%rip)
+    jne yev_fp_cmp_less
+    # The larger point is the larger value, and the candidate's own digits are never empty here.
+    mov yev_fp_point(%rip), %eax
+    cmp %r15d, %eax
+    jg yev_fp_cmp_greater
+    jl yev_fp_cmp_less
+    # Equal points: digit by digit, the shorter side padded with zeros.
+    xor %r8, %r8
+yev_fp_cmp_digits:
+    cmp %r14, %r8
+    jae yev_fp_cmp_text_longer
+    cmp %rbx, %r8
+    jae yev_fp_cmp_candidate_longer
+    movzbl (%rsi,%r8), %eax
+    movzbl (%rdi,%r8), %ecx
+    cmp %ecx, %eax
+    ja yev_fp_cmp_less
+    jb yev_fp_cmp_greater
+    inc %r8
+    jmp yev_fp_cmp_digits
+yev_fp_cmp_text_longer:
+    # The candidate's digits ran out. The text is larger when any digit it still has is not a zero.
+    cmp %rbx, %r8
+    jae yev_fp_cmp_equal
+    movzbl (%rdi,%r8), %ecx
+    cmp $48, %ecx
+    jne yev_fp_cmp_greater
+    inc %r8
+    jmp yev_fp_cmp_text_longer
+yev_fp_cmp_candidate_longer:
+    # The text's digits ran out. The candidate is larger when any digit it still has is not a zero.
+    cmp %r14, %r8
+    jae yev_fp_cmp_equal
+    movzbl (%rsi,%r8), %eax
+    cmp $48, %eax
+    jne yev_fp_cmp_less
+    inc %r8
+    jmp yev_fp_cmp_candidate_longer
+yev_fp_cmp_zero:
+    # The candidate is zero, so the text is above it unless the text is a zero too.
+    cmpq $0, yev_fp_zero(%rip)
+    jne yev_fp_cmp_equal
+    jmp yev_fp_cmp_greater
+yev_fp_cmp_greater:
+    mov $1, %rax
+    jmp yev_fp_cmp_done
+yev_fp_cmp_less:
+    mov $-1, %rax
+    jmp yev_fp_cmp_done
+yev_fp_cmp_equal:
+    xor %eax, %eax
+yev_fp_cmp_done:
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    pop %rbp
+    ret
+
+# float_parse: %rdi is a text handle. Answers 1 in %rax when the text names a value this language
+# holds and 0 when it does not, and the value's bits in %rdx when it does (part 20 §20.2,
+# YEV-STD-16).
+#
+# The value is the nearest float to the decimal the text holds, and the search is exact rather than
+# approximate: `yev_fp_cmp` compares the text against a candidate's own exact expansion, so nothing
+# here rounds twice and there is no estimate that could be wrong. The candidates are the finite
+# positives by their bit pattern, which orders the same way their values do: the search finds the
+# largest of them at or below the text, and the midpoint between it and the next one decides which
+# of the two is nearer. A text past the midpoint beyond the largest finite float names no value,
+# because an infinity is not a value a `Float64` holds.
+yev_float_parse:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    push %r15
+    sub $32, %rsp
+    call yev_fp_scan
+    test %rax, %rax
+    jz yev_fp_parse_none
+    cmpq $0, yev_fp_zero(%rip)
+    jne yev_fp_parse_zero
+    # Below the smallest subnormal the text either rounds to zero or to that one value.
+    mov $1, %rdi
+    mov $-1074, %esi
+    call yev_fp_cmp
+    cmp $0, %rax
+    jl yev_fp_parse_below_min
+    mov $1, %r12
+    movabs $0x7FEFFFFFFFFFFFFF, %rbx
+yev_fp_parse_search:
+    cmp %rbx, %r12
+    jae yev_fp_parse_found
+    mov %rbx, %rax
+    sub %r12, %rax
+    shr $1, %rax
+    add %r12, %rax
+    inc %rax
+    mov %rax, %r13
+    mov %r13, %rax
+    mov %rax, %rcx
+    shr $52, %rcx
+    movabs $0x7FF, %rdx
+    and %rdx, %rcx
+    movabs $0xFFFFFFFFFFFFF, %rdx
+    and %rdx, %rax
+    test %rcx, %rcx
+    jz yev_fp_parse_sub
+    movabs $0x10000000000000, %rdx
+    or %rdx, %rax
+    sub $1075, %rcx
+    jmp yev_fp_parse_try
+yev_fp_parse_sub:
+    mov $-1074, %ecx
+yev_fp_parse_try:
+    mov %rax, %rdi
+    mov %ecx, %esi
+    call yev_fp_cmp
+    cmp $0, %rax
+    jl yev_fp_parse_down
+    mov %r13, %r12
+    jmp yev_fp_parse_search
+yev_fp_parse_down:
+    lea -1(%r13), %rbx
+    jmp yev_fp_parse_search
+yev_fp_parse_found:
+    # %r12 is the largest bit pattern at or below the text, and the midpoint to the next one
+    # decides: above it the next is nearer, below it this one is, and on it the even mantissa is.
+    mov %r12, %rax
+    mov %rax, %rcx
+    shr $52, %rcx
+    movabs $0x7FF, %rdx
+    and %rdx, %rcx
+    movabs $0xFFFFFFFFFFFFF, %rdx
+    and %rdx, %rax
+    test %rcx, %rcx
+    jz yev_fp_parse_mid_sub
+    movabs $0x10000000000000, %rdx
+    or %rdx, %rax
+    sub $1075, %rcx
+    jmp yev_fp_parse_mid
+yev_fp_parse_mid_sub:
+    mov $-1074, %ecx
+yev_fp_parse_mid:
+    mov %rax, %r14
+    lea (%rax,%rax), %rdi
+    inc %rdi
+    lea -1(%rcx), %esi
+    call yev_fp_cmp
+    cmp $0, %rax
+    jl yev_fp_parse_answer_low
+    jg yev_fp_parse_answer_up
+    # The low bit of the mantissa decides a tie: the even one is nearer.
+    mov $1, %rax
+    and %rax, %r14
+    jz yev_fp_parse_answer_low
+yev_fp_parse_answer_up:
+    lea 1(%r12), %r12
+    movabs $0x7FF0000000000000, %rax
+    cmp %rax, %r12
+    jae yev_fp_parse_none
+yev_fp_parse_answer_low:
+    mov %r12, %rdx
+    jmp yev_fp_parse_sign
+yev_fp_parse_below_min:
+    mov $1, %rdi
+    mov $-1075, %esi
+    call yev_fp_cmp
+    cmp $0, %rax
+    jg yev_fp_parse_one
+    xor %edx, %edx
+    jmp yev_fp_parse_sign
+yev_fp_parse_one:
+    mov $1, %edx
+    jmp yev_fp_parse_sign
+yev_fp_parse_zero:
+    xor %edx, %edx
+yev_fp_parse_sign:
+    cmpq $0, yev_fp_sign(%rip)
+    je yev_fp_parse_yes
+    movabs $0x8000000000000000, %rax
+    or %rax, %rdx
+yev_fp_parse_yes:
+    mov $1, %rax
+    jmp yev_fp_parse_done
+yev_fp_parse_none:
+    xor %eax, %eax
+    xor %edx, %edx
+yev_fp_parse_done:
+    add $32, %rsp
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
     pop %rbp
     ret
 

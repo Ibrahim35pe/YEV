@@ -970,15 +970,13 @@ print(float_text(read_back));
         (0, "1.5\n2.5\n1e300\n"),
         "the interpreter answers the nearest float and none for a text that is not one"
     );
+    // The module emits the parse now, and it is held to the interpreter on the same program: the
+    // nearest float for a decimal, `none` for a text that is not one, and the same three lines.
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let refusal = emitted(&compiled).expect_err("the emitter refuses the parse by name");
+    let assembly = emitted(&compiled).expect("the emitter emits the parse");
     assert!(
-        refusal.starts_with("YEV5028"),
-        "the refusal carries the rule's own code: {refusal}"
-    );
-    assert!(
-        refusal.contains("float_parse"),
-        "and names the construct it refuses: {refusal}"
+        assembly.contains("call yev_float_parse"),
+        "the parse is the runtime's own routine: {assembly}"
     );
 }
 
