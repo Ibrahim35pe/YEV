@@ -111,13 +111,22 @@ pub struct Relocation {
 pub struct Object {
     /// The format version the object said it was written in, once that has been checked; `None`
     /// for an object read without the check, which a link refuses because it cannot be dated.
-    pub version: Option<u32>,
+    ///
+    /// Private, with an accessor: the field is the answer to the question the link asks, and a field
+    /// a caller could set is a question a caller could answer for itself, which would make the
+    /// promise that an object cannot be linked undated false by one assignment.
+    version: Option<u32>,
     pub sections: Vec<Section>,
     pub symbols: Vec<Symbol>,
     pub relocations: Vec<Relocation>,
 }
 
 impl Object {
+    /// The format version the object was read at, if it was read through the check.
+    pub fn version(&self) -> Option<u32> {
+        self.version
+    }
+
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.sections.iter().find(|section| section.name == name)
     }

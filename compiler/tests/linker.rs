@@ -1164,7 +1164,7 @@ fn a_link_refuses_an_object_it_cannot_date() {
     let assembly = yma::parse(MEMORY).expect("it parses");
     let bytes = yev::elf::object(&assembly).expect("it assembles");
     let object = yev::linker::read(&bytes).expect("it reads");
-    assert_eq!(object.version, None, "a plain read dates nothing");
+    assert_eq!(object.version(), None, "a plain read dates nothing");
     let refusal =
         yev::linker::link(&[object], &["undated.o".to_string()]).expect_err("it is refused");
     assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
