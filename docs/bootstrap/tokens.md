@@ -62,11 +62,15 @@ scan carries two range tables, Alphabetic and Numeric, and asks them by binary s
 `tools/unicode/gen.py` writes those tables out of Unicode's own data - `UnicodeData.txt` and
 `PropList.txt`, version 18.0.0 of the Unicode Character Database, both checked in beside it under
 `tools/unicode/` - so the table is reproduced without a network by `python3 tools/unicode/gen.py`,
-and `python3 tools/unicode/gen.py --check` fails if the block in the scan and the data disagree.
+and `python3 tools/unicode/gen.py --check` fails if the block in the scan and the data disagree. The
+two files are byte for byte what unicode.org serves at `/Public/UCD/latest/ucd/`, checked against a
+fresh download on 2026-12-28, and their SHA-256 sums are in the repository beside them
+(`0736451d...9ea08950` for `UnicodeData.txt`, `f438f532...a1d955d6` for `PropList.txt`), so a reader
+checks the copy rather than trusting it.
 Alphabetic is the letter categories plus `Other_Alphabetic`, which is what Rust's
 `char::is_alphabetic()` answers; Numeric is Nd, Nl and No, which is what `is_alphanumeric()` adds.
-`the_scan_unicode_table_is_rusts_alphabetic_property` holds the first and last codepoint of every
-range and the codepoint on each side of it to those predicates, and
+`the_scan_unicode_table_is_rusts_alphabetic_property` holds the first, last and middle codepoint of
+every range, and the codepoint on each side of it, to those predicates, and
 `every_codepoint_is_the_one_unicode_calls_alphabetic`, which the long-sweeps job runs, holds every
 codepoint in the space to them.
 
