@@ -231,6 +231,8 @@ pub enum Inst {
     },
     /// The number of values a list holds.
     Length { dst: ValueId, value: ValueId },
+    /// The number of bytes a text holds, as a number: `text_length` (part 09 §9.4).
+    TextLength { dst: ValueId, value: ValueId },
     /// One value of a list, by a position the run checks against its length.
     At {
         dst: ValueId,
@@ -449,6 +451,7 @@ impl Inst {
             | Inst::Element { dst, .. }
             | Inst::List { dst, .. }
             | Inst::Length { dst, .. }
+            | Inst::TextLength { dst, .. }
             | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
@@ -510,6 +513,10 @@ impl Inst {
                 renumber_all(values, map);
             }
             Inst::Length { dst, value } => {
+                renumber(dst, map);
+                renumber(value, map);
+            }
+            Inst::TextLength { dst, value } => {
                 renumber(dst, map);
                 renumber(value, map);
             }
@@ -692,6 +699,7 @@ impl Inst {
             Inst::Tuple { values, .. } => values.clone(),
             Inst::List { values, .. } => values.clone(),
             Inst::Length { value, .. } => vec![*value],
+            Inst::TextLength { value, .. } => vec![*value],
             Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
@@ -1651,6 +1659,25 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                 Inst::Length { dst, value } => {
                     let found = types[value.0 as usize].clone();
                     if !matches!(found, Type::List(_) | Type::Map(_, _) | Type::Set(_)) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::TextLength { dst, value } => {
+                    let found = types[value.0 as usize].clone();
+                    if found != Type::String {
                         return Err(Violation::at(
                             OPERAND_TYPE,
                             function,

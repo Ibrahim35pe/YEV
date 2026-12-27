@@ -410,6 +410,7 @@ fn types_of(
                 Inst::Range { dst, .. } => set(*dst, Type::Range, &mut types),
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::TextLength { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Map { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::MapGet { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
@@ -593,6 +594,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::Field { .. } => "a field read in a native build".to_string(),
         Inst::List { .. } => "a list in a native build".to_string(),
         Inst::Length { .. } => "`len` in a native build".to_string(),
+        Inst::TextLength { .. } => "`text_length` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
         Inst::Append { .. } => "`push` in a native build".to_string(),
@@ -1795,6 +1797,15 @@ fn emit_inst(
         Inst::Length { dst, value } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    mov (%rax), %rax\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
+        Inst::TextLength { dst, value } => {
+            // A text is a handle to bytes the module owns, with its length in the eight bytes in
+            // front of them (part 16 §16.5), so its length is one load at a negative offset.
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov -8(%rax), %rax\n    mov %rax, {}\n",
                 layout.slot(*value),
                 layout.slot(*dst)
             ));

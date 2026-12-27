@@ -47,7 +47,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list and a `for` over a `range` written in the loop head, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a text's length, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list and a `for` over a `range` written in the loop head, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -2231,6 +2231,36 @@ impl<'a> Body<'a> {
                         dst,
                         from: lowered[0],
                         to: lowered[1],
+                    });
+                    return Ok(dst);
+                }
+                if callee == crate::checker::TEXT_LENGTH {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`text_length` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if self.type_of(&args[0].value) != Some(Type::String) {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `text_length` of {}, where a text is what has bytes to count",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(
+                                        || "a value of no type this lowering reads".to_string()
+                                    )
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::TextLength {
+                        dst,
+                        value: lowered[0],
                     });
                     return Ok(dst);
                 }

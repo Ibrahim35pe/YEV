@@ -114,6 +114,7 @@ case text_equality_after_a_choice.yev
 case text_equality_reads_every_byte.yev
 case text_equality_through_a_parameter.yev
 case text_keeps_whitespace.yev
+case text_length_counts_bytes.yev
 case the_body_between_reads_nothing_the_inner_one_reads.yev
 case tuple_literal_and_elements.yev
 case two_positions_in_a_row.yev
@@ -412,4 +413,4 @@ uncited var_reassignment.yev
 uncited vector_is_a_list.yev
 uncited whitespace_free.yev
 uncited wide_integer_suffix.yev
-unreached 09 11 13
+unreached 11 13

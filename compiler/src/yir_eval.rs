@@ -708,6 +708,14 @@ fn call(
                         .collect();
                     define(&mut values, *dst, Value::List(std::sync::Arc::new(items)));
                 }
+                Inst::TextLength { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let count = match found {
+                        Value::Str(text) => text.len() as i64,
+                        _ => unreachable!("validated: a text's length is read from a text"),
+                    };
+                    values[dst.0 as usize] = Value::Int(count);
+                }
                 Inst::Length { dst, value } => {
                     let found = values[value.0 as usize].clone();
                     let count = match found {
