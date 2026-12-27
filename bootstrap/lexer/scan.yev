@@ -1,0 +1,285 @@
+// The scan, in the subset the compiler source may use (docs/bootstrap/subset.md).
+//
+// It answers where the identifiers and the numbers are: for each one, its first byte and the byte
+// after its last, printed as two numbers on a line. The rest of the stream - the operators, the
+// strings, the comments - is walked so that the scan knows where a token starts, and skipped
+// without a line of its own, because this slice's job is the byte classes and the offsets.
+//
+// The source is read as bytes with `read_bytes`, so nothing here assumes the text is valid UTF-8.
+
+fn is_space(b: Int64) -> Bool {
+    if (b == 32) {
+        return true;
+    }
+    if (b == 9) {
+        return true;
+    }
+    if (b == 10) {
+        return true;
+    }
+    if (b == 13) {
+        return true;
+    }
+    return false;
+}
+
+fn is_digit(b: Int64) -> Bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_letter(b: Int64) -> Bool {
+    if (b >= 65 && b <= 90) {
+        return true;
+    }
+    if (b >= 97 && b <= 122) {
+        return true;
+    }
+    return b == 95;
+}
+
+// A byte above 127 is part of an identifier: the lexer takes identifiers in any script, and a
+// continuation byte is as much part of one as its first byte.
+fn is_ident_start(b: Int64) -> Bool {
+    return is_letter(b) || b > 127;
+}
+
+fn is_ident_char(b: Int64) -> Bool {
+    return is_letter(b) || is_digit(b) || b > 127;
+}
+
+fn at(bytes: List<Int64>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(bytes)) {
+        return -1;
+    }
+    return bytes[i];
+}
+
+// Where the next token starts: spaces, `//` comments and `/* */` comments are skipped.
+fn skip_trivia(bytes: List<Int64>, start: Int64) -> Int64 {
+    var i: Int64 = start;
+    while (true) {
+        let b: Int64 = at(bytes, i);
+        if (b < 0) {
+            return i;
+        }
+        if (is_space(b)) {
+            i = i + 1;
+            continue;
+        }
+        if (b == 47 && at(bytes, i + 1) == 47) {
+            while (at(bytes, i) >= 0 && at(bytes, i) != 10) {
+                i = i + 1;
+            }
+            continue;
+        }
+        if (b == 47 && at(bytes, i + 1) == 42) {
+            i = i + 2;
+            while (at(bytes, i) >= 0) {
+                if (at(bytes, i) == 42 && at(bytes, i + 1) == 47) {
+                    i = i + 2;
+                    break;
+                }
+                i = i + 1;
+            }
+            continue;
+        }
+        return i;
+    }
+    return i;
+}
+
+// The byte after the string that starts at `i`: `"""` is a multiline text, `"` a text with
+// escapes, and a backslash takes the byte after it whatever it is.
+fn skip_string(bytes: List<Int64>, i: Int64) -> Int64 {
+    if (at(bytes, i + 1) == 34 && at(bytes, i + 2) == 34) {
+        var j: Int64 = i + 3;
+        while (at(bytes, j) >= 0) {
+            if (at(bytes, j) == 34 && at(bytes, j + 1) == 34 && at(bytes, j + 2) == 34) {
+                return j + 3;
+            }
+            j = j + 1;
+        }
+        return j;
+    }
+    var k: Int64 = i + 1;
+    while (at(bytes, k) >= 0) {
+        if (at(bytes, k) == 92) {
+            k = k + 2;
+            continue;
+        }
+        if (at(bytes, k) == 34) {
+            return k + 1;
+        }
+        k = k + 1;
+    }
+    return k;
+}
+
+// A number or an identifier: its last byte plus one. A number is taken as the run of bytes that can
+// appear in one - digits, letters for a base or a suffix, the point, the underscores and a sign
+// after an exponent - and the value is not computed here; that is `float_parse`'s job and this
+// slice does not reach it.
+fn run_of_number(bytes: List<Int64>, i: Int64) -> Int64 {
+    var j: Int64 = i;
+    while (at(bytes, j) >= 0) {
+        let b: Int64 = at(bytes, j);
+        if (is_ident_char(b) || b == 46) {
+            j = j + 1;
+            continue;
+        }
+        if ((b == 43 || b == 45) && (at(bytes, j - 1) == 101 || at(bytes, j - 1) == 69)) {
+            j = j + 1;
+            continue;
+        }
+        return j;
+    }
+    return j;
+}
+
+fn run_of_ident(bytes: List<Int64>, i: Int64) -> Int64 {
+    var j: Int64 = i;
+    while (is_ident_char(at(bytes, j))) {
+        j = j + 1;
+    }
+    return j;
+}
+
+// Whether the run between two offsets is this word: the same length and the same bytes. The word
+// is written as the text it is, so the table below reads as the language's own words.
+fn run_is(bytes: List<Int64>, start: Int64, end: Int64, word: String) -> Bool {
+    let length: Int64 = text_length(word);
+    if (end - start != length) {
+        return false;
+    }
+    var k: Int64 = 0;
+    while (k < end - start) {
+        let expected: Int64 = text_byte(word, k);
+        if (at(bytes, start + k) != expected) {
+            return false;
+        }
+        k = k + 1;
+    }
+    return true;
+}
+
+// What the reserved-word table says a run is, as the name the written form uses, or the empty text
+// when the run is an identifier. The table is Stage 0's (compiler/src/token.rs), word for word:
+// the scan asks it rather than deciding for itself, so the two cannot drift.
+fn keyword_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    if (run_is(bytes, start, end, "let")) { return "Let"; }
+    if (run_is(bytes, start, end, "var")) { return "Var"; }
+    if (run_is(bytes, start, end, "const")) { return "Const"; }
+    if (run_is(bytes, start, end, "fn")) { return "Fn"; }
+    if (run_is(bytes, start, end, "return")) { return "Return"; }
+    if (run_is(bytes, start, end, "if")) { return "If"; }
+    if (run_is(bytes, start, end, "else")) { return "Else"; }
+    if (run_is(bytes, start, end, "while")) { return "While"; }
+    if (run_is(bytes, start, end, "true")) { return "True"; }
+    if (run_is(bytes, start, end, "false")) { return "False"; }
+    if (run_is(bytes, start, end, "import")) { return "Import"; }
+    if (run_is(bytes, start, end, "pub")) { return "Pub"; }
+    if (run_is(bytes, start, end, "sealed")) { return "Sealed"; }
+    if (run_is(bytes, start, end, "async")) { return "Async"; }
+    if (run_is(bytes, start, end, "as")) { return "As"; }
+    if (run_is(bytes, start, end, "none")) { return "None"; }
+    if (run_is(bytes, start, end, "enum")) { return "Enum"; }
+    if (run_is(bytes, start, end, "struct")) { return "Struct"; }
+    if (run_is(bytes, start, end, "record")) { return "Record"; }
+    if (run_is(bytes, start, end, "extension")) { return "Extension"; }
+    if (run_is(bytes, start, end, "trait")) { return "Trait"; }
+    if (run_is(bytes, start, end, "match")) { return "Match"; }
+    if (run_is(bytes, start, end, "when")) { return "When"; }
+    if (run_is(bytes, start, end, "for")) { return "For"; }
+    if (run_is(bytes, start, end, "in")) { return "In"; }
+    if (run_is(bytes, start, end, "loop")) { return "Loop"; }
+    if (run_is(bytes, start, end, "break")) { return "Break"; }
+    if (run_is(bytes, start, end, "continue")) { return "Continue"; }
+    if (run_is(bytes, start, end, "where")) { return "Where"; }
+    if (run_is(bytes, start, end, "guard")) { return "Guard"; }
+    if (run_is(bytes, start, end, "defer")) { return "Defer"; }
+    if (run_is(bytes, start, end, "macro")) { return "Macro"; }
+    return "";
+}
+
+// One hexadecimal digit, lowercase, as the written form spells a text payload.
+fn hex_digit(n: Int64) -> String {
+    if (n == 0) { return "0"; }
+    if (n == 1) { return "1"; }
+    if (n == 2) { return "2"; }
+    if (n == 3) { return "3"; }
+    if (n == 4) { return "4"; }
+    if (n == 5) { return "5"; }
+    if (n == 6) { return "6"; }
+    if (n == 7) { return "7"; }
+    if (n == 8) { return "8"; }
+    if (n == 9) { return "9"; }
+    if (n == 10) { return "a"; }
+    if (n == 11) { return "b"; }
+    if (n == 12) { return "c"; }
+    if (n == 13) { return "d"; }
+    if (n == 14) { return "e"; }
+    return "f";
+}
+
+// A text payload: the bytes between two offsets, lowercase hex, which is what the written form
+// carries so that no escaping rule can make two different texts read the same.
+fn hex_of(bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    var out: String = "";
+    var k: Int64 = start;
+    while (k < end) {
+        let b: Int64 = at(bytes, k);
+        out = out + hex_digit(b / 16) + hex_digit(b % 16);
+        k = k + 1;
+    }
+    return out;
+}
+
+// The span as the written form carries it: the start, two dots, the end.
+fn span_text(start: Int64, end: Int64) -> String {
+    let first: String = int_text(start);
+    let second: String = int_text(end);
+    return first + ".." + second;
+}
+
+fn scan(bytes: List<Int64>) -> Int64 {
+    var i: Int64 = 0;
+    var found: Int64 = 0;
+    while (true) {
+        i = skip_trivia(bytes, i);
+        let b: Int64 = at(bytes, i);
+        if (b < 0) {
+            return found;
+        }
+        if (is_digit(b)) {
+            let end: Int64 = run_of_number(bytes, i);
+            print("Number", span_text(i, end));
+            found = found + 1;
+            i = end;
+            continue;
+        }
+        if (is_ident_start(b)) {
+            let end: Int64 = run_of_ident(bytes, i);
+            let word: String = keyword_name(bytes, i, end);
+            if (word != "") {
+                print(word, span_text(i, end));
+            } else {
+                print("Ident", hex_of(bytes, i, end), span_text(i, end));
+            }
+            found = found + 1;
+            i = end;
+            continue;
+        }
+        if (b == 34) {
+            i = skip_string(bytes, i);
+            continue;
+        }
+        i = i + 1;
+    }
+    return found;
+}
+
+let path: String = "/yev/lexer/case.yev";
+let read: ?List<Int64> = read_bytes(path);
+var empty: List<Int64> = [];
+let source: List<Int64> = read ?? empty;
+let count: Int64 = scan(source);
