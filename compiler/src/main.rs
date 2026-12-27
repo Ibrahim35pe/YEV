@@ -4,6 +4,7 @@
 //! yev run <file>    compile and run a program
 //! yev run <dir>     compile and run a project: every module its `yev.toml` names
 //! yev build <file>  compile a program to a machine-code executable
+//! yev build <dir>   compile a project: every module its `yev.toml` names, as one program
 //! yev build <file> --profile <name>  build it for `debug` or `release` (part 16 §16.4)
 //! yev check <file>  compile a program without running it
 //! yev check <dir>   compile a project without running it
@@ -89,7 +90,9 @@ fn main() -> ExitCode {
                             Some(value) => output = Some(value.as_str()),
                             None => {
                                 eprintln!("error: `{}` needs a path", args[position - 1]);
-                                eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                                eprintln!(
+                                    "usage: yev build <file|dir> [-o <path>] [--profile <name>]"
+                                );
                                 return ExitCode::from(EXIT_USAGE);
                             }
                         }
@@ -109,7 +112,9 @@ fn main() -> ExitCode {
                             }
                             None => {
                                 eprintln!("error: `--profile` needs a name");
-                                eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                                eprintln!(
+                                    "usage: yev build <file|dir> [-o <path>] [--profile <name>]"
+                                );
                                 return ExitCode::from(EXIT_USAGE);
                             }
                         }
@@ -117,7 +122,7 @@ fn main() -> ExitCode {
                     other if path.is_none() => path = Some(other),
                     other => {
                         eprintln!("error: `{other}` is not an argument `yev build` takes");
-                        eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                        eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
                         return ExitCode::from(EXIT_USAGE);
                     }
                 }
@@ -127,7 +132,7 @@ fn main() -> ExitCode {
                 Some(path) => build(path, output, profile),
                 None => {
                     eprintln!("error: `yev build` needs a file to work on");
-                    eprintln!("usage: yev build <file> [-o <path>] [--profile <name>]");
+                    eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
                     ExitCode::from(EXIT_USAGE)
                 }
             }
@@ -217,6 +222,42 @@ enum Profile {
 }
 
 fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
+    // A directory is a project, and a project builds the same way a file does once it is compiled:
+    // `yev run <dir>` already resolves one, so what differs is where the compiled program comes from
+    // and where the binary lands when `-o` does not say. Stage 1 is a project and Stage 2 builds it,
+    // so a project that cannot be built is a hole on the path of the bootstrap's fixed point rather
+    // than a convenience this command is missing.
+    let target = Path::new(path);
+    if target.is_dir() {
+        let project = match yev::project::read_project(target) {
+            Ok(project) => project,
+            Err(failure) => {
+                match &failure.source {
+                    Some(source) => report(&failure.diagnostic, source),
+                    None => eprintln!(
+                        "error[{}]: {}",
+                        failure.diagnostic.code, failure.diagnostic.message
+                    ),
+                }
+                return ExitCode::from(EXIT_ERROR);
+            }
+        };
+        let compiled = match yev::compile_project(&project) {
+            Ok(compiled) => compiled,
+            Err(diagnostic) => {
+                report(&diagnostic, &project.source);
+                return ExitCode::from(EXIT_ERROR);
+            }
+        };
+        report_warnings(compiled.warnings(), &project.source);
+        // The binary a project builds without `-o` is the project's name in its own directory,
+        // which is what a reader who typed `yev build .` will look for.
+        let binary = match output {
+            Some(path) => Path::new(path).to_path_buf(),
+            None => target.join(&project.name),
+        };
+        return emit(&compiled, &project.source, None, profile, &binary);
+    }
     let source = match read_source(path) {
         Ok(source) => source,
         Err(diagnostic) => {
@@ -232,32 +273,43 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
         }
     };
     report_warnings(compiled.warnings(), &source);
-    let lowered = match profile {
-        Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
-        Profile::Release => yev::lower_optimised(&compiled),
-    };
-    let module = match lowered {
-        Ok(module) => module,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
-            return ExitCode::from(EXIT_ERROR);
-        }
+    let binary = match output {
+        Some(path) => Path::new(path).to_path_buf(),
+        None => Path::new(path).with_extension(""),
     };
     // A debug build carries the line table, and the release build carries none (part 16 §16.4).
     let debug_file = match profile {
         Profile::Debug => Some(path),
         Profile::Release => None,
     };
-    let assembly = match yev::native::assembly_for(&module, debug_file) {
-        Ok(assembly) => assembly,
+    emit(&compiled, &source, debug_file, profile, &binary)
+}
+
+/// Lower a compiled program and write the executable: the part a file and a project share.
+fn emit(
+    compiled: &yev::Compiled,
+    source: &Source,
+    debug_file: Option<&str>,
+    profile: Profile,
+    binary: &Path,
+) -> ExitCode {
+    let lowered = match profile {
+        Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
+        Profile::Release => yev::lower_optimised(compiled),
+    };
+    let module = match lowered {
+        Ok(module) => module,
         Err(diagnostic) => {
-            report(&diagnostic, &source);
+            report(&diagnostic, source);
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    let binary = match output {
-        Some(path) => Path::new(path).to_path_buf(),
-        None => Path::new(path).with_extension(""),
+    let assembly = match yev::native::assembly_for(&module, debug_file) {
+        Ok(assembly) => assembly,
+        Err(diagnostic) => {
+            report(&diagnostic, source);
+            return ExitCode::from(EXIT_ERROR);
+        }
     };
     let assembly_path = binary.with_extension("s");
     let object_path = binary.with_extension("o");
@@ -461,6 +513,7 @@ fn print_help() {
         "    yev run <dir>       compile and run a project: every module its `yev.toml` names"
     );
     println!("    yev build <file>    compile a YEV program to a machine-code executable");
+    println!("    yev build <dir>     compile a project: every module its `yev.toml` names, as one program");
     println!("    yev check <file>    compile a YEV program without running it");
     println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");

@@ -157,6 +157,41 @@ fn build_writes_a_program_that_runs() {
 }
 
 #[test]
+fn build_takes_a_project_and_writes_one_program_from_its_modules() {
+    // A project is a directory with a manifest, and `yev build` on one compiles every module into
+    // one program - the path the bootstrap's fixed point needs, because Stage 1 is a project and
+    // Stage 2 builds it. The binary without `-o` lands in the project's directory under its name.
+    let directory = std::env::temp_dir().join("yev-build-project");
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(directory.join("src")).expect("a directory");
+    fs::write(
+        directory.join("yev.toml"),
+        "name = \"demo\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("a manifest");
+    fs::write(
+        directory.join("src/lib.yev"),
+        "pub fn twice(n: Int64) -> Int64 {\n    return n * 2;\n}\n",
+    )
+    .expect("a module");
+    fs::write(
+        directory.join("src/main.yev"),
+        "import lib.{twice};\nprint(twice(21));\n",
+    )
+    .expect("the entry module");
+    let output = yev(&["build", directory.to_str().expect("a path")]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let binary = directory.join("demo");
+    let ran = Command::new(&binary).output().expect("the program runs");
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout),
+        "42\n",
+        "the module's function is in the program the build wrote"
+    );
+    fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn build_refuses_a_construct_the_back_end_cannot_emit() {
     let directory = std::env::temp_dir().join("yev-build-refusal");
     let _ = fs::remove_dir_all(&directory);
