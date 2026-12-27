@@ -2974,11 +2974,35 @@ impl<'a> Body<'a> {
                 fallback,
                 span,
             } => {
-                let Some(Type::Optional(inner)) = self.type_of(value) else {
-                    return Err(not_lowered(
-                        "a `??` on something that is not an optional",
-                        *span,
-                    ));
+                // A `??` needs the type of the left side to know what the fallback answers, and
+                // the lowering reads the types the source writes. A binding written without one
+                // holds an optional the checker inferred, and this is where that stops: the type
+                // is not in the source, so it is not something this lowering can read, and the
+                // refusal says that rather than calling the value not an optional - which it is.
+                let inner = match self.type_of(value) {
+                    Some(Type::Optional(inner)) => inner,
+                    // A binding written without a type is `Unit` here: the checker infers an
+                    // optional for it and the lowering has nothing written to read, so it records
+                    // the place as one that holds no value. The refusal names that, because the
+                    // value is an optional and saying it is not one sends the reader to the type.
+                    Some(Type::Unit) => {
+                        return Err(not_lowered(
+                            "a `??` on a binding whose type the source does not write",
+                            *span,
+                        ));
+                    }
+                    Some(_) => {
+                        return Err(not_lowered(
+                            "a `??` on something that is not an optional",
+                            *span,
+                        ));
+                    }
+                    None => {
+                        return Err(not_lowered(
+                            "a `??` on a value whose type the source does not write",
+                            *span,
+                        ));
+                    }
                 };
                 let lowered = self.lower_expression(value)?;
                 let is_some = self.value();

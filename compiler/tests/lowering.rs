@@ -579,6 +579,29 @@ fn a_defer_that_leaves_its_own_block_is_refused_rather_than_run_in_the_wrong_ord
 }
 
 #[test]
+fn a_fallback_on_a_binding_that_writes_no_type_says_the_type_is_not_written() {
+    // The checker infers `?List<Int64>` for this binding and refuses `len(b)` for holding an
+    // optional, so the value here is an optional. The lowering reads only the types the source
+    // writes, so the `??` stops there - and the refusal says that, where it used to say the value
+    // was not an optional, which sends the reader to the wrong thing.
+    let source = Source::new(
+        "case.yev",
+        "let b = read_bytes(\"/nowhere\");\nprint(len(b ?? [0]));",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let error = yev::lower::lower(compiled.program(), compiled.source())
+        .expect_err("the lowering refuses it");
+    assert_eq!(error.code, "YEV5016");
+    assert!(
+        error
+            .message
+            .contains("a binding whose type the source does not write"),
+        "the refusal names the missing type: {}",
+        error.message
+    );
+}
+
+#[test]
 fn the_arithmetic_the_language_has_is_the_same_both_ways() {
     agree("print(7 % 4, -7 % 4);", "3 -3\n");
     agree(
