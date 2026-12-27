@@ -17,7 +17,7 @@
 //! 3. Each refusal is a case of its own: an unknown mnemonic, operands no form takes, an unknown
 //!    register, an unknown directive and a line that is none of the three.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use yev::source::Source;
@@ -229,6 +229,61 @@ fn measured() -> Vec<(usize, String)> {
         ));
     }
     measured
+}
+
+#[test]
+fn every_line_the_emitter_writes_is_in_the_measured_table() {
+    // The table is what decides how many bytes a line takes, and until this case existed nothing
+    // compared the table against the lines the emitter actually writes: the cases beside it walk the
+    // table, so a line the table has never seen was measured by nobody and refused by nothing. A
+    // construct added to the emitter without running `tools/yma-lengths.sh` landed here as a
+    // segfault through the YEV linker, which is how this case came to be written.
+    let known: BTreeSet<String> = measured().into_iter().map(|(_, line)| line).collect();
+    let mut missing: BTreeMap<String, String> = BTreeMap::new();
+    for path in cases() {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let Ok(compiled) = yev::compile(&source) else {
+            continue;
+        };
+        let Ok(module) = yev::lower_optimised(&compiled) else {
+            continue;
+        };
+        let Ok(assembly) = yev::native::assembly(&module) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        for line in assembly.lines() {
+            let line = line.trim();
+            if line.is_empty()
+                || line.starts_with('#')
+                || line.starts_with('.')
+                || line.ends_with(':')
+            {
+                continue;
+            }
+            if !known.contains(line) {
+                missing
+                    .entry(line.to_string())
+                    .or_insert_with(|| name.clone());
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the back end writes lines the measured table does not hold, so nothing decides how many \
+         bytes they take. Each is named with a case that produced it; run `tools/yma-lengths.sh` \
+         and commit the file with the change:\n{missing:#?}"
+    );
 }
 
 #[test]
