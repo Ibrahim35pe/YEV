@@ -172,10 +172,10 @@ when the program is checked (`YEV3168`).
 stands on, and that form is measured rather than chosen: it is Rust's `{:?}`, because
 `yev tokens` writes the token stream with it and the comparison is line against line. So the
 rule is the measured one - the shortest digits that read back as the same value, a decimal
-point with a zero after it on an integral value (`1.0`, not `1`), and the plain form for a
-magnitude at least `1e-4` and below `1e16`. Outside that range the written form switches to the
-exponent form, which this back end does not write yet: a run stops with `YEV4054` on the
-interpreter's path and `YEV5036` on the module's, with the same sentence. The plain range is
-held against `{:?}` on a table of the boundary values, and the exponent form arrives with its
-own increment. An argument that is not a `Float64` is refused when the program is checked
+point with a zero after it on an integral value (`1.0`, not `1`), the plain form for a
+magnitude at least `1e-4` and below `1e16`, and outside that range the exponent form: one digit
+before the point, the rest after it when there are more, then `e` and the exponent in decimal
+with no `+` and no leading zeros. The digits are the same either way, so the two forms are one
+rendering with the point in a different place. Both forms are held against `{:?}` on a table of
+the values at the edges, and on the corpus's own payloads. An argument that is not a `Float64` is refused when the program is checked
 (`YEV3169`).

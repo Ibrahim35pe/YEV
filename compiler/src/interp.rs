@@ -3469,15 +3469,6 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     // so this is a value whose type the checker has already read.
                     _ => unreachable!("checked: a float_text is given a Float64"),
                 };
-                let magnitude = number.abs();
-                if magnitude != 0.0 && !(1e-4..1e16).contains(&magnitude) {
-                    return Err(Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4056",
-                        "a run writes a float in the exponent form, which this back end does not write yet",
-                        span,
-                    ));
-                }
                 return Ok(Value::Str(format!("{number:?}")));
             }
             INT_TEXT => {

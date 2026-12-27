@@ -9,12 +9,15 @@
 1	ret
 2	and %cl, %al
 2	cqto
+2	dec %eax
 2	dec %ecx
 2	dec %esi
 2	mov $1, %al
 2	mov %dl, (%rdi)
 2	mov %eax, %edx
+2	mov %ebx, %eax
 2	mov %ebx, %ecx
+2	neg %eax
 2	neg %ecx
 2	or %cl, %al
 2	pop %r12
@@ -79,6 +82,7 @@
 3	cmp %rdx, %rcx
 3	cmp %rdx, %rsi
 3	cmp %rsi, %r10
+3	cmp %rsi, %r9
 3	cmp (%rsi), %rax
 3	dec %r10
 3	dec %r8
@@ -96,6 +100,7 @@
 3	inc %r15
 3	inc %r8
 3	inc %r8d
+3	inc %r9
 3	inc %r9d
 3	inc %rax
 3	inc %rbx
@@ -189,6 +194,8 @@
 3	mov %rsi, %rdi
 3	mov %rsi, %rdx
 3	mov %rsp, %rbp
+3	mov (%r10), %al
+3	mov (%r9), %al
 3	mov (%r9), %r10
 3	mov (%rax), %rax
 3	mov (%rcx), %r8
@@ -284,6 +291,7 @@
 4	cmp $-1, %rax
 4	cmp $-1, %rcx
 4	cmp $0, %rax
+4	cmp $1, %r14
 4	cmp $1, %rax
 4	cmp $1, %rbx
 4	cmp $17, %r14d
@@ -731,6 +739,8 @@
 5	jmp yev_pf_carry
 5	jmp yev_pf_copy_up
 5	jmp yev_pf_done
+5	jmp yev_pf_exponent_copy
+5	jmp yev_pf_exponent_rest
 5	jmp yev_pf_fill
 5	jmp yev_pf_frac_digits
 5	jmp yev_pf_have
@@ -809,6 +819,8 @@
 5	mov 8(%r9,%rsi), %rdi
 5	mov 8(%rsi,%r8), %r11
 5	mov 8(%rsp), %rax
+5	movb $101, (%rdi,%r15)
+5	movb $45, (%rdi,%r15)
 5	movb $46, (%rdi,%r15)
 5	movb $48, (%rdi,%r15)
 5	movb $48, (%rsi,%r8)
@@ -893,11 +905,14 @@
 6	jae yev_ft_dec_finish
 6	jae yev_ft_dec_m5e
 6	jae yev_ft_dec_strip
+6	jae yev_ft_range_exponent
+6	jae yev_ft_range_ok
 6	jae yev_me_yes
 6	jae yev_pf_after_zero_pad
+6	jae yev_pf_answer_alloc
 6	jae yev_pf_append_point
 6	jae yev_pf_copied
-6	jae yev_pf_exponent_not_written
+6	jae yev_pf_exponent_mark
 6	jae yev_pf_fill_store
 6	jae yev_pf_filled
 6	jae yev_pf_split_point
@@ -911,7 +926,6 @@
 6	jb yev_ft_cmp_less
 6	jb yev_ft_cmp_next
 6	jb yev_ft_dec_lsl_zero
-6	jb yev_pf_exponent_not_written
 6	jb yev_pf_take_down
 6	jbe 2f
 6	jbe yev_ft_dec_emit
@@ -935,6 +949,7 @@
 6	je yev_me_text
 6	je yev_pf_answer_copy
 6	je yev_pf_down_digits
+6	je yev_pf_exponent_form
 6	je yev_pf_no_sign
 6	je yev_pf_zero_plain
 6	jg slice_fault_yev_main_11
@@ -950,6 +965,7 @@
 6	jl yev_ft_cmp_less
 6	jl yev_ft_inside_yes
 6	jl yev_pf_split
+6	jle yev_pf_exponent_mark
 6	jle yev_pf_low_normal
 6	jle yev_read_file_done
 6	jne 1f
@@ -1003,12 +1019,14 @@
 6	jns 1f
 6	jns yev_ft_dec_ret
 6	jns yev_int_text_digits
+6	jns yev_pf_exponent_abs
 6	jnz 2b
 6	jnz 8f
 6	jnz yev_ft_dec_dig
 6	jnz yev_ft_dec_div
 6	jnz yev_ft_dec_emit
 6	jnz yev_int_text_loop
+6	jnz yev_pf_exponent_digits
 6	jnz yev_pf_low_normal
 6	jnz yev_pf_nonzero
 6	jnz yev_pf_normal
@@ -1138,7 +1156,6 @@
 7	lea yev_double(%rip), %rcx
 7	lea yev_false(%rip), %rsi
 7	lea yev_file_size(%rip), %rsi
-7	lea yev_float_exponent(%rip), %rsi
 7	lea yev_float_inf(%rip), %rsi
 7	lea yev_float_neg_inf(%rip), %rsi
 7	lea yev_float_range_head(%rip), %rsi
@@ -1361,7 +1378,6 @@
 7	mov $9, %r11
 7	mov $9, %rax
 7	mov $91, %rdx
-7	mov $97, %rdx
 7	mov $99, %rdx
 7	mov %r11, -160(%rbp)
 7	mov %r11d, yev_ft_high_point(%rip)
@@ -1516,6 +1532,7 @@
 7	sub $336, %rsp
 7	sub $384, %rsp
 8	cmpq $0, yev_ft_answer(%rip)
+8	cmpq $2, yev_ft_answer(%rip)
 8	movl $0, (%r14,%r10,4)
 8	movq $0, -104(%rbp)
 8	movq $0, -24(%rbp)
@@ -1614,4 +1631,5 @@
 11	movq $0, yev_ft_answer(%rip)
 11	movq $1, -160(%rbp)
 11	movq $1, yev_ft_answer(%rip)
+11	movq $2, yev_ft_answer(%rip)
 11	movq $2, yev_ft_stream(%rip)

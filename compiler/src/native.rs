@@ -62,12 +62,6 @@ pub const READ_SCRATCH: usize = READ_LIMIT + 1;
 pub const FILE_SIZE: &str =
     "error[YEV5034]: this run read a file larger than the bytes a run holds for one: ";
 
-/// What a run says when it is asked for a float in the exponent form, which this back end does not
-/// write yet: the plain range is written, and a value outside it stops rather than answering the
-/// form `print` uses, which is not the form the bootstrap comparison stands on (part 20 §20.2).
-pub const FLOAT_EXPONENT: &str =
-    "error[YEV5036]: a run writes a float in the exponent form, which this back end does not write yet";
-
 /// What a run says when the file's bytes fit in a read but the list of them does not fit in the
 /// memory a run has: a list keeps one slot of eight bytes for each byte of the file, so the bytes a
 /// call reads and the bytes a run can hold are two different ceilings and a stop names the one it
@@ -2849,10 +2843,6 @@ yev_false:
     out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
     out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
     out.push_str(&format!(
-        "yev_float_exponent:\n    .ascii {:?}\n",
-        FLOAT_EXPONENT
-    ));
-    out.push_str(&format!(
         "yev_panic_head:\n    .ascii {:?}\n",
         panic_head(false)
     ));
@@ -3093,16 +3083,20 @@ yev_float_text:
     mov %rdi, %rax
     movabs $9223372036854775807, %rcx
     and %rcx, %rax
+    movq $1, yev_ft_answer(%rip)
     movabs $4846369599423283200, %rcx
     cmp %rcx, %rax
-    jae yev_pf_exponent_not_written
+    jae yev_ft_range_exponent
     test %rax, %rax
     jz yev_ft_range_ok
     movabs $4547007122018943789, %rcx
     cmp %rcx, %rax
-    jb yev_pf_exponent_not_written
+    jae yev_ft_range_ok
+yev_ft_range_exponent:
+    # Outside the plain range the written form is the exponent form, which is a different shape of
+    # the same digits rather than a different rendering (part 20 §20.2).
+    movq $2, yev_ft_answer(%rip)
 yev_ft_range_ok:
-    movq $1, yev_ft_answer(%rip)
     call yev_print_float
     movq $0, yev_ft_answer(%rip)
     mov %rbp, %rsp
@@ -4299,6 +4293,8 @@ yev_pf_down_digits:
     lea yev_ft_out(%rip), %r10
     mov -76(%rbp), %ebx
 yev_pf_have_digits:
+    cmpq $2, yev_ft_answer(%rip)
+    je yev_pf_exponent_form
     test %ebx, %ebx
     jg yev_pf_point_positive
     movb $48, (%rdi,%r15)
@@ -4377,6 +4373,58 @@ yev_pf_written:
     mov yev_ft_stream(%rip), %rdi
     call yev_write
     jmp yev_pf_done
+yev_pf_exponent_form:
+    # One digit before the point and the rest after it, then the exponent: the digits are the same
+    # shortest digits the plain form holds, and only where the point falls changes.
+    mov (%r10), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    cmp $1, %r14
+    jle yev_pf_exponent_mark
+    movb $46, (%rdi,%r15)
+    inc %r15
+    mov $1, %r8
+yev_pf_exponent_rest:
+    cmp %r14, %r8
+    jae yev_pf_exponent_mark
+    mov (%r10,%r8), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r8
+    jmp yev_pf_exponent_rest
+yev_pf_exponent_mark:
+    movb $101, (%rdi,%r15)
+    inc %r15
+    # The point is a 32-bit quantity the formatter keeps in `%ebx`, and a negative one read as 64
+    # bits is a large positive: the exponent is worked out in the width the point has.
+    mov %ebx, %eax
+    dec %eax
+    test %eax, %eax
+    jns yev_pf_exponent_abs
+    movb $45, (%rdi,%r15)
+    inc %r15
+    neg %eax
+yev_pf_exponent_abs:
+    lea -1(%rbp), %rsi
+    mov %rsi, %r9
+    mov $10, %rcx
+yev_pf_exponent_digits:
+    xor %rdx, %rdx
+    div %rcx
+    add $48, %dl
+    dec %r9
+    mov %dl, (%r9)
+    test %rax, %rax
+    jnz yev_pf_exponent_digits
+yev_pf_exponent_copy:
+    cmp %rsi, %r9
+    jae yev_pf_answer_alloc
+    mov (%r9), %al
+    mov %al, (%rdi,%r15)
+    inc %r15
+    inc %r9
+    jmp yev_pf_exponent_copy
+
 yev_pf_answer:
     # The text the formatter built is the answer, with a point and a zero on an integral value: the
     # form the comparison stands on keeps the point that `print` drops (part 20 §20.2).
@@ -4395,6 +4443,7 @@ yev_pf_append_point:
     movb $48, (%rdi,%r15)
     inc %r15
 yev_pf_answer_copy:
+yev_pf_answer_alloc:
     lea 8(%r15), %rdi
     call yev_alloc
     mov %r15, (%rax)
@@ -4413,18 +4462,6 @@ yev_pf_answer_loop:
 yev_pf_answer_done:
     add $8, %rax
     jmp yev_pf_done
-yev_pf_exponent_not_written:
-    lea yev_float_exponent(%rip), %rsi
-    mov ${float_exponent}, %rdx
-    mov $2, %rdi
-    call yev_write
-    lea yev_newline(%rip), %rsi
-    mov $1, %rdx
-    mov $2, %rdi
-    call yev_write
-    mov $60, %rax
-    mov $1, %rdi
-    syscall
 yev_pf_done:
     add $128, %rsp
     pop %r15
@@ -4466,8 +4503,7 @@ yev_pf_done:
         text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
         read_limit = READ_LIMIT,
         file_size = FILE_SIZE.len(),
-        no_room = NO_ROOM.len(),
-        float_exponent = FLOAT_EXPONENT.len()
+        no_room = NO_ROOM.len()
     ));
     out
 }
