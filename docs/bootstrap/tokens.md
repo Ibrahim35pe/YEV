@@ -40,21 +40,26 @@ counted and pinned rather than skipped.
 `compiler/tests/bootstrap_lexer.rs` holds its output to `yev tokens`' output for the same case, line
 for line - the comparison's unit is a token, so the test has no opinion about how a line is spelled.
 
-What the scan writes today: keywords, identifiers, the operators and the punctuation, `Str` for a
-text literal in either of the two forms the language has, and `Eof`. That is eighty-nine of the
-corpus's 545 cases, held to Stage 0's stream line for line, and the eighty-nine are named in the
-test rather than counted.
+What the scan writes today is the whole of this form: keywords, identifiers, the operators and the
+punctuation, `Str` for a text literal in either of the two forms the language has, the four kinds a
+number takes with the value they carry, and `Eof`. That is every case in the corpus that Stage 0
+lexes - 522 of the 545, the other twenty-three being the ones Stage 0 refuses - and the 522 are
+named in `compiler/tests/bootstrap_lexer.rs` rather than counted, so a case that appears or
+disappears is named too.
 
-A number is not written yet. Its written form carries its value, and a float's value is the nearest
-`Float64` to the decimal in the source and not the source's own digits, so the value comes from
-`float_parse` and then `float_text`; the compiled path emits both now, and the numbers increment is
-where the scan starts writing one. The scan stops at a number
-rather than write a kind the written form does not have, and every stop the scan makes is a panic,
-which is `YEV4043`. The stops are a number, a `$` with no name after it, an unknown escape, and a
-text literal that is never closed; Stage 0 refuses the unknown escape and the unterminated literal
-with `YEV1005`, `YEV1006` or `YEV1018`, and the `$` with `YEV1024`, and the scan reports `YEV4043`
-because it does not make Stage 0's refusal - it stops. A case that gains a number is a case the
-scan stops on, and it leaves the named list, which is how that gets noticed.
+A number's value is its digits', so `007` is `7`, and the digits are carried as decimal digits
+because the subset has no `Int128` in a signature and a literal can hold the whole of that width. A
+float's value is the nearest `Float64` to its decimal, which is `float_parse`'s answer, and the text
+that carries it is `float_text`'s. A base named by a prefix, a separator between two digits, a point
+with a digit after it, an exponent with its own sign and a suffix after a `#` are all Stage 0's
+rules, and a number after a `.` is a position and takes no fraction.
+
+The scan stops where Stage 0 refuses, and every stop it makes is a panic, which is `YEV4043`: a `$`
+with no name after it, an unknown escape, a text literal that is never closed, a suffix that names no
+numeric type, and a value outside the range the type holds. Stage 0's own codes for the same
+conditions are `YEV1024` for the `$`, `YEV1005` for the escape, `YEV1006` and `YEV1018` for the
+unterminated literals, and `YEV1003` for a value it cannot represent; the scan reports `YEV4043`
+because it does not make Stage 0's refusal - it stops.
 
 ## What holds it
 

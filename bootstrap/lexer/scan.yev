@@ -323,6 +323,292 @@ fn scan_string(bytes: List<Int64>, start: Int64) -> Int64 {
     return k;
 }
 
+// The value of a digit in a base up to sixteen, or -1 when the byte is not one.
+fn digit_value(b: Int64) -> Int64 {
+    if (b >= 48 && b <= 57) {
+        return b - 48;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    if (b >= 65 && b <= 70) {
+        return b - 55;
+    }
+    return -1;
+}
+
+// A digit as the text it is, which is how a number's value is written out.
+fn digit_text(d: Int64) -> String {
+    if (d == 0) {
+        return "0";
+    }
+    if (d == 1) {
+        return "1";
+    }
+    if (d == 2) {
+        return "2";
+    }
+    if (d == 3) {
+        return "3";
+    }
+    if (d == 4) {
+        return "4";
+    }
+    if (d == 5) {
+        return "5";
+    }
+    if (d == 6) {
+        return "6";
+    }
+    if (d == 7) {
+        return "7";
+    }
+    if (d == 8) {
+        return "8";
+    }
+    return "9";
+}
+
+// The value of a whole number, written as the decimal digits it is: the digits are multiplied by the
+// base and the next one added, one decimal digit at a time and least significant first, so a
+// literal of any width the language holds is written out without a number wider than `Int64`. The
+// subset has no `Int128` in a signature, which is why the value is carried as digits at all.
+fn value_text(bytes: List<Int64>, start: Int64, end: Int64, radix: Int64) -> String {
+    var digits: List<Int64> = [];
+    var k: Int64 = start;
+    while (k < end) {
+        let b: Int64 = at(bytes, k);
+        if (b != 95) {
+            var carry: Int64 = digit_value(b);
+            var next: List<Int64> = [];
+            var index: Int64 = 0;
+            while (index < len(digits)) {
+                let product: Int64 = digits[index] * radix + carry;
+                next = push(next, product % 10);
+                carry = product / 10;
+                index = index + 1;
+            }
+            while (carry > 0) {
+                next = push(next, carry % 10);
+                carry = carry / 10;
+            }
+            digits = next;
+        }
+        k = k + 1;
+    }
+    if (len(digits) == 0) {
+        return "0";
+    }
+    var out: String = "";
+    var at_digit: Int64 = len(digits) - 1;
+    while (at_digit >= 0) {
+        out = out + digit_text(digits[at_digit]);
+        at_digit = at_digit - 1;
+    }
+    return out;
+}
+
+// The decimal a float's value is parsed from: the number's own bytes with the separators gone, so
+// the digits, the point, the exponent and its sign, and nothing else.
+fn decimal_between(bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    var out: String = "";
+    var k: Int64 = start;
+    while (k < end) {
+        let b: Int64 = at(bytes, k);
+        if (b == 95) {
+            k = k + 1;
+            continue;
+        }
+        let d: Int64 = digit_value(b);
+        if (d >= 0 && b <= 57) {
+            out = out + digit_text(d);
+        } else if (b == 46) {
+            out = out + ".";
+        } else if (b == 43) {
+            out = out + "+";
+        } else if (b == 45) {
+            out = out + "-";
+        } else {
+            out = out + "e";
+        }
+        k = k + 1;
+    }
+    return out;
+}
+
+// The name a suffix is, as the text it is: the written form carries it plainly and not as bytes,
+// because it is a name and not a payload. The names are the numeric types of part 07 §7.1, and
+// `compiler/tests/bootstrap_lexer.rs` holds this table to Stage 0's.
+fn suffix_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    if (run_is(bytes, start, end, "Int8")) {
+        return "Int8";
+    }
+    if (run_is(bytes, start, end, "Int16")) {
+        return "Int16";
+    }
+    if (run_is(bytes, start, end, "Int32")) {
+        return "Int32";
+    }
+    if (run_is(bytes, start, end, "Int64")) {
+        return "Int64";
+    }
+    if (run_is(bytes, start, end, "Int")) {
+        return "Int";
+    }
+    if (run_is(bytes, start, end, "Int128")) {
+        return "Int128";
+    }
+    if (run_is(bytes, start, end, "UInt8")) {
+        return "UInt8";
+    }
+    if (run_is(bytes, start, end, "UInt16")) {
+        return "UInt16";
+    }
+    if (run_is(bytes, start, end, "UInt32")) {
+        return "UInt32";
+    }
+    if (run_is(bytes, start, end, "UInt64")) {
+        return "UInt64";
+    }
+    if (run_is(bytes, start, end, "UInt")) {
+        return "UInt";
+    }
+    if (run_is(bytes, start, end, "UInt128")) {
+        return "UInt128";
+    }
+    if (run_is(bytes, start, end, "Float16")) {
+        return "Float16";
+    }
+    if (run_is(bytes, start, end, "Float32")) {
+        return "Float32";
+    }
+    if (run_is(bytes, start, end, "Float64")) {
+        return "Float64";
+    }
+    if (run_is(bytes, start, end, "Decimal")) {
+        return "Decimal";
+    }
+    return "";
+}
+
+// A number, from its first digit to the byte after its suffix, printed in the written form: the
+// value, the suffix where the source wrote one, and the span. The four kinds are Stage 0's
+// (`compiler/src/lexer.rs`, `number`): a number with a fraction or an exponent is a float and one
+// with neither is an integer, and a suffix makes either typed.
+//
+// A base is named by a prefix - `0b`, `0o`, `0x` - and a number written that way has no fraction
+// and no exponent. A separator may stand between two digits and nowhere else. The value is the
+// digits' own, so `007` is `7`; a float's value is the nearest float to its decimal, and the text
+// that carries it is `float_text`'s, which is the form `yev tokens` writes.
+fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
+    var radix: Int64 = 10;
+    var k: Int64 = start;
+    var based: Bool = false;
+    if (at(bytes, start) == 48) {
+        let second: Int64 = at(bytes, start + 1);
+        if (second == 98) {
+            radix = 2;
+            based = true;
+        } else if (second == 111) {
+            radix = 8;
+            based = true;
+        } else if (second == 120) {
+            radix = 16;
+            based = true;
+        }
+    }
+    if (based) {
+        k = start + 2;
+    }
+    let digits_start: Int64 = k;
+    while (k < len(bytes)) {
+        let b: Int64 = at(bytes, k);
+        let d: Int64 = digit_value(b);
+        if (b == 95 || (d >= 0 && d < radix)) {
+            k = k + 1;
+            continue;
+        }
+        break;
+    }
+    let digits_end: Int64 = k;
+    var is_float: Bool = false;
+    if (based == false && after_dot == false) {
+        if (at(bytes, k) == 46 && digit_value(at(bytes, k + 1)) >= 0) {
+            is_float = true;
+            k = k + 1;
+            while (k < len(bytes)) {
+                let b: Int64 = at(bytes, k);
+                if (b == 95 || is_digit(b)) {
+                    k = k + 1;
+                    continue;
+                }
+                break;
+            }
+        }
+        let mark: Int64 = at(bytes, k);
+        if (mark == 101 || mark == 69) {
+            is_float = true;
+            k = k + 1;
+            let sign: Int64 = at(bytes, k);
+            if (sign == 43 || sign == 45) {
+                k = k + 1;
+            }
+            while (k < len(bytes)) {
+                let b: Int64 = at(bytes, k);
+                if (b == 95 || is_digit(b)) {
+                    k = k + 1;
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    let number_end: Int64 = k;
+    if (at(bytes, k) == 35) {
+        k = k + 1;
+    }
+    let suffix_start: Int64 = k;
+    while (k < len(bytes)) {
+        let b: Int64 = at(bytes, k);
+        if (is_ident_char(b)) {
+            k = k + 1;
+            continue;
+        }
+        break;
+    }
+    let span: String = span_text(start, k);
+    var suffix: String = "";
+    if (k > suffix_start) {
+        suffix = suffix_name(bytes, suffix_start, k);
+        if (suffix == "") {
+            panic("a suffix that names no numeric type");
+        }
+    }
+    if (is_float) {
+        let decimal: String = decimal_between(bytes, digits_start, number_end);
+        let parsed: ?Float64 = float_parse(decimal);
+        let first: Float64 = parsed ?? -1.0;
+        let second: Float64 = parsed ?? -2.0;
+        if (first != second) {
+            panic("a number's value is outside the range this language holds");
+        }
+        let written: String = float_text(first);
+        if (suffix == "") {
+            print("Float", written, span);
+        } else {
+            print("FloatTyped", written, suffix, span);
+        }
+        return k;
+    }
+    let written: String = value_text(bytes, digits_start, digits_end, radix);
+    if (suffix == "") {
+        print("Int", written, span);
+    } else {
+        print("IntTyped", written, suffix, span);
+    }
+    return k;
+}
+
 // The span as the written form carries it: the start, two dots, the end.
 fn span_text(start: Int64, end: Int64) -> String {
     let first: String = int_text(start);
@@ -333,6 +619,7 @@ fn span_text(start: Int64, end: Int64) -> String {
 fn scan(bytes: List<Int64>) -> Int64 {
     var i: Int64 = 0;
     var found: Int64 = 0;
+    var after_dot: Bool = false;
     while (true) {
         i = skip_trivia(bytes, i);
         let b: Int64 = at(bytes, i);
@@ -342,19 +629,22 @@ fn scan(bytes: List<Int64>) -> Int64 {
             return found;
         }
         if (is_digit(b)) {
-            // A number's written form carries its value: `Int <value> <span>`,
-            // `IntTyped <type> <value> <span>`, `Float <value> <span>` or
-            // `FloatTyped <type> <value> <span>`. The scan cannot write one yet - a float's digits
-            // are the nearest `Float64`'s and not the source's, so the value comes from
-            // `float_parse`, which the compiled path refuses by name (`YEV5028`) - so it writes no
-            // number at all. A line with the kind and no value is a line the written form does not
-            // have, and a stream that carries one is a stream Stage 0 never wrote. The scan stops
-            // instead, with a panic (`YEV4043`), and the numbers increment replaces this branch.
-            panic("a number's written form carries its value, and the scan cannot write a value yet");
+            i = scan_number(bytes, i, after_dot);
+            found = found + 1;
+            after_dot = false;
+            continue;
         }
         if (is_ident_start(b)) {
             let end: Int64 = run_of_ident(bytes, i);
             let word: String = keyword_name(bytes, i, end);
+            if (word == "As" && at(bytes, end) == 63) {
+                // `as?` is one token of three bytes, and it is read before the word alone (part 09
+                // §9.2): the `?` is part of the operator and not a token after it.
+                print("AsQuestion", span_text(i, end + 1));
+                found = found + 1;
+                i = end + 1;
+                continue;
+            }
             if (word != "") {
                 print(word, span_text(i, end));
             } else {
@@ -402,6 +692,11 @@ fn scan(bytes: List<Int64>) -> Int64 {
             print(single, span_text(i, i + 1));
             found = found + 1;
             i = i + 1;
+            if (single == "Dot") {
+                after_dot = true;
+            } else {
+                after_dot = false;
+            }
             continue;
         }
         i = i + 1;
