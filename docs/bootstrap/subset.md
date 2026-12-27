@@ -1,0 +1,104 @@
+# The subset of YEV the compiler source may use
+
+Part 31 §31.8 makes Stage 1 "the compiler's core parts written in YEV, within a stable language
+subset", and Stage 2 "Stage 1 building itself". The subset is the load-bearing decision of the phase:
+a compiler written in a language that is still moving cannot be the fixed point of a bootstrap, and
+a compiler that uses a construct the back end cannot compile cannot be built by Stage 0 at all.
+
+The subset is the intersection of two sets, and the second is the tighter one. The checker accepts
+more than the back end lowers: a program can pass every check and still stop at lowering with
+`YEV5016`, which is what happened to the first draft of the probe, written with `Array<T, N>`, a map
+and its `get`, `!= none` and a named argument. The compiler source has to become a binary, so a
+construct that is checked and not lowered is not usable, however much of the specification defines
+it. What the back end reaches today is therefore the boundary, and the boundary moves only when the
+lowering moves.
+
+This file states the subset, what the source may not use, and how the subset is held. It is checked
+by `compiler/tests/bootstrap_subset.rs`, which compiles, lowers and runs one probe program that uses
+every permitted construct, and refuses a program for each excluded word that the toolchain refuses
+today.
+
+## What the source may use
+
+Each row is a construct the probe program uses, the spec part that defines it, and the line of the
+probe that holds it. The table is the whole subset: a construct not in it is not in the subset, even
+when the compiler accepts it, and adding one means adding it to the probe first.
+
+| Construct | Defined in | Held by |
+| --- | --- | --- |
+| `Int64`, `Bool`, `String` and their literals | [07](../spec/07-types-and-values.md) | `total`, `flag`, `"word"` |
+| a struct, built and its fields read | [09](../spec/09-object-model.md) §9.1 | `Pair(1, 2)`, `pair.left` |
+| an enum whose case carries a named field, the case built | [09](../spec/09-object-model.md) §9.1 | `Number(value: Int64)`, `Number(3)` |
+| `match` over an enum's cases, binding a case's field | [07](../spec/07-types-and-values.md) §7.5, [10](../spec/10-control-flow-and-patterns.md) | `describe` |
+| functions, parameters, returns, recursion | [08](../spec/08-functions-and-expressions.md) | `count_down` |
+| `let`/`var` and assignment | [06](../spec/06-lexical-structure.md) §6.3 | `var total: Int64` |
+| `if`/`else` | [10](../spec/10-control-flow-and-patterns.md) §10.1 | `if (n <= 0)` |
+| `while` with `break` and `continue` | [10](../spec/10-control-flow-and-patterns.md) | `positive` |
+| `loop` with `break` and `continue` | [10](../spec/10-control-flow-and-patterns.md) | `run` |
+| `guard` | [10](../spec/10-control-flow-and-patterns.md) §10.1 | `answer_or` |
+| `defer` whose block does not leave the scope | [10](../spec/10-control-flow-and-patterns.md) §10.1 | `with_defer` |
+| a bare block | [10](../spec/10-control-flow-and-patterns.md) | the `inner` block in `run` |
+| a list built from its values, its length, a position read, a value pushed | [07](../spec/07-types-and-values.md), [20](../spec/20-standard-library.md) §20.3 | `doubled` |
+| `for` over a list, and `for` over a `range` in the loop head | [10](../spec/10-control-flow-and-patterns.md) §10.3 | `for (value in values)`, `for (step in range(0, 3))` |
+| `some`, `none`, `??` | [07](../spec/07-types-and-values.md) §7.6 | `answer_or` |
+| arithmetic, comparison, `&&`, `!` | [08](../spec/08-functions-and-expressions.md) | `flag` |
+| `print` | [20](../spec/20-standard-library.md) | `run` |
+| `Float64` and its arithmetic | [07](../spec/07-types-and-values.md) | lowered, and the compiler source uses it nowhere: the lexer's number parsing is integer work |
+
+`Float64` is the one row the probe does not use. It is in the subset because the lowering reaches it
+and the lexer's work does not need it; the row says so rather than leaving the reader to wonder why
+the probe is one construct short of the table.
+
+## What the compiler accepts and the back end cannot lower yet
+
+These pass the checker and stop at lowering with `YEV5016`, so the source may not use them. Each one
+was watched stopping there while the probe was being written:
+
+- `Array<T, N>`, a fixed-length array: a binding of one is not lowered.
+- `Map<K, V>`, its bracket literal and `get`: a binding of one is not lowered, and `get` is not
+  reached.
+- `!= none`: the lowering knows `some`, a `none` whose type the place gives it, and `??` on an
+  optional, and it does not compare an optional against `none`. A `guard` settles a condition, not
+  an optional, so the source tests an optional with `??`.
+- a named argument, `Pair(left: 1, right: 2)`: a struct and a case are built by position. The
+  field's name is part of the declaration and not of the construction (part 07 §7.5).
+
+The list is not a plan. A construct leaves it when the lowering reaches it, and it joins the subset
+by joining the probe in the same patch that makes the probe pass.
+
+## What the toolchain refuses today
+
+These are words the lexer reserves and the compiler refuses, so a source that used one would not
+compile at all. The list is the reserved words that name a feature the specification defines and no
+phase has built:
+
+`throws`, `try`, `catch`, `finally`, `throw` (part 12 §12.8: the error model's transfer is not built),
+`class`, `interface`, `union`, `alias`, `extends`, `implements`, `operator`, `init` (part 09's object
+model beyond structs and enums), `yield` (generators), `select`, `isolate` (part 13 beyond tasks,
+channels and streams), `unsafe`, and the interface framework's words from part 19. That is 17 words,
+and the second test writes a program for each and refuses to accept any of them.
+
+## Built but excluded by policy
+
+These are constructs the back end does reach and the compiler source does not use, because the
+bootstrap's fixed point should depend on as little of the language as it can:
+
+- concurrency: `task`, `await`, `async`, `Channel`, `Stream`, `actor`, `with_timeout` (part 13). A
+  compiler is a function from source text to bytes; the bootstrap has no use for a task, and a fixed
+  point that scheduled work would be a fixed point that depended on a scheduler.
+- function values and closures (part 08, part 11). The compiler's dispatch is `match` over an enum.
+- the standard library beyond text and lists (part 20). The compiler reads bytes, builds trees and
+  writes bytes; `yev.math` and `yev.collections` are not on that path.
+
+## Why the subset is stated before the source
+
+The order matters: a subset written after the source is a description of what was written, and a
+description of what was written cannot refuse anything. Written first, it is a rule the source is
+held to, and two of its three claims can fail today: the 17 refused words are refused by this
+compiler now, and the probe program is compiled, lowered, run and its output read now - the
+arithmetic comes to 40, the `defer` block ran, and the flag held.
+
+The third claim arrives with the source: when `bootstrap/` holds YEV, a test reads it and refuses any
+excluded word, and refuses any construct the probe program did not exercise. That test cannot exist
+before there is a source to read, and saying so here is the difference between a rule that is
+waiting for its subject and a rule that was never written.

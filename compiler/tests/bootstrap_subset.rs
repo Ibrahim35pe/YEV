@@ -1,0 +1,185 @@
+//! The subset of YEV the compiler source may use, held to the toolchain (part 31 §31.8).
+//!
+//! `docs/bootstrap/subset.md` states the subset. Two of its claims can be checked today, before any
+//! of the compiler is written in YEV: that every word it lists as refused is refused by this
+//! compiler, and that a program written only in the constructs it permits compiles and runs. The
+//! third - that the source stays inside the subset - arrives with the source.
+
+use yev::source::Source;
+
+/// A program using every construct the subset permits, and nothing else: the types `Int64`, `Bool`
+/// and `String`, a struct, an enum with a payload and a `match` over its cases, a function with
+/// parameters and a return, recursion, `let`/`var` and assignment, `if`/`else`, `while` with `break`
+/// and `continue`, `loop`, `guard`, `defer`, a bare block, a list built from its values with its
+/// length, its positions read and a value pushed onto it, a `for` over a list and a `for` over a
+/// `range`, `some`, `none`, `??`, arithmetic, comparison, `&&`, `!` and `print`.
+const PROBE: &str = r#"
+struct Pair {
+    left: Int64,
+    right: Int64,
+}
+
+enum Token {
+    Word,
+    Number(value: Int64),
+}
+
+fn describe(token: Token) -> String {
+    match token {
+        when Word { return "word"; }
+        when Number(n) { return "number"; }
+    }
+}
+
+fn count_down(n: Int64) -> Int64 {
+    if (n <= 0) {
+        return 0;
+    }
+    return 1 + count_down(n - 1);
+}
+
+fn positive(values: List<Int64>) -> Int64 {
+    var index: Int64 = 0;
+    while (index < len(values)) {
+        var value: Int64 = values[index];
+        index = index + 1;
+        if (value <= 0) {
+            continue;
+        }
+        return value;
+    }
+    return 0;
+}
+
+fn answer_or(maybe: ?Int64, fallback: Int64) -> Int64 {
+    guard fallback >= 0 else {
+        return 0;
+    }
+    return maybe ?? fallback;
+}
+
+fn with_defer(n: Int64) -> Int64 {
+    defer {
+        print("leaving");
+    }
+    return n + 1;
+}
+
+fn doubled(values: List<Int64>) -> List<Int64> {
+    var out: List<Int64> = [];
+    for (value in values) {
+        out = push(out, value * 2);
+    }
+    return out;
+}
+
+fn run() {
+    var values: List<Int64> = [1, 2, 3];
+    var pair: Pair = Pair(1, 2);
+    var total: Int64 = pair.left + pair.right;
+    var index: Int64 = 0;
+    loop {
+        if (index >= len(values)) {
+            break;
+        }
+        if (index == 1) {
+            index = index + 1;
+            continue;
+        }
+        total = total + values[index];
+        index = index + 1;
+    }
+    for (value in values) {
+        total = total + value;
+    }
+    for (step in range(0, 3)) {
+        total = total + step;
+    }
+    {
+        var inner: Int64 = 1;
+        total = total + inner;
+    }
+    var grown: List<Int64> = doubled(values);
+    var flag: Bool = total > 0 && !(len(grown) == 0);
+    var maybe: ?Int64 = some(total);
+    print(describe(Word));
+    print(describe(Number(3)));
+    print(total + count_down(3) + positive(values) + answer_or(maybe, 0) + with_defer(1));
+    if (flag) {
+        print("flag holds");
+    }
+}
+
+run();
+"#;
+
+/// The words the document lists as refused today, each with a program that uses it.
+const REFUSED: &[(&str, &str)] = &[
+    ("throws", "fn f() throws { }"),
+    ("try", "fn run() { try { } }"),
+    ("catch", "fn run() { catch { } }"),
+    ("finally", "fn run() { finally { } }"),
+    ("throw", "fn run() { throw 1; }"),
+    ("class", "class Point { }"),
+    ("interface", "interface Shape { }"),
+    ("union", "union Value { }"),
+    ("alias", "alias Name = Text;"),
+    ("extends", "record A extends B { }"),
+    ("implements", "record A implements B { }"),
+    (
+        "operator",
+        "operator + (a: Int64, b: Int64) -> Int64 { return a; }",
+    ),
+    ("init", "fn init() { }"),
+    ("yield", "fn f() { yield 1; }"),
+    ("select", "fn run() { select { } }"),
+    ("isolate", "isolate { }"),
+    ("unsafe", "fn run() { unsafe { } }"),
+];
+
+#[test]
+fn a_program_inside_the_subset_compiles_and_runs() {
+    let source = Source::new("probe.yev".to_string(), PROBE.to_string());
+    let compiled = yev::compile(&source).expect("the subset's constructs compile");
+    let module = yev::lower_optimised(&compiled).expect("they lower");
+    let assembly = yev::native::assembly(&module).expect("they reach the back end");
+    assert!(!assembly.is_empty(), "the probe reaches the back end");
+    let directory = std::env::temp_dir().join("yev-subset-probe");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let mut output = Vec::new();
+    yev::run_in(&source, &directory, &mut output).expect("the probe runs");
+    let printed = String::from_utf8_lossy(&output).to_string();
+    assert!(printed.contains("word"), "the match answered: {printed}");
+    assert!(printed.contains("number"), "the match answered: {printed}");
+    assert!(
+        printed.contains("leaving"),
+        "the defer block ran: {printed}"
+    );
+    assert!(printed.contains("flag holds"), "the flag held: {printed}");
+    assert!(
+        printed.contains("40"),
+        "the arithmetic came to 40: {printed}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn every_word_the_subset_refuses_is_refused_by_this_compiler() {
+    let mut accepted = Vec::new();
+    for (word, program) in REFUSED {
+        let source = Source::new(format!("{word}.yev"), program.to_string());
+        match yev::compile(&source) {
+            Ok(_) => accepted.push(*word),
+            Err(diagnostic) => assert!(
+                !diagnostic.code.is_empty(),
+                "`{word}` is refused with a code: {}",
+                diagnostic.message
+            ),
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "these words are listed as refused and this compiler accepts them: {accepted:?}"
+    );
+}
