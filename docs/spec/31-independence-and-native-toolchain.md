@@ -319,7 +319,9 @@ exist. A relocation of a type this linker does not apply - anything other than `
 a number the linker never computed is an object that looks linked and is not. A constructor array,
 `.init_array` or `.fini_array`, is refused because the startup this linker produces does not call
 constructors, so the section would be placed and never called. A common block is refused because its
-place is the linker's to choose and this linker chooses nothing it was not told to place. A name's
+place is the linker's to choose and this linker chooses nothing it was not told to place, and a
+section that arrives with an address is refused for the same reason from the other side: a section
+that has placed itself would overlap whatever the linker puts where it claims to be. A name's
 place in the map is a section and an offset, or an absolute number with no section, which is what a
 relocation against an absolute name adds; every refusal names the file it came from rather than an
 index into the linker's argument list. Each refusal has its row in `docs/diagnostics.md` and its case

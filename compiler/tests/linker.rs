@@ -1174,3 +1174,51 @@ fn a_link_refuses_an_object_it_cannot_date() {
         refusal.message
     );
 }
+
+#[test]
+fn a_section_that_arrives_with_an_address_is_refused_rather_than_laid_on_top_of() {
+    let assembly = yma::parse(MEMORY).expect("it parses");
+    let mut bytes = yev::elf::object(&assembly).expect("it assembles");
+    // The object's own `.text` section header is given an address, which a relocatable object does
+    // not carry: the linker places the sections, and a section that has placed itself would overlap
+    // whatever the linker puts where it claims to be.
+    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("eight bytes")) as usize;
+    let shentsize = u16::from_le_bytes(bytes[58..60].try_into().expect("two bytes")) as usize;
+    let shnum = u16::from_le_bytes(bytes[60..62].try_into().expect("two bytes")) as usize;
+    let shstrndx = u16::from_le_bytes(bytes[62..64].try_into().expect("two bytes")) as usize;
+    let names = u64::from_le_bytes(
+        bytes[shoff + shstrndx * shentsize + 24..shoff + shstrndx * shentsize + 32]
+            .try_into()
+            .expect("eight bytes"),
+    ) as usize;
+    let mut patched = false;
+    for index in 0..shnum {
+        let header = shoff + index * shentsize;
+        let name_at = names
+            + u32::from_le_bytes(bytes[header..header + 4].try_into().expect("four")) as usize;
+        let end = bytes[name_at..]
+            .iter()
+            .position(|byte| *byte == 0)
+            .map(|length| name_at + length)
+            .unwrap_or(bytes.len());
+        if &bytes[name_at..end] == b".text" {
+            bytes[header + 16..header + 24].copy_from_slice(&0x401000u64.to_le_bytes());
+            patched = true;
+        }
+    }
+    assert!(patched, "the object has a `.text` section");
+    let object = yev::linker::open(&bytes, "placed.o").expect("it opens");
+    let refusal =
+        yev::linker::link(&[object], &["placed.o".to_string()]).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::PLACED_SECTION,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains(".text") && refusal.message.contains("placed.o"),
+        "the message names the section and the file: {}",
+        refusal.message
+    );
+}

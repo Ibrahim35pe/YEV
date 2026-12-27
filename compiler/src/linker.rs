@@ -36,6 +36,9 @@ const EM_X86_64: u16 = 62;
 #[derive(Debug, Clone)]
 pub struct Section {
     pub name: String,
+    /// The address the object gives the section. A relocatable object's sections are placed by the
+    /// linker, so this is zero for every section of a well-formed input.
+    pub address: u64,
     pub kind: u32,
     pub flags: u64,
     pub align: u64,
@@ -111,10 +114,6 @@ pub struct Relocation {
 pub struct Object {
     /// The format version the object said it was written in, once that has been checked; `None`
     /// for an object read without the check, which a link refuses because it cannot be dated.
-    ///
-    /// Private, with an accessor: the field is the answer to the question the link asks, and a field
-    /// a caller could set is a question a caller could answer for itself, which would make the
-    /// promise that an object cannot be linked undated false by one assignment.
     version: Option<u32>,
     pub sections: Vec<Section>,
     pub symbols: Vec<Symbol>,
@@ -233,6 +232,7 @@ pub fn read(bytes: &[u8]) -> Result<Object, Diagnostic> {
         };
         sections.push(Section {
             name: name_of(&entry),
+            address: u64(&entry, 16),
             kind,
             flags: u64(&entry, 8),
             align: u64(&entry, 48).max(1),
@@ -588,6 +588,28 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
                 ),
                 Span { start: 0, end: 1 },
             ));
+        }
+    }
+    // A section that arrives with an address is a section that would overlap whatever the linker
+    // puts where it claims to be: the linker places the sections of a relocatable object, so an
+    // input that has already placed one is refused rather than laid out on top of something.
+    for (index, object) in objects.iter().enumerate() {
+        for section in object.sections.iter() {
+            if section.is_allocated() && section.address != 0 && section.size > 0 {
+                let name = names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("object {index}"));
+                return Err(Diagnostic::new(
+                    Phase::Assemble,
+                    PLACED_SECTION,
+                    format!(
+                        "{name} places `{}` at {:#x}, and a relocatable object's sections are placed by the linker; a section that arrives with an address overlaps whatever the linker puts where it claims to be",
+                        section.name, section.address
+                    ),
+                    Span { start: 0, end: 1 },
+                ));
+            }
         }
     }
     let map = resolve(objects, names)?;
@@ -1033,3 +1055,5 @@ fn note_of(bytes: &[u8]) -> Option<Result<(String, u32), String>> {
 
 /// An object that does not say which format version it was written in.
 pub const NOT_DATED: &str = "YEV6021";
+/// A section an object placed at an address.
+pub const PLACED_SECTION: &str = "YEV6025";
