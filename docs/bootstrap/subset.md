@@ -142,8 +142,11 @@ bootstrap's fixed point should depend on as little of the language as it can:
 The order matters: a subset written after the source is a description of what was written, and a
 description of what was written cannot refuse anything. Written first, it is a rule the source is
 held to, and two of its three claims can fail today: the 17 refused words are refused by this
-compiler now, and the probe program is compiled, lowered, run and its output read now - the
-arithmetic comes to 40, the `defer` block ran, and the flag held.
+compiler now, and the probe program is built by `yev build` and run as the binary that command
+writes, with its output read - the arithmetic comes to 40, the `defer` block ran, the flag held,
+and the joined text is the two texts one after the other. The run is the binary's and not the
+interpreter's on purpose: a row's claim is that the back end reaches the construct, and assembly
+that is merely not empty cannot hold it.
 
 The third claim arrives with the source: when `bootstrap/` holds YEV, a test reads it and refuses any
 excluded word, and refuses any construct the probe program did not exercise. That test cannot exist

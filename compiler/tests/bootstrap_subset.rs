@@ -5,7 +5,12 @@
 //! compiler, and that a program written only in the constructs it permits compiles and runs. The
 //! third - that the source stays inside the subset - arrives with the source.
 
+use std::process::Command;
+
 use yev::source::Source;
+
+#[path = "common/mod.rs"]
+mod common;
 
 /// A program using every construct the subset permits, and nothing else: the types `Int64`, `Bool`
 /// and `String`, a struct, an enum with a payload and a `match` over its cases, a function with
@@ -162,12 +167,36 @@ fn a_program_inside_the_subset_compiles_and_runs() {
     let module = yev::lower_optimised(&compiled).expect("they lower");
     let assembly = yev::native::assembly(&module).expect("they reach the back end");
     assert!(!assembly.is_empty(), "the probe reaches the back end");
+    // The run is the binary's, not the interpreter's. A row of the subset table claims the back end
+    // reaches a construct, and assembly that is not empty does not hold that claim: only a program
+    // built by `yev build` and run says the construct reached the back end and did what the source
+    // said. The path is the one a reader runs (docs/bootstrap/subset.md).
     let directory = std::env::temp_dir().join("yev-subset-probe");
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory");
-    let mut output = Vec::new();
-    yev::run_in(&source, &directory, &mut output).expect("the probe runs");
-    let printed = String::from_utf8_lossy(&output).to_string();
+    let case = directory.join("probe.yev");
+    std::fs::write(&case, PROBE).expect("the probe is written");
+    let binary = directory.join("probe");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&case)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the probe builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = common::output(&binary, Some(&directory)).expect("the probe runs");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        run.status.success(),
+        "the probe ran to its end: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let printed = String::from_utf8_lossy(&run.stdout).to_string();
     assert!(printed.contains("word"), "the match answered: {printed}");
     assert!(printed.contains("number"), "the match answered: {printed}");
     assert!(
