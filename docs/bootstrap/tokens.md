@@ -10,7 +10,7 @@ the YEV lexer will produce the same form, so the comparison is a line against a 
 One line a token:
 
 ```
-<kind>[ <payload>]<TAB><start>..<end>
+<kind>[ <payload>] <start>..<end>
 ```
 
 - `<kind>` is the variant's name: `Let`, `Ident`, `LParen`, `Eof`.
@@ -22,8 +22,12 @@ One line a token:
 - A text payload is the bytes of the text in lowercase hex. Not quoted and escaped: two escaping
   rules that disagree would make two different texts read the same, and hex has no rules to
   disagree about. A program comparing streams does not need to read the text, only to tell it apart.
+- The separator is one space and not a tab, because the lexer written in YEV writes its numbers
+  with `print`, which separates values with one space, and the subset has no conversion from a
+  number to text. A hex payload holds no space, so the last space on the line is the one before
+  the span.
 - `<start>..<end>` are byte offsets into the source, the start included and the end excluded, so
-  `let` at the front of a file is `Let	0..3`.
+  `let` at the front of a file is `Let 0..3`.
 - The last line is always `Eof`, whose span is where the source stops.
 
 A case the lexer refuses prints no stream at all: it writes `error[YEV...]` to the error output and

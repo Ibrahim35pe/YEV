@@ -401,11 +401,13 @@ fn hex(text: &str) -> String {
 }
 
 impl Token {
-    /// The token in the written form the bootstrap comparison reads: its kind and payload, a tab,
-    /// and its span as `start..end`.
+    /// The token in the written form the bootstrap comparison reads: its kind and payload, a space,
+    /// and its span as `start..end`. A space and not a tab because the lexer written in YEV writes a
+    /// number with `print`, which separates values with one space, and the subset has no conversion
+    /// from a number to text; a hex payload has no space in it, so the last space separates the span.
     pub fn written(&self) -> String {
         format!(
-            "{}\t{}..{}",
+            "{} {}..{}",
             self.kind.written(),
             self.span.start,
             self.span.end

@@ -56,11 +56,12 @@ fn tokens(path: &Path) -> Answer {
     Answer::Refused(first)
 }
 
-/// `kind[ payload]` and `start..end`, the two halves of a written token.
+/// `kind[ payload]` and `start..end`, the two halves of a written token, which the last space
+/// separates because neither a kind, a decimal number nor a hex payload holds one.
 fn split(line: &str) -> (&str, usize, usize) {
     let (kind, span) = line
-        .rsplit_once('\t')
-        .unwrap_or_else(|| panic!("a written token has a tab: {line:?}"));
+        .rsplit_once(' ')
+        .unwrap_or_else(|| panic!("a written token has a space before its span: {line:?}"));
     let (start, end) = span
         .split_once("..")
         .unwrap_or_else(|| panic!("a written span is `start..end`: {line:?}"));
