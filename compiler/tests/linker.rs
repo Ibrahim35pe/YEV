@@ -1040,3 +1040,95 @@ fn the_relocations_are_written_into_the_placed_bytes() {
     );
     let _ = std::fs::remove_dir_all(path.parent().expect("a directory"));
 }
+
+/// An object this assembler wrote, opened the way the linker opens one.
+fn opened(text: &str) -> yev::linker::Object {
+    let assembly = yma::parse(text).expect("it parses");
+    let bytes = yev::elf::object(&assembly).expect("it assembles");
+    yev::linker::open(&bytes, "program.o").expect("it opens")
+}
+
+/// The bytes of an object this assembler wrote, and the offset of the version word in its note.
+fn object_and_note(text: &str) -> (Vec<u8>, usize) {
+    let assembly = yma::parse(text).expect("it parses");
+    let bytes = yev::elf::object(&assembly).expect("it assembles");
+    let owner = bytes
+        .windows(8)
+        .position(|window| &window[0..4] == b"YEV\0" && window[4..8] == 1u32.to_le_bytes())
+        .expect("the note is in the file");
+    (bytes, owner + 4)
+}
+
+#[test]
+fn an_object_without_the_format_note_is_refused_as_an_object_from_before_the_marker() {
+    let (bytes, _) = object_and_note(MEMORY);
+    // The note is renamed rather than cut, so the file is still a well-formed object whose only
+    // difference is that it carries no `.note.yev`.
+    let mut without = bytes.clone();
+    let at = without
+        .windows(10)
+        .position(|window| window == b".note.yev\0")
+        .expect("the name is in the section names");
+    without[at..at + 10].copy_from_slice(b".note.yex\0");
+    let refusal = yev::linker::open(&without, "old.o").expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::OBJECT_VERSION_REFUSED,
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.message.contains("old.o"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains("no `.note.yev`"),
+        "the message says the marker is missing: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn an_object_whose_note_is_owned_by_someone_else_is_refused_with_the_owner() {
+    let (mut bytes, at) = object_and_note(MEMORY);
+    let owner = at - 4;
+    bytes[owner..owner + 4].copy_from_slice(b"ACME");
+    let refusal = yev::linker::open(&bytes, "other.o").expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::OBJECT_VERSION_REFUSED,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("ACME"),
+        "the message names the owner: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn an_object_of_another_format_version_is_refused_with_both_versions() {
+    let (mut bytes, at) = object_and_note(MEMORY);
+    bytes[at..at + 4].copy_from_slice(&2u32.to_le_bytes());
+    let refusal = yev::linker::open(&bytes, "future.o").expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::OBJECT_VERSION_REFUSED,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("version 2") && refusal.message.contains("version 1"),
+        "the message names both versions: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn an_object_of_this_format_version_opens_and_links() {
+    let object = opened(MEMORY);
+    assert!(
+        object.section(".note.yev").is_some(),
+        "the object carries the note"
+    );
+    let linked = yev::linker::link(&[object], &["program.o".to_string()]).expect("it links");
+    assert!(!linked.is_empty(), "the executable is written");
+}

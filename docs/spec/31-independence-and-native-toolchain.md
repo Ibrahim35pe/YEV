@@ -284,6 +284,17 @@ executable. The host's linker emits no such segment, which on x86-64 Linux means
 this linker chooses the non-executable stack deliberately, because nothing the back end emits
 executes from the stack, and the host's silence is a default rather than a decision.
 
+**The object format's version.** An object states the version of the format it is written in, in a
+`.note.yev` note: owner `YEV`, type 1, and a four-byte little-endian descriptor holding the version,
+which is 1 today. The note is not allocated - it describes the file and does not live in memory - so
+it falls into no segment and moves no address. The version is the object format's and not the
+compiler's: it changes when the layout of what is written changes, and not when the language or the
+back end changes. The linker checks the note before it reads anything else, so an object of another
+version is refused by its version rather than by a parse failure three steps in, and the three
+refusals - no note at all, a note owned by someone else, a version word that is not the one this
+linker writes - are separate sentences, because an object from before the marker existed is a
+different thing to report than a version that is wrong.
+
 **YEV-IND-15.** It MUST support static and dynamic linking according to the target's
 rules, with error messages that show the source of a conflicting or missing symbol.
 **YEV-IND-16.** It MUST detect an ABI difference, an ABI version difference or a type

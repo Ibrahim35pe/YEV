@@ -21,6 +21,12 @@ use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
 use crate::yma::{self, Argument, Assembly, Directive, FixupKind, Item, Register};
 
+/// The version of the object format this assembler writes and this linker reads.
+///
+/// It is the format's version, not the compiler's: it changes when the layout of the object changes,
+/// and not when the language or the back end changes.
+pub const OBJECT_VERSION: u32 = 1;
+
 /// A label written twice in one section.
 pub const DUPLICATE_LABEL: &str = "YEV6007";
 /// Bytes written into a section that holds none.
@@ -46,6 +52,7 @@ const SHF_EXECINSTR: u64 = 0x4;
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
+const SHT_NOTE: u32 = 7;
 const SHT_STRTAB: u32 = 3;
 const SHT_RELA: u32 = 4;
 const SHT_NOBITS: u32 = 8;
@@ -725,6 +732,20 @@ impl Builder {
             eh_frame.write(&entry);
         }
         self.sections.push(eh_frame);
+
+        // The object format's version, in a note: the one place the format provides for a producer to
+        // say something about the file. It is not allocated, because it describes the file and does
+        // not live in memory, so it cannot fall into a segment or move an address. The version is
+        // the object format's, not the compiler's: it changes when the layout of what is written
+        // changes, and not when the language or the back end changes.
+        let mut note = Section::progbits(".note.yev", 0, 4);
+        note.kind = SHT_NOTE;
+        note.write(&4u32.to_le_bytes()); // the name's length, the terminator included
+        note.write(&4u32.to_le_bytes()); // the descriptor's length
+        note.write(&1u32.to_le_bytes()); // the note's type
+        note.write(b"YEV\0");
+        note.write(&OBJECT_VERSION.to_le_bytes());
+        self.sections.push(note);
 
         // The symbols, in the platform's order: the empty entry, a section symbol per section, then
         // the local names, then the global ones, and `sh_info` names the first global.

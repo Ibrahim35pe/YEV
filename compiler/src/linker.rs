@@ -887,3 +887,98 @@ fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) ->
     out[64..64 + phdr_bytes.len()].copy_from_slice(&phdr_bytes);
     out
 }
+
+/// An object whose format version this linker does not read.
+pub const OBJECT_VERSION_REFUSED: &str = "YEV6021";
+
+/// Read an object the linker was given: the format's version first, then the object.
+///
+/// The note is checked before anything else, so an object of another format version is refused by
+/// its version rather than by a parse failure three steps in. An object with no note at all is its
+/// own refusal and its own sentence: it is an object from before the marker existed, which is a
+/// different thing to tell someone than a version that is wrong.
+pub fn open(bytes: &[u8], name: &str) -> Result<Object, Diagnostic> {
+    let refusal = |message: String| -> Diagnostic {
+        Diagnostic::new(
+            Phase::Assemble,
+            OBJECT_VERSION_REFUSED,
+            message,
+            Span {
+                start: 0,
+                end: bytes.len().max(1),
+            },
+        )
+    };
+    match note_of(bytes) {
+        None => {
+            return Err(refusal(format!(
+                "{name} carries no `.note.yev`, so its object format cannot be told apart from one \
+                 this linker does not read; this linker reads format version {}",
+                crate::elf::OBJECT_VERSION
+            )))
+        }
+        Some((owner, version)) => {
+            if owner != "YEV" {
+                return Err(refusal(format!(
+                    "{name} carries a note owned by `{owner}`, and this linker reads the note \
+                     `YEV` writes"
+                )));
+            }
+            if version != crate::elf::OBJECT_VERSION {
+                return Err(refusal(format!(
+                    "{name} is object format version {version}, and this linker reads version {}",
+                    crate::elf::OBJECT_VERSION
+                )));
+            }
+        }
+    }
+    read(bytes)
+}
+
+/// The owner and the version word of the object format's note, if the file carries one.
+fn note_of(bytes: &[u8]) -> Option<(String, u32)> {
+    if bytes.len() < 64 || &bytes[0..4] != b"\x7fELF" {
+        return None;
+    }
+    let shoff = u64(bytes, 40) as usize;
+    let shentsize = u16(bytes, 58) as usize;
+    let shnum = u16(bytes, 60) as usize;
+    let shstrndx = u16(bytes, 62) as usize;
+    if shentsize != 64 || shnum == 0 || shoff + shnum * shentsize > bytes.len() {
+        return None;
+    }
+    let entry = |index: usize| -> &[u8] { &bytes[shoff + index * shentsize..] };
+    let names = u64(entry(shstrndx), 24) as usize;
+    for index in 0..shnum {
+        let header = entry(index);
+        let name_at = names + u32(header, 0) as usize;
+        let end = bytes[name_at..]
+            .iter()
+            .position(|byte| *byte == 0)
+            .map(|length| name_at + length)
+            .unwrap_or(bytes.len());
+        if &bytes[name_at..end] != b".note.yev" {
+            continue;
+        }
+        let at = u64(header, 24) as usize;
+        if at + 12 > bytes.len() {
+            return None;
+        }
+        let name_length = u32(bytes, at) as usize;
+        let description_length = u32(bytes, at + 4) as usize;
+        let owner_at = at + 12;
+        let owner_end = owner_at + name_length;
+        if owner_end > bytes.len() {
+            return None;
+        }
+        let owner = String::from_utf8_lossy(&bytes[owner_at..owner_end])
+            .trim_end_matches('\0')
+            .to_string();
+        let description_at = owner_at + name_length.div_ceil(4) * 4;
+        if description_at + description_length > bytes.len() || description_length < 4 {
+            return None;
+        }
+        return Some((owner, u32(bytes, description_at)));
+    }
+    None
+}
