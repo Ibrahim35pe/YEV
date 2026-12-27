@@ -125,6 +125,11 @@ fn run() {
     // cannot fold, so the comparison is machine code rather than a constant answer worked out
     // while the program was built. The lexer decides whether a payload is the one it expected this
     // way. Joining two texts is not in the subset yet: the back end has no routine for it.
+    // The join's operands come from `text_slice`, which the compiler cannot fold, so the answer is
+    // the runtime's routine and not a text worked out while the program was built.
+    let half: String = text_slice(word, 0, 2);
+    let joined: String = half + "!";
+    print(joined);
     let whole: String = text_slice(word, 0, 3);
     let short: String = text_slice(word, 0, 2);
     if (whole == "yev") {
@@ -169,6 +174,13 @@ fn a_program_inside_the_subset_compiles_and_runs() {
     let module = yev::lower_optimised(&compiled).expect("they lower");
     let assembly = yev::native::assembly(&module).expect("they reach the back end");
     assert!(!assembly.is_empty(), "the probe reaches the back end");
+    // The join row is held by the runtime's routine, not by a fold: if the compiler folded the
+    // probe's join there would be no call here, and the row would pass with the back end doing
+    // nothing. This is the assertion that keeps that from happening quietly.
+    assert!(
+        assembly.contains("call yev_text_join"),
+        "the probe's join reaches the runtime's routine"
+    );
     // The run is the binary's, not the interpreter's. A row of the subset table claims the back end
     // reaches a construct, and assembly that is not empty does not hold that claim: only a program
     // built by `yev build` and run says the construct reached the back end and did what the source
@@ -213,6 +225,10 @@ fn a_program_inside_the_subset_compiles_and_runs() {
     assert!(
         printed.contains("ye"),
         "text_slice answered the first two bytes: {printed}"
+    );
+    assert!(
+        printed.contains("ye!"),
+        "the joined text is both texts one after the other: {printed}"
     );
     assert!(
         printed.contains("compared holds"),

@@ -2479,25 +2479,25 @@ fn emit_bin(
         }
     }
     if matches!(ty, Type::String) {
-        // Two texts are equal when their bytes are, and each handle names its own length. Nothing
-        // else on two texts is emitted: joining two texts needs a runtime routine this back end does
-        // not have, and
-        // answering it as a comparison is what a debug build of a `panic` did before this - it
-        // compared the message with its prefix and handed the `Bool` to the panic routine, which
-        // read a text out of `1` and killed the process with a signal instead of a sentence. A
-        // construct the back end cannot emit is refused by name (part 16 §16.5). The arena is here
-        // and `yev_alloc` bumps through it; what is missing is a routine that joins two texts into
-        // one, so the reason names that and not a heap.
-        if !matches!(op, Op::Eq | Op::NotEq) {
-            return Err(crate::diagnostic::Diagnostic::new(
-                crate::diagnostic::Phase::Lower,
-                NOT_COMPILED,
-                "adding two texts is not compiled to machine code yet: the sum is a text whose bytes \
-                 have to be written somewhere, and this back end has no routine that joins two texts"
-                    .to_string(),
-                crate::span::Span { start: 0, end: 0 },
+        if matches!(op, Op::Add) {
+            // Joining two texts: a text's bytes are the run behind its handle and its length is the
+            // eight bytes in front of them, so the answer is one run in the arena holding both
+            // lengths and both runs, and `yev_text_join` writes it. The operands are unchanged and
+            // the answer is a new text (part 20 §20.2, YEV-STD-03).
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_join\n    mov %rax, {}\n",
+                layout.read(lhs),
+                layout.read(rhs),
+                layout.slot(dst)
             ));
+            return Ok(());
         }
+        // Two texts are equal when their bytes are, and each handle names its own length. `+` is
+        // answered above and `==` and `!=` here; every other operator on two texts is refused by the
+        // checker (`YEV3020`), so there is nothing left on two texts for this back end to refuse,
+        // and a refusal written here would be one that can never fire. The reason it is worth
+        // saying: answering a `+` as a comparison is what a debug build of `panic` did before this,
+        // and it read a text out of `1` and killed the process with a signal instead of a sentence.
         out.push_str(&format!(
             "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_equal\n",
             layout.read(lhs),
@@ -3646,6 +3646,55 @@ yev_print_bool:
 2:
     mov $1, %rdi
     call yev_write
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# text_join: %rdi and %rsi are two texts, and the answer in %rax is a new text holding the bytes of
+# the first and then the bytes of the second. A text's length is the eight bytes in front of its
+# first byte, so the answer is one run in the arena of that header and the two runs, and the
+# operands are left as they were. It allocates, so it saves both handles in its own frame first:
+# `yev_alloc` reaches %rax, %rcx, %rdx and %rdi, and the second handle is the one it would eat.
+yev_text_join:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov -8(%rdi), %r8
+    mov -8(%rsi), %r9
+    mov %r8, -24(%rbp)
+    mov %r9, -32(%rbp)
+    lea (%r8,%r9), %rdi
+    add $8, %rdi
+    call yev_alloc
+    mov -24(%rbp), %r8
+    mov -32(%rbp), %r9
+    lea (%r8,%r9), %rcx
+    mov %rcx, (%rax)
+    lea 8(%rax), %rdx
+    mov -8(%rbp), %rsi
+    xor %rcx, %rcx
+yev_text_join_first:
+    cmp %r8, %rcx
+    jae yev_text_join_second
+    movzbl (%rsi,%rcx), %edi
+    mov %dil, (%rdx,%rcx)
+    add $1, %rcx
+    jmp yev_text_join_first
+yev_text_join_second:
+    mov -16(%rbp), %rsi
+    xor %rcx, %rcx
+yev_text_join_second_loop:
+    cmp %r9, %rcx
+    jae yev_text_join_done
+    movzbl (%rsi,%rcx), %edi
+    lea (%r8,%rcx), %r10
+    mov %dil, (%rdx,%r10)
+    add $1, %rcx
+    jmp yev_text_join_second_loop
+yev_text_join_done:
+    lea 8(%rax), %rax
     mov %rbp, %rsp
     pop %rbp
     ret

@@ -45,7 +45,7 @@ when the compiler accepts it, and adding one means adding it to the probe first.
 | `print` | [20](../spec/20-standard-library.md) | `run` |
 | `text_length`, `text_byte` and `text_slice` on a `String` | [20](../spec/20-standard-library.md) §20.2 | `text_length(word)`, `text_byte(word, 1)`, `text_slice(word, 0, 2)` |
 | `read_bytes` on a path, answering its bytes or `none` | [20](../spec/20-standard-library.md) §20.5 | `read_bytes("/yev/probe/absent")` |
-| two texts compared with `==` and `!=` | [20](../spec/20-standard-library.md) §20.2 | `text_slice(word, 0, 3) == "yev"` |
+| two texts joined with `+`, and two texts compared with `==` and `!=` | [20](../spec/20-standard-library.md) §20.2 | `text_slice(word, 0, 2) + "!"`, `text_slice(word, 0, 3) == "yev"` |
 | `int_text` on an `Int64`, answering its decimal digits | [09](../spec/09-object-model.md), [20](../spec/20-standard-library.md) §20.2 | `int_text(total)` |
 | `Float64` and its arithmetic | [07](../spec/07-types-and-values.md) | lowered, and the compiler source uses it nowhere: the lexer's number parsing is integer work |
 
@@ -66,13 +66,6 @@ was watched stopping there while the probe was being written:
   an optional, so the source tests an optional with `??`.
 - a named argument, `Pair(left: 1, right: 2)`: a struct and a case are built by position. The
   field's name is part of the declaration and not of the construction (part 07 §7.5).
-- `+` on two texts the compiler cannot fold, which is any join whose operand is computed at run
-  time: `YEV5028`, "adding two texts is not compiled to machine code yet". A join of two texts the
-  compiler knows at build time is folded and does reach the back end, which is why the probe cannot
-  hold this one - it has to be a join whose operands come from a call the compiler cannot see
-  through, or the row passes without the back end having done anything. `YEV-STD-03` in part 20
-  §20.2 states what a join answers; the back end does not answer it yet, and the lexer in YEV needs
-  it before it can write a line.
 
 The list is not a plan. A construct leaves it when the lowering reaches it, and it joins the subset
 by joining the probe in the same patch that makes the probe pass.

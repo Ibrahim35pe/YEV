@@ -64,8 +64,10 @@
 3	cmp %r14, %rcx
 3	cmp %r15, %rcx
 3	cmp %r8, %r10
+3	cmp %r8, %rcx
 3	cmp %r9, %r14
 3	cmp %r9, %r8
+3	cmp %r9, %rcx
 3	cmp %r9, %rdx
 3	cmp %r9d, %eax
 3	cmp %r9d, %edx
@@ -331,6 +333,9 @@
 4	lea (%r12,%r12), %rdi
 4	lea (%r14,%r15), %rax
 4	lea (%r14,%r15), %rsi
+4	lea (%r8,%r9), %rcx
+4	lea (%r8,%r9), %rdi
+4	lea (%r8,%rcx), %r10
 4	lea (%rax,%rdi), %rcx
 4	lea (%rax,%rdx), %r9
 4	lea (%rbx,%rax), %r9
@@ -366,12 +371,16 @@
 4	lea 8(%r10), %rdi
 4	lea 8(%r11), %rdi
 4	lea 8(%r15), %rdi
+4	lea 8(%rax), %rax
 4	lea 8(%rax), %rcx
 4	lea 8(%rax), %rdi
+4	lea 8(%rax), %rdx
 4	lea 8(%rdx), %rdi
 4	mov %al, (%r11,%r8)
 4	mov %al, (%rdi,%r15)
 4	mov %al, (%rsi,%r8)
+4	mov %dil, (%rdx,%r10)
+4	mov %dil, (%rdx,%rcx)
 4	mov %dil, -1(%rbp)
 4	mov %dl, (%r15,%rax)
 4	mov %eax, (%r14,%r10,4)
@@ -387,9 +396,11 @@
 4	mov %r11d, -76(%rbp)
 4	mov %r12, -80(%rbp)
 4	mov %r13d, -84(%rbp)
+4	mov %r8, -24(%rbp)
 4	mov %r8, -56(%rbp)
 4	mov %r8, -8(%rbp)
 4	mov %r9, -16(%rbp)
+4	mov %r9, -32(%rbp)
 4	mov %r9, -40(%rbp)
 4	mov %r9, -56(%rbp)
 4	mov %r9d, -92(%rbp)
@@ -473,6 +484,7 @@
 4	mov -16(%rbp), %rdx
 4	mov -16(%rbp), %rsi
 4	mov -24(%rbp), %r10
+4	mov -24(%rbp), %r8
 4	mov -24(%rbp), %rax
 4	mov -24(%rbp), %rcx
 4	mov -24(%rbp), %rdi
@@ -522,8 +534,10 @@
 4	mov -8(%rbp), %rcx
 4	mov -8(%rbp), %rdi
 4	mov -8(%rbp), %rsi
+4	mov -8(%rdi), %r8
 4	mov -8(%rdi), %rcx
 4	mov -8(%rdi), %rsi
+4	mov -8(%rsi), %r9
 4	mov -8(%rsi), %rdx
 4	mov -80(%rbp), %rax
 4	mov -80(%rbp), %rcx
@@ -552,6 +566,7 @@
 4	movb $0, (%rax,%rdx)
 4	movb $45, (%r9)
 4	movzbl (%rax,%rdx), %eax
+4	movzbl (%rsi,%rcx), %edi
 4	movzbl (%rsi,%rdx), %ecx
 4	movzbq %al, %rax
 4	shl $32, %rax
@@ -779,6 +794,8 @@
 5	jmp yev_spin_done
 5	jmp yev_sum_is_done
 5	jmp yev_text_equal
+5	jmp yev_text_join_first
+5	jmp yev_text_join_second_loop
 5	jmp yev_total_done
 5	jmp yev_triple_done
 5	jmp yev_weight_b1
@@ -922,6 +939,8 @@
 6	jae yev_read_file_copied
 6	jae yev_read_file_full
 6	jae yev_read_file_terminated
+6	jae yev_text_join_done
+6	jae yev_text_join_second
 6	jb 1f
 6	jb yev_ft_cmp_less
 6	jb yev_ft_cmp_next

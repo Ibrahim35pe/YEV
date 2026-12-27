@@ -399,27 +399,31 @@ fn every_case_the_back_end_compiles_answers_what_the_interpreter_answers() {
 }
 
 #[test]
-fn adding_two_texts_is_refused_by_name() {
+fn a_stop_whose_message_is_not_a_literal_joins_it_and_says_it() {
     // A stop's message is the prefix joined to the text the program wrote, and the lowering joins
     // them itself when that text is a literal. A message that is not a literal reaches the back end
-    // as an addition on two texts, which needs a routine this back end does not have, so it is
-    // refused by name. Before the refusal existed the emitter answered the addition as a
-    // comparison, and the `Bool` it produced was handed to the panic routine, which read a text
-    // out of it and killed the process with a signal (part 16 §16.5).
+    // as an addition on two texts at run time, which is `yev_text_join`. Before that routine existed
+    // the emitter refused the program by name; before the refusal, it answered the addition as a
+    // comparison and the panic routine read a text out of the `Bool` and killed the process with a
+    // signal (part 16 §16.5). The message the run answers is what says which of the three happened.
     let source = Source::new(
         "adding_texts.yev",
         "fn stop_with(message: String) { panic(message); }\nstop_with(\"inside\");\n",
     );
     let compiled = yev::compile(&source).expect("the checker accepts the program");
-    let refusal = emitted(&compiled).expect_err("the emitter refuses the addition");
-    assert!(
-        refusal.starts_with("YEV5028"),
-        "the refusal carries the rule's own code: {refusal}"
-    );
-    assert!(
-        refusal.contains("adding two texts"),
-        "and names the construct it refuses: {refusal}"
-    );
+    let module = yev::lower_optimised(&compiled).expect("the addition on two texts lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("adding-texts", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(answer.status, 1, "a panic stops the run");
+            let said = format!("{}{}", answer.output, answer.stopped);
+            assert!(
+                said.contains("panic: inside"),
+                "the message is the one the program wrote: {said}"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
 }
 
 #[test]
@@ -935,6 +939,54 @@ print(text_length(digits));
                 ),
                 (0, "0\n42\n-7\n-9223372036854775808\n10\n", ""),
                 "the native run answers what the interpreter answers"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
+#[test]
+fn a_text_join_at_run_time_answers_the_two_texts_one_after_the_other() {
+    // The join is the runtime's, not the compiler's: `piece` answers a text the compiler cannot see
+    // through, so nothing here is folded and the answer comes from `yev_text_join` in the module.
+    // The shapes are the ones a lexer meets - an empty side on either hand, both empty, a join of a
+    // join, and the length of the answer - and each is held to the interpreter's answer as well as
+    // to the text it should be.
+    let program = r#"
+fn piece(n: Int64) -> String {
+    let all: String = "abcdefghij";
+    return text_slice(all, 0, n);
+}
+print(piece(0) + piece(0));
+print(piece(0) + piece(3));
+print(piece(3) + piece(0));
+print(piece(3) + piece(4));
+print((piece(2) + piece(3)) + piece(4));
+let joined: String = piece(2) + piece(5);
+print(text_length(joined));
+print(joined);
+"#;
+    let expected = "\nabc\nabc\nabcabcd\nababcabcd\n7\nababcde\n";
+    let source = Source::new("case.yev", program);
+    let interpreted = interpreted(&source, "text-join");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, expected),
+        "the interpreter joins the two texts"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("text-join", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (0, expected, ""),
+                "the native run answers the same text"
             );
         }
         Built::Refused(words) => panic!("the host refused the module: {words}"),

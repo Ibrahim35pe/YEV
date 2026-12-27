@@ -24,7 +24,7 @@
 17-core-and-runtime.md YEV4042
 18-engines.md
 19-user-interface.md
-20-standard-library.md YEV2005 YEV3016 YEV3037 YEV3080
+20-standard-library.md YEV2005 YEV3016 YEV3037 YEV3080 YEV5029
 21-interop-and-platform-boundaries.md
 22-tooling.md
 23-testing-debugging-and-performance.md

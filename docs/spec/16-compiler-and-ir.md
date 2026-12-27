@@ -607,11 +607,13 @@ own and a slice of it is a text. Each stop carries the interpreter's sentence - 
 outside the text, `YEV4050` for a range outside it, `YEV4051` for a cut inside a character - so a stop
 reads the same on either path. Phase 13 added all three because the compiler's own lexer cannot be
 written without them, and they are stated in part 13's row as prerequisites of its second item rather
-than as items of their own. Concatenation is still refused at the emitter with `YEV5028`, because
-joining two texts needs the routine that copies one after another and this is not it. Concatenation reaches the emitter and is
-refused there with `YEV5028` unless the optimiser folds it, because joining two texts needs a runtime
-routine this back end does not have - the arena and `yev_alloc` are there, and the routine that writes
-one text's bytes after another's is not.
+than as items of their own. Concatenation reaches the back end now, through `yev_text_join`: two handles
+in, one new run in the arena out, holding the answer's length in front of the two runs, and nothing
+freed, so a join costs eight bytes and both texts - part 20 §20.2 states the number of joins one run
+can make before the arena stops it, measured. The operands are untouched. A join the optimiser can see
+through is still folded before the emitter meets it, which is why the probe that holds the subset's
+row joins two texts it cannot, and why the row's test also asserts the module calls the routine: a
+folded join would pass the row with the back end doing nothing.
 
 Every refusal the back end makes carries a span of zero, so a report of one draws its caret on line 1
 whatever line the construct is on. That is the shape today and it is named here so a later reader does

@@ -44,7 +44,14 @@ implicit conversion from text to a number.
 **YEV-STD-03.** Two texts join with `+`, answering a new text whose bytes are the
 left text's bytes followed by the right text's. The operands are unchanged, and the
 answer is allocated: a join costs the length of both texts, not a share of one. `+` is
-the only arithmetic operator that takes two texts.
+the only arithmetic operator that takes two texts. In this build a join allocates the
+eight bytes that carry the answer's length and then the two runs, and nothing is freed,
+so the number of joins one run can make is bounded by the arena: 466,000 joins of a
+three-byte and a seven-byte text complete and 466,100 stop with `YEV5029`, measured on
+the machine that runs the suite (Intel Xeon 6975P-C, one vCPU, the back end's 8 MiB
+arena), which is 18 bytes a join against 8,388,608. A program that joins a growing line
+one piece at a time therefore costs the square of the line's length in the arena, and
+the lexer in YEV joins each line once.
 
 **YEV-STD-04.** Two texts compare with `==` and `!=`, byte for byte: the answer is
 true when the two hold the same bytes in the same order, and no other comparison
