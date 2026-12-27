@@ -240,6 +240,14 @@ pub enum Inst {
         text: ValueId,
         position: ValueId,
     },
+    /// The bytes between two positions of a text: `text_slice` (part 09 §9.4). A range the text does
+    /// not have stops the run, and so does a cut that falls inside a character.
+    TextSlice {
+        dst: ValueId,
+        text: ValueId,
+        from: ValueId,
+        to: ValueId,
+    },
     /// One value of a list, by a position the run checks against its length.
     At {
         dst: ValueId,
@@ -460,6 +468,7 @@ impl Inst {
             | Inst::Length { dst, .. }
             | Inst::TextLength { dst, .. }
             | Inst::TextByte { dst, .. }
+            | Inst::TextSlice { dst, .. }
             | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
@@ -536,6 +545,17 @@ impl Inst {
                 renumber(dst, map);
                 renumber(text, map);
                 renumber(position, map);
+            }
+            Inst::TextSlice {
+                dst,
+                text,
+                from,
+                to,
+            } => {
+                renumber(dst, map);
+                renumber(text, map);
+                renumber(from, map);
+                renumber(to, map);
             }
             Inst::At { dst, value, index } => {
                 renumber(dst, map);
@@ -718,6 +738,7 @@ impl Inst {
             Inst::Length { value, .. } => vec![*value],
             Inst::TextLength { value, .. } => vec![*value],
             Inst::TextByte { text, position, .. } => vec![*text, *position],
+            Inst::TextSlice { text, from, to, .. } => vec![*text, *from, *to],
             Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
@@ -1740,6 +1761,41 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::TextSlice {
+                    dst,
+                    text,
+                    from,
+                    to,
+                } => {
+                    let found = types[text.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", text.0, found.written()),
+                        ));
+                    }
+                    for bound in [from, to] {
+                        let index = types[bound.0 as usize].clone();
+                        if index != Type::I64 {
+                            return Err(Violation::at(
+                                OPERAND_TYPE,
+                                function,
+                                Some(block),
+                                format!("`%{}` is a {}", bound.0, index.written()),
+                            ));
+                        }
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::String,
                         function,
                         block,
                     )?;

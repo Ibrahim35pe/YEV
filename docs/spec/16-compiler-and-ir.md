@@ -583,15 +583,17 @@ names it: `addsd` written for `subsd`, a comparison's operands swapped, the pari
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
-bytes, and nothing is allocated. The four text operations are missing at two different places now, and the difference matters
-to whoever picks them up. `text_length` and `text_byte` reach the back end: a text's length is the
-eight bytes in front of the handle, so counting is one load, and reading a byte is that load, a
-check of the position against the length, and one load at the position - the check stops the run with
-`YEV4052` in the interpreter's own sentence, so a stop reads the same on either path. Phase 13 added
-both because the compiler's own lexer cannot be written without them, and both are stated in part 13's
-row as prerequisites of its second item rather than as items of their own. `text_slice` is still
-refused by the lowering, with `YEV5016`, and never reaches the back end at all: the interpreter
-answers `ab` for it, and what is missing is in the lowering. Concatenation reaches the emitter and is
+bytes, and nothing is allocated. All three text operations reach the back end now, and the difference between them is what each one
+costs. `text_length` is one load: a text's length is the eight bytes in front of the handle.
+`text_byte` is that load, a check of the position against the length, and one load at the position.
+`text_slice` is the two bounds checked against the length, each cut checked against the shape of the
+bytes, and then a new run in the arena with its length in front of it, because a text's bytes are its
+own and a slice of it is a text. Each stop carries the interpreter's sentence - `YEV4052` for a byte
+outside the text, `YEV4050` for a range outside it, `YEV4051` for a cut inside a character - so a stop
+reads the same on either path. Phase 13 added all three because the compiler's own lexer cannot be
+written without them, and they are stated in part 13's row as prerequisites of its second item rather
+than as items of their own. Concatenation is still refused at the emitter with `YEV5028`, because
+joining two texts needs the routine that copies one after another and this is not it. Concatenation reaches the emitter and is
 refused there with `YEV5028` unless the optimiser folds it, because joining two texts needs a runtime
 routine this back end does not have - the arena and `yev_alloc` are there, and the routine that writes
 one text's bytes after another's is not.

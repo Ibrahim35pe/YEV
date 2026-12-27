@@ -118,6 +118,20 @@ pub const TEXT_BYTE_HEAD: &str =
 pub const TEXT_BYTE_MIDDLE: &str = " bytes long, and position ";
 pub const TEXT_BYTE_TAIL: &str = " is not inside it\n";
 
+/// What a run says when a range is not inside the text it is taken from. It is the interpreter's
+/// sentence, with the numbers this run actually had (part 16 §16.5).
+pub const TEXT_SLICE_HEAD: &str =
+    "error[YEV4050]: `text_slice` takes a range inside the text, which is ";
+pub const TEXT_SLICE_LONG: &str = " bytes long, and ";
+pub const TEXT_SLICE_TO: &str = " to ";
+pub const TEXT_SLICE_NOT_ONE: &str = " is not one\n";
+
+/// What a run says when a cut falls inside a character. It is the interpreter's sentence, with the
+/// numbers this run actually had (part 16 §16.5).
+pub const TEXT_SLICE_CUT_HEAD: &str = "error[YEV4051]: `text_slice` cuts at ";
+pub const TEXT_SLICE_CUT_AND: &str = " and ";
+pub const TEXT_SLICE_CUT_TAIL: &str = ", and a cut inside a character is not a text\n";
+
 /// What a run says when it reads a position a list does not have. It is the interpreter's sentence,
 /// with the numbers this run actually had, so a stop on either path reads the same (part 16 §16.5).
 pub const AT_HEAD: &str = "error[YEV4026]: this list has ";
@@ -419,6 +433,7 @@ fn types_of(
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextLength { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Map { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::MapGet { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
@@ -604,6 +619,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::Length { .. } => "`len` in a native build".to_string(),
         Inst::TextLength { .. } => "`text_length` in a native build".to_string(),
         Inst::TextByte { .. } => "`text_byte` in a native build".to_string(),
+        Inst::TextSlice { .. } => "`text_slice` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
         Inst::Append { .. } => "`push` in a native build".to_string(),
@@ -1826,6 +1842,36 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        Inst::TextSlice {
+            dst,
+            text,
+            from,
+            to,
+        } => {
+            // The bounds are checked against the length first, then each cut against the shape of
+            // the bytes, and only then is the answer built: a text's bytes are its own, so a slice
+            // is a new run in the arena with the length in front of it (part 16 §16.5). The two
+            // stops carry the interpreter's sentences, so a stop reads the same on either path.
+            //
+            // The registers are the ones `text_byte` uses and no more: %rax for the handle, %rcx
+            // for its length, %rdx and %rsi for the two bounds, %r8 as a scratch byte, and %r9 and
+            // %r10 across the allocation, which reaches only %rax, %rcx, %rdx and %rdi.
+            let at = format!("{}_{}", label(&function.name), dst.0);
+            out.push_str(&format!(
+                "    mov {text}, %rax\n    mov -8(%rax), %rcx\n    mov {from}, %rdx\n    mov {to}, %rsi\n    test %rdx, %rdx\n    js {fault}\n    cmp %rdx, %rsi\n    jl {fault}\n    cmp %rcx, %rsi\n    jg {fault}\n    test %rdx, %rdx\n    jz {from_ok}\n    cmp %rcx, %rdx\n    je {from_ok}\n    movzbl (%rax,%rdx), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{from_ok}:\n    cmp %rcx, %rsi\n    je {to_ok}\n    movzbl (%rax,%rsi), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{to_ok}:\n    lea (%rax,%rdx), %r9\n    mov %rsi, %r10\n    sub %rdx, %r10\n    lea 8(%r10), %rdi\n    call yev_alloc\n    mov %r10, (%rax)\n    lea 8(%rax), %rdi\n    mov %r9, %rsi\n    mov %r10, %rcx\n{copy}:\n    test %rcx, %rcx\n    jz {done_copy}\n    movzbl (%rsi), %edx\n    mov %dl, (%rdi)\n    inc %rsi\n    inc %rdi\n    dec %rcx\n    jmp {copy}\n{done_copy}:\n    lea 8(%rax), %rcx\n    mov %rcx, {dst}\n    jmp {done}\n{fault}:\n    mov %rsi, %r8\n    mov %rcx, %rdi\n    mov %rdx, %rsi\n    mov %r8, %rdx\n    call yev_fault_text_slice_range\n{cut}:\n    mov %rdx, %rdi\n    call yev_fault_text_slice_cut\n{done}:\n",
+                text = layout.slot(*text),
+                from = layout.slot(*from),
+                to = layout.slot(*to),
+                dst = layout.slot(*dst),
+                fault = format!("slice_fault_{at}"),
+                cut = format!("slice_cut_{at}"),
+                from_ok = format!("slice_from_{at}"),
+                to_ok = format!("slice_to_{at}"),
+                copy = format!("slice_copy_{at}"),
+                done_copy = format!("slice_copied_{at}"),
+                done = format!("slice_done_{at}")
+            ));
+        }
         Inst::TextLength { dst, value } => {
             // A text is a handle to bytes the module owns, with its length in the eight bytes in
             // front of them (part 16 §16.5), so its length is one load at a negative offset.
@@ -2753,6 +2799,17 @@ yev_false:
         "yev_text_byte_tail:\n    .ascii {:?}\n",
         TEXT_BYTE_TAIL
     ));
+    for (label, text) in [
+        ("yev_text_slice_head", TEXT_SLICE_HEAD),
+        ("yev_text_slice_long", TEXT_SLICE_LONG),
+        ("yev_text_slice_to", TEXT_SLICE_TO),
+        ("yev_text_slice_not_one", TEXT_SLICE_NOT_ONE),
+        ("yev_text_slice_cut_head", TEXT_SLICE_CUT_HEAD),
+        ("yev_text_slice_cut_and", TEXT_SLICE_CUT_AND),
+        ("yev_text_slice_cut_tail", TEXT_SLICE_CUT_TAIL),
+    ] {
+        out.push_str(&format!("{label}:\n    .ascii {text:?}\n"));
+    }
     out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
     out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
@@ -3186,6 +3243,69 @@ yev_fault_text_byte:
     call yev_print_i64_err
     lea yev_text_byte_tail(%rip), %rsi
     mov ${text_byte_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
+# fault_text_slice_range: %rdi is the length of the text, %rsi the first bound and %rdx the second.
+# The sentence is the interpreter's, so a stop on either path reads the same (part 16 §16.5).
+yev_fault_text_slice_range:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov %rdx, -24(%rbp)
+    lea yev_text_slice_head(%rip), %rsi
+    mov ${text_slice_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_slice_long(%rip), %rsi
+    mov ${text_slice_long}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -16(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_slice_to(%rip), %rsi
+    mov ${text_slice_to}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -24(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_slice_not_one(%rip), %rsi
+    mov ${text_slice_not_one}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
+# fault_text_slice_cut: %rdi is the first bound and %rsi the second. The sentence is the
+# interpreter's, so a stop on either path reads the same (part 16 §16.5).
+yev_fault_text_slice_cut:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    lea yev_text_slice_cut_head(%rip), %rsi
+    mov ${text_slice_cut_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_slice_cut_and(%rip), %rsi
+    mov ${text_slice_cut_and}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -16(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_slice_cut_tail(%rip), %rsi
+    mov ${text_slice_cut_tail}, %rdx
     mov $2, %rdi
     call yev_write
     mov $60, %rax
@@ -3942,7 +4062,14 @@ yev_pf_done:
         at_tail = AT_TAIL.len(),
         text_byte_head = TEXT_BYTE_HEAD.len(),
         text_byte_middle = TEXT_BYTE_MIDDLE.len(),
-        text_byte_tail = TEXT_BYTE_TAIL.len()
+        text_byte_tail = TEXT_BYTE_TAIL.len(),
+        text_slice_head = TEXT_SLICE_HEAD.len(),
+        text_slice_long = TEXT_SLICE_LONG.len(),
+        text_slice_to = TEXT_SLICE_TO.len(),
+        text_slice_not_one = TEXT_SLICE_NOT_ONE.len(),
+        text_slice_cut_head = TEXT_SLICE_CUT_HEAD.len(),
+        text_slice_cut_and = TEXT_SLICE_CUT_AND.len(),
+        text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len()
     ));
     out
 }

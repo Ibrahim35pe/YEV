@@ -117,6 +117,10 @@ case text_equality_reads_every_byte.yev
 case text_equality_through_a_parameter.yev
 case text_keeps_whitespace.yev
 case text_length_counts_bytes.yev
+case text_slice_inside_a_character.yev
+case text_slice_is_a_range_of_bytes.yev
+case text_slice_past_the_end.yev
+case text_slice_that_ends_before_it_starts.yev
 case the_body_between_reads_nothing_the_inner_one_reads.yev
 case tuple_literal_and_elements.yev
 case two_positions_in_a_row.yev

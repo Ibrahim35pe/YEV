@@ -272,6 +272,18 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5031",
         "`text_byte` reads a byte inside the text, which is {length} bytes long, and position {position} is not inside it",
     ),
+    // The interpreter's sentence for the same condition, word for word (part 09 §9.4): a range the
+    // text does not have. The number is this evaluator's own, because it reports a module.
+    (
+        "YEV5032",
+        "`text_slice` takes a range inside the text, which is {length} bytes long, and {from} to {to} is not one",
+    ),
+    // The interpreter's sentence for the same condition, word for word (part 09 §9.4): a cut that
+    // falls inside a character.
+    (
+        "YEV5033",
+        "`text_slice` cuts at {from} and {to}, and a cut inside a character is not a text",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -306,6 +318,10 @@ pub const FLOAT_RANGE: usize = 13;
 pub const PANIC: usize = 14;
 /// The index of the fault for a byte read from outside a text.
 pub const TEXT_BYTE_OUTSIDE: usize = 15;
+/// The index of the fault for a range a text does not have.
+pub const TEXT_SLICE_OUTSIDE: usize = 16;
+/// The index of the fault for a cut inside a character.
+pub const TEXT_SLICE_CUT: usize = 17;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -741,6 +757,46 @@ fn call(
                         });
                     };
                     values[dst.0 as usize] = Value::Int(byte as i64);
+                }
+                Inst::TextSlice {
+                    dst,
+                    text,
+                    from,
+                    to,
+                } => {
+                    let Value::Str(found) = values[text.0 as usize].clone() else {
+                        unreachable!("validated: a slice is taken from a text")
+                    };
+                    let (Value::Int(start), Value::Int(end)) = (
+                        values[from.0 as usize].clone(),
+                        values[to.0 as usize].clone(),
+                    ) else {
+                        unreachable!("validated: a slice's bounds are numbers")
+                    };
+                    let length = found.len() as i64;
+                    if start < 0 || end < start || end > length {
+                        return Err(Fault {
+                            code: FAULTS[TEXT_SLICE_OUTSIDE].0,
+                            message: FAULTS[TEXT_SLICE_OUTSIDE]
+                                .1
+                                .replace("{length}", &length.to_string())
+                                .replace("{from}", &start.to_string())
+                                .replace("{to}", &end.to_string()),
+                            frames: Vec::new(),
+                        });
+                    }
+                    let (start, end) = (start as usize, end as usize);
+                    if !found.is_char_boundary(start) || !found.is_char_boundary(end) {
+                        return Err(Fault {
+                            code: FAULTS[TEXT_SLICE_CUT].0,
+                            message: FAULTS[TEXT_SLICE_CUT]
+                                .1
+                                .replace("{from}", &start.to_string())
+                                .replace("{to}", &end.to_string()),
+                            frames: Vec::new(),
+                        });
+                    }
+                    values[dst.0 as usize] = Value::Str(found[start..end].to_string());
                 }
                 Inst::TextLength { dst, value } => {
                     let found = values[value.0 as usize].clone();
