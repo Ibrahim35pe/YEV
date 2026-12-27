@@ -565,7 +565,7 @@ fn cases() -> Vec<PathBuf> {
 }
 
 /// What `yev tokens` writes for a case, or the code it refused with.
-fn tokens(path: &Path) -> Result<Vec<String>, String> {
+fn tokens_of(path: &Path) -> Result<Vec<String>, String> {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("tokens")
         .arg(path)
@@ -610,7 +610,7 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
     let mut covered: Vec<String> = Vec::new();
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
-        let Ok(expected) = tokens(&path) else {
+        let Ok(expected) = tokens_of(&path) else {
             // A case Stage 0 refuses writes no stream. The scan refuses some of the same cases and
             // stops on others it cannot write yet, with a panic of its own, so holding all
             // twenty-three would mean claiming every refusal Stage 0 makes; the two refusals the
@@ -656,7 +656,7 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
         !written.contains("MacroParam"),
         "no token is written for the refused `$`: {written:?}"
     );
-    let refusal = tokens(&case).expect_err("Stage 0 refuses the same input");
+    let refusal = tokens_of(&case).expect_err("Stage 0 refuses the same input");
     assert!(
         refusal.contains("YEV1024"),
         "Stage 0 refuses a bare `$` with `YEV1024`, the code the scan's comment names for it: \
@@ -685,6 +685,351 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
 /// Each was a defect the reviewer found by running the scan on a line the corpus has no case for:
 /// a letter run right after a number with no `#`, an exponent after a position, and the spellings
 /// `Int` and `UInt`, whose written name is `Int64` and `UInt64`.
+/// The whitespace a source may separate its tokens with, the ASCII controls and the byte order mark.
+///
+/// The set is not a list of the cases that happen to exist: it is every codepoint Rust calls
+/// whitespace, every control below 0x20, DEL, and U+FEFF, and each is held against `yev tokens` -
+/// both sides lex it to the same stream, or both refuse it.
+/// A source that is not valid UTF-8, with the bad byte in each place a lexer can be looking.
+///
+/// Stage 0 refuses the file wherever the byte sits (`YEV1009`), so the scan refuses it too, and a
+/// valid multi-byte sequence in the same places must still lex the same way on both sides.
+#[test]
+fn a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits() {
+    let directory = std::env::temp_dir().join("yev-bootstrap-utf8");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let case = directory.join("case.yev");
+    let program = directory.join("scan.yev");
+    std::fs::write(
+        &program,
+        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
+    )
+    .expect("the scan is written");
+    let binary = directory.join("scan");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the scan builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    // The marker `BAD` stands where the bad bytes go.
+    let splice = |place: &str, bad: &[u8]| -> Vec<u8> {
+        let bytes = place.as_bytes();
+        let mut out: Vec<u8> = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"BAD") {
+                out.extend_from_slice(bad);
+                i += 3;
+                continue;
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        out
+    };
+    // A lone continuation byte, a truncated sequence, a surrogate, and the overlong encodings of a
+    // codepoint that has a shorter one: `e0 81 af`, `f0 8f bf bf` and `f0 81 81 81`.
+    let bad_bytes: [&[u8]; 6] = [
+        &[0x80],
+        &[0xc3],
+        &[0xed, 0xa0, 0x80],
+        &[0xe0, 0x81, 0xaf],
+        &[0xf0, 0x8f, 0xbf, 0xbf],
+        &[0xf0, 0x81, 0x81, 0x81],
+    ];
+    let places: [&str; 5] = [
+        "let x = \"BAD\";",
+        "let x = \"\"\"BAD\"\"\";",
+        "// BAD",
+        "/* BAD */",
+        "let BAD = 1;",
+    ];
+    let mut checked = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for bad in bad_bytes {
+        for place in places {
+            let source = splice(place, bad);
+            std::fs::write(&case, &source).expect("the case is written");
+            let ran = common::output(&binary, None).expect("the scan runs");
+            let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+                .lines()
+                .map(|line| line.to_string())
+                .collect();
+            match tokens_of(&case) {
+                Ok(_) => defects.push(format!(
+                    "{place:?} with {bad:?}: Stage 0 lexes it, so it is not invalid UTF-8"
+                )),
+                Err(_) => {
+                    if ran.status.success() {
+                        defects.push(format!(
+                            "{place:?} with {bad:?}: Stage 0 refuses it and the scan wrote {written:?}"
+                        ));
+                    }
+                }
+            }
+            checked += 1;
+        }
+    }
+    // A valid multi-byte sequence in the same places lexes the same way on both sides.
+    for valid in [
+        "let x = \"é\";",
+        "let x = \"\"\"é\"\"\";",
+        "// é",
+        "/* é */",
+        "let été = 1;",
+    ] {
+        std::fs::write(&case, valid).expect("the case is written");
+        let ran = common::output(&binary, None).expect("the scan runs");
+        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(|line| line.to_string())
+            .collect();
+        match tokens_of(&case) {
+            Ok(stream) => {
+                if written != stream {
+                    defects.push(format!(
+                        "{valid:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                    ));
+                }
+            }
+            Err(error) => defects.push(format!("{valid:?}: Stage 0 refuses it: {error}")),
+        }
+        checked += 1;
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(checked >= 30, "the check reached {checked} sources");
+    assert!(
+        defects.is_empty(),
+        "{} of {checked} sources disagree:\n{}",
+        defects.len(),
+        defects.join("\n")
+    );
+}
+
+/// A source built out of the shapes a lexer branches on, joined by separators drawn from the whole
+/// White_Space set, with a fixed seed so the run is the same every time.
+///
+/// The point is not the count: it is that a shape which is only reachable when a non-ASCII separator
+/// follows a token - the literal suffix, a base literal's digits, a macro's parameter - is generated
+/// rather than left to the next reader of the record to think of.
+#[test]
+fn a_generated_source_lexes_the_same_way_on_both_sides() {
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+    let directory = std::env::temp_dir().join("yev-bootstrap-generated");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let case = directory.join("case.yev");
+    let program = directory.join("scan.yev");
+    std::fs::write(
+        &program,
+        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
+    )
+    .expect("the scan is written");
+    let binary = directory.join("scan");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the scan builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let tokens: [&str; 24] = [
+        "let",
+        "x",
+        "fn",
+        "é",
+        "42",
+        "0x1F",
+        "0b101",
+        "1.5",
+        "0.5",
+        "1e3",
+        "42#Int8",
+        "42#UInt",
+        "0x1F#Int8",
+        "$x",
+        "as?",
+        "\"é\"",
+        "\"\"\"é\"\"\"",
+        "// é\n",
+        "/* é */",
+        "+",
+        ";",
+        ".",
+        "(",
+        ")",
+    ];
+    let separators: [&str; 13] = [
+        "", " ", "\t", "\n", "\r", "\u{0c}", "\u{b}", "\u{a0}", "\u{3000}", "\u{2003}", "\u{85}",
+        "\u{2028}", "\u{205f}",
+    ];
+    let mut rng = Lcg(0x2545_f491_4f6c_dd1d);
+    let mut checked = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for _ in 0..240 {
+        let parts = 1 + (rng.next() % 8) as usize;
+        let mut source = String::new();
+        for _ in 0..parts {
+            source.push_str(tokens[(rng.next() % tokens.len() as u64) as usize]);
+            source.push_str(separators[(rng.next() % separators.len() as u64) as usize]);
+        }
+        std::fs::write(&case, &source).expect("the source is written");
+        let ran = common::output(&binary, None).expect("the scan runs");
+        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(|line| line.to_string())
+            .collect();
+        match tokens_of(&case) {
+            Ok(stream) => {
+                if written != stream {
+                    defects.push(format!(
+                        "{source:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                    ));
+                }
+            }
+            Err(_) => {
+                if ran.status.success() {
+                    defects.push(format!(
+                        "{source:?}: Stage 0 refuses it and the scan wrote {written:?}"
+                    ));
+                }
+            }
+        }
+        checked += 1;
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(checked, 240, "the generator ran every source");
+    assert!(
+        defects.is_empty(),
+        "{} of {checked} generated sources disagree:\n{}",
+        defects.len(),
+        defects.join("\n")
+    );
+}
+
+#[test]
+fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
+    let directory = std::env::temp_dir().join("yev-bootstrap-whitespace");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let case = directory.join("case.yev");
+    let program = directory.join("scan.yev");
+    std::fs::write(
+        &program,
+        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
+    )
+    .expect("the scan is written");
+    let binary = directory.join("scan");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the scan builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut codepoints: Vec<u32> = (0u32..=0x1f).collect();
+    codepoints.push(0x7f);
+    codepoints.extend(
+        (0u32..=0x3000).filter(|cp| char::from_u32(*cp).is_some_and(|ch| ch.is_whitespace())),
+    );
+    codepoints.push(0xfeff);
+    // The three places a run of identifier characters is read after something that is not an
+    // identifier: a literal suffix, a base literal's digits, and a macro's parameter. A separator
+    // there ends the run, and the codepoint is not part of the token.
+    let runs = ["42#Int8", "0x1F", "$x"];
+    let mut checked = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for run in runs {
+        for separator in ['\u{a0}', '\u{3000}'] {
+            let line = format!("let x = {run}{separator};");
+            std::fs::write(&case, &line).expect("the line is written");
+            let ran = common::output(&binary, None).expect("the scan runs");
+            let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+                .lines()
+                .map(|line| line.to_string())
+                .collect();
+            match tokens_of(&case) {
+                Ok(stream) => {
+                    if written != stream {
+                        defects.push(format!(
+                            "{line:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                        ));
+                    }
+                }
+                Err(error) => defects.push(format!("{line:?}: Stage 0 refuses it: {error}")),
+            }
+            checked += 1;
+        }
+    }
+    for cp in codepoints {
+        let Some(ch) = char::from_u32(cp) else {
+            continue;
+        };
+        let line = if cp == 0xfeff {
+            format!("{ch}let x = 1;")
+        } else {
+            format!("let{ch}x = 1;")
+        };
+        std::fs::write(&case, &line).expect("the line is written");
+        let ran = common::output(&binary, None).expect("the scan runs");
+        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .map(|line| line.to_string())
+            .collect();
+        match tokens_of(&case) {
+            Ok(stream) => {
+                if written != stream {
+                    defects.push(format!(
+                        "U+{cp:04X}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                    ));
+                }
+            }
+            Err(_) => {
+                if ran.status.success() {
+                    defects.push(format!(
+                        "U+{cp:04X}: Stage 0 refuses it and the scan wrote {written:?}"
+                    ));
+                }
+            }
+        }
+        checked += 1;
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(checked > 40, "the check reached {checked} codepoints");
+    assert!(
+        defects.is_empty(),
+        "{} of {checked} codepoints disagree:\n{}",
+        defects.len(),
+        defects.join("\n")
+    );
+}
+
 #[test]
 fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     let directory = std::env::temp_dir().join("yev-bootstrap-lines");
@@ -729,6 +1074,10 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         // `300#Int8` is the checker's question, not the lexer's.
         "300#Int8",
         "99999999999999999999#Int64",
+        // A hexadecimal letter is only a hex digit inside a hex literal, and only after the point is
+        // it a fraction: `1.0b` is a float and an identifier on both sides.
+        "1.0b",
+        "1.5a",
     ];
     // Lines Stage 0 refuses: the scan does not have to write Stage 0's code, but it must stop.
     let refused = [
@@ -740,6 +1089,26 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         "1_.5",
         "1e_5",
         "5.",
+        "1.5.",
+        "1.5.\"s\"",
+        "1.5..",
+        // A digit after a point is a decimal digit: a hexadecimal one does not open a fraction, and
+        // the boundary is every letter a hexadecimal digit can be, in both cases.
+        "1.a",
+        "1.b",
+        "1.c",
+        "1.d",
+        "1.e",
+        "1.f",
+        "1.A",
+        "1.B",
+        "1.C",
+        "1.D",
+        "1.E",
+        "1.F",
+        "1.b2",
+        "1.e5",
+        "1.false",
         "let y = 42 #Int8;",
         "0x1Fz",
         "0b",
@@ -788,7 +1157,7 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
             .lines()
             .map(|line| line.to_string())
             .collect();
-        match tokens(&case) {
+        match tokens_of(&case) {
             // A word that is reserved for later and also a keyword the compiler implements - `const`
             // is both - is lexed as the keyword, and the scan writes the same stream.
             Ok(stream) => {
@@ -810,7 +1179,7 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     }
     for line in lexed {
         std::fs::write(&case, line).expect("the line is written");
-        let expected = match tokens(&case) {
+        let expected = match tokens_of(&case) {
             Ok(stream) => stream,
             Err(error) => {
                 defects.push(format!(
@@ -833,7 +1202,7 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     }
     for line in refused {
         std::fs::write(&case, line).expect("the line is written");
-        if tokens(&case).is_ok() {
+        if tokens_of(&case).is_ok() {
             defects.push(format!(
                 "{line:?}: Stage 0 lexes it, so it is not one of these"
             ));
@@ -1076,7 +1445,7 @@ fn a_token_is_written_before_the_bytes_after_it_are_read() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../tests/conformance/cases")
             .join(name);
-        let Ok(full) = tokens(&path) else {
+        let Ok(full) = tokens_of(&path) else {
             continue;
         };
         let source = std::fs::read(&path).expect("the case is readable");

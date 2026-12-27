@@ -37,16 +37,6 @@ fn is_letter(b: Int64) -> Bool {
     return b == 95;
 }
 
-// A byte above 127 is part of an identifier: the lexer takes identifiers in any script, and a
-// continuation byte is as much part of one as its first byte.
-fn is_ident_start(b: Int64) -> Bool {
-    return is_letter(b) || b > 127;
-}
-
-fn is_ident_char(b: Int64) -> Bool {
-    return is_letter(b) || is_digit(b) || b > 127;
-}
-
 fn at(bytes: List<Int64>, i: Int64) -> Int64 {
     if (i < 0 || i >= len(bytes)) {
         return -1;
@@ -62,8 +52,9 @@ fn skip_trivia(bytes: List<Int64>, start: Int64) -> Int64 {
         if (b < 0) {
             return i;
         }
-        if (is_space(b)) {
-            i = i + 1;
+        let cp: Int64 = utf8_codepoint(bytes, i);
+        if (is_space_cp(cp)) {
+            i = i + utf8_width(cp);
             continue;
         }
         if (b == 47 && at(bytes, i + 1) == 47) {
@@ -93,10 +84,168 @@ fn skip_trivia(bytes: List<Int64>, start: Int64) -> Int64 {
     return i;
 }
 
+// Whether the whole source is valid UTF-8. Stage 0 refuses a file that is not (`YEV1009`), wherever
+// the bad byte sits - inside a text literal or a comment as much as between two tokens - so the scan
+// checks the file before it writes the first token, and a file with one bad byte writes nothing.
+fn is_utf8(bytes: List<Int64>) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(bytes)) {
+        let first: Int64 = at(bytes, i);
+        if (first < 128) {
+            i = i + 1;
+            continue;
+        }
+        var need: Int64 = 0;
+        if (first >= 194 && first <= 223) {
+            need = 1;
+        } else if (first >= 224 && first <= 239) {
+            need = 2;
+        } else if (first >= 240 && first <= 244) {
+            need = 3;
+        } else {
+            return false;
+        }
+        var k: Int64 = 1;
+        while (k <= need) {
+            let next: Int64 = at(bytes, i + k);
+            if (next < 128 || next > 191) {
+                return false;
+            }
+            k = k + 1;
+        }
+        // A three- or four-byte lead has a lowest second byte, and a byte below it is an overlong
+        // encoding of a codepoint that has a shorter one: `e0 81 af` is not UTF-8, and Rust's decoder
+        // refuses it, so the scan does too.
+        if (first == 224 && at(bytes, i + 1) < 160) {
+            return false;
+        }
+        if (first == 240 && at(bytes, i + 1) < 144) {
+            return false;
+        }
+        // A surrogate is not a codepoint a UTF-8 file may hold, and the range stops at U+10FFFF.
+        if (first == 237 && at(bytes, i + 1) > 159) {
+            return false;
+        }
+        if (first == 244 && at(bytes, i + 1) > 143) {
+            return false;
+        }
+        i = i + need + 1;
+    }
+    return true;
+}
+
+// The codepoint the UTF-8 sequence at `i` is, or -1 past the end of the source or where the bytes
+// do not make one. The scan reads bytes, so a class Stage 0 asks `char` for is decided here on the
+// codepoint those bytes make.
+fn utf8_codepoint(bytes: List<Int64>, i: Int64) -> Int64 {
+    let first: Int64 = at(bytes, i);
+    if (first < 0) {
+        return -1;
+    }
+    if (first < 128) {
+        return first;
+    }
+    if (first < 224) {
+        let second: Int64 = at(bytes, i + 1);
+        if (second < 128 || second > 191) {
+            return -1;
+        }
+        return (first - 192) * 64 + (second - 128);
+    }
+    if (first < 240) {
+        let second: Int64 = at(bytes, i + 1);
+        let third: Int64 = at(bytes, i + 2);
+        if (second < 128 || second > 191 || third < 128 || third > 191) {
+            return -1;
+        }
+        return (first - 224) * 4096 + (second - 128) * 64 + (third - 128);
+    }
+    if (first < 248) {
+        let second: Int64 = at(bytes, i + 1);
+        let third: Int64 = at(bytes, i + 2);
+        let fourth: Int64 = at(bytes, i + 3);
+        if (second < 128 || second > 191 || third < 128 || third > 191) {
+            return -1;
+        }
+        if (fourth < 128 || fourth > 191) {
+            return -1;
+        }
+        return (first - 240) * 262144 + (second - 128) * 4096 + (third - 128) * 64 + (fourth - 128);
+    }
+    return -1;
+}
+
+// How many bytes the sequence a codepoint came from took.
+fn utf8_width(cp: Int64) -> Int64 {
+    if (cp < 128) {
+        return 1;
+    }
+    if (cp < 2048) {
+        return 2;
+    }
+    if (cp < 65536) {
+        return 3;
+    }
+    return 4;
+}
+
+// The Unicode White_Space set, which is what Rust's `char::is_whitespace()` answers for: U+0009 to
+// U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and
+// U+3000. A source may separate its tokens with any of them, so the scan skips all of them.
+fn is_space_cp(cp: Int64) -> Bool {
+    if (cp == 9 || cp == 10 || cp == 11 || cp == 12 || cp == 13) {
+        return true;
+    }
+    if (cp == 32 || cp == 133 || cp == 160 || cp == 5760) {
+        return true;
+    }
+    if (cp >= 8192 && cp <= 8202) {
+        return true;
+    }
+    if (cp == 8232 || cp == 8233 || cp == 8239 || cp == 8287 || cp == 12288) {
+        return true;
+    }
+    return false;
+}
+
+// A codepoint an identifier may carry. Stage 0 asks `char::is_alphabetic()` and `is_alphanumeric()`,
+// which the subset cannot compute; what it can do is decode the codepoint and take every one that is
+// not White_Space and not the byte order mark, which is the class `docs/bootstrap/tokens.md` names.
+fn is_ident_wide(cp: Int64) -> Bool {
+    if (cp == 65279) {
+        return false;
+    }
+    return is_space_cp(cp) == false;
+}
+
+fn is_ident_start_cp(cp: Int64) -> Bool {
+    if (cp < 0) {
+        return false;
+    }
+    if (cp < 128) {
+        return is_letter(cp);
+    }
+    return is_ident_wide(cp);
+}
+
+fn is_ident_char_cp(cp: Int64) -> Bool {
+    if (cp < 0) {
+        return false;
+    }
+    if (cp < 128) {
+        return is_letter(cp) || is_digit(cp);
+    }
+    return is_ident_wide(cp);
+}
+
 fn run_of_ident(bytes: List<Int64>, i: Int64) -> Int64 {
     var j: Int64 = i;
-    while (is_ident_char(at(bytes, j))) {
-        j = j + 1;
+    while (true) {
+        let cp: Int64 = utf8_codepoint(bytes, j);
+        if (is_ident_char_cp(cp) == false) {
+            return j;
+        }
+        j = j + utf8_width(cp);
     }
     return j;
 }
@@ -756,7 +905,7 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         if (at(bytes, k) == 46) {
             panic("a base-`n` literal has no fractional part: write a decimal number instead");
         }
-        if (is_ident_char(at(bytes, k))) {
+        if (is_ident_char_cp(utf8_codepoint(bytes, k))) {
             panic("a base-`n` literal takes no letters after its digits: a suffix is written after `#`");
         }
     }
@@ -765,7 +914,7 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         // A number after a `.` is a position: it takes no fractional part. Its exponent is
         // still an exponent, which is Stage 0's rule and not a corner the scan may drop.
         if (after_dot == false && at(bytes, k) == 46) {
-            if (digit_value(at(bytes, k + 1)) < 0) {
+            if (is_digit(at(bytes, k + 1)) == false) {
                 panic("a number may not end with `.`: write `1.0` instead of `1.`");
             }
             is_float = true;
@@ -789,6 +938,13 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
                 }
                 break;
             }
+        }
+        // The same rule again after the fraction, which is where Stage 0 keeps it: `1.5.` ends a
+        // number with a point and no digit after it, and the check above only reaches a number that
+        // had no fraction to begin with. It must not move past the exponent - `1.5e3.` is a float
+        // and then a `.`, on both sides.
+        if (after_dot == false && at(bytes, k) == 46 && is_digit(at(bytes, k + 1)) == false) {
+            panic("a number may not end with `.`: write `1.0` instead of `1.`");
         }
         let mark: Int64 = at(bytes, k);
         if (mark == 101 || mark == 69) {
@@ -832,11 +988,11 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         k = k + 1;
         let suffix_start: Int64 = k;
         while (k < len(bytes)) {
-            if (is_ident_char(at(bytes, k))) {
-                k = k + 1;
-                continue;
+            let cp: Int64 = utf8_codepoint(bytes, k);
+            if (is_ident_char_cp(cp) == false) {
+                break;
             }
-            break;
+            k = k + utf8_width(cp);
         }
         if (k == suffix_start) {
             panic("a literal suffix needs a numeric type name after `#`");
@@ -891,24 +1047,33 @@ fn span_text(start: Int64, end: Int64) -> String {
 }
 
 fn scan(bytes: List<Int64>) -> Int64 {
+    if (is_utf8(bytes) == false) {
+        panic("the source is not valid UTF-8: a byte in it does not start or continue a codepoint");
+    }
     var i: Int64 = 0;
     var found: Int64 = 0;
     var after_dot: Bool = false;
     while (true) {
         i = skip_trivia(bytes, i);
         let b: Int64 = at(bytes, i);
+        let cp: Int64 = utf8_codepoint(bytes, i);
         if (b < 0) {
             // The stream always ends with `Eof`, whose span is where the source stops.
             print("Eof", span_text(len(bytes), len(bytes)));
             return found;
         }
+        // `after_dot` is the previous token's shape and nothing else: every token clears it and the
+        // one that is a `.` sets it, which is how Stage 0 keeps it. A branch that left it standing
+        // made `1.5` after a `.` and a word a position and a whole number.
+        let was_after_dot: Bool = after_dot;
+        after_dot = false;
         if (is_digit(b)) {
-            i = scan_number(bytes, i, after_dot);
+            i = scan_number(bytes, i, was_after_dot);
             found = found + 1;
             after_dot = false;
             continue;
         }
-        if (is_ident_start(b)) {
+        if (is_ident_start_cp(cp)) {
             let end: Int64 = run_of_ident(bytes, i);
             let word: String = keyword_name(bytes, i, end);
             if (word == "As" && at(bytes, end) == 63) {
@@ -941,8 +1106,12 @@ fn scan(bytes: List<Int64>) -> Int64 {
         // (part 14 §14.2). The `$` is not part of the payload, and it is part of the span.
         if (b == 36) {
             var k: Int64 = i + 1;
-            while (is_ident_char(at(bytes, k))) {
-                k = k + 1;
+            while (true) {
+                let cp: Int64 = utf8_codepoint(bytes, k);
+                if (is_ident_char_cp(cp) == false) {
+                    break;
+                }
+                k = k + utf8_width(cp);
             }
             // `$` is written before a macro's parameter, so a `$` with no name after it is the
             // condition Stage 0 refuses with `YEV1024`. The scan does not report that code: it
@@ -971,8 +1140,6 @@ fn scan(bytes: List<Int64>) -> Int64 {
             i = i + 1;
             if (single == "Dot") {
                 after_dot = true;
-            } else {
-                after_dot = false;
             }
             continue;
         }

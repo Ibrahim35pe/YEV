@@ -42,10 +42,37 @@ for line - the comparison's unit is a token, so the test has no opinion about ho
 
 What the scan writes today is the whole of this form: keywords, identifiers, the operators and the
 punctuation, `Str` for a text literal in either of the two forms the language has, the four kinds a
-number takes with the value they carry, and `Eof`. That is every case in the corpus that Stage 0
+number takes with the value they carry, and `Eof` - over the sources it can read, which the two
+paragraphs below on whitespace and identifiers bound. That is every case in the corpus that Stage 0
 lexes - 522 of the 545, the other twenty-three being the ones Stage 0 refuses - and the 522 are
 named in `compiler/tests/bootstrap_lexer.rs` rather than counted, so a case that appears or
 disappears is named too.
+
+What separates two tokens is the whole of Unicode's White_Space set, not four ASCII bytes: U+0009 to
+U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and
+U+3000, which is what Rust's `char::is_whitespace()` answers for. The scan reads bytes and decodes
+the codepoint to decide it, so a source separated by a form feed, a vertical tab or a no-break space
+lexes the way Stage 0 lexes it. `whitespace_and_the_bom_are_the_ones_stage_zero_has` walks every
+codepoint Rust calls whitespace, every control below U+0020, DEL and U+FEFF, and requires both sides
+to lex the same stream or both to refuse.
+
+An identifier is a run of codepoints, decoded the same way, so a non-ASCII name is one token and not
+a run of bytes. The three places a run of identifier characters is read after something that is not
+an identifier - a literal's suffix after `#`, a base literal's digits, and a macro's parameter after
+`$` - decode the codepoint too, so a separator ends the run there as it does anywhere else; reading a
+byte at those three sites took the bytes of U+00A0 for identifier characters and made
+`42#Int8\u{a0}` a stop where Stage 0 writes `IntTyped 42 Int8`. The class the subset cannot close is named here: Stage 0 asks
+`char::is_alphabetic()` and `char::is_alphanumeric()`, which the scan cannot compute without a
+Unicode table, so the scan takes every non-ASCII codepoint that is not White_Space and not the byte
+order mark. A non-ASCII letter is an identifier on both sides; a non-ASCII punctuation mark is an identifier in
+the scan and `YEV1008` in Stage 0, so `let € = 1;` writes `Ident e282ac 4..7` where Stage 0 refuses
+the `€`. With the file's UTF-8 checked before the first token, that is the one divergence this record
+knows of, and it is scheduled rather than footnoted:
+row 13B of `ROADMAP.md` owns it, and closing it needs a table in the program - the Alphabetic and
+Numeric properties, generated from Unicode data and carried by the bootstrap - held by a test that
+walks it against Stage 0 the way `whitespace_and_the_bom_are_the_ones_stage_zero_has` walks
+White_Space. The byte order mark is not an identifier and not whitespace, so it is a stop, which
+is Stage 0's `YEV1008`.
 
 A number's value is its digits', so `007` is `7`, and the digits are carried as decimal digits
 because the subset has no `Int128` in a signature and a literal can hold the whole of that width. A
@@ -64,14 +91,26 @@ whose names are `Int64` and `UInt64`. A letter run right after a number with no 
 token, so `42abc` is `Int 42` and `Ident 616263`.
 
 The scan stops on the classes Stage 0 refuses that it can meet, and each stop is a panic, which is
-`YEV4043`. The classes it stops on are: a `$` with no name after it; an unknown escape; a text
+`YEV4043`. The first of them is checked before the first token is written: a file that is not valid
+UTF-8 is Stage 0's `YEV1009` wherever the bad byte sits - inside a text literal or a comment as much
+as between two tokens - so the scan checks the whole file and a file with one bad byte writes
+nothing. A file is not valid UTF-8 when a byte is a lone continuation byte, when a lead byte has no
+continuation or the wrong one, when a three- or four-byte lead's second byte is below the lowest it
+may be - `e0 81 af` and `f0 81 81 81` are overlong encodings of a codepoint that has a shorter one -
+when the sequence is a surrogate, or when it is above U+10FFFF.
+`a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits` holds it with six kinds of bad
+bytes in a text literal, a multi-line literal, a line comment, a block comment and an identifier, and
+with a valid multi-byte sequence in each of those places still lexing the same way on both sides. The classes it stops on are: a `$` with no
+name after it; an unknown escape; a text
 literal that is never closed; an unterminated block comment; a `#` with no name after it; a suffix
 that names no numeric type; a suffix that names the other kind, `1.5#Int8` or `1#Float16`, which
 Stage 0 refuses as `YEV1022` and `YEV1017`; a word reserved for a part of the language that does not
 exist yet, which Stage 0 refuses as `YEV1010`; a byte this language has no token for; a digit
 separator that does not sit between two digits; a base prefix with no digit after it; a base literal
-with a point or with letters after its digits; a point with no digit after it; an exponent with no
-digit; and a value past `Int128`.
+with a point or with letters after its digits; a point with no digit after it, whether the number
+had a fraction already or not, so `1.` and `1.5.` are both stops and `1.5.5` and `1.5e3.` both lex,
+and a digit there is a decimal digit, so `1.b`, `1.e5` and `1.false` are stops where a hexadecimal
+digit would have made them fractions; an exponent with no digit; and a value past `Int128`.
 
 That is a list of classes and not the whole of Stage 0's refusals, and the one it leaves out is
 named rather than implied: a suffix whose value is outside its own type's width is lexed by both and
@@ -106,6 +145,11 @@ moving is a change to what the bootstrap is held to, and the test says so instea
 The item this slice belongs to says the scan streams with a fixed lookahead of two and keeps no token
 list. Those are two claims, and different things hold them.
 
+A number after a `.` is a position, and whether the token before it is a `.` is the whole of what
+decides that: every token clears the flag and the `.` sets it. A branch that left it standing made
+`1.5` after a `.` and a word a position and a whole number, which is what the generated test below
+found.
+
 `compiler/tests/bootstrap_lexer.rs`'s `a_token_is_written_before_the_bytes_after_it_are_read` cuts
 nine cases at every one of their 259 token boundaries - the nine include `numeric_conversion.yev`,
 whose `as?` is the one token decided by the byte after a word - and requires the cut's stream to be
@@ -139,6 +183,17 @@ loop; that mutation is a restructure of the program rather than a mutation of it
 
 The lines the corpus cannot reach - a letter run right after a number, an exponent after a position,
 `Int` and `UInt` as spellings, a separator in the wrong place, a value past `Int128` - are held by
-`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 15 lines Stage 0 lexes, which the
-scan must write the same stream for, and 19 it refuses, which the scan must stop on, plus every word
-of `lexer.rs`'s `RESERVED_FOR_LATER` read at run time.
+`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 17 lines Stage 0 lexes, which the
+scan must write the same stream for, and 37 it refuses, which the scan must stop on, plus every
+word of `lexer.rs`'s `RESERVED_FOR_LATER` read at run time.
+
+`a_generated_source_lexes_the_same_way_on_both_sides` builds 240 sources from a pool of the shapes a
+lexer branches on - keywords, identifiers in two scripts, the four kinds of number, a typed literal,
+a macro's parameter, `as?`, both kinds of text literal, both kinds of comment and the operators -
+joined by separators drawn from the whole White_Space set, with a fixed seed so the run is the same
+every time, seed `0x2545f4914f6cdd1d`. Each source is held to `yev tokens` the same way: the same
+stream, or a refusal on both sides. One seed is what the build runs, which is deterministic and blind
+to the seeds it does not run; the reviewer ran the same generator at ten seeds over 1,500 sources, and
+that sweep found the trailing `.` above where the single seed had not. It is there because a class that only a reader of this record could think of is a class the
+next reader will find: it found the flag above on its first run, and the three sites that read a byte
+where a codepoint arrives are held by it as well as by the whitespace test.
