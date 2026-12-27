@@ -483,10 +483,13 @@ that runs in one sitting — it takes about half a minute on a warm tree. The ig
 job of their own: continuous integration runs `cargo test -- --ignored` on every push to main, which
 is the mechanism and not an intention, and it is why the gate can stay short without the sweeps being
 forgotten. The job runs ten thousand values of each sweep, named by `YEV_SWEEP_PATTERNS`, and not the
-full two hundred thousand: on the tree the quadratic line lookup was fixed on, a hundred thousand
-values cost 65 s through the interpreter's formatter and 78 s through the emitted one in a debug build,
-so the full pair is about four minutes on a runner that also has to build the tree. The full count
-stays in the tree and is what the local per-increment run uses.
+full two hundred thousand. The cost of the full one is measured, and the machine is named with
+every number, because two machines disagree about it by a factor of two: a hundred thousand values
+cost 32.7 s through the interpreter's formatter and 39.3 s through the emitted one in a debug build
+on the continuous integration runner, and 65.9 s and 79.2 s for the same count on the machine this
+was written on. The full two hundred thousand is therefore about a minute of sweeping per formatter
+on the faster machine and about two and a half on the slower one, which is why the job runs a
+bounded share of it and the full count is left to the local run. The full count stays in the tree and is what the local per-increment run uses.
 
 The lowering's cost is held by a shape and not by a benchmark:
 `the_lowering_is_not_quadratic_in_the_size_of_the_program` lowers a program of eight thousand

@@ -51,10 +51,11 @@ jobs:
     #
     # The count here is ten thousand and not two hundred thousand. The full sweep stays in the tree
     # and is what the local per-increment run uses; this job runs a bounded share of it, named by
-    # `YEV_SWEEP_PATTERNS`, and the cost of the full one is known rather than guessed: on the tree
-    # the line lookup was fixed on, a hundred thousand values cost 65 s through the interpreter's
-    # formatter and 78 s through the emitted one, in a debug build, so two hundred thousand is about
-    # two minutes each and the pair about four. Ten thousand of each costs about four seconds and
+    # `YEV_SWEEP_PATTERNS`, and the cost of the full one is measured rather than guessed: a hundred
+    # thousand values cost 32.7 s through the interpreter's formatter and 39.3 s through the emitted
+    # one on the continuous integration runner, and 65.9 s and 79.2 s for the same count on the
+    # machine the fix was written on, so the full two hundred thousand is about a minute to two and
+    # a half minutes of sweeping per formatter. Ten thousand of each costs about four seconds and
     # holds a tenth of the gate's own pattern count per sweep, on every push to main. The sweep is
     # also what found the lowering's quadratic, which is the argument for running a share of it
     # here and for keeping the full one in the tree.
