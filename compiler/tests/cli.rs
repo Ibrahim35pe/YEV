@@ -296,6 +296,324 @@ fn the_build_leaves_an_object_file_that_links_and_runs_on_its_own() {
 }
 
 #[test]
+fn a_built_object_describes_the_frame_of_every_function() {
+    // Part 31 §31.2 puts unwind tables among the back end's units, and an entry at an address is not
+    // one: a table that says a function has no frame unwinds to the wrong place, and a table that
+    // describes the frame one instruction late does too. What is checked here is the row sequence
+    // the host's reader decodes - `rsp+8` before the push, `rsp+16` with the caller's frame pointer
+    // at `c-16` once it has run, `rbp+16` once the frame pointer is the frame address, and `rsp+8`
+    // again in the epilogue after the pop - for a function the program declares and for a routine of
+    // the runtime, because every print and every stop goes through one of those.
+    let directory = std::env::temp_dir().join("yev-unwind-test");
+    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let program = directory.join("unwind.yev");
+    fs::write(
+        &program,
+        "fn twice(n: Int64) -> Int64 { return n * 2; }\nvar a = 1;\nprint(twice(a));\n",
+    )
+    .expect("the program is written");
+    let binary = directory.join("unwind");
+    let output = yev(&[
+        "build",
+        &program.to_string_lossy(),
+        "-o",
+        &binary.to_string_lossy(),
+        "--profile",
+        "release",
+    ]);
+    assert!(
+        output.status.success(),
+        "the build should succeed, stderr: {}",
+        stderr(&output)
+    );
+    let object = binary.with_extension("o");
+    let frames = Command::new("readelf")
+        .args(["--debug-dump=frames-interp", &object.to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let table = String::from_utf8_lossy(&frames.stdout).into_owned();
+    // Each entry: the address its code starts at, and the rows it decodes to, as (address, CFA).
+    let mut entries: Vec<(u64, Vec<(u64, String)>)> = Vec::new();
+    for line in table.lines() {
+        if let Some(rest) = line.split("pc=").nth(1) {
+            let from = rest.split("..").next().unwrap_or("0");
+            let address = u64::from_str_radix(from, 16).unwrap_or(0);
+            entries.push((address, Vec::new()));
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() >= 2 && fields[0].starts_with("0000") {
+            if let (Some(entry), Ok(address)) =
+                (entries.last_mut(), u64::from_str_radix(fields[0], 16))
+            {
+                entry.1.push((address, fields[1].to_string()));
+            }
+        }
+    }
+    let symbols = Command::new("readelf")
+        .args(["-s", &object.to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let listing = String::from_utf8_lossy(&symbols.stdout).into_owned();
+    let address_of = |wanted: &str| -> u64 {
+        listing
+            .lines()
+            .find(|line| line.trim_end().ends_with(&format!(" {wanted}")))
+            .and_then(|line| {
+                let mut fields = line.split_whitespace();
+                fields.next()?;
+                u64::from_str_radix(fields.next()?, 16).ok()
+            })
+            .unwrap_or_else(|| panic!("the object defines `{wanted}`: {listing}"))
+    };
+    for function in ["yev_main", "yev_print_i64"] {
+        let address = address_of(function);
+        let rows = entries
+            .iter()
+            .find(|(from, _)| *from == address)
+            .map(|(_, rows)| rows)
+            .unwrap_or_else(|| panic!("the object describes `{function}`'s frame: {table}"));
+        let has = |cfa: &str| rows.iter().any(|(_, value)| value == cfa);
+        assert!(
+            has("rsp+8"),
+            "`{function}` starts with the frame the caller left: {table}"
+        );
+        assert!(
+            has("rsp+16"),
+            "`{function}` describes the address after its push, where the canonical frame address \
+             has moved and the caller's frame pointer is saved: {table}"
+        );
+        assert!(
+            has("rbp+16"),
+            "`{function}` describes the frame once the frame pointer is the frame address: {table}"
+        );
+        let epilogue = rows
+            .iter()
+            .position(|(_, value)| value == "rbp+16")
+            .map(|at| &rows[at..])
+            .expect("the frame is described");
+        assert!(
+            epilogue.iter().any(|(_, value)| value == "rsp+8"),
+            "`{function}` describes its epilogue, where the frame is gone again: {table}"
+        );
+    }
+}
+
+/// The frame the rows describe at an address, against the frame the instructions actually build
+/// there. This is the guard the unwind tables needed: a table is right when a walker reading any
+/// address of any routine lands where the machine is, and checking the routines someone thought to
+/// name leaves the ones nobody named - which is where the two frameless float routines were.
+#[test]
+fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
+    let directory = std::env::temp_dir().join("yev-unwind-walk");
+    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let program = directory.join("walk.yev");
+    // Floats reach the runtime's own frame-carrying routines, and the print reaches the rest.
+    fs::write(&program, "print(1.5);\nprint(2);\npanic(\"no\");\n")
+        .expect("the program is written");
+    let binary = directory.join("walk");
+    let output = yev(&[
+        "build",
+        &program.to_string_lossy(),
+        "-o",
+        &binary.to_string_lossy(),
+        "--profile",
+        "release",
+    ]);
+    assert!(
+        output.status.success(),
+        "the build should succeed, stderr: {}",
+        stderr(&output)
+    );
+    let object = binary.with_extension("o");
+    let frames = Command::new("readelf")
+        .args(["--debug-dump=frames-interp", &object.to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let table = String::from_utf8_lossy(&frames.stdout).into_owned();
+    // An entry: where its code starts and ends, the register names its header lists, and its rows
+    // as an address and the value the row prints for the canonical frame address and for each of
+    // those names in order - a row prints values and not names, so the names are kept beside them.
+    type Columns = Vec<(String, String)>;
+    struct Entry {
+        start: u64,
+        end: u64,
+        rows: Vec<(u64, String, Columns)>,
+        registers: Vec<String>,
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for line in table.lines() {
+        if let Some(rest) = line.split("pc=").nth(1) {
+            let mut range = rest.split("..");
+            let from = range.next().unwrap_or("0");
+            let to = range
+                .next()
+                .unwrap_or("0")
+                .split_whitespace()
+                .next()
+                .unwrap_or("0");
+            entries.push(Entry {
+                start: u64::from_str_radix(from, 16).unwrap_or(0),
+                end: u64::from_str_radix(to, 16).unwrap_or(0),
+                rows: Vec::new(),
+                registers: Vec::new(),
+            });
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.first() == Some(&"LOC") {
+            if let Some(entry) = entries.last_mut() {
+                entry.registers = fields
+                    .iter()
+                    .skip_while(|field| **field != "CFA")
+                    .skip(1)
+                    .map(|field| field.to_string())
+                    .collect();
+            }
+            continue;
+        }
+        if fields.len() >= 2 && fields[0].starts_with("0000") {
+            if let (Some(entry), Ok(address)) =
+                (entries.last_mut(), u64::from_str_radix(fields[0], 16))
+            {
+                let cfa = fields[1].to_string();
+                let values = entry
+                    .registers
+                    .iter()
+                    .enumerate()
+                    .map(|(column, name)| {
+                        let value = fields
+                            .get(2 + column)
+                            .map(|value| value.to_string())
+                            .unwrap_or_else(|| "u".to_string());
+                        (name.clone(), value)
+                    })
+                    .collect();
+                entry.rows.push((address, cfa, values));
+            }
+        }
+    }
+    let disassembly = Command::new("objdump")
+        .args(["-d", "--no-show-raw-insn", &object.to_string_lossy()])
+        .output()
+        .expect("objdump runs");
+    let code = String::from_utf8_lossy(&disassembly.stdout).into_owned();
+    // The instructions by address, as (address, mnemonic and operands).
+    let mut instructions: Vec<(u64, String)> = Vec::new();
+    for line in code.lines() {
+        let trimmed = line.trim_start();
+        let Some((address, rest)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let Ok(address) = u64::from_str_radix(address.trim(), 16) else {
+            continue;
+        };
+        let instruction = rest.trim();
+        if instruction.is_empty() {
+            continue;
+        }
+        instructions.push((address, instruction.to_string()));
+    }
+    let mut checked = 0usize;
+    for Entry {
+        start, end, rows, ..
+    } in &entries
+    {
+        let mut below: i64 = 8;
+        let mut framed = false;
+        // Every register the routine has saved, and how far below the canonical frame address its
+        // slot is: the caller's frame pointer is one of them and not the only one.
+        let mut saved: Vec<(String, i64)> = Vec::new();
+        for (address, instruction) in instructions
+            .iter()
+            .filter(|(address, _)| address >= start)
+            .take_while(|(address, _)| address <= end)
+        {
+            let expected = if framed {
+                "rbp+16".to_string()
+            } else {
+                format!("rsp{below:+}")
+            };
+            // An entry with no rows says nothing and the CIE's default stands: the address is the
+            // stack pointer's plus eight and no register is saved. A routine that moves the stack
+            // without saying so is exactly what this walk is for.
+            let row = rows.iter().rev().find(|(at, _, _)| at <= address);
+            let (cfa, columns) = match row {
+                Some((_, cfa, columns)) => (cfa.clone(), columns.clone()),
+                None => ("rsp+8".to_string(), Vec::new()),
+            };
+            assert_eq!(
+                cfa, expected,
+                "the table describes the frame at {address:#x} as {cfa} and the machine stands at \
+                 {expected} after `{instruction}`: {table}"
+            );
+            for (name, value) in &columns {
+                let expected = if name == "ra" {
+                    "c-8".to_string()
+                } else {
+                    match saved.iter().find(|(register, _)| register == name) {
+                        Some((_, offset)) => format!("c-{offset}"),
+                        None => "u".to_string(),
+                    }
+                };
+                assert_eq!(
+                    *value, expected,
+                    "the table describes `{name}` at {address:#x} as {value} and the machine has \
+                     it {expected} after `{instruction}`: {table}"
+                );
+            }
+            checked += 1;
+            // What the instruction does to the frame.
+            let instruction = instruction.as_str();
+            if instruction.starts_with("push") {
+                below += 8;
+                let register = instruction.trim_start_matches("push").trim();
+                saved.push((register.trim_start_matches('%').to_string(), below));
+            } else if instruction.starts_with("pop") {
+                below -= 8;
+                let register = instruction.trim_start_matches("pop").trim();
+                saved.retain(|(name, _)| name != register.trim_start_matches('%'));
+                if register == "%rbp" {
+                    // The frame is gone with the pop: the address is the stack pointer's again.
+                    framed = false;
+                    below = 8;
+                    saved.clear();
+                }
+            } else if let Some(rest) = instruction.strip_prefix("sub ") {
+                if let Some(size) = rest
+                    .split(',')
+                    .next()
+                    .and_then(|size| size.trim().strip_prefix('$'))
+                {
+                    below += size.parse::<i64>().unwrap_or(0);
+                }
+            } else if let Some(rest) = instruction.strip_prefix("add ") {
+                if let Some(size) = rest
+                    .split(',')
+                    .next()
+                    .and_then(|size| size.trim().strip_prefix('$'))
+                {
+                    below -= size.parse::<i64>().unwrap_or(0);
+                }
+            } else if instruction.starts_with("mov")
+                && instruction.ends_with("%rbp")
+                && instruction.contains("%rsp")
+            {
+                framed = true;
+            } else if instruction.starts_with("ret") {
+                below = 8;
+                framed = false;
+                saved.clear();
+            }
+        }
+    }
+    assert!(
+        checked > 100,
+        "the walk covered the object's instructions and not a handful: {checked}"
+    );
+}
+
+#[test]
 fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     // Part 31 §31.2 puts debug information among the back end's units, and the claim is not that a
     // table exists: `readelf` prints rows for a program whether the lines are right or not. What is

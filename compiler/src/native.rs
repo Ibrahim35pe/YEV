@@ -185,7 +185,7 @@ pub fn assembly_for(
     } else {
         "    .text\n"
     };
-    out.push_str(&runtime(module, runtime_section));
+    out.push_str(&with_unwind(&runtime(module, runtime_section)));
     Ok(out)
 }
 
@@ -660,7 +660,10 @@ fn emit_function(
     let layout = Layout::of(module, &types, registers_for(function, &types, module));
     let frame = layout.frame;
     let name = label(&function.name);
-    out.push_str(&format!("    .globl {name}\n{name}:\n"));
+    // The frame is described as it is built, so a debugger or a profiler can walk the frames of a
+    // running program instead of guessing where the return address is: the assembler turns these
+    // into the `.eh_frame` entries that are part 31 §31.2's unwind information.
+    out.push_str(&format!("    .globl {name}\n{name}:\n    .cfi_startproc\n"));
     // The prologue belongs to the line the function opens on, so a debugger maps the whole body
     // from its first instruction (part 31 §31.2).
     let mut written_line: Option<u32> = None;
@@ -677,7 +680,12 @@ fn emit_function(
             written_line = Some(line);
         }
     }
-    out.push_str("    push %rbp\n    mov %rsp, %rbp\n");
+    // Each state change is written where it becomes true, not after the pair: the push is what
+    // moves the canonical frame address and saves the caller's frame pointer, and the move is what
+    // makes the frame pointer the frame address. A sample taken between them has to unwind right
+    // (part 31 §31.2).
+    out.push_str("    push %rbp\n    .cfi_def_cfa_offset 16\n    .cfi_offset %rbp, -16\n");
+    out.push_str("    mov %rsp, %rbp\n    .cfi_def_cfa_register %rbp\n");
     if frame > 0 {
         out.push_str(&format!("    sub ${frame}, %rsp\n"));
     }
@@ -736,7 +744,8 @@ fn emit_function(
     }
     out.push_str(&format!(
         "{done}:\n    mov yev_depth(%rip), %rcx\n    sub $1, %rcx\n    mov %rcx, yev_depth(%rip)\n    \
-         mov %rbp, %rsp\n    pop %rbp\n    ret\n"
+         mov %rbp, %rsp\n    pop %rbp\n    .cfi_def_cfa %rsp, 8\n    .cfi_restore %rbp\n    \
+         ret\n    .cfi_endproc\n"
     ));
     // The sentence of every trap in this function, where a stop would be reached (part 12 §12.8).
     for (index, reason) in trap_reasons(function).iter().enumerate() {
@@ -2433,6 +2442,181 @@ fn emit_bin(
 ///
 /// The words are the interpreter's, because a program that stops says the same thing whichever path
 /// ran it, and the code is the one the interpreter gives that stop.
+/// Give every routine of the runtime the frame description the emitter gives its own functions.
+///
+/// The runtime is hand-written assembly and it builds frames the same way: `push %rbp`, the move,
+/// and the callee-saved registers it keeps across a call. A walker inside `yev_print_i64` or
+/// `yev_panic` has to find its caller as surely as one inside a function the program declares, and
+/// every print and every stop goes through those two (part 31 §31.2). The routines are the labels
+/// at the start of a line in a text section; the data labels in `.rodata` and `.bss` are not code
+/// and take no entry. A register the routine saves is described where it is saved, and a temporary
+/// it pushes around a call is not: a temporary is not a register a walker restores.
+fn with_unwind(runtime: &str) -> String {
+    let mut out = String::with_capacity(runtime.len() + runtime.len() / 4);
+    let mut in_text = false;
+    let mut open = false;
+    let mut framed = false;
+    // How far the stack pointer stands below the frame pointer, so a saved register's place from
+    // the canonical frame address is known.
+    let mut below = 0i64;
+    // What tells a routine from a jump target inside one: the runtime writes a comment above each
+    // routine and nothing above a label it jumps to, so a comment (or a `.globl` naming the label)
+    // before a label is what marks a boundary. Without that the transform would cut an FDE at every
+    // `yev_pf_...` target and the assembler would drop most of them.
+    let mut comment_before = false;
+    let mut globl_before: Option<String> = None;
+    for line in runtime.lines() {
+        let trimmed = line.trim();
+        let section = trimmed.starts_with(".section")
+            || matches!(trimmed, ".text" | ".data" | ".bss" | ".rodata");
+        if section {
+            if open {
+                out.push_str("    .cfi_endproc\n");
+                open = false;
+                framed = false;
+                below = 0;
+            }
+            in_text = trimmed == ".text" || trimmed.starts_with(".section .text");
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let label = in_text
+            && !line.starts_with(' ')
+            && trimmed.ends_with(':')
+            && trimmed
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+        let routine = label
+            && (comment_before || globl_before.as_deref() == Some(trimmed.trim_end_matches(':')));
+        let was_globl = trimmed.strip_prefix(".globl ").map(str::to_string);
+        if !label && !section {
+            comment_before = trimmed.starts_with('#');
+            if let Some(name) = &was_globl {
+                globl_before = Some(name.clone());
+            } else if !trimmed.is_empty()
+                && !trimmed.starts_with('#')
+                && !trimmed.starts_with(".globl")
+            {
+                globl_before = None;
+            }
+        }
+        if label && !routine {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if routine {
+            if open {
+                out.push_str("    .cfi_endproc\n");
+            }
+            out.push_str(line);
+            out.push_str("\n    .cfi_startproc\n");
+            open = true;
+            framed = false;
+            // The stack pointer starts eight below the canonical frame address, where the return
+            // address is: a routine that opens by saving a register saves it at `c-16` and not at
+            // `c-8`, and a walker reading `c-8` there would take the next register's slot for it.
+            below = 8;
+            comment_before = false;
+            globl_before = None;
+            continue;
+        }
+        if in_text && open {
+            if trimmed == "push %rbp" && !framed {
+                out.push_str(line);
+                out.push_str("\n    .cfi_def_cfa_offset 16\n    .cfi_offset %rbp, -16\n");
+                below = 16;
+                continue;
+            }
+            if trimmed == "mov %rsp, %rbp" && !framed {
+                out.push_str(line);
+                out.push_str("\n    .cfi_def_cfa_register %rbp\n");
+                framed = true;
+                below = 16;
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("push %") {
+                out.push_str(line);
+                out.push('\n');
+                below += 8;
+                // A routine without a frame pointer has no frame to describe, but it still moves
+                // the stack: the canonical frame address is the stack pointer's, so every push
+                // moves it, and a register the routine saves has to be described where it lands.
+                if !framed {
+                    out.push_str("    .cfi_adjust_cfa_offset 8\n");
+                }
+                if matches!(rest, "rbx" | "r12" | "r13" | "r14" | "r15" | "rbp") {
+                    out.push_str(&format!("    .cfi_offset %{rest}, -{below}\n"));
+                }
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("pop %") {
+                out.push_str(line);
+                out.push('\n');
+                if rest == "rbp" && framed {
+                    // The frame itself goes: the address is the stack pointer's again and the
+                    // caller's frame pointer is no longer saved here, so a sample on the `ret`
+                    // unwinds to the caller rather than to the middle of this routine.
+                    out.push_str("    .cfi_def_cfa %rsp, 8\n    .cfi_restore %rbp\n");
+                    framed = false;
+                    below = 8;
+                    continue;
+                }
+                if matches!(rest, "rbx" | "r12" | "r13" | "r14" | "r15") {
+                    out.push_str(&format!("    .cfi_restore %{rest}\n"));
+                }
+                below -= 8;
+                if !framed {
+                    out.push_str("    .cfi_adjust_cfa_offset -8\n");
+                }
+                continue;
+            }
+            if trimmed == "ret" {
+                // A routine with two epilogues has two runs of pops, and only one of them runs. The
+                // state at a `ret` is the state at entry, so the count restarts here rather than
+                // carrying on into the second epilogue and describing a stack below its own start.
+                out.push_str(line);
+                out.push('\n');
+                below = 8;
+                framed = false;
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("sub $") {
+                if let Some(size) = rest.strip_suffix(", %rsp") {
+                    out.push_str(line);
+                    out.push('\n');
+                    let size: i64 = size.parse().unwrap_or(0);
+                    below += size;
+                    if !framed {
+                        out.push_str(&format!("    .cfi_adjust_cfa_offset {size}\n"));
+                    }
+                    continue;
+                }
+            }
+            if let Some(rest) = trimmed.strip_prefix("add $") {
+                if let Some(size) = rest.strip_suffix(", %rsp") {
+                    out.push_str(line);
+                    out.push('\n');
+                    let size: i64 = size.parse().unwrap_or(0);
+                    below -= size;
+                    if !framed {
+                        out.push_str(&format!("    .cfi_adjust_cfa_offset -{size}\n"));
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if open {
+        out.push_str("    .cfi_endproc\n");
+    }
+    out
+}
+
 fn runtime(module: &Module, code_section: &str) -> String {
     let mut out = String::from(
         r#"
@@ -3257,12 +3441,10 @@ yev_ft_inside_high:
     je yev_ft_inside_no
 yev_ft_inside_yes:
     mov $1, %eax
-    pop %r13
-    pop %r12
-    pop %rbx
-    ret
+    jmp yev_ft_inside_done
 yev_ft_inside_no:
     xor %eax, %eax
+yev_ft_inside_done:
     pop %r13
     pop %r12
     pop %rbx
