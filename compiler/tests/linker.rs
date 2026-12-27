@@ -35,9 +35,9 @@ _start:
 message:
     .ascii "hello\n"
     .data
-    .globl counter
-counter:
-    .quad 7
+    .globl value
+value:
+    .quad 0
 "#;
 
 fn object() -> Vec<u8> {
@@ -388,9 +388,9 @@ _start:
 local_before:
     ret
     .data
-    .globl counter
-counter:
-    .quad 7
+    .globl value
+value:
+    .quad 0
     .quad local_before
     .quad absolute_thing
     .set absolute_thing, 42
@@ -734,21 +734,32 @@ fn a_program_with_no_entry_point_is_refused_rather_than_linked_with_an_entry_of_
     );
 }
 
-/// A program that needs nothing but its own code: no relocations, so the layout can be read without
-/// the relocations being right.
-const EXITS: &str = r#"
+/// A program whose exit status is the memory it touched: it stores 5 into `.data`, stores 7 into
+/// `.bss`, and exits with their sum. A `.data` placed in a read-only segment faults; a `.bss` that
+/// took file bytes or was not zero reads something other than 7; and a segment with a wrong size
+/// faults or truncates. The status is the sum, so every one of those is a wrong status rather than a
+/// byte nobody looks at.
+const MEMORY: &str = r#"
     .text
     .globl _start
 _start:
+    mov rax, 5
+    mov [rip+cell], rax
+    mov rcx, 7
+    mov [rip+scratch], rcx
+    mov rax, [rip+cell]
+    add rax, [rip+scratch]
+    mov rdi, rax
     mov rax, 60
-    mov rdi, 0
     syscall
     .data
-counter:
+    .globl cell
+cell:
     .quad 0
     .bss
+    .globl scratch
 scratch:
-    .space 16
+    .space 8
 "#;
 
 fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
@@ -774,7 +785,7 @@ fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
 
 #[test]
 fn the_executable_is_the_one_the_layout_rule_describes() {
-    let path = linked("layout", &[EXITS]);
+    let path = linked("layout", &[MEMORY]);
     let headers = run(Command::new("readelf").arg("-h").arg(&path), "readelf -h");
     assert!(headers.contains("EXEC (Executable file)"), "{headers}");
     assert!(
@@ -834,6 +845,68 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
         "the stack is readable and writable and not executable: {stack}"
     );
 
+    // Every segment's file and memory size is the range of the sections it holds: a segment with a
+    // size that does not match its sections is the one structural relation a run will not always
+    // catch.
+    let sections = run(
+        Command::new("readelf").arg("-S").arg("-W").arg(&path),
+        "readelf -S",
+    );
+    let mut placed: Vec<(u64, u64, bool)> = Vec::new(); // address, size, is NOBITS
+    for line in sections.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let Some(at) = fields.iter().position(|field| field.starts_with('.')) else {
+            continue;
+        };
+        if fields.len() <= at + 4 || at < 2 {
+            continue;
+        }
+        let address = u64::from_str_radix(fields[at + 2], 16).expect("an address");
+        let size = u64::from_str_radix(fields[at + 3], 16).expect("a size");
+        let kind = fields[at + 1];
+        if address == 0 || (size == 0 && kind != "NOBITS") {
+            continue;
+        }
+        placed.push((address, size, kind == "NOBITS"));
+    }
+    for line in loads.iter() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let address =
+            u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).expect("an address");
+        let file_size =
+            u64::from_str_radix(fields[4].trim_start_matches("0x"), 16).expect("a file size");
+        let memory_size =
+            u64::from_str_radix(fields[5].trim_start_matches("0x"), 16).expect("a memory size");
+        let held: Vec<&(u64, u64, bool)> = placed
+            .iter()
+            .filter(|(at, size, _)| *at >= address && at + size <= address + memory_size)
+            .collect();
+        if held.is_empty() {
+            continue;
+        }
+        let end = held
+            .iter()
+            .map(|(at, size, _)| at + size)
+            .max()
+            .expect("an end");
+        assert_eq!(
+            memory_size,
+            end - address,
+            "the segment at {address:#x} holds the sections it says: {line}"
+        );
+        let with_bytes: Vec<u64> = held
+            .iter()
+            .filter(|(_, _, nobits)| !*nobits)
+            .map(|(at, size, _)| at + size)
+            .collect();
+        let file_end = with_bytes.iter().copied().max().unwrap_or(address);
+        assert_eq!(
+            file_size,
+            file_end - address,
+            "the segment at {address:#x} carries the bytes of its sections and no more: {line}"
+        );
+    }
+
     // The entry point is `_start`, and `_start` is where the executable's own code begins.
     let symbols = run(
         Command::new("readelf").arg("-s").arg("-W").arg(&path),
@@ -847,9 +920,15 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
     let address = u64::from_str_radix(fields[1], 16).expect("an address");
     assert_eq!(address, entry, "`e_entry` is `_start`: {start}");
 
-    // And it runs: the program's only effect is its exit status.
+    // And it runs: the program stores into `.data` and `.bss` and exits with what it read back, so
+    // a writable section in a read-only segment, a `.bss` with file bytes, or a segment of the wrong
+    // size is a wrong status rather than a byte nobody looks at.
     let status = Command::new(&path).status().expect("it runs");
-    assert_eq!(status.code(), Some(0), "the linked program exits cleanly");
+    assert_eq!(
+        status.code(),
+        Some(12),
+        "the program wrote 5 to `.data` and 7 to `.bss` and read both back"
+    );
     let _ = std::fs::remove_dir_all(path.parent().expect("a directory"));
 }
 
@@ -878,12 +957,13 @@ _start:
     syscall
     .globl helper
 helper:
-    mov rax, [rip+counter]
+    movq [rip+value], 2
+    mov rax, [rip+value]
     ret
     .data
-    .globl counter
-counter:
-    .quad 7
+    .globl value
+value:
+    .quad 0
     .globl address_of_message
 address_of_message:
     .quad message
@@ -899,8 +979,8 @@ fn the_relocations_are_written_into_the_placed_bytes() {
     let status = Command::new(&path).status().expect("it runs");
     assert_eq!(
         status.code(),
-        Some(7),
-        "the program's status is the value the RIP-relative load found"
+        Some(2),
+        "the program's status is the value the RIP-relative store and load carried"
     );
 
     // The absolute relocation names `message`, and the word in `.data` is its address in the

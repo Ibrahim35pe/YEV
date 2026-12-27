@@ -268,7 +268,10 @@ executables, frameworks or shared libraries.
 `x86_64-unknown-linux-gnu`, and the layout is fixed so that the acceptance sentence can be checked
 against it rather than described after the fact. The file is loaded at `0x400000`, the target's
 conventional base and the one the host's linker uses, and the sections are placed from there in
-ascending address order. The segments are made by permission, not one segment for the whole file:
+ascending address order, in an order the linker chooses and that is a function of the inputs it was
+given - permission first, then the object, then the section inside it - so that the same inputs
+produce the same file; ascending here is the result of that order, not a sort by the sections' own
+addresses. The segments are made by permission, not one segment for the whole file:
 headers read-only, the executable sections read and execute, the read-only data read, the writable
 sections read and write. One segment carrying every section would be readable, writable and
 executable at once, which breaks write-xor-execute, makes the host's own tools warn about the file,
