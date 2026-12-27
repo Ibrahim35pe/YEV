@@ -330,6 +330,11 @@ pub const RELOCATION_TYPE: &str = "YEV6017";
 pub const CONSTRUCTOR_ARRAY: &str = "YEV6018";
 /// A common block, whose place this linker does not decide.
 pub const COMMON_BLOCK: &str = "YEV6019";
+/// A program with no entry point.
+pub const NO_ENTRY: &str = "YEV6020";
+
+/// The name a program's entry point has, which is the place the kernel is given.
+pub const ENTRY: &str = "_start";
 
 /// A name and the place it was defined.
 #[derive(Debug, Clone)]
@@ -501,6 +506,21 @@ pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnost
                 ));
             }
         }
+    }
+    // A program with no entry point would link with an entry of zero, and the kernel would jump to
+    // address zero: a quiet failure that looks like a compiler bug rather than a link error. The
+    // undefined-name refusal cannot catch it, because nothing has to refer to `_start` for a program
+    // to be written.
+    if map.find(ENTRY).is_none() {
+        return Err(Diagnostic::new(
+            Phase::Assemble,
+            NO_ENTRY,
+            format!(
+                "no object defines `{ENTRY}`, which is the name a program's entry point has and the \
+                 only place the kernel can be given"
+            ),
+            Span { start: 0, end: 1 },
+        ));
     }
     Ok(map)
 }

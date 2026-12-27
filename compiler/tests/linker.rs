@@ -715,3 +715,19 @@ fn a_common_block_is_refused_because_the_linker_would_have_to_place_it() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_program_with_no_entry_point_is_refused_rather_than_linked_with_an_entry_of_zero() {
+    // `CALLEE` defines `helper` and no `_start`, and nothing refers to `_start`, so the
+    // undefined-name refusal cannot catch this: without its own refusal the link would succeed with
+    // an entry of zero.
+    let objects = [object_of(CALLEE)];
+    let refusal =
+        yev::linker::resolve(&objects, &["callee.o".to_string()]).expect_err("it is refused");
+    assert_eq!(refusal.code, yev::linker::NO_ENTRY, "{}", refusal.message);
+    assert!(
+        refusal.message.contains("_start"),
+        "the message names the entry point: {}",
+        refusal.message
+    );
+}

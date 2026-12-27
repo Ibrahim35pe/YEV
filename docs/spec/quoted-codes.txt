@@ -35,7 +35,7 @@
 28-risks-and-open-decisions.md YEV3010 YEV3011
 29-glossary.md
 30-references.md
-31-independence-and-native-toolchain.md YEV6001 YEV6006
+31-independence-and-native-toolchain.md YEV6001 YEV6006 YEV6020
 32-mobile-platform.md
 OPEN-QUESTIONS.md YEV3010 YEV3011 YEV3021
 README.md

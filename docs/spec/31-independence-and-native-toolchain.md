@@ -264,6 +264,23 @@ trusted.
 libraries, resolving symbols, applying relocations, removing unused parts where that
 is safe, creating the load and symbol tables and the unwind information, and producing
 executables, frameworks or shared libraries.
+**The executable's layout.** The linker writes an ELF64 executable for
+`x86_64-unknown-linux-gnu`, and the layout is fixed so that the acceptance sentence can be checked
+against it rather than described after the fact. The file is loaded at `0x400000`, the target's
+conventional base and the one the host's linker uses, and the sections are placed from there in
+ascending address order. The segments are made by permission, not one segment for the whole file:
+headers read-only, the executable sections read and execute, the read-only data read, the writable
+sections read and write. One segment carrying every section would be readable, writable and
+executable at once, which breaks write-xor-execute, makes the host's own tools warn about the file,
+and is refused by hardened kernels. The entry point is the address of the symbol `_start`, and a
+program that does not define `_start` is refused by name (`YEV6020`) rather than linked with an entry
+of zero: the kernel would jump to address zero, which looks like a compiler bug rather than a link
+error, and the undefined-name refusal cannot catch it because nothing has to refer to `_start` for a
+program to be written. The file carries a `PT_GNU_STACK` segment marked readable and writable and not
+executable. The host's linker emits no such segment, which on x86-64 Linux means an executable stack;
+this linker chooses the non-executable stack deliberately, because nothing the back end emits
+executes from the stack, and the host's silence is a default rather than a decision.
+
 **YEV-IND-15.** It MUST support static and dynamic linking according to the target's
 rules, with error messages that show the source of a conflicting or missing symbol.
 **YEV-IND-16.** It MUST detect an ABI difference, an ABI version difference or a type
