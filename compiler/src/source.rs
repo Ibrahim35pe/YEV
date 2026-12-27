@@ -20,6 +20,9 @@ pub struct Source {
     pub text: String,
     /// Where each file's text begins, in order. Empty means the whole text is one file.
     regions: Vec<Region>,
+    /// The byte offset of every newline in `text`, in order, so a line lookup is a binary search
+    /// rather than a scan from the start of the file (part 31 §31.2).
+    newlines: Vec<usize>,
 }
 
 /// One file inside a [`Source`]: where its text begins, and what it is called.
@@ -31,13 +34,24 @@ pub struct Region {
     pub name: String,
 }
 
+/// The byte offset of every newline in `text`, in order.
+fn newline_offsets(text: &str) -> Vec<usize> {
+    text.bytes()
+        .enumerate()
+        .filter_map(|(index, byte)| (byte == b'\n').then_some(index))
+        .collect()
+}
+
 impl Source {
     /// Build a source file from a name and its text.
     pub fn new(name: impl Into<String>, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let newlines = newline_offsets(&text);
         Self {
             name: name.into(),
-            text: text.into(),
+            text,
             regions: Vec::new(),
+            newlines,
         }
     }
 
@@ -62,10 +76,12 @@ impl Source {
                 text.push('\n');
             }
         }
+        let newlines = newline_offsets(&text);
         Self {
             name,
             text,
             regions,
+            newlines,
         }
     }
 
@@ -100,10 +116,13 @@ impl Source {
 
     /// Build a source file for a path on disk.
     pub fn from_path(path: &Path, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let newlines = newline_offsets(&text);
         Self {
             name: path.display().to_string(),
-            text: text.into(),
+            text,
             regions: Vec::new(),
+            newlines,
         }
     }
 
@@ -116,17 +135,26 @@ impl Source {
             None => 0,
         };
         let offset = offset.max(from);
-        let mut line = 1;
-        let mut column = 1;
-        for ch in self.text[from..offset].chars() {
-            if ch == '\n' {
-                line += 1;
-                column = 1;
-            } else {
-                column += 1;
-            }
+        // The line is how many newlines lie between the file's first byte and the offset, counted
+        // from the file's own first line: the offsets are known once, when the source is built, so
+        // this is a binary search and not a walk over the text. Counting from the start of the
+        // file on every call is what made lowering quadratic in the size of the program.
+        let before = self.newlines_before(offset);
+        let line = before - self.newlines_before(from) + 1;
+        // The column is counted in characters from the start of the line, or from the start of the
+        // file inside a project, whichever is later.
+        let line_start = match before {
+            0 => 0,
+            count => self.newlines[count - 1] + 1,
         }
+        .max(from);
+        let column = self.text[line_start..offset].chars().count() + 1;
         (line, column)
+    }
+
+    /// How many newlines of `text` lie before `offset`.
+    fn newlines_before(&self, offset: usize) -> usize {
+        self.newlines.partition_point(|position| *position < offset)
     }
 
     /// The text of a 1-based line of a file, without its trailing newline.
