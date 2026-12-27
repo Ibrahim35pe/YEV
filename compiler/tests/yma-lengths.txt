@@ -42,6 +42,7 @@
 3	add %r9, %rsi
 3	add %rax, %r9
 3	add %rax, %rcx
+3	add %rdi, %rcx
 3	add %rdi, %rdi
 3	and $1, %eax
 3	and %rcx, %r8
@@ -372,6 +373,7 @@
 4	mov %r8, -8(%rbp)
 4	mov %r9, -16(%rbp)
 4	mov %r9, -40(%rbp)
+4	mov %r9, -56(%rbp)
 4	mov %r9d, -92(%rbp)
 4	mov %rax, -104(%rbp)
 4	mov %rax, -112(%rbp)
@@ -820,6 +822,7 @@
 6	ja yev_fault_memory
 6	ja yev_ft_cmp_more
 6	ja yev_pf_last
+6	ja yev_read_file_no_room
 6	jae 1f
 6	jae 2f
 6	jae 3f
@@ -1020,6 +1023,7 @@
 6	mov $9, %r8d
 6	mov %eax, yev_ft_inclusive(%rip)
 6	movzbl 8(%r9,%rdx), %esi
+7	add $1048576, %rsi
 7	add $128, %rsp
 7	add -152(%rbp), %rax
 7	add -168(%rbp), %rax
@@ -1168,9 +1172,11 @@
 7	lea yev_inc(%rip), %rcx
 7	lea yev_memory(%rip), %rsi
 7	lea yev_newline(%rip), %rsi
+7	lea yev_no_room(%rip), %rsi
 7	lea yev_overflow(%rip), %rsi
 7	lea yev_panic_head(%rip), %rsi
 7	lea yev_read_scratch(%rip), %rax
+7	lea yev_read_scratch(%rip), %rsi
 7	lea yev_subsequence_between(%rip), %rsi
 7	lea yev_subsequence_head(%rip), %rsi
 7	lea yev_subsequence_middle(%rip), %rsi
@@ -1462,6 +1468,7 @@
 7	mov yev_ft_low_point(%rip), %r9d
 7	mov yev_ft_stream(%rip), %rdi
 7	mov yev_heap(%rip), %rax
+7	mov yev_heap(%rip), %rcx
 7	movl $0, -100(%rbp)
 7	movl $1, -100(%rbp)
 7	movq $0, (%rax)

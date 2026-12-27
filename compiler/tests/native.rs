@@ -894,6 +894,75 @@ print(last);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+/// A program built for the host, so a test can ask what a run stops with.
+fn ran(name: &str, program: &str) -> Answer {
+    let source = Source::new("case.yev", program.to_string());
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built(name, &assembly).expect("the host builds it") {
+        Built::Ran(answer) => answer,
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
+#[test]
+fn a_file_of_exactly_the_bytes_a_call_holds_is_read_and_a_larger_one_names_the_ceiling() {
+    // Two ceilings, and a stop has to name the one it hit. A call holds a mebibyte of bytes; a list
+    // of them costs eight bytes for each byte of the file, so a file of exactly a mebibyte is read
+    // and still cannot be answered - and a file that goes on past the mebibyte is not read at all.
+    // Before the extra byte existed, the file of exactly a mebibyte was refused as "larger than"
+    // the bytes a call holds, which it is not.
+    let directory = std::env::temp_dir().join("yev-read-bytes-ceiling");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let limit = yev::native::READ_LIMIT;
+    let exact = directory.join("exact.bin");
+    std::fs::write(&exact, vec![65u8; limit]).expect("the file of exactly the limit");
+    let over = directory.join("over.bin");
+    std::fs::write(&over, vec![65u8; limit + 1]).expect("the file one byte past the limit");
+    let fits = directory.join("fits.bin");
+    std::fs::write(&fits, vec![65u8; 400_000]).expect("a file that reads and answers");
+
+    let read = |path: &std::path::Path| {
+        format!(
+            "let b: ?List<Int64> = read_bytes(\"{}\");\nprint(len(b ?? [0]));\n",
+            path.display()
+        )
+    };
+
+    let exact_run = ran("read-bytes-exact", &read(&exact));
+    assert_eq!(
+        (exact_run.status, exact_run.output.as_str()),
+        (1, ""),
+        "a file of exactly the bytes a call holds is not refused as larger than them"
+    );
+    assert_eq!(
+        exact_run.stopped,
+        format!("{}{}\n", yev::native::NO_ROOM, limit),
+        "and it stops where the answer does not fit, naming the file's size and ending its line"
+    );
+
+    let over_run = ran("read-bytes-over", &read(&over));
+    assert_eq!(
+        over_run.stopped,
+        format!("{}{}\n", yev::native::FILE_SIZE, limit),
+        "a file one byte past the bytes a call holds stops where the read does, naming the ceiling"
+    );
+
+    let fits_run = ran("read-bytes-fits", &read(&fits));
+    assert_eq!(
+        (
+            fits_run.status,
+            fits_run.output.as_str(),
+            fits_run.stopped.as_str()
+        ),
+        (0, "400000\n", ""),
+        "a file that fits both ceilings answers all of its bytes"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 #[test]
 fn read_bytes_answers_the_same_bytes_natively_as_in_the_interpreter() {
     // The file is one the program reads rather than one the harness hands it, which is what the

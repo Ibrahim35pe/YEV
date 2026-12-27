@@ -590,7 +590,11 @@ when it does not. The scratch run is not the arena's: a program that reads a pro
 this hundreds of times, and a mebibyte of the arena per call would stop it at the seventh. What the
 arena holds is the answer, a list with one slot for each byte of the file. A
 file larger than the mebibyte a call holds stops the run with `YEV5034` rather than answering part of
-it, and that ceiling is this back end's the way the arena is. The path is copied into the arena and
+it, and that ceiling is this back end's the way the arena is. A file of exactly that many bytes is
+read: the call looks for one more byte than it holds, and only a byte that is there stops the run. The
+answer is a list with one slot of eight bytes for each byte of the file, so a file small enough to
+read can still be too large to answer, and that stop is `YEV5035`, which names the file's size. Two
+ceilings, and a stop names the one it hit rather than reporting the arena from inside the allocator. The path is copied into the arena and
 terminated there before the open, because a text in this language carries its length rather than a
 zero after it. Phase 13 added it as the second prerequisite of its second item.
 

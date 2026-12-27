@@ -52,9 +52,22 @@ pub const ARENA: usize = 8 * 1024 * 1024;
 /// answering a shortened file, because a shortened file is a wrong answer and not a small one.
 pub const READ_LIMIT: usize = 1024 * 1024;
 
-/// What a run says when the file it read is larger than a run will hold for it.
+/// The bytes of the scratch run a read fills: one more than a call answers, so that a file of
+/// exactly `READ_LIMIT` bytes is told apart from a file that goes on past it.
+pub const READ_SCRATCH: usize = READ_LIMIT + 1;
+
+/// What a run says when the file it read is larger than a run will hold for it. The number after
+/// the sentence is the bytes a call holds, so the sentence is true of every file it fires on: a
+/// file of exactly that many bytes is read, and only a file that goes on past it stops here.
 pub const FILE_SIZE: &str =
     "error[YEV5034]: this run read a file larger than the bytes a run holds for one: ";
+
+/// What a run says when the file's bytes fit in a read but the list of them does not fit in the
+/// memory a run has: a list keeps one slot of eight bytes for each byte of the file, so the bytes a
+/// call reads and the bytes a run can hold are two different ceilings and a stop names the one it
+/// hit. The number after the sentence is the file's size in bytes.
+pub const NO_ROOM: &str =
+    "error[YEV5035]: this run read a file whose bytes do not fit in the memory it has as a list of values: ";
 
 /// How a key of a map or a value of a set is compared: the kind the runtime's equality routine is
 /// given, or nothing when this stage has no equality for the type. A key is compared by what it
@@ -2781,9 +2794,10 @@ yev_false:
         }
     }
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\n");
-    out.push_str(
-        "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space 1048576\n",
-    );
+    out.push_str(&format!(
+        "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space {}\n",
+        READ_SCRATCH
+    ));
     // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
     // the three decimals it compares, the candidate and its increment, and the text it writes.
     out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\n");
@@ -2791,6 +2805,7 @@ yev_false:
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
     out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
+    out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
     out.push_str(&format!(
         "yev_panic_head:\n    .ascii {:?}\n",
         panic_head(false)
@@ -2937,6 +2952,17 @@ yev_read_file_loop:
     add %rax, %r9
     jmp yev_read_file_loop
 yev_read_file_full:
+    # The run is full, and a full run is not a file that is too large: one more byte decides it. A
+    # file of exactly the bytes a call holds answers all of them, and only a byte that is there
+    # past the end makes the file larger than the bytes a run holds for one.
+    mov $0, %rax
+    mov -24(%rbp), %rdi
+    lea yev_read_scratch(%rip), %rsi
+    add ${read_limit}, %rsi
+    mov $1, %rdx
+    syscall
+    test %rax, %rax
+    jle yev_read_file_done
     mov -24(%rbp), %rdi
     mov $3, %rax
     syscall
@@ -2946,6 +2972,10 @@ yev_read_file_full:
     call yev_write
     mov ${read_limit}, %rdi
     call yev_print_i64_err
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
     mov $60, %rax
     mov $1, %rdi
     syscall
@@ -2953,6 +2983,18 @@ yev_read_file_done:
     mov -24(%rbp), %rdi
     mov $3, %rax
     syscall
+    # The answer is a list with one slot of eight bytes for each byte of the file. A run that cannot
+    # hold that stops here rather than inside the allocator, so the sentence names the file and its
+    # size: a file small enough to read can still be too large to answer.
+    mov %r9, -56(%rbp)
+    mov %r9, %rdi
+    add $1, %rdi
+    imul $8, %rdi
+    mov yev_heap(%rip), %rcx
+    add %rdi, %rcx
+    lea yev_arena+{arena}(%rip), %rdx
+    cmp %rdx, %rcx
+    ja yev_read_file_no_room
     mov -32(%rbp), %r8
     mov %r9, -40(%rbp)
     mov %r9, %rdi
@@ -2972,6 +3014,20 @@ yev_read_file_copied:
     mov %rbp, %rsp
     pop %rbp
     ret
+yev_read_file_no_room:
+    lea yev_no_room(%rip), %rsi
+    mov ${no_room}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -56(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
 yev_read_file_none:
     xor %rax, %rax
     mov %rbp, %rsp
@@ -4211,7 +4267,8 @@ yev_pf_done:
         text_slice_cut_and = TEXT_SLICE_CUT_AND.len(),
         text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
         read_limit = READ_LIMIT,
-        file_size = FILE_SIZE.len()
+        file_size = FILE_SIZE.len(),
+        no_room = NO_ROOM.len()
     ));
     out
 }
