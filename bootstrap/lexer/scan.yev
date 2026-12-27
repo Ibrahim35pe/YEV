@@ -234,6 +234,48 @@ fn hex_of(bytes: List<Int64>, start: Int64, end: Int64) -> String {
     return out;
 }
 
+// The operators and the punctuation, matched longest first: the two-byte forms are asked before
+// the one-byte ones, so `==` is one token and not two `=`. The table is Stage 0's
+// (`compiler/src/lexer.rs`, `operator`), name for name, and the name is what the written form
+// carries.
+fn two_byte_operator(bytes: List<Int64>, at0: Int64) -> String {
+    if (at(bytes, at0) == 61 && at(bytes, at0 + 1) == 61) { return "EqEq"; }
+    if (at(bytes, at0) == 33 && at(bytes, at0 + 1) == 61) { return "BangEq"; }
+    if (at(bytes, at0) == 60 && at(bytes, at0 + 1) == 61) { return "LtEq"; }
+    if (at(bytes, at0) == 62 && at(bytes, at0 + 1) == 61) { return "GtEq"; }
+    if (at(bytes, at0) == 38 && at(bytes, at0 + 1) == 38) { return "AndAnd"; }
+    if (at(bytes, at0) == 124 && at(bytes, at0 + 1) == 124) { return "OrOr"; }
+    if (at(bytes, at0) == 63 && at(bytes, at0 + 1) == 63) { return "QuestionQuestion"; }
+    if (at(bytes, at0) == 45 && at(bytes, at0 + 1) == 62) { return "Arrow"; }
+    return "";
+}
+
+fn one_byte_operator(bytes: List<Int64>, at0: Int64) -> String {
+    if (at(bytes, at0) == 38) { return "Amp"; }
+    if (at(bytes, at0) == 64) { return "At"; }
+    if (at(bytes, at0) == 63) { return "Question"; }
+    if (at(bytes, at0) == 58) { return "Colon"; }
+    if (at(bytes, at0) == 46) { return "Dot"; }
+    if (at(bytes, at0) == 91) { return "LBracket"; }
+    if (at(bytes, at0) == 93) { return "RBracket"; }
+    if (at(bytes, at0) == 61) { return "Assign"; }
+    if (at(bytes, at0) == 43) { return "Plus"; }
+    if (at(bytes, at0) == 45) { return "Minus"; }
+    if (at(bytes, at0) == 42) { return "Star"; }
+    if (at(bytes, at0) == 47) { return "Slash"; }
+    if (at(bytes, at0) == 37) { return "Percent"; }
+    if (at(bytes, at0) == 60) { return "Lt"; }
+    if (at(bytes, at0) == 62) { return "Gt"; }
+    if (at(bytes, at0) == 33) { return "Bang"; }
+    if (at(bytes, at0) == 40) { return "LParen"; }
+    if (at(bytes, at0) == 41) { return "RParen"; }
+    if (at(bytes, at0) == 123) { return "LBrace"; }
+    if (at(bytes, at0) == 125) { return "RBrace"; }
+    if (at(bytes, at0) == 44) { return "Comma"; }
+    if (at(bytes, at0) == 59) { return "Semi"; }
+    return "";
+}
+
 // The span as the written form carries it: the start, two dots, the end.
 fn span_text(start: Int64, end: Int64) -> String {
     let first: String = int_text(start);
@@ -248,6 +290,8 @@ fn scan(bytes: List<Int64>) -> Int64 {
         i = skip_trivia(bytes, i);
         let b: Int64 = at(bytes, i);
         if (b < 0) {
+            // The stream always ends with `Eof`, whose span is where the source stops.
+            print("Eof", span_text(len(bytes), len(bytes)));
             return found;
         }
         if (is_digit(b)) {
@@ -271,6 +315,20 @@ fn scan(bytes: List<Int64>) -> Int64 {
         }
         if (b == 34) {
             i = skip_string(bytes, i);
+            continue;
+        }
+        let pair: String = two_byte_operator(bytes, i);
+        if (pair != "") {
+            print(pair, span_text(i, i + 2));
+            found = found + 1;
+            i = i + 2;
+            continue;
+        }
+        let single: String = one_byte_operator(bytes, i);
+        if (single != "") {
+            print(single, span_text(i, i + 1));
+            found = found + 1;
+            i = i + 1;
             continue;
         }
         i = i + 1;

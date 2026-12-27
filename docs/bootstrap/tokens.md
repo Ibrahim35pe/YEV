@@ -34,6 +34,18 @@ A case the lexer refuses prints no stream at all: it writes `error[YEV...]` to t
 exits 1. The YEV lexer has to refuse the same case with the same code, which is why the refusals are
 counted and pinned rather than skipped.
 
+## The lexer in YEV, as far as it goes
+
+`bootstrap/lexer/scan.yev` writes this form itself, token by token, and
+`compiler/tests/bootstrap_lexer.rs` holds its output to `yev tokens`' output for the same case, line
+for line - the comparison's unit is a token, so the test has no opinion about how a line is spelled.
+
+What the scan writes today: keywords, identifiers, the operators and the punctuation, and `Eof`,
+which is ten of the corpus's cases. Numbers and strings are not written yet: a number's payload
+needs `float_parse` in the compiled path, which the module refuses by name, and a string's payload is
+its decoded bytes, which needs the escape rules. The ten are pinned, so a case that gains a number
+or a string is a case this stops holding, and the number moving is how that gets noticed.
+
 ## What holds it
 
 `compiler/tests/bootstrap_tokens.rs` runs `yev tokens` over every case in `tests/conformance/cases`
