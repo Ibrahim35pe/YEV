@@ -865,3 +865,79 @@ fn run(command: &mut Command, what: &str) -> String {
     );
     String::from_utf8_lossy(&output.stdout).to_string()
 }
+/// A program that needs all three relocation kinds: a call (`R_X86_64_PLT32`), a RIP-relative load
+/// (`R_X86_64_PC32`) and a `.quad` naming a label (`R_X86_64_64`). Its exit status is the value the
+/// relocated load found, so a wrong addend is a wrong status rather than a wrong byte nobody reads.
+const RELOCATES: &str = r#"
+    .text
+    .globl _start
+_start:
+    call helper
+    mov rdi, rax
+    mov rax, 60
+    syscall
+    .globl helper
+helper:
+    mov rax, [rip+counter]
+    ret
+    .data
+    .globl counter
+counter:
+    .quad 7
+    .globl address_of_message
+address_of_message:
+    .quad message
+    .rodata
+    .globl message
+message:
+    .ascii "hi\n"
+"#;
+
+#[test]
+fn the_relocations_are_written_into_the_placed_bytes() {
+    let path = linked("relocations", &[RELOCATES]);
+    let status = Command::new(&path).status().expect("it runs");
+    assert_eq!(
+        status.code(),
+        Some(7),
+        "the program's status is the value the RIP-relative load found"
+    );
+
+    // The absolute relocation names `message`, and the word in `.data` is its address in the
+    // executable. `readelf` says what address the symbol has; the file says what was written.
+    let symbols = run(
+        Command::new("readelf").arg("-s").arg("-W").arg(&path),
+        "readelf -s",
+    );
+    let address_of = |name: &str| -> u64 {
+        let line = symbols
+            .lines()
+            .find(|line| line.split_whitespace().last() == Some(name))
+            .unwrap_or_else(|| panic!("no `{name}` in:\n{symbols}"));
+        u64::from_str_radix(line.split_whitespace().nth(1).expect("a value"), 16)
+            .expect("an address")
+    };
+    let message = address_of("message");
+    let counter = address_of("address_of_message");
+    let bytes = std::fs::read(&path).expect("it is there");
+    let at = (counter - yev::linker::BASE) as usize;
+    let word = u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
+    assert_eq!(
+        word, message,
+        "the `.quad message` in `.data` holds `message`'s address"
+    );
+
+    // The call is a relative displacement: the four bytes after its opcode take the callee's
+    // address minus the field's own address.
+    let start = address_of("_start");
+    let field = start + 1;
+    let at = (field - yev::linker::BASE) as usize;
+    let displacement = i32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+    let helper = address_of("helper");
+    assert_eq!(
+        field as i64 + 4 + displacement as i64,
+        helper as i64,
+        "the call's displacement lands on `helper`"
+    );
+    let _ = std::fs::remove_dir_all(path.parent().expect("a directory"));
+}
