@@ -163,8 +163,9 @@ fn run_is(bytes: List<Int64>, start: Int64, end: Int64, word: String) -> Bool {
 }
 
 // What the reserved-word table says a run is, as the name the written form uses, or the empty text
-// when the run is an identifier. The table is Stage 0's (compiler/src/token.rs), word for word:
-// the scan asks it rather than deciding for itself, so the two cannot drift.
+// when the run is an identifier. This is a copy of Stage 0's table (compiler/src/token.rs) and a
+// YEV function cannot ask a Rust one, so the copy is held to the original by a test that reads both
+// tables and compares them word for word and name for name (compiler/tests/bootstrap_lexer.rs).
 fn keyword_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
     if (run_is(bytes, start, end, "let")) { return "Let"; }
     if (run_is(bytes, start, end, "var")) { return "Var"; }
@@ -315,6 +316,25 @@ fn scan(bytes: List<Int64>) -> Int64 {
         }
         if (b == 34) {
             i = skip_string(bytes, i);
+            continue;
+        }
+        // `$name` is a macro's parameter: the `$` and the name after it are one token, and the
+        // written form carries the name's bytes in hex with a span from the `$` to the name's end
+        // (part 14 §14.2). The `$` is not part of the payload, and it is part of the span.
+        if (b == 36) {
+            var k: Int64 = i + 1;
+            while (is_ident_char(at(bytes, k))) {
+                k = k + 1;
+            }
+            // `$` is written before a macro's parameter, so a `$` with no name after it is the same
+            // refusal Stage 0 makes (`YEV1024`): the scan stops and writes no stream, because a
+            // stream that carried an empty payload would be a stream Stage 0 never wrote.
+            if (k == i + 1) {
+                panic("`$` is written before a macro's parameter, and here no name follows it");
+            }
+            print("MacroParam", hex_of(bytes, i + 1, k), span_text(i, k));
+            found = found + 1;
+            i = k;
             continue;
         }
         let pair: String = two_byte_operator(bytes, i);

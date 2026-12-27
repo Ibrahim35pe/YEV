@@ -3031,13 +3031,18 @@ yev_read_file_done:
     mov -24(%rbp), %rdi
     mov $3, %rax
     syscall
-    # The answer is a list with one slot of eight bytes for each byte of the file. A run that cannot
-    # hold that stops here rather than inside the allocator, so the sentence names the file and its
-    # size: a file small enough to read can still be too large to answer.
+    # The answer is a list with one slot of eight bytes for each byte of the file, and the bytes
+    # themselves are in the arena too - the read put them there one byte a byte before this. A run
+    # that cannot hold both stops here rather than inside the allocator, so the sentence names the
+    # file and its size: a file small enough to read can still be too large to answer. The bytes the
+    # read holds were left out of this sum once, and the arena stopped the run at about half the size
+    # this check allowed, which is the defect that made the row for `YEV5035` false.
     mov %r9, -56(%rbp)
     mov %r9, %rdi
     add $1, %rdi
     imul $8, %rdi
+    add %r9, %rdi
+    add $8, %rdi
     mov yev_heap(%rip), %rcx
     add %rdi, %rcx
     lea yev_arena+{arena}(%rip), %rdx

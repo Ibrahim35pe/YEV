@@ -42,6 +42,7 @@
 3	add $48, %dl
 3	add %r11, %rax
 3	add %r13d, %r11d
+3	add %r9, %rdi
 3	add %r9, %rsi
 3	add %rax, %r9
 3	add %rax, %rcx
