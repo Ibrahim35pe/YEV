@@ -40,11 +40,20 @@ counted and pinned rather than skipped.
 `compiler/tests/bootstrap_lexer.rs` holds its output to `yev tokens`' output for the same case, line
 for line - the comparison's unit is a token, so the test has no opinion about how a line is spelled.
 
-What the scan writes today: keywords, identifiers, the operators and the punctuation, and `Eof`,
-which is ten of the corpus's cases. Numbers and strings are not written yet: a number's payload
-needs `float_parse` in the compiled path, which the module refuses by name, and a string's payload is
-its decoded bytes, which needs the escape rules. The ten are pinned, so a case that gains a number
-or a string is a case this stops holding, and the number moving is how that gets noticed.
+What the scan writes today: keywords, identifiers, the operators and the punctuation, `Str` for a
+text literal in either of the two forms the language has, and `Eof`. That is eighty-nine of the
+corpus's 545 cases, held to Stage 0's stream line for line, and the eighty-nine are named in the
+test rather than counted.
+
+A number is not written yet. Its written form carries its value, and a float's value is the nearest
+`Float64` to the decimal in the source and not the source's own digits, so the value comes from
+`float_parse`, which the compiled path refuses by name (`YEV5028`). The scan stops at a number
+rather than write a kind the written form does not have, and every stop the scan makes is a panic,
+which is `YEV4043`. The stops are a number, a `$` with no name after it, an unknown escape, and a
+text literal that is never closed; Stage 0 refuses the unknown escape and the unterminated literal
+with `YEV1005`, `YEV1006` or `YEV1018`, and the `$` with `YEV1024`, and the scan reports `YEV4043`
+because it does not make Stage 0's refusal - it stops. A case that gains a number is a case the
+scan stops on, and it leaves the named list, which is how that gets noticed.
 
 ## What holds it
 

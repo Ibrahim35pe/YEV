@@ -88,54 +88,6 @@ fn skip_trivia(bytes: List<Int64>, start: Int64) -> Int64 {
     return i;
 }
 
-// The byte after the string that starts at `i`: `"""` is a multiline text, `"` a text with
-// escapes, and a backslash takes the byte after it whatever it is.
-fn skip_string(bytes: List<Int64>, i: Int64) -> Int64 {
-    if (at(bytes, i + 1) == 34 && at(bytes, i + 2) == 34) {
-        var j: Int64 = i + 3;
-        while (at(bytes, j) >= 0) {
-            if (at(bytes, j) == 34 && at(bytes, j + 1) == 34 && at(bytes, j + 2) == 34) {
-                return j + 3;
-            }
-            j = j + 1;
-        }
-        return j;
-    }
-    var k: Int64 = i + 1;
-    while (at(bytes, k) >= 0) {
-        if (at(bytes, k) == 92) {
-            k = k + 2;
-            continue;
-        }
-        if (at(bytes, k) == 34) {
-            return k + 1;
-        }
-        k = k + 1;
-    }
-    return k;
-}
-
-// A number or an identifier: its last byte plus one. A number is taken as the run of bytes that can
-// appear in one - digits, letters for a base or a suffix, the point, the underscores and a sign
-// after an exponent - and the value is not computed here; that is `float_parse`'s job and this
-// slice does not reach it.
-fn run_of_number(bytes: List<Int64>, i: Int64) -> Int64 {
-    var j: Int64 = i;
-    while (at(bytes, j) >= 0) {
-        let b: Int64 = at(bytes, j);
-        if (is_ident_char(b) || b == 46) {
-            j = j + 1;
-            continue;
-        }
-        if ((b == 43 || b == 45) && (at(bytes, j - 1) == 101 || at(bytes, j - 1) == 69)) {
-            j = j + 1;
-            continue;
-        }
-        return j;
-    }
-    return j;
-}
-
 fn run_of_ident(bytes: List<Int64>, i: Int64) -> Int64 {
     var j: Int64 = i;
     while (is_ident_char(at(bytes, j))) {
@@ -277,6 +229,100 @@ fn one_byte_operator(bytes: List<Int64>, at0: Int64) -> String {
     return "";
 }
 
+// The bytes of a list, in lowercase hex, which is how the written form carries a text payload.
+fn hex_of_list(bytes: List<Int64>) -> String {
+    var out: String = "";
+    var k: Int64 = 0;
+    while (k < len(bytes)) {
+        let b: Int64 = bytes[k];
+        out = out + hex_digit(b / 16) + hex_digit(b % 16);
+        k = k + 1;
+    }
+    return out;
+}
+
+// The byte an escape stands for, or `-1` when the byte after the backslash is not one of the six
+// Stage 0 accepts (`compiler/src/lexer.rs`, `string` and `multiline_text`).
+fn escape_byte(b: Int64) -> Int64 {
+    if (b == 110) {
+        return 10;
+    }
+    if (b == 116) {
+        return 9;
+    }
+    if (b == 114) {
+        return 13;
+    }
+    if (b == 48) {
+        return 0;
+    }
+    if (b == 92) {
+        return 92;
+    }
+    if (b == 34) {
+        return 34;
+    }
+    return -1;
+}
+
+// A text literal, from its first quote to the byte after the quote that closes it. Stage 0 reads
+// two forms: `"..."`, which ends at the next quote a backslash does not take, and `"""..."""`, which
+// ends at the next three quotes in a row, so one or two on their own are part of the text. Both
+// take the same six escapes.
+//
+// The payload the written form carries is the text the escapes make, not the source's bytes:
+// `"a\nb"` is the three bytes 61 0a 62. Where Stage 0 refuses, the scan stops rather than write a
+// payload Stage 0 never wrote: an unknown escape (`YEV1005`), and a literal that is never closed
+// (`YEV1006` for `"`, `YEV1018` for `"""`). The stop is a panic, which is `YEV4043`, and that is
+// the code the scan reports.
+fn scan_string(bytes: List<Int64>, start: Int64) -> Int64 {
+    var quotes: Int64 = 1;
+    var k: Int64 = start + 1;
+    if (at(bytes, k) == 34 && at(bytes, k + 1) == 34) {
+        quotes = 3;
+        k = start + 3;
+    }
+    var value: List<Int64> = [];
+    while (true) {
+        let b: Int64 = at(bytes, k);
+        if (b < 0) {
+            if (quotes == 1) {
+                panic("a text literal is never closed: this quote has no closing quote");
+            }
+            panic("a multi-line text literal is never closed: no three quotes in a row follow it");
+        }
+        if (b == 34) {
+            if (quotes == 1) {
+                print("Str", hex_of_list(value), span_text(start, k + 1));
+                return k + 1;
+            }
+            if (at(bytes, k + 1) == 34 && at(bytes, k + 2) == 34) {
+                print("Str", hex_of_list(value), span_text(start, k + 3));
+                return k + 3;
+            }
+        }
+        if (b == 92) {
+            let next: Int64 = at(bytes, k + 1);
+            if (next < 0) {
+                if (quotes == 1) {
+                    panic("a text literal is never closed: a backslash ends the source");
+                }
+                panic("a multi-line text literal is never closed: a backslash ends the source");
+            }
+            let decoded: Int64 = escape_byte(next);
+            if (decoded < 0) {
+                panic("an escape in a text literal is not one of the six the language has");
+            }
+            value = push(value, decoded);
+            k = k + 2;
+            continue;
+        }
+        value = push(value, b);
+        k = k + 1;
+    }
+    return k;
+}
+
 // The span as the written form carries it: the start, two dots, the end.
 fn span_text(start: Int64, end: Int64) -> String {
     let first: String = int_text(start);
@@ -296,11 +342,15 @@ fn scan(bytes: List<Int64>) -> Int64 {
             return found;
         }
         if (is_digit(b)) {
-            let end: Int64 = run_of_number(bytes, i);
-            print("Number", span_text(i, end));
-            found = found + 1;
-            i = end;
-            continue;
+            // A number's written form carries its value: `Int <value> <span>`,
+            // `IntTyped <type> <value> <span>`, `Float <value> <span>` or
+            // `FloatTyped <type> <value> <span>`. The scan cannot write one yet - a float's digits
+            // are the nearest `Float64`'s and not the source's, so the value comes from
+            // `float_parse`, which the compiled path refuses by name (`YEV5028`) - so it writes no
+            // number at all. A line with the kind and no value is a line the written form does not
+            // have, and a stream that carries one is a stream Stage 0 never wrote. The scan stops
+            // instead, with a panic (`YEV4043`), and the numbers increment replaces this branch.
+            panic("a number's written form carries its value, and the scan cannot write a value yet");
         }
         if (is_ident_start(b)) {
             let end: Int64 = run_of_ident(bytes, i);
@@ -315,7 +365,8 @@ fn scan(bytes: List<Int64>) -> Int64 {
             continue;
         }
         if (b == 34) {
-            i = skip_string(bytes, i);
+            i = scan_string(bytes, i);
+            found = found + 1;
             continue;
         }
         // `$name` is a macro's parameter: the `$` and the name after it are one token, and the
@@ -326,9 +377,11 @@ fn scan(bytes: List<Int64>) -> Int64 {
             while (is_ident_char(at(bytes, k))) {
                 k = k + 1;
             }
-            // `$` is written before a macro's parameter, so a `$` with no name after it is the same
-            // refusal Stage 0 makes (`YEV1024`): the scan stops and writes no stream, because a
-            // stream that carried an empty payload would be a stream Stage 0 never wrote.
+            // `$` is written before a macro's parameter, so a `$` with no name after it is the
+            // condition Stage 0 refuses with `YEV1024`. The scan does not report that code: it
+            // stops with a panic, which is `YEV4043`, and `YEV4043` is what its error output says.
+            // What it must not do is write a `MacroParam` with an empty payload, which would be a
+            // token Stage 0 never wrote.
             if (k == i + 1) {
                 panic("`$` is written before a macro's parameter, and here no name follows it");
             }
