@@ -418,11 +418,20 @@ parameter opens with the copy of the parameter, which has no line of its own. Me
 build of a three-line program: the sequence ends at `0xa5`, one past the program's last instruction,
 where before the directive it ended at `0xda4`, the end of all code. Two assertions hold the tail, and
 both move when the directive is removed: the sequence's end must be strictly less than the end of all
-the code in the object, and no instruction of the program may be attributed to line 0. `readelf` shows the first row at `yev_main`'s own address, so no runtime routine is
+the code in the object, and the row at a function's own address must name the line its body is written
+on. The second is the prologue's guard, and it is written to fail in the direction the defect goes: the
+emitter takes the first line the entry block carries, so the parameter copy that opens a function with a
+parameter is attributed to the body's line, and a `readelf` table that named line 0 there prints no row
+at that address at all. Reverting the choice fails it with `left: None, right: Some("1")`. `readelf` shows the first row at `yev_main`'s own address, so no runtime routine is
 attributed to a line of the program. Three mutations are caught by name: every `.loc` written as line
 1, one `.loc` per block instead of one per line, and a release build that carries the table too. The passes carry
 the lines with the instructions they keep, which is a rule with teeth: the first version dropped
 instructions and left their lines behind, and the validator refused the module.
+
+A build takes one file, so the table carries one `.file` directive and the per-file restart of line
+numbering — a project's second module counts its lines from its own first line — is exercised nowhere
+today. When a project becomes buildable, the emitter has to write one `.file` per module: with the
+single directive it writes now, every line of the second module would be attributed to the first.
 
 ## 16.5 The implemented subset
 
@@ -473,7 +482,11 @@ same: `a_seeded_sweep_of_bit_patterns_agrees` keeps two thousand patterns in the
 that runs in one sitting — it takes about half a minute on a warm tree. The ignored ones are run by a
 job of their own: continuous integration runs `cargo test -- --ignored` on every push to main, which
 is the mechanism and not an intention, and it is why the gate can stay short without the sweeps being
-forgotten. Each mutation of the routine is caught by a
+forgotten. The job runs ten thousand values of each sweep, named by `YEV_SWEEP_PATTERNS`, and not the
+full two hundred thousand: on the tree the quadratic line lookup was fixed on, a hundred thousand
+values cost 65 s through the interpreter's formatter and 78 s through the emitted one in a debug build,
+so the full pair is about four minutes on a runner that also has to build the tree. The full count
+stays in the tree and is what the local per-increment run uses. Each mutation of the routine is caught by a
 value chosen for it: a lower bound moved by one names `0.30000000000000004`, the even/odd closure
 inverted names `1e23`, the widening below a binade bottom dropped names the binade bottom itself, the
 search one digit early names `-2.5` and one digit late names `1.0`.
