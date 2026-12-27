@@ -272,10 +272,14 @@ fn text_index(function: &Function, dst: ValueId) -> usize {
 struct Layout {
     offsets: Vec<i64>,
     frame: usize,
+    /// The values the emitter keeps in `%r11` between their definition and their one use. Every
+    /// other value lives in its slot, and a value not named here is read and written exactly as it
+    /// was before there was a register allocator (part 16 §16.3).
+    registers: std::collections::HashSet<u32>,
 }
 
 impl Layout {
-    fn of(module: &Module, types: &[Type]) -> Layout {
+    fn of(module: &Module, types: &[Type], registers: std::collections::HashSet<u32>) -> Layout {
         let mut offsets = Vec::with_capacity(types.len());
         let mut used = 0usize;
         for ty in types {
@@ -285,7 +289,28 @@ impl Layout {
         // The frame is a whole number of 16-byte units, so the stack stays where the target's own
         // convention puts it when a call is made.
         let frame = (used * 8).div_ceil(16) * 16;
-        Layout { offsets, frame }
+        Layout {
+            offsets,
+            frame,
+            registers,
+        }
+    }
+
+    /// The register a value lives in, when the allocator kept it in one.
+    fn register(&self, value: ValueId) -> Option<&'static str> {
+        if self.registers.contains(&value.0) {
+            Some("%r11")
+        } else {
+            None
+        }
+    }
+
+    /// Where a value is read from: the register it lives in, or its slot.
+    fn read(&self, value: ValueId) -> String {
+        match self.register(value) {
+            Some(register) => register.to_string(),
+            None => self.slot(value),
+        }
     }
 
     /// The slot a value starts at, counted down from the frame pointer.
@@ -632,7 +657,7 @@ fn emit_function(
     debug: bool,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
-    let layout = Layout::of(module, &types);
+    let layout = Layout::of(module, &types, registers_for(function, &types, module));
     let frame = layout.frame;
     let name = label(&function.name);
     out.push_str(&format!("    .globl {name}\n{name}:\n"));
@@ -735,6 +760,101 @@ fn emit_function(
     Ok(())
 }
 
+/// The values the emitter keeps in `%r11` between their definition and their one use.
+///
+/// A value qualifies only when the register is provably safe to hold it, and every other value keeps
+/// its slot, which stays the home of every value in this stage. The rule: the value is one slot wide;
+/// a constant in a block defines it; exactly one instruction in the whole function reads it, so
+/// nothing else can reach the slot the definition no longer writes; that instruction is one whose
+/// arm asks [`Layout::read`] rather than naming a slot; it stands after the definition in the same
+/// block; and nothing between them is a call, which clobbers the register, or a branch, which leaves
+/// the block. There is one register, so one value is in it at a time and a candidate whose use comes
+/// before the live value is released is refused. A refusal costs nothing and a wrong allocation is a
+/// silently wrong program (part 16 §16.3).
+fn registers_for(
+    function: &Function,
+    types: &[Type],
+    module: &Module,
+) -> std::collections::HashSet<u32> {
+    let mut uses: std::collections::HashMap<u32, Vec<(usize, usize)>> =
+        std::collections::HashMap::new();
+    for (block_index, block) in function.blocks.iter().enumerate() {
+        for (position, inst) in block.insts.iter().enumerate() {
+            for value in inst.uses() {
+                uses.entry(value.0)
+                    .or_default()
+                    .push((block_index, position));
+            }
+        }
+    }
+    let mut chosen = std::collections::HashSet::new();
+    for (block_index, block) in function.blocks.iter().enumerate() {
+        // One register: the position of the use that releases it.
+        let mut busy_until: Option<usize> = None;
+        for (position, inst) in block.insts.iter().enumerate() {
+            if matches!(busy_until, Some(until) if position > until) {
+                busy_until = None;
+            }
+            let Inst::Const { dst, .. } = inst else {
+                continue;
+            };
+            if busy_until.is_some() || slots_of(module, &types[dst.0 as usize]) != 1 {
+                continue;
+            }
+            // `%r11` is a general-purpose register and a `Float64` lives in an XMM one: a `movsd`
+            // cannot name `%r11`, so a float keeps its slot until there is an allocator for the
+            // other register file.
+            if matches!(types[dst.0 as usize], Type::F64) {
+                continue;
+            }
+            let Some(places) = uses.get(&dst.0) else {
+                continue;
+            };
+            if places.len() != 1 {
+                continue;
+            }
+            let (use_block, use_position) = places[0];
+            if use_block != block_index || use_position <= position {
+                continue;
+            }
+            // Nothing between the definition and the use may call anything: `%r11` is
+            // caller-saved, and the runtime's own routines use it (`yev_ft_decimal` answers its
+            // point in it), so a call between them would clobber the value. The instructions
+            // allowed here are the ones whose arms move data and branch nowhere: a constant, a
+            // parameter copy, a copy, a phi (which emits nothing), a `not` and a binary operation.
+            let between = &block.insts[position + 1..use_position];
+            if !between.iter().all(|inst| {
+                matches!(
+                    inst,
+                    Inst::Const { .. }
+                        | Inst::Param { .. }
+                        | Inst::Copy { .. }
+                        | Inst::Phi { .. }
+                        | Inst::Not { .. }
+                        | Inst::Bin { .. }
+                )
+            }) {
+                continue;
+            }
+            if !reads_from_register(&block.insts[use_position]) {
+                continue;
+            }
+            chosen.insert(dst.0);
+            busy_until = Some(use_position);
+        }
+    }
+    chosen
+}
+
+/// Whether the arm for this instruction reads a value from where the allocator put it: these are the
+/// arms that ask [`Layout::read`] instead of naming the value's slot.
+fn reads_from_register(inst: &Inst) -> bool {
+    matches!(
+        inst,
+        Inst::Print { .. } | Inst::Bin { .. } | Inst::Not { .. } | Inst::Call { .. }
+    )
+}
+
 /// One instruction.
 fn emit_inst(
     out: &mut String,
@@ -748,42 +868,76 @@ fn emit_inst(
     let name = label(&function.name);
     match inst {
         Inst::Const { dst, value } => match value {
-            Constant::Int(number) => {
-                out.push_str(&format!(
-                    "    mov ${number}, %rax\n    mov %rax, {}\n",
-                    layout.slot(*dst)
-                ));
-            }
-            Constant::Bool(answer) => {
-                out.push_str(&format!(
-                    "    mov ${}, %rax\n    mov %rax, {}\n",
-                    i32::from(*answer),
-                    layout.slot(*dst)
-                ));
-            }
-            Constant::Unit => {
-                out.push_str(&format!("    movq $0, {}\n", layout.slot(*dst)));
-            }
+            // A value the allocator keeps in `%r11` is written there once: the move through `%rax`
+            // and the store to its slot are the two instructions this saves (part 16 §16.3).
+            Constant::Int(number) => match layout.register(*dst) {
+                Some(register) => {
+                    out.push_str(&format!("    mov ${number}, {register}\n"));
+                }
+                None => {
+                    out.push_str(&format!(
+                        "    mov ${number}, %rax\n    mov %rax, {}\n",
+                        layout.slot(*dst)
+                    ));
+                }
+            },
+            Constant::Bool(answer) => match layout.register(*dst) {
+                Some(register) => {
+                    out.push_str(&format!("    mov ${}, {register}\n", i32::from(*answer)));
+                }
+                None => {
+                    out.push_str(&format!(
+                        "    mov ${}, %rax\n    mov %rax, {}\n",
+                        i32::from(*answer),
+                        layout.slot(*dst)
+                    ));
+                }
+            },
+            Constant::Unit => match layout.register(*dst) {
+                Some(register) => {
+                    out.push_str(&format!("    movq $0, {register}\n"));
+                }
+                None => {
+                    out.push_str(&format!("    movq $0, {}\n", layout.slot(*dst)));
+                }
+            },
             Constant::Float(number) => {
                 // A `Float64` is the bits of the double in one slot: the machine's own value, so the
                 // constant is the number the interpreter holds rather than a decimal that reads as
                 // it (part 07 §7.1).
-                out.push_str(&format!(
-                    "    movabs ${}, %rax\n    mov %rax, {}\n",
-                    number.to_bits(),
-                    layout.slot(*dst)
-                ));
+                match layout.register(*dst) {
+                    Some(register) => {
+                        out.push_str(&format!("    movabs ${}, {register}\n", number.to_bits()));
+                    }
+                    None => {
+                        out.push_str(&format!(
+                            "    movabs ${}, %rax\n    mov %rax, {}\n",
+                            number.to_bits(),
+                            layout.slot(*dst)
+                        ));
+                    }
+                }
             }
             Constant::Str(_) => {
                 // The bytes live in `.rodata` with their length in front of them, and the value is a
                 // handle to them: nothing is allocated, and the text a program writes is the same
                 // text every run (part 07 §7.3).
                 let index = text_index(function, *dst);
-                out.push_str(&format!(
-                    "    lea {}+8(%rip), %rax\n    mov %rax, {}\n",
-                    text_label(&label(&function.name), index),
-                    layout.slot(*dst)
-                ));
+                match layout.register(*dst) {
+                    Some(register) => {
+                        out.push_str(&format!(
+                            "    lea {}+8(%rip), {register}\n",
+                            text_label(&label(&function.name), index)
+                        ));
+                    }
+                    None => {
+                        out.push_str(&format!(
+                            "    lea {}+8(%rip), %rax\n    mov %rax, {}\n",
+                            text_label(&label(&function.name), index),
+                            layout.slot(*dst)
+                        ));
+                    }
+                }
             }
         },
         Inst::Param { dst, index } => {
@@ -830,7 +984,7 @@ fn emit_inst(
         Inst::Not { dst, value } => {
             out.push_str(&format!(
                 "    mov {}, %rax\n    xor $1, %rax\n    mov %rax, {}\n",
-                layout.slot(*value),
+                layout.read(*value),
                 layout.slot(*dst)
             ));
         }
@@ -859,7 +1013,7 @@ fn emit_inst(
                 let size = slots_of(module, &types[arg.0 as usize]);
                 for slot in (0..size).rev() {
                     let from = if slot == 0 {
-                        layout.slot(*arg)
+                        layout.read(*arg)
                     } else {
                         layout.field(*arg, slot - 1)
                     };
@@ -974,7 +1128,7 @@ fn emit_inst(
                 let size = slots_of(module, &types[arg.0 as usize]);
                 for slot in (0..size).rev() {
                     let from = if slot == 0 {
-                        layout.slot(*arg)
+                        layout.read(*arg)
                     } else {
                         layout.field(*arg, slot - 1)
                     };
@@ -1070,19 +1224,19 @@ fn emit_inst(
                     Type::I64 => {
                         out.push_str(&format!(
                             "    mov {}, %rdi\n    call yev_print_i64\n",
-                            layout.slot(*value)
+                            layout.read(*value)
                         ));
                     }
                     Type::Bool => {
                         out.push_str(&format!(
                             "    mov {}, %rdi\n    call yev_print_bool\n",
-                            layout.slot(*value)
+                            layout.read(*value)
                         ));
                     }
                     Type::F64 => {
                         out.push_str(&format!(
                             "    mov {}, %rdi\n    call yev_print_float\n",
-                            layout.slot(*value)
+                            layout.read(*value)
                         ));
                     }
                     Type::String => {
@@ -1090,7 +1244,7 @@ fn emit_inst(
                         // length.
                         out.push_str(&format!(
                             "    mov {}, %rsi\n    mov -8(%rsi), %rdx\n    mov $1, %rdi\n    call yev_write\n",
-                            layout.slot(*value)
+                            layout.read(*value)
                         ));
                     }
                     other => {
@@ -2064,8 +2218,8 @@ fn emit_bin(
                 };
                 out.push_str(&format!(
                     "    mov {}, %rax\n    {instruction} {}, %rax\n    jo yev_fault_overflow\n    mov %rax, {}\n",
-                    layout.slot(lhs),
-                    layout.slot(rhs),
+                    layout.read(lhs),
+                    layout.read(rhs),
                     layout.slot(dst)
                 ));
                 return Ok(());
@@ -2079,8 +2233,8 @@ fn emit_bin(
                          mov {}, %rax\n    cmp $-1, %rcx\n    jne 1f\n    \
                          mov $-9223372036854775808, %rdx\n    cmp %rdx, %rax\n    je yev_fault_overflow\n1:\n    \
                          cqto\n    idiv %rcx\n    mov %rax, {}\n",
-                        layout.slot(rhs),
-                        layout.slot(lhs),
+                        layout.read(rhs),
+                        layout.read(lhs),
                         layout.slot(dst)
                     ));
                 } else {
@@ -2091,8 +2245,8 @@ fn emit_bin(
                         "    mov {}, %rcx\n    test %rcx, %rcx\n    je yev_fault_division\n    \
                          cmp $-1, %rcx\n    je 2f\n    mov {}, %rax\n    cqto\n    idiv %rcx\n    \
                          mov %rdx, %rax\n    jmp 3f\n2:\n    xor %eax, %eax\n3:\n    mov %rax, {}\n",
-                        layout.slot(rhs),
-                        layout.slot(lhs),
+                        layout.read(rhs),
+                        layout.read(lhs),
                         layout.slot(dst)
                     ));
                 }
@@ -2122,13 +2276,13 @@ fn emit_bin(
                 if matches!(op, Op::Div) {
                     out.push_str(&format!(
                         "    movsd {}, %xmm1\n    xorpd %xmm2, %xmm2\n    ucomisd %xmm2, %xmm1\n    jp 5f\n    je yev_fault_division\n5:\n",
-                        layout.slot(rhs)
+                        layout.read(rhs)
                     ));
                 }
                 out.push_str(&format!(
                     "    movsd {lhs}, %xmm0\n    {instruction} {rhs}, %xmm0\n    movq %xmm0, %rax\n    mov %rax, %rcx\n    shl $1, %rcx\n    movabs $0xffe0000000000000, %rdx\n    cmp %rdx, %rcx\n    je 1f\n    jmp 2f\n1:\n    test %rax, %rax\n    js 3f\n    lea yev_float_inf(%rip), %rsi\n    mov ${inf}, %rdx\n    jmp 4f\n3:\n    lea yev_float_neg_inf(%rip), %rsi\n    mov ${neg_inf}, %rdx\n4:\n    call yev_fault_float_range\n2:\n    mov %rax, {dst}\n",
-                    lhs = layout.slot(lhs),
-                    rhs = layout.slot(rhs),
+                    lhs = layout.read(lhs),
+                    rhs = layout.read(rhs),
                     dst = layout.slot(dst),
                     inf = INF.len(),
                     neg_inf = NEG_INF.len()
@@ -2151,8 +2305,8 @@ fn emit_bin(
                 };
                 out.push_str(&format!(
                     "    movsd {}, %xmm0\n    movsd {}, %xmm1\n    ucomisd %xmm1, %xmm0\n    {instruction} %al\n",
-                    layout.slot(lhs),
-                    layout.slot(rhs)
+                    layout.read(lhs),
+                    layout.read(rhs)
                 ));
                 if let Some((fix, join)) = fix {
                     out.push_str(&format!("    {fix} %cl\n    {join} %cl, %al\n"));
@@ -2170,8 +2324,8 @@ fn emit_bin(
         // Two texts are equal when their bytes are, and each handle names its own length.
         out.push_str(&format!(
             "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_equal\n",
-            layout.slot(lhs),
-            layout.slot(rhs)
+            layout.read(lhs),
+            layout.read(rhs)
         ));
         if matches!(op, Op::NotEq) {
             out.push_str("    xor $1, %al\n");
@@ -2194,8 +2348,8 @@ fn emit_bin(
             if let (Some(key_kind), Some(value_kind)) = (key_kind(key), key_kind(value)) {
                 out.push_str(&format!(
                     "    mov {}, %rdi\n    mov {}, %rsi\n    mov $1, %rdx\n    mov $1, %rcx\n    mov ${key_kind}, %r8\n    mov ${value_kind}, %r9\n    call yev_map_equal\n",
-                    layout.slot(lhs),
-                    layout.slot(rhs)
+                    layout.read(lhs),
+                    layout.read(rhs)
                 ));
                 if matches!(op, Op::NotEq) {
                     out.push_str("    xor $1, %al\n");
@@ -2211,8 +2365,8 @@ fn emit_bin(
             if let Some(kind) = key_kind(element) {
                 out.push_str(&format!(
                     "    mov {}, %rdi\n    mov {}, %rsi\n    mov $1, %rdx\n    xor %rcx, %rcx\n    mov ${kind}, %r8\n    mov $3, %r9\n    call yev_map_equal\n",
-                    layout.slot(lhs),
-                    layout.slot(rhs)
+                    layout.read(lhs),
+                    layout.read(rhs)
                 ));
                 if matches!(op, Op::NotEq) {
                     out.push_str("    xor $1, %al\n");
@@ -2250,8 +2404,8 @@ fn emit_bin(
     };
     out.push_str(&format!(
         "    mov {}, %rax\n    cmp {}, %rax\n    set{condition} %al\n    movzbq %al, %rax\n    mov %rax, {}\n",
-        layout.slot(lhs),
-        layout.slot(rhs),
+        layout.read(lhs),
+        layout.read(rhs),
         layout.slot(dst)
     ));
     Ok(())
