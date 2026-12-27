@@ -57,22 +57,28 @@ codepoint Rust calls whitespace, every control below U+0020, DEL and U+FEFF, and
 to lex the same stream or both to refuse.
 
 An identifier is a run of codepoints, decoded the same way, so a non-ASCII name is one token and not
-a run of bytes. The three places a run of identifier characters is read after something that is not
-an identifier - a literal's suffix after `#`, a base literal's digits, and a macro's parameter after
-`$` - decode the codepoint too, so a separator ends the run there as it does anywhere else; reading a
-byte at those three sites took the bytes of U+00A0 for identifier characters and made
-`42#Int8\u{a0}` a stop where Stage 0 writes `IntTyped 42 Int8`. The class the subset cannot close is named here: Stage 0 asks
-`char::is_alphabetic()` and `char::is_alphanumeric()`, which the scan cannot compute without a
-Unicode table, so the scan takes every non-ASCII codepoint that is not White_Space and not the byte
-order mark. A non-ASCII letter is an identifier on both sides; a non-ASCII punctuation mark is an identifier in
-the scan and `YEV1008` in Stage 0, so `let € = 1;` writes `Ident e282ac 4..7` where Stage 0 refuses
-the `€`. With the file's UTF-8 checked before the first token, that is the one divergence this record
-knows of, and it is scheduled rather than footnoted:
-row 13B of `ROADMAP.md` owns it, and closing it needs a table in the program - the Alphabetic and
-Numeric properties, generated from Unicode data and carried by the bootstrap - held by a test that
-walks it against Stage 0 the way `whitespace_and_the_bom_are_the_ones_stage_zero_has` walks
-White_Space. The byte order mark is not an identifier and not whitespace, so it is a stop, which
-is Stage 0's `YEV1008`.
+a run of bytes. Whether a codepoint is a letter is Unicode's answer and not an approximation: the
+scan carries two range tables, Alphabetic and Numeric, and asks them by binary search.
+`tools/unicode/gen.py` writes those tables out of Unicode's own data - `UnicodeData.txt` and
+`PropList.txt`, version 18.0.0 of the Unicode Character Database, both checked in beside it under
+`tools/unicode/` - so the table is reproduced without a network by `python3 tools/unicode/gen.py`,
+and `python3 tools/unicode/gen.py --check` fails if the block in the scan and the data disagree.
+Alphabetic is the letter categories plus `Other_Alphabetic`, which is what Rust's
+`char::is_alphabetic()` answers; Numeric is Nd, Nl and No, which is what `is_alphanumeric()` adds.
+`the_scan_unicode_table_is_rusts_alphabetic_property` holds the first and last codepoint of every
+range and the codepoint on each side of it to those predicates, and
+`every_codepoint_is_the_one_unicode_calls_alphabetic`, which the long-sweeps job runs, holds every
+codepoint in the space to them.
+
+So a non-ASCII letter is a name - `let été = 1;` and `مرحبا = 1;` lex the same on both sides - and a
+non-ASCII punctuation mark is not: `let € = 1;` is `YEV1008` in Stage 0 and a stop in the scan, which
+is what row 13B of `ROADMAP.md` asked for and what this closes.
+
+The three places a run of identifier characters is read after something that is not an identifier - a
+literal's suffix after `#`, a base literal's digits, and a macro's parameter after `$` - decode the
+codepoint too, so a separator ends the run there as it does anywhere else; reading a byte at those
+three sites took the bytes of U+00A0 for identifier characters and made `42#Int8\u{a0}` a stop where
+Stage 0 writes `IntTyped 42 Int8`.
 
 A number's value is its digits', so `007` is `7`, and the digits are carried as decimal digits
 because the subset has no `Int128` in a signature and a literal can hold the whole of that width. A
@@ -183,9 +189,9 @@ loop; that mutation is a restructure of the program rather than a mutation of it
 
 The lines the corpus cannot reach - a letter run right after a number, an exponent after a position,
 `Int` and `UInt` as spellings, a separator in the wrong place, a value past `Int128` - are held by
-`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 17 lines Stage 0 lexes, which the
-scan must write the same stream for, and 37 it refuses, which the scan must stop on, plus every
-word of `lexer.rs`'s `RESERVED_FOR_LATER` read at run time.
+`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 19 lines Stage 0 lexes, which the
+scan must write the same stream for, and 38 it refuses, which the scan must stop on, plus
+every word of `lexer.rs`'s `RESERVED_FOR_LATER` read at run time.
 
 `a_generated_source_lexes_the_same_way_on_both_sides` builds 240 sources from a pool of the shapes a
 lexer branches on - keywords, identifiers in two scripts, the four kinds of number, a typed literal,

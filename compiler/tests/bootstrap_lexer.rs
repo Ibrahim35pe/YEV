@@ -928,6 +928,134 @@ fn a_generated_source_lexes_the_same_way_on_both_sides() {
     );
 }
 
+/// The two tables `tools/unicode/gen.py` writes into the scan, as `(starts, ends)`.
+fn unicode_table(name: &str) -> (Vec<u32>, Vec<u32>) {
+    let read = |suffix: &str| -> Vec<u32> {
+        let line = SCAN
+            .lines()
+            .find(|line| {
+                line.trim_start()
+                    .starts_with(&format!("let {name}_{suffix}: List<Int64> = ["))
+            })
+            .unwrap_or_else(|| panic!("the {name}_{suffix} table is where it was"));
+        let body = line
+            .split_once('[')
+            .and_then(|(_, rest)| rest.rsplit_once(']'))
+            .map(|(body, _)| body)
+            .expect("the table is a list literal");
+        body.split(',')
+            .filter_map(|n| n.trim().parse::<u32>().ok())
+            .collect()
+    };
+    let starts = read("STARTS");
+    let ends = read("ENDS");
+    assert_eq!(
+        starts.len(),
+        ends.len(),
+        "the {name} table's starts and ends are the same length"
+    );
+    (starts, ends)
+}
+
+fn in_table(starts: &[u32], ends: &[u32], cp: u32) -> bool {
+    starts
+        .binary_search_by(|start| {
+            if *start > cp {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Less
+            }
+        })
+        .err()
+        .map(|i| i > 0 && cp <= ends[i - 1])
+        .unwrap_or(false)
+}
+
+/// The identifier tables are the ones Unicode has, held at the boundaries of every range.
+///
+/// A range table is wrong at its edges or not at all, so the gate checks the first and last codepoint
+/// of every range and the codepoint on each side of it against `char::is_alphabetic()` and
+/// `char::is_numeric()`, which is what Stage 0 asks. The whole codepoint space is the ignored sweep
+/// below, which the long-sweeps job runs.
+#[test]
+fn the_scan_unicode_table_is_rusts_alphabetic_property() {
+    let holds = |name: &str, theirs: fn(char) -> bool| {
+        let (starts, ends) = unicode_table(name);
+        assert!(
+            starts.len() > 100,
+            "the {name} table read {} ranges, which is too few to be reading it",
+            starts.len()
+        );
+        let mut previous_end: Option<u32> = None;
+        for (start, end) in starts.iter().zip(ends.iter()) {
+            assert!(
+                start <= end,
+                "{name}: the range {start}..{end} runs backwards"
+            );
+            if let Some(previous) = previous_end {
+                assert!(
+                    previous + 1 < *start,
+                    "{name}: the range {start}..{end} touches the one before it at {previous}"
+                );
+            }
+            previous_end = Some(*end);
+            for cp in [*start, *end, (*start + *end) / 2] {
+                let ch = char::from_u32(cp).expect("a codepoint");
+                assert!(
+                    theirs(ch),
+                    "{name}: U+{cp:04X} is inside {start}..{end} and the property says it is not"
+                );
+            }
+            for cp in [start.wrapping_sub(1), end + 1] {
+                if let Some(ch) = char::from_u32(cp) {
+                    assert!(
+                        !theirs(ch),
+                        "{name}: U+{cp:04X} is outside every range and the property says it is in"
+                    );
+                }
+            }
+        }
+    };
+    holds("ALPHABETIC", char::is_alphabetic);
+    holds("NUMERIC", char::is_numeric);
+}
+
+#[test]
+#[ignore]
+fn every_codepoint_is_the_one_unicode_calls_alphabetic() {
+    let (starts, ends) = unicode_table("ALPHABETIC");
+    let (numbers_start, numbers_end) = unicode_table("NUMERIC");
+    let mut wrong: Vec<String> = Vec::new();
+    for cp in 0..=0x10FFFF {
+        let Some(ch) = char::from_u32(cp) else {
+            continue;
+        };
+        let ours = in_table(&starts, &ends, cp);
+        if ours != ch.is_alphabetic() {
+            wrong.push(format!(
+                "U+{cp:04X}: the table says {ours} and `char::is_alphabetic()` says {}",
+                ch.is_alphabetic()
+            ));
+        }
+        let ours = in_table(&numbers_start, &numbers_end, cp);
+        if ours != ch.is_numeric() {
+            wrong.push(format!(
+                "U+{cp:04X}: the table says {ours} and `char::is_numeric()` says {}",
+                ch.is_numeric()
+            ));
+        }
+        if wrong.len() > 20 {
+            break;
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} codepoints disagree:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 #[test]
 fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
     let directory = std::env::temp_dir().join("yev-bootstrap-whitespace");
@@ -1078,6 +1206,10 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         // it a fraction: `1.0b` is a float and an identifier on both sides.
         "1.0b",
         "1.5a",
+        // The class row 13B named, from both sides: a non-ASCII letter is a name, and a non-ASCII
+        // punctuation mark is not.
+        "let été = 1;",
+        "مرحبا = 1;",
     ];
     // Lines Stage 0 refuses: the scan does not have to write Stage 0's code, but it must stop.
     let refused = [
@@ -1109,6 +1241,8 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         "1.b2",
         "1.e5",
         "1.false",
+        // A non-ASCII punctuation mark is `YEV1008` in Stage 0 and is not a name in the scan either.
+        "let € = 1;",
         "let y = 42 #Int8;",
         "0x1Fz",
         "0b",
