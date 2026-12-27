@@ -167,3 +167,15 @@ answers `-9223372036854775808` instead of stopping. That value is written as a s
 because the literal of its magnitude is outside `Int64` and the parser refuses it, which is the
 same reason the language has no literal for it. An argument that is not an `Int64` is refused
 when the program is checked (`YEV3168`).
+
+`float_text(number: Float64) -> String` answers a float in the form the bootstrap comparison
+stands on, and that form is measured rather than chosen: it is Rust's `{:?}`, because
+`yev tokens` writes the token stream with it and the comparison is line against line. So the
+rule is the measured one - the shortest digits that read back as the same value, a decimal
+point with a zero after it on an integral value (`1.0`, not `1`), and the plain form for a
+magnitude at least `1e-4` and below `1e16`. Outside that range the written form switches to the
+exponent form, which this back end does not write yet: a run stops with `YEV4054` on the
+interpreter's path and `YEV5036` on the module's, with the same sentence. The plain range is
+held against `{:?}` on a table of the boundary values, and the exponent form arrives with its
+own increment. An argument that is not a `Float64` is refused when the program is checked
+(`YEV3169`).

@@ -820,6 +820,25 @@ fn call(
                     };
                     values[dst.0 as usize] = Value::Int(count);
                 }
+                Inst::FloatText { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let number = match found {
+                        Value::Float(number) => number,
+                        _ => unreachable!("validated: the digits of a float are read from one"),
+                    };
+                    let magnitude = number.abs();
+                    if magnitude != 0.0 && !(1e-4..1e16).contains(&magnitude) {
+                        // The exponent form is the second half of this builtin and is not written
+                        // yet; a run stops rather than answering print's form, which is not the
+                        // form the comparison stands on (part 20 §20.2).
+                        return Err(Fault {
+                            code: "YEV5036",
+                            message: "a run writes a float in the exponent form, which this back end does not write yet".to_string(),
+                            frames: Vec::new(),
+                        });
+                    }
+                    values[dst.0 as usize] = Value::Str(format!("{number:?}"));
+                }
                 Inst::IntText { dst, value } => {
                     let found = values[value.0 as usize].clone();
                     let digits = match found {

@@ -62,6 +62,12 @@ pub const READ_SCRATCH: usize = READ_LIMIT + 1;
 pub const FILE_SIZE: &str =
     "error[YEV5034]: this run read a file larger than the bytes a run holds for one: ";
 
+/// What a run says when it is asked for a float in the exponent form, which this back end does not
+/// write yet: the plain range is written, and a value outside it stops rather than answering the
+/// form `print` uses, which is not the form the bootstrap comparison stands on (part 20 §20.2).
+pub const FLOAT_EXPONENT: &str =
+    "error[YEV5036]: a run writes a float in the exponent form, which this back end does not write yet";
+
 /// What a run says when the file's bytes fit in a read but the list of them does not fit in the
 /// memory a run has: a list keeps one slot of eight bytes for each byte of the file, so the bytes a
 /// call reads and the bytes a run can hold are two different ceilings and a stop names the one it
@@ -456,6 +462,7 @@ fn types_of(
                 Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::IntText { dst, .. } => set(*dst, Type::String, &mut types),
+                Inst::FloatText { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::ReadBytes { dst, .. } => set(
                     *dst,
                     Type::Optional(Box::new(Type::List(Box::new(Type::I64)))),
@@ -648,6 +655,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::TextByte { .. } => "`text_byte` in a native build".to_string(),
         Inst::TextSlice { .. } => "`text_slice` in a native build".to_string(),
         Inst::IntText { .. } => "`int_text` in a native build".to_string(),
+        Inst::FloatText { .. } => "`float_text` in a native build".to_string(),
         Inst::ReadBytes { .. } => "`read_bytes` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
@@ -1937,6 +1945,15 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        Inst::FloatText { dst, value } => {
+            // The digits are the runtime's: `yev_float_text` sets the flag the float formatter
+            // reads, calls it, and answers the text it built instead of writing it (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    call yev_float_text\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
         Inst::Build { dst, name, fields } => {
             // A struct is its fields in the declaration's order, each taking the slots its type needs,
             // after the value's own slot (part 07 §7.2).
@@ -2818,7 +2835,7 @@ yev_false:
             }
         }
     }
-    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\n");
+    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
     out.push_str(&format!(
         "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space {}\n",
         READ_SCRATCH
@@ -2831,6 +2848,10 @@ yev_false:
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
     out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
     out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
+    out.push_str(&format!(
+        "yev_float_exponent:\n    .ascii {:?}\n",
+        FLOAT_EXPONENT
+    ));
     out.push_str(&format!(
         "yev_panic_head:\n    .ascii {:?}\n",
         panic_head(false)
@@ -3055,6 +3076,35 @@ yev_read_file_no_room:
     syscall
 yev_read_file_none:
     xor %rax, %rax
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# float_text: %rdi is the bits of the float, and the answer is a text holding the form the
+# comparison stands on. The digits are the float formatter's own: the flag tells it to answer a run
+# instead of writing to the stream, and the form is the plain one, so a value outside the plain range
+# stops rather than answering `print`'s form (part 20 §20.2).
+yev_float_text:
+    push %rbp
+    mov %rsp, %rbp
+    # The plain range is a fact about the value's bits, and for a positive float the bit pattern
+    # orders the same way the value does: a magnitude below the bits of 1e-4 or at least the bits of
+    # 1e16 is outside the plain form, and the sign is not part of the comparison (part 20 §20.2).
+    mov %rdi, %rax
+    movabs $9223372036854775807, %rcx
+    and %rcx, %rax
+    movabs $4846369599423283200, %rcx
+    cmp %rcx, %rax
+    jae yev_pf_exponent_not_written
+    test %rax, %rax
+    jz yev_ft_range_ok
+    movabs $4547007122018943789, %rcx
+    cmp %rcx, %rax
+    jb yev_pf_exponent_not_written
+yev_ft_range_ok:
+    movq $1, yev_ft_answer(%rip)
+    call yev_print_float
+    movq $0, yev_ft_answer(%rip)
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -4053,11 +4103,29 @@ yev_print_float:
     jnz yev_pf_nonzero
     test %r8, %r8
     jnz yev_pf_nonzero
+    cmpq $0, yev_ft_answer(%rip)
+    jne yev_pf_zero_text
     lea yev_ft_zero(%rip), %rsi
     mov $1, %edx
     mov $1, %edi
     call yev_write
     jmp yev_pf_done
+yev_pf_zero_text:
+    # A text answers the zero the way the comparison writes it: a point and a zero after it.
+    lea yev_ft_text(%rip), %rdi
+    xor %r15, %r15
+    cmpq $0, -48(%rbp)
+    je yev_pf_zero_plain
+    movb $45, (%rdi)
+    inc %r15
+yev_pf_zero_plain:
+    movb $48, (%rdi,%r15)
+    inc %r15
+    movb $46, (%rdi,%r15)
+    inc %r15
+    movb $48, (%rdi,%r15)
+    inc %r15
+    jmp yev_pf_answer
 yev_pf_nonzero:
     mov -64(%rbp), %rdx
     test %rdx, %rdx
@@ -4302,10 +4370,61 @@ yev_pf_split_frac:
     inc %r8
     jmp yev_pf_split_frac
 yev_pf_written:
+    cmpq $0, yev_ft_answer(%rip)
+    jne yev_pf_answer
     lea yev_ft_text(%rip), %rsi
     mov %r15, %rdx
     mov yev_ft_stream(%rip), %rdi
     call yev_write
+    jmp yev_pf_done
+yev_pf_answer:
+    # The text the formatter built is the answer, with a point and a zero on an integral value: the
+    # form the comparison stands on keeps the point that `print` drops (part 20 §20.2).
+    lea yev_ft_text(%rip), %rdi
+    xor %rcx, %rcx
+yev_pf_scan_point:
+    cmp %r15, %rcx
+    jae yev_pf_append_point
+    cmpb $46, (%rdi,%rcx)
+    je yev_pf_answer_copy
+    inc %rcx
+    jmp yev_pf_scan_point
+yev_pf_append_point:
+    movb $46, (%rdi,%r15)
+    inc %r15
+    movb $48, (%rdi,%r15)
+    inc %r15
+yev_pf_answer_copy:
+    lea 8(%r15), %rdi
+    call yev_alloc
+    mov %r15, (%rax)
+    lea 8(%rax), %rdi
+    lea yev_ft_text(%rip), %rsi
+    mov %r15, %rcx
+yev_pf_answer_loop:
+    test %rcx, %rcx
+    jz yev_pf_answer_done
+    movzbl (%rsi), %edx
+    mov %dl, (%rdi)
+    inc %rsi
+    inc %rdi
+    dec %rcx
+    jmp yev_pf_answer_loop
+yev_pf_answer_done:
+    add $8, %rax
+    jmp yev_pf_done
+yev_pf_exponent_not_written:
+    lea yev_float_exponent(%rip), %rsi
+    mov ${float_exponent}, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
 yev_pf_done:
     add $128, %rsp
     pop %r15
@@ -4347,7 +4466,8 @@ yev_pf_done:
         text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
         read_limit = READ_LIMIT,
         file_size = FILE_SIZE.len(),
-        no_room = NO_ROOM.len()
+        no_room = NO_ROOM.len(),
+        float_exponent = FLOAT_EXPONENT.len()
     ));
     out
 }

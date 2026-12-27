@@ -941,6 +941,97 @@ print(text_length(digits));
     }
 }
 
+#[test]
+fn float_text_answers_the_plain_form_the_written_form_stands_on() {
+    // The form is measured against Rust's own `{:?}`, which is what `yev tokens` writes: the
+    // shortest digits that read back as the same value, with a point and a zero on an integral
+    // value. The table is the boundary layer - the corpus holds the 33 payloads it has, and this
+    // holds the values at the edges of the plain range, which the corpus does not reach.
+    // `-0.0` is not here: the language has no literal for it, because `-0.0` is the negation of
+    // zero and the sign is lost before the call. A run that computed one would still answer it.
+    let plain = [
+        0.0f64,
+        1.0,
+        0.5,
+        2.7,
+        0.375,
+        0.0001,
+        16777217.0,
+        65504.0,
+        1000000000000000.0,
+    ];
+    let mut program = String::new();
+    let mut expected = String::new();
+    for value in plain {
+        program.push_str(&format!("print(float_text({value:?}));\n"));
+        expected.push_str(&format!("{value:?}\n"));
+    }
+    let source = Source::new("case.yev", program);
+    let interpreted = interpreted(&source, "float-text");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, expected.as_str()),
+        "the interpreter writes the plain form"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("float-text", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (0, expected.as_str(), ""),
+                "the native run answers the form the written form stands on"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
+#[test]
+fn float_text_stops_on_the_exponent_form_until_it_is_written() {
+    // The exponent form is the second half of this builtin and is not written yet. A run stops
+    // rather than answering `print`'s form, which is not the form the comparison stands on, and the
+    // two paths stop with the same sentence under their own codes.
+    let program = "print(float_text(10000000000000000.0));\n";
+    let source = Source::new("case.yev", program.to_string());
+    let interpreted = interpreted(&source, "float-text-exponent");
+    assert_ne!(
+        interpreted.status, 0,
+        "the interpreter stops: {}",
+        interpreted.output
+    );
+    assert!(
+        interpreted
+            .stopped
+            .contains("a run writes a float in the exponent form"),
+        "the interpreter stops where the form is not written: {}",
+        interpreted.output
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("float-text-exponent", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (answer.status, answer.output.as_str()),
+                (1, ""),
+                "the run stops rather than answering a form that is not the one"
+            );
+            assert_eq!(
+                answer.stopped,
+                format!("{}\n", yev::native::FLOAT_EXPONENT),
+                "the native stop is the sentence the interpreter's is"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
 /// A program built for the host, so a test can ask what a run stops with.
 fn ran(name: &str, program: &str) -> Answer {
     let source = Source::new("case.yev", program.to_string());

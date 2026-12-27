@@ -81,6 +81,12 @@ pub const TEXT_BYTE: &str = "text_byte";
 /// including the value whose magnitude does not fit one.
 pub const INT_TEXT: &str = "int_text";
 
+/// `float_text(number)`: the decimal form of a `Float64`, as a text (part 20 §20.2). The form is the
+/// one the bootstrap comparison stands on, so it is measured against that and not chosen: the
+/// shortest digits that read back as the same value, with a decimal point and a zero on an integral
+/// value.
+pub const FLOAT_TEXT: &str = "float_text";
+
 /// `spawn(f)`: puts a call of `f` on the queue and answers the task (part 13 §13.4).
 pub const SPAWN: &str = "spawn";
 
@@ -171,6 +177,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
         INT_TEXT => Some(Some(1)),
+        FLOAT_TEXT => Some(Some(1)),
         READ_BYTES => Some(Some(1)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
@@ -3163,6 +3170,20 @@ impl Checker {
                         "YEV3168",
                         format!(
                             "`int_text` writes the digits of an `Int64`, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(Type::String, expected, span)
+            }
+            FLOAT_TEXT => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::Float(crate::types::Width::W64)) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3169",
+                        format!(
+                            "`float_text` writes the digits of a `Float64`, and `{found}` is not one"
                         ),
                         span,
                     ));

@@ -9,10 +9,10 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
-    GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH,
-    RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE,
-    TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
+    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, FLOAT_TEXT,
+    GET, GROUP, GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC,
+    PRINT, PUSH, RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM,
+    SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -3458,6 +3458,27 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             TEXT_LENGTH => {
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
                 return Ok(Value::Int(text.len() as i128));
+            }
+            FLOAT_TEXT => {
+                // The plain range is written and the exponent form is not; a value outside the
+                // range stops rather than answering `print`'s form, which is not the form the
+                // comparison stands on (part 20 §20.2).
+                let number = match args.into_iter().next().expect("one argument") {
+                    Value::Float(number) => number,
+                    // The checker refuses a `float_text` of anything else before the program runs,
+                    // so this is a value whose type the checker has already read.
+                    _ => unreachable!("checked: a float_text is given a Float64"),
+                };
+                let magnitude = number.abs();
+                if magnitude != 0.0 && !(1e-4..1e16).contains(&magnitude) {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4056",
+                        "a run writes a float in the exponent form, which this back end does not write yet",
+                        span,
+                    ));
+                }
+                return Ok(Value::Str(format!("{number:?}")));
             }
             INT_TEXT => {
                 // The decimal digits of an `Int64`, and the whole range converts: `i128` holds the

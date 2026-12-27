@@ -46,6 +46,7 @@
 3	add %rdi, %rdi
 3	and $1, %eax
 3	and %rcx, %r8
+3	and %rcx, %rax
 3	and %rcx, %rdx
 3	call *(%r10)
 3	cmp $53, %eax
@@ -139,6 +140,7 @@
 3	mov %r14, %rsi
 3	mov %r15, %rcx
 3	mov %r15, %rdx
+3	mov %r15, (%rax)
 3	mov %r8, %rbx
 3	mov %r8, %rcx
 3	mov %r8, %rdi
@@ -297,6 +299,7 @@
 4	cmp -8(%rbp), %rax
 4	cmp -88(%rbp), %rax
 4	cmp -96(%rbp), %rax
+4	cmpb $46, (%rdi,%rcx)
 4	cmpl $0, -100(%rbp)
 4	cmpl $1, -64(%rbp)
 4	imul $16, %r8
@@ -354,6 +357,7 @@
 4	lea 1(%rdx), %rax
 4	lea 8(%r10), %rdi
 4	lea 8(%r11), %rdi
+4	lea 8(%r15), %rdi
 4	lea 8(%rax), %rcx
 4	lea 8(%rax), %rdi
 4	lea 8(%rdx), %rdi
@@ -722,6 +726,8 @@
 5	jmp yev_me_entry
 5	jmp yev_me_next
 5	jmp yev_outer_done
+5	jmp yev_pf_answer
+5	jmp yev_pf_answer_loop
 5	jmp yev_pf_carry
 5	jmp yev_pf_copy_up
 5	jmp yev_pf_done
@@ -731,6 +737,7 @@
 5	jmp yev_pf_have_digits
 5	jmp yev_pf_low_go
 5	jmp yev_pf_render
+5	jmp yev_pf_scan_point
 5	jmp yev_pf_search
 5	jmp yev_pf_split_frac
 5	jmp yev_pf_split_whole
@@ -888,7 +895,9 @@
 6	jae yev_ft_dec_strip
 6	jae yev_me_yes
 6	jae yev_pf_after_zero_pad
+6	jae yev_pf_append_point
 6	jae yev_pf_copied
+6	jae yev_pf_exponent_not_written
 6	jae yev_pf_fill_store
 6	jae yev_pf_filled
 6	jae yev_pf_split_point
@@ -902,6 +911,7 @@
 6	jb yev_ft_cmp_less
 6	jb yev_ft_cmp_next
 6	jb yev_ft_dec_lsl_zero
+6	jb yev_pf_exponent_not_written
 6	jb yev_pf_take_down
 6	jbe 2f
 6	jbe yev_ft_dec_emit
@@ -923,8 +933,10 @@
 6	je yev_me_next
 6	je yev_me_no
 6	je yev_me_text
+6	je yev_pf_answer_copy
 6	je yev_pf_down_digits
 6	je yev_pf_no_sign
+6	je yev_pf_zero_plain
 6	jg slice_fault_yev_main_11
 6	jg slice_fault_yev_main_3
 6	jg slice_fault_yev_main_7
@@ -973,7 +985,9 @@
 6	jne yev_main_b7
 6	jne yev_main_b9
 6	jne yev_me_no
+6	jne yev_pf_answer
 6	jne yev_pf_carry_plain
+6	jne yev_pf_zero_text
 6	jne yev_pick_b1
 6	jne yev_same_b1
 6	jne yev_show_b3
@@ -1020,9 +1034,11 @@
 6	jz yev_ft_dec_bits
 6	jz yev_ft_dec_digits
 6	jz yev_ft_dec_m5c
+6	jz yev_ft_range_ok
 6	jz yev_int_text_built
 6	jz yev_int_text_copied
 6	jz yev_me_no
+6	jz yev_pf_answer_done
 6	jz yev_pf_carry_new
 6	jz yev_pf_next
 6	jz yev_pf_only_up
@@ -1122,6 +1138,7 @@
 7	lea yev_double(%rip), %rcx
 7	lea yev_false(%rip), %rsi
 7	lea yev_file_size(%rip), %rsi
+7	lea yev_float_exponent(%rip), %rsi
 7	lea yev_float_inf(%rip), %rsi
 7	lea yev_float_neg_inf(%rip), %rsi
 7	lea yev_float_range_head(%rip), %rsi
@@ -1344,6 +1361,7 @@
 7	mov $9, %r11
 7	mov $9, %rax
 7	mov $91, %rdx
+7	mov $97, %rdx
 7	mov $99, %rdx
 7	mov %r11, -160(%rbp)
 7	mov %r11d, yev_ft_high_point(%rip)
@@ -1497,6 +1515,7 @@
 7	sub $304, %rsp
 7	sub $336, %rsp
 7	sub $384, %rsp
+8	cmpq $0, yev_ft_answer(%rip)
 8	movl $0, (%r14,%r10,4)
 8	movq $0, -104(%rbp)
 8	movq $0, -24(%rbp)
@@ -1571,6 +1590,7 @@
 10	movabs $14114660445051763968, %rax
 10	movabs $4503599627370495, %rcx
 10	movabs $4503599627370496, %rcx
+10	movabs $4547007122018943789, %rcx
 10	movabs $4581421828931458171, %rax
 10	movabs $4598175219545276416, %rax
 10	movabs $4600427019358961664, %rax
@@ -1584,10 +1604,14 @@
 10	movabs $4636737291354636288, %rax
 10	movabs $4639481672377565184, %rax
 10	movabs $4652007308841189376, %rax
+10	movabs $4846369599423283200, %rcx
 10	movabs $4890909195324358656, %rax
 10	movabs $5055640609639927018, %rax
 10	movabs $9214871658872686752, %rax
+10	movabs $9223372036854775807, %rcx
 11	movq $0, -152(%rbp)
 11	movq $0, -160(%rbp)
+11	movq $0, yev_ft_answer(%rip)
 11	movq $1, -160(%rbp)
+11	movq $1, yev_ft_answer(%rip)
 11	movq $2, yev_ft_stream(%rip)

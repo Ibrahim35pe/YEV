@@ -190,6 +190,7 @@ moved to the checker, which sees the sign, and reports `YEV3015`.
 | `YEV3128` | `text_length` counts the bytes of a `String`, and `<type>` is not one | Part 09 §9.4: `text_length` counts the bytes of a text, so the checker refuses any other value before the program runs. |
 | `YEV3129` | `text_slice` takes a `String` and two whole numbers, and `<type>` is not one | Part 09 §9.4: a slice is cut from a `String`, so its first argument is one. |
 | `YEV3168` | `int_text` writes the digits of an `Int64`, and `<type>` is not one | Part 09 §9.4: `int_text` answers the decimal digits of an integer, so the checker refuses any other value before the program runs. Its magnitude is taken as an unsigned value, so the whole range converts, the smallest `Int64` included. |
+| `YEV3169` | `float_text` writes the digits of a `Float64`, and `<type>` is not one | Part 09 §9.4: `float_text` answers the decimal form of a float, so the checker refuses any other value before the program runs. |
 | `YEV3130` | `text_byte` reads one byte of a `String`, and `<type>` is not one | Part 09 §9.4: `text_byte` reads the byte of a text, so the checker refuses any other value before the program runs. |
 | `YEV3117` | `<module>` imports `<module>`, which is not one of the modules being linked | Part 05 §5.6: the linker is handed the project's modules in order, and an import of anything else is the build being wired wrong rather than a program's mistake. |
 | `YEV3118` | `<module>` takes `<name>` from `<module>`, and that module declares nothing by that name | Part 05 §5.6: a selective import names what it brings, and a name the other module does not declare is refused. |
@@ -343,6 +344,9 @@ the message names the function and block it is in.
 | `YEV5015` | a run writes what the program printed, and the output could not be written | Part 16 §16.2: a run writes the program's output to the stream it was given, and a stream that refuses it stops the run with the function it happened in. |
 | `YEV5016` | a construct the lowering does not reach yet is refused where it appears | Part 16 §16.1: the lowering from the checked tree to YIR reaches a subset of the language, and a construct outside it is refused at the place it appears rather than lowered into something that means less than the source says. |
 
+
+| `YEV5036` | a run writes a float in the exponent form, which this back end does not write yet | The module's half of `YEV4056`, with the interpreter's sentence word for word: a compiled run stops in `yev_float_text` rather than answering `print`'s form, which keeps no point and no exponent. |
+
 ## Assembly (YEV6xxx)
 
 These are the refusals of the YEV Assembler, which reads YEV Machine Assembly (part
@@ -460,6 +464,8 @@ is on, so the span points into the assembly file rather than into a YEV source.
 One number in the check range is a hole in the sequence, and it stays a hole because
 a code is never reused: `YEV3018` is retired, never having been assigned to anything.
 
+| `YEV4056` | a run writes a float in the exponent form, which this back end does not write yet | Part 09 §9.4 and part 20 §20.2: the written form switches to the exponent form outside the plain range, and the interpreter stops there rather than answering a form the comparison does not use. Its module counterpart is `YEV5036`. |
+
 ## The code pairs
 
 One condition, one code, with the pairs below as the stated exceptions. A row lists
@@ -474,6 +480,7 @@ messages, and no message may carry a set of codes that is not exactly one row he
 | a token where the grammar expected something else | `YEV2005`, `YEV2006` | `YEV2005` names what was expected; `YEV2006` is used where the expectation has no better description than the token itself. The message shape is the same, the span and the hint are not. |
 | a range a text does not have | `YEV4050`, `YEV5032` | The interpreter refuses it with `YEV4050` and the module evaluator with `YEV5032`, carrying the interpreter's sentence word for word, because a stop on either path must read the same. |
 | a cut inside a character | `YEV4051`, `YEV5033` | The interpreter refuses it with `YEV4051` and the module evaluator with `YEV5033`, with the same sentence, for the same reason. |
+| a float in the exponent form, which this back end does not write yet | `YEV4056`, `YEV5036` | The interpreter refuses it with `YEV4056` and the module evaluator with `YEV5036`, carrying the interpreter's sentence word for word: the written form's exponent shape is not written yet, and both layers stop rather than answering `print`'s form, which keeps no point and no exponent. |
 | a byte read from outside a text | `YEV4052`, `YEV5031` | The interpreter refuses it with `YEV4052` and the module evaluator refuses it with `YEV5031`, carrying the interpreter's sentence word for word, because a stop on either path must read the same. The evaluator's numbers are its own throughout, the way `YEV5027` is, because it reports a module rather than a program. |
 | a call to a function that does not exist | `YEV3009`, `YEV4004` | The checker refuses the call; the interpreter refuses it as well rather than trusting that the checker ran. |
 | `break` and `continue` outside a loop | `YEV3033`, `YEV4019` | The resolver refuses it before the program runs; the interpreter refuses it too. |

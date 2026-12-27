@@ -346,6 +346,7 @@ fn inlinable(function: &Function) -> bool {
                 | Inst::TextSlice { .. }
                 | Inst::ReadBytes { .. }
                 | Inst::IntText { .. }
+                | Inst::FloatText { .. }
                 | Inst::Func { .. }
                 | Inst::Closure { .. }
                 | Inst::SetHas { .. }

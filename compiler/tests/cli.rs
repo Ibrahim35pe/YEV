@@ -506,8 +506,18 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
         .expect("nm runs");
     let mut labels: Vec<u64> = String::from_utf8_lossy(&symbols.stdout)
         .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .filter_map(|address| u64::from_str_radix(address, 16).ok())
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let address = fields.next()?;
+            // A label in the text is a place a jump lands; a label in the data sections shares an
+            // address with whatever code happens to sit there and is not a label at all. `nm` says
+            // which by the letter it prints between the address and the name.
+            let kind = fields.next()?;
+            if !matches!(kind, "t" | "T") {
+                return None;
+            }
+            u64::from_str_radix(address, 16).ok()
+        })
         .collect();
     labels.sort_unstable();
     let disassembly = Command::new("objdump")
