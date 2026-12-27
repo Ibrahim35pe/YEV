@@ -37,6 +37,8 @@ pub const UNKNOWN_DIRECTIVE: &str = "YEV6004";
 pub const MALFORMED_LINE: &str = "YEV6005";
 /// An immediate wider than the form it was written for takes.
 pub const IMMEDIATE_WIDTH: &str = "YEV6006";
+/// A register a memory operand cannot take.
+pub const MEMORY_REGISTER: &str = "YEV6009";
 
 /// A parsed assembly file.
 #[derive(Debug, Default)]
@@ -67,6 +69,8 @@ pub enum Argument {
     Number(i64),
     Text(String),
     Register(Register),
+    /// A section's type, written `@progbits` or `@nobits`: the name without its sigil.
+    Type(String),
 }
 
 /// An instruction, with the form it matched and how many bytes that form takes.
@@ -377,6 +381,10 @@ const DIRECTIVES: &[&str] = &[
     ".byte",
     ".quad",
     ".space",
+    // The line table's own directives: the back end writes them in a debug build, so a text it emits
+    // is a text this assembler reads. What the object carries of them is stated in part 31 §31.3.
+    ".file",
+    ".loc",
     ".cfi_startproc",
     ".cfi_endproc",
     ".cfi_def_cfa_offset",
@@ -405,6 +413,13 @@ fn argument(part: &str, at: usize) -> Result<Argument, Diagnostic> {
     }
     if let Some(register) = register(part) {
         return Ok(Argument::Register(register));
+    }
+    // A section's type carries a sigil the name does not: `@progbits`, or `%progbits` in the
+    // spelling the host assembler uses.
+    if let Some(kind) = part.strip_prefix('@').or_else(|| part.strip_prefix('%')) {
+        if is_symbol(kind) {
+            return Ok(Argument::Type(kind.to_string()));
+        }
     }
     if let Some(number) = number(part) {
         return Ok(Argument::Number(number));
@@ -743,6 +758,30 @@ fn memory(inner: &str, at: usize) -> Result<Memory, Diagnostic> {
             at + inner.len(),
         ));
     }
+    // An address is a 64-bit register, and the index field has no way to name a stack pointer: the
+    // number it would write is the one that means "no index at all".
+    for register in [base, index].into_iter().flatten() {
+        if register.width != Width::W64 {
+            return Err(fault(
+                MEMORY_REGISTER,
+                format!(
+                    "`{}` is not a register an address is made of: a memory operand's base and index are 64-bit registers",
+                    register.name
+                ),
+                at,
+                at + inner.len(),
+            ));
+        }
+    }
+    if index.is_some_and(|register| register.name == "rsp") {
+        return Err(fault(
+            MEMORY_REGISTER,
+            "`rsp` is not an index register: the field that would name it is the one that means no index at all"
+                .to_string(),
+            at,
+            at + inner.len(),
+        ));
+    }
     Ok(Memory {
         base,
         index,
@@ -954,7 +993,7 @@ pub struct Encoding {
 ///
 /// A parsed instruction has already been matched to a form, so this cannot fail: the form fixes
 /// every field the operands reach, and the width of the immediate was checked against the value
-/// when the line was read (`YEV6006`).
+/// when the line was read, so nothing here can truncate a value the text wrote.
 pub fn encode(instruction: &Instruction) -> Encoding {
     let form = form(instruction.mnemonic, &instruction.operands)
         .expect("a parsed instruction matches a form");

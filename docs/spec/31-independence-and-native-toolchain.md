@@ -183,6 +183,69 @@ immediate there takes the signed range and no more: `mov rax, 0xffffffff` is ref
 written as the `-1` it would become, and a value that needs all eight bytes takes the ten-byte form
 that carries them. The refusals are `YEV6001` to `YEV6006`, and each one has a case that names it.
 
+### The encoder
+
+The encoder turns a parsed line into bytes, and it is the same function that answers how long the
+line is: `Instruction::length` is the encoder's answer, so a length and an encoding cannot drift
+apart. The table carries, for each form, the opcode's own bytes and a shape that says where the
+operands go, because where they go is the architecture's answer and not a convention of this text:
+the integer operations read their destination out of the r/m field and the SSE operations read it out
+of the register field, so `add rax, rsi` and `addsd xmm0, xmm1` put their two operands in opposite
+fields although both lines are written destination first. A form whose second operand is an immediate
+carries the operation's group number in the register field, and the machine's own numbering decides
+the rest: the immediate forms are three opcodes (`80`, `81`, `83`) and which one is written is the
+width of the immediate, a shift by one is `d1` and not `c1` with no immediate byte, and the
+accumulator's form is four above the general one.
+
+Four facts about the bytes are worth writing down because a reader who assumes otherwise writes a
+different instruction than the text says:
+
+- a legacy prefix comes before REX, so `cvttsd2si` is `f2 48 0f 2c` and not `48 f2 0f 2c`, which the
+  machine reads as the 32-bit conversion because a REX that does not immediately precede the opcode
+  is ignored;
+- a memory operand's displacement is one byte when it fits and four when it does not, except that
+  `rbp` and `r13` have no form without one, and a stack-pointer base or an index needs a SIB byte;
+- `rsp` is not an index register: the field that would name it is the one that means no index at all;
+- a field that names a symbol is zero and the displacement belongs to the relocation's addend, so the
+  name is added once when the linker runs and not twice.
+
+The encoder's claim is not that a length is right, which the length table measures, but that the
+bytes are: `every_instruction_the_back_end_emits_encodes_to_the_bytes_the_host_writes` encodes the
+same 1,451 distinct instruction lines the back end produces on the corpus and compares the whole run
+with the bytes the host assembler writes for them in one section. It is a stronger question than the
+length: an opcode with its register field in the wrong place, a REX bit on the wrong operand or a
+displacement at the wrong width all keep the count and change the instruction.
+
+### The object file
+
+An object this assembler writes is an ELF64 relocatable for `x86_64-unknown-linux-gnu`, and what it
+carries is the platform's, not YEV's, because the acceptance is that a linker which has never heard of
+YEV can read it (YEV-IND-12, YEV-IND-24). The fields, and why each one is there:
+
+| Field | What this assembler writes, and why |
+| --- | --- |
+| `e_ident`, `e_type`, `e_machine` | 64-bit, little-endian, version 1; `ET_REL`, `EM_X86_64`. A relocatable object is loaded nowhere, so `e_entry` and the program headers are zero. |
+| Sections | `.text`, `.rodata`, `.data`, `.bss`, and any `.section` the text names — the back end's debug profile puts its runtime in `.text.yev_runtime` so a line sequence can end at the program's last instruction. `.text` is allocated and executable, `.rodata` allocated, `.data` allocated and writable, `.bss` allocated, writable and `SHT_NOBITS`, which is why it occupies no bytes in the file. |
+| Symbol table | The empty entry, then one `STT_SECTION` symbol per section, then the local names, then the global ones, with `sh_info` naming the first global. The section symbols are what a reference to a local label points at: a numeric label is a place in a section, not a name, so it becomes the section symbol plus the place in the addend. |
+| Relocations | One `SHT_RELA` section per section that has any, with the target's own types: `R_X86_64_PC32` for a `[rip+name]` operand and for a frame's initial location, `R_X86_64_PLT32` for a call or a branch, `R_X86_64_64` for a `.quad name`. The addend is the field's own convention: a PC-relative field subtracts the four bytes it occupies, and a name's displacement belongs there rather than in the field. |
+| String tables | `.strtab` for the symbol names and `.shstrtab` for the section names, each starting with the empty string that offset zero means. |
+| `.eh_frame` | One CIE and one FDE per frame the text described. The CIE says the frame address is the stack pointer plus eight and that the return address sits eight bytes below it; each FDE names its function with a PC-relative pointer the linker fills in, its length, and the CFI instructions the `.cfi_*` directives wrote. |
+
+The directives the assembler reads are the ones the back end emits: `.text`, `.data`, `.bss`,
+`.section`, `.globl`, `.ascii`, `.byte`, `.quad`, `.space`, and the `.cfi_*` set. `.file` and `.loc`
+are read so that a debug text is a text this assembler understands, and an object built from one
+carries no `.debug_line` yet: the line table is the increment that writes the debug information, and
+saying so here is the difference between a limitation stated and a construct dropped.
+
+The claim is not that a section exists. `the_hosts_reader_decodes_the_object` requires `readelf` to
+decode the header, the sections, the symbols and the relocations; `the_hosts_linker_links_it_and_the_program_runs`
+requires `ld` to link it and the linked program to answer what its `.rodata` holds;
+`the_frames_are_the_frames_the_host_describes_for_the_same_text` links the YEV object and the host's
+object for one text and compares the rows `readelf --debug-dump=frames-interp` prints for both, so a
+frame described at the wrong address or with a register in the wrong slot fails where it is wrong.
+Each refusal has a case that names it, and each case was watched failing before the refusal was
+trusted.
+
 ## 31.4 The YEV Linker
 
 **YEV-IND-14.** The YEV Linker MUST be responsible for collecting object files and
@@ -324,8 +387,25 @@ and the YEV Debugger become official targeted components of the ecosystem.
 
 ## 31.11 Where the implementation stands
 
-Nothing in this chapter is implemented. The bootstrap compiler has no back end, no
-assembler, no linker, no ABI and no debugger: it walks the syntax tree. The bootstrap
-stages above are Phases 11, 12 and 13 in [../ROADMAP.md](../../ROADMAP.md), and the
-acceptance criteria in part [27](27-milestones-and-acceptance.md) are the test that
-says each one is done.
+Four of the chapter's pieces are implemented, and each one says below what it rests on. The
+bootstrap compiler has a native back end (§31.2), the YEV Assembler with YMA (§31.3) and an ELF64
+object file, and none of the rest: there is no linker, no ABI document, no debugger and no YDI. The
+bootstrap stages above are Phases 11, 12 and 13 in [../ROADMAP.md](../../ROADMAP.md), and the
+acceptance criteria in part [27](27-milestones-and-acceptance.md) are the test that says each one is
+done.
+
+What exists, and what it is held by:
+
+- **The back end** (phase 11, closed at `9e5bb3c`): instruction selection, legalisation by refusal,
+  frame construction, a line table in a debug build, unwind information for every function and every
+  runtime routine, and a first-cut register allocator. Its object is produced by the host's `as` and
+  `ld`, which are the stopgap §31.3 to §31.6 replace; the record is `docs/reviews/phase-11.md`.
+- **The assembler** (phase 12, in progress): the YMA text, its parser, the table of 115 forms over 68
+  mnemonics, the length rule measured over the 1,451 distinct instruction lines the back end emits,
+  the encoder held to the host's bytes over those same lines, and an ELF64 relocatable object the
+  host's `ld` links and whose frames `readelf` decodes. Not yet: the linker, the ABI document, the
+  disassembler, and the line table in the object.
+
+The compiler still reaches a program through the host's assembler and linker. Nothing in this
+chapter is claimed as finished until its own tests say so, and the two stopgaps are named where they
+are used rather than left for a reader to discover.

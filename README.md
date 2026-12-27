@@ -24,7 +24,8 @@ roadmap with the specification parts it implements and the tests that prove it:
 - phase 11, YIR and the first native back end, is finished: a program compiles
   to an x86-64 executable that answers what the interpreter answers, over the
   subset `docs/spec/16-compiler-and-ir.md` §16.5 lists, with four optimisation
-  passes, `debug` and `release` profiles, an object file a test links by hand, a
+  passes, `debug` and `release` profiles, an object file a test links by hand with the
+  host's `ld`, which with the host's `as` is the stopgap part 31 §31.3–§31.6 replace, a
   line table in a debug build, unwind information for every function, and a
   register allocator that keeps one register's worth of constants out of their
   slots. The allocator's next increment is more registers, the callee-saved ones,
