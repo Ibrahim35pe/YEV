@@ -128,6 +128,8 @@ pub enum Kind {
     R8,
     /// `al` alone: the accumulator has short forms the other byte registers do not.
     Al,
+    /// `cl` alone: a shift reads its count from that register and from no other.
+    Cl,
     R16,
     R32,
     R64,
@@ -165,20 +167,50 @@ enum Immediate {
     I8OrNone,
 }
 
-/// One form of one instruction: the operand kinds it takes, its opcode bytes, and how its immediate
-/// is sized.
+/// One form of one instruction: the operand kinds it takes, its opcode bytes, where its operands go
+/// in the encoding, and how its immediate is sized.
 #[derive(Debug)]
 struct Form {
     mnemonic: &'static str,
     kinds: &'static [Kind],
-    /// The opcode bytes, not counting REX, the ModRM byte, a SIB byte, a displacement or an
-    /// immediate.
-    opcode: u8,
-    /// Whether the encoding has a ModRM byte.
-    modrm: bool,
+    /// The opcode's own bytes, not counting a prefix the line writes, REX, the ModRM byte, a SIB
+    /// byte, a displacement or an immediate. A mandatory prefix is part of them: `addsd` begins with
+    /// `f2`, because the prefix is what makes the opcode mean what the mnemonic says.
+    opcode: &'static [u8],
+    /// Where the operands go, which is the architecture's answer and not a convention of this text.
+    shape: Shape,
     /// Whether the encoding carries REX.W.
     wide: bool,
     immediate: Immediate,
+}
+
+/// How a form's operands reach the encoding (part 31 §31.3).
+///
+/// The two directions are not a style: the integer operations read their destination out of the
+/// r/m field and the SSE operations read it out of the register field, so `add rax, rsi` and
+/// `addsd xmm0, xmm1` put their two operands in opposite fields although both lines are written
+/// destination first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// The first operand is r/m and the second is the register field: `add rax, rsi` is `01 /r` with
+    /// rax in r/m, and `mov [rbp-8], rax` is `89 /r` with the memory operand in r/m.
+    Rm,
+    /// The first operand is the register field and the second is r/m: `addsd xmm0, [rbp-8]`,
+    /// `lea rsi, [rbp-1]`, `imul rax, rbx`. A form whose second operand is an immediate writes the
+    /// register in both fields, which is the machine's two-operand immediate form: `imul rax, 4` is
+    /// `6b /r` with rax in both.
+    Reg,
+    /// The first operand is r/m and the register field carries the operation's group number, because
+    /// the second operand is an immediate: `add rax, 4` is `83 /0`, `cmp [rax], 4` is `83 /7`.
+    Group(u8),
+    /// The single operand is r/m and the register field carries the group number: `neg rax` is
+    /// `f7 /3`, `sete al` is `0f 94 /0`, `shl eax, cl` is `d3 /4`.
+    Unary(u8),
+    /// The register's number is in the opcode's low three bits: `push rax` is `50`, `mov eax, 4` is
+    /// `b8` and four.
+    PlusRegister,
+    /// No ModRM byte at all: `ret`, `syscall`, `call <name>`.
+    Plain,
 }
 
 /// Parse a YMA text into instructions, or refuse it at the line it is wrong on.
@@ -504,7 +536,7 @@ fn instruction(body: &str, body_start: usize, line: usize) -> Result<Instruction
             )
         }
     })?;
-    let length = length(form, &operands);
+    let length = encode_form(form, &operands, prefix).bytes.len();
     Ok(Instruction {
         mnemonic: form.mnemonic,
         prefix,
@@ -807,6 +839,7 @@ impl Kind {
         match (self, operand) {
             (Kind::R8, Operand::Register(register)) => register.width == Width::W8,
             (Kind::Al, Operand::Register(register)) => register.name == "al",
+            (Kind::Cl, Operand::Register(register)) => register.name == "cl",
             (Kind::R16, Operand::Register(register)) => register.width == Width::W16,
             (Kind::R32, Operand::Register(register)) => register.width == Width::W32,
             (Kind::R64, Operand::Register(register)) => register.width == Width::W64,
@@ -879,68 +912,428 @@ fn immediate_fits(width: Immediate, operands: &[Operand]) -> bool {
     }
 }
 
-/// How many bytes a form takes, given the operands it was matched with.
-fn length(form: &Form, operands: &[Operand]) -> usize {
-    let mut bytes = usize::from(rex(form, operands)) + form.opcode as usize;
-    if form.modrm {
-        bytes += 1;
+/// One place in an instruction's bytes that a name has to reach, for the linker to fill in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fixup {
+    /// The offset of the field inside the instruction's own bytes.
+    pub offset: usize,
+    /// The relocation type the field takes (part 31 §31.6).
+    pub kind: FixupKind,
+    /// The name the field is relative to.
+    pub symbol: String,
+    /// What the field means before the linker runs, in the field's own terms: a field counted from
+    /// its own address subtracts the four bytes it occupies, so a name at the start of a section is
+    /// written as `-4` and not as `0`.
+    pub addend: i64,
+}
+
+/// How a field names the address it wants. These are the target's own relocation types, which is
+/// what makes the object readable by a linker that has never heard of YEV.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixupKind {
+    /// `R_X86_64_PC32`: the field holds the address of the name counted from the field's own
+    /// address. A memory operand written `[rip+name]` is this one.
+    PcRelative32,
+    /// `R_X86_64_PLT32`: the same arithmetic, and the name is allowed to reach the code through the
+    /// procedure linkage table when it is not defined in this object. A call and a branch are this
+    /// one.
+    Plt32,
+    /// `R_X86_64_64`: the field holds the address of the name in eight bytes, which is what a
+    /// `.quad name` in a data section is.
+    Absolute64,
+}
+
+/// An instruction's bytes, and the places in them a name has to reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Encoding {
+    pub bytes: Vec<u8>,
+    pub fixups: Vec<Fixup>,
+}
+
+/// The bytes a parsed instruction encodes to, with the fields a name has to reach.
+///
+/// A parsed instruction has already been matched to a form, so this cannot fail: the form fixes
+/// every field the operands reach, and the width of the immediate was checked against the value
+/// when the line was read (`YEV6006`).
+pub fn encode(instruction: &Instruction) -> Encoding {
+    let form = form(instruction.mnemonic, &instruction.operands)
+        .expect("a parsed instruction matches a form");
+    encode_form(form, &instruction.operands, instruction.prefix)
+}
+
+/// The bytes one form encodes to, given the operands it was matched with.
+///
+/// This is the only place an instruction's length is decided: `Instruction::length` is this
+/// function's answer, so a length and an encoding cannot drift apart. Two implementations of one
+/// rule that disagree is the failure this stage keeps paying for (part 16 §16.5).
+fn encode_form(form: &Form, operands: &[Operand], prefix: Option<&'static str>) -> Encoding {
+    let mut bytes = Vec::new();
+    let mut fixups = Vec::new();
+    // A prefix is written before REX and not after it: REX is only the last prefix before the
+    // opcode, so `48 f3 ab` would drop the REX and store four bytes where the line asked for eight.
+    if prefix.is_some() {
+        bytes.push(0xf3);
     }
-    for operand in operands {
-        if let Operand::Memory(memory) = operand {
-            bytes += memory_tail(memory);
+    // A mandatory prefix is written before REX, like every legacy prefix: `f2 48 0f 2c` converts a
+    // double to a 64-bit integer, while a REX that does not immediately precede the opcode is
+    // ignored, and `48 f2 0f 2c` would be read as the 32-bit conversion.
+    let (legacy, opcode) = split_legacy(form.opcode);
+    bytes.extend_from_slice(legacy);
+    if let Some(opcode) = accumulator(form, operands) {
+        if form.wide {
+            bytes.push(0x48);
+        }
+        bytes.push(opcode);
+        push_immediate(
+            &mut bytes,
+            immediate_width(form.immediate, operands),
+            operands,
+        );
+        return Encoding { bytes, fixups };
+    }
+
+    // The register field's number, and the register an opcode carries in its low three bits.
+    let mut rex = 0x40u8;
+    let mut rex_needed = form.wide;
+    if form.wide {
+        rex |= 0b1000;
+    }
+    if needs_a_rex(operands) {
+        rex_needed = true;
+    }
+
+    // A form that carries its register in the opcode: `push rax` is `50`, `mov eax, 4` is `b8`.
+    if form.shape == Shape::PlusRegister {
+        let register = register_of(operands.first()).expect("a register operand");
+        if register.index >= 8 {
+            rex |= 0b0001;
+            rex_needed = true;
+        }
+        if rex_needed {
+            bytes.push(rex);
+        }
+        bytes.extend_from_slice(opcode);
+        *bytes.last_mut().expect("an opcode byte") |= register.index & 0b111;
+        push_immediate(
+            &mut bytes,
+            immediate_width(form.immediate, operands),
+            operands,
+        );
+        return Encoding { bytes, fixups };
+    }
+
+    // A form with no ModRM byte: `ret`, `syscall`, `cqto`, `rep stosq`, and a call or a branch,
+    // whose operand is a name the linker reaches.
+    if form.shape == Shape::Plain {
+        if rex_needed {
+            bytes.push(rex);
+        }
+        bytes.extend_from_slice(opcode);
+        match operands.first() {
+            Some(Operand::Symbol(symbol)) => {
+                fixups.push(Fixup {
+                    offset: bytes.len(),
+                    kind: FixupKind::Plt32,
+                    symbol: symbol.clone(),
+                    addend: -4,
+                });
+                bytes.extend_from_slice(&[0, 0, 0, 0]);
+            }
+            _ => push_immediate(
+                &mut bytes,
+                immediate_width(form.immediate, operands),
+                operands,
+            ),
+        }
+        return Encoding { bytes, fixups };
+    }
+
+    // Which operand is r/m, and which register number the register field carries.
+    let (rm, reg) = match form.shape {
+        Shape::Rm => (operands.first(), register_index(operands.get(1))),
+        Shape::Reg => match operands.get(1) {
+            // The machine's two-operand immediate form writes the register in both fields:
+            // `imul rax, 4` is `6b /r` with rax in the register field and rax in r/m.
+            None | Some(Operand::Immediate(_)) => {
+                (operands.first(), register_index(operands.first()))
+            }
+            Some(other) => (Some(other), register_index(operands.first())),
+        },
+        Shape::Group(digit) | Shape::Unary(digit) => (operands.first(), Some(digit)),
+        Shape::PlusRegister | Shape::Plain => unreachable!("handled above"),
+    };
+    if let Some(index) = reg {
+        if index >= 8 {
+            rex |= 0b0100;
+            rex_needed = true;
         }
     }
-    // The accumulator has a form with no ModRM byte for every one of these instructions, and it is
-    // a byte shorter than the general form. It is only shorter when the general form carries a
-    // four-byte immediate: the one-byte form (three bytes) is shorter still, so `add eax, -1` is
-    // `83 c0 ff` and not the five-byte accumulator form. A byte operation has no four-byte form to
-    // compare against, so the accumulator's two-byte form is always the one used there.
-    if form.modrm
-        && matches!(form.mnemonic, "add" | "sub" | "cmp" | "and" | "or" | "xor")
-        && operands.first().is_some_and(|operand| {
-            matches!(operand, Operand::Register(register) if matches!(register.name, "rax" | "eax" | "al"))
-        })
-        && operands.get(1).is_some_and(|operand| matches!(operand, Operand::Immediate(_)))
-    {
-        let one_byte_form = match form.immediate {
-            Immediate::I8 => true,
-            Immediate::I8OrI32 => immediate(operands)
-                .is_some_and(|value| sign_extends_from_a_byte(value, 32)),
-            Immediate::I8OrI32Signed => immediate(operands)
-                .is_some_and(|value| sign_extends_from_a_byte(value, 64)),
-            _ => false,
-        };
-        let byte_accumulator = operands.first().is_some_and(|operand| {
-            matches!(operand, Operand::Register(register) if register.name == "al")
-        });
-        if byte_accumulator || !one_byte_form {
-            bytes -= 1;
-        }
-    }
-    bytes += match form.immediate {
-        Immediate::None => 0,
-        Immediate::I8 => 1,
-        Immediate::I32 => 4,
-        Immediate::I64 => 8,
-        Immediate::I8OrI32 => match immediate(operands) {
-            Some(value) if sign_extends_from_a_byte(value, 32) => 1,
-            _ => 4,
-        },
-        Immediate::I8OrI32Signed => match immediate(operands) {
-            Some(value) if sign_extends_from_a_byte(value, 64) => 1,
-            _ => 4,
-        },
-        Immediate::I8Signed => 1,
-        Immediate::I32Signed => 4,
-        Immediate::I8OrNone => {
-            if immediate(operands) == Some(1) {
-                0
-            } else {
-                1
+    match rm {
+        Some(Operand::Register(register)) => {
+            if register.index >= 8 {
+                rex |= 0b0001;
+                rex_needed = true;
             }
         }
+        Some(Operand::Memory(memory)) => {
+            if memory.base.is_some_and(|base| base.index >= 8) {
+                rex |= 0b0001;
+                rex_needed = true;
+            }
+            if memory.index.is_some_and(|index| index.index >= 8) {
+                rex |= 0b0010;
+                rex_needed = true;
+            }
+        }
+        _ => unreachable!("a form with a ModRM byte names an operand that has one"),
+    }
+    if rex_needed {
+        bytes.push(rex);
+    }
+    // The group forms write the width of their immediate into the opcode: `81 /0` carries four
+    // bytes, `83 /0` carries one that the machine extends, and a shift by one has `d1 /4` with no
+    // immediate at all. The table carries the widest form and the encoder narrows it here, so the
+    // opcode and the immediate cannot disagree.
+    let width = immediate_width(form.immediate, operands);
+    match (form.shape, width) {
+        (Shape::Group(_), ImmWidth::Byte) if is_wide_immediate(form.immediate) => bytes.push(0x83),
+        (Shape::Group(_), ImmWidth::None) => bytes.push(0xd1),
+        _ => bytes.extend_from_slice(opcode),
+    }
+
+    let fields = match rm {
+        Some(Operand::Register(register)) => MemoryFields {
+            mod_bits: 0b11,
+            rm_field: register.index & 0b111,
+            sib: None,
+            displacement: Vec::new(),
+            fixup: None,
+        },
+        Some(Operand::Memory(memory)) => memory_fields(memory),
+        _ => unreachable!("a form with a ModRM byte names an operand that has one"),
     };
-    bytes
+    bytes.push(fields.mod_bits << 6 | (reg.unwrap_or(0) & 0b111) << 3 | fields.rm_field);
+    if let Some(sib) = fields.sib {
+        bytes.push(sib);
+    }
+    if let Some((kind, addend)) = fields.fixup {
+        let symbol = match rm {
+            Some(Operand::Memory(memory)) => memory.symbol.clone().expect("a name to reach"),
+            _ => unreachable!("a fixup comes from a memory operand"),
+        };
+        fixups.push(Fixup {
+            offset: bytes.len(),
+            kind,
+            symbol,
+            addend,
+        });
+    }
+    bytes.extend_from_slice(&fields.displacement);
+    push_immediate(&mut bytes, width, operands);
+    Encoding { bytes, fixups }
+}
+
+/// A form's opcode split into the mandatory prefixes it begins with and the opcode proper. The two
+/// are written on either side of REX, because a legacy prefix has to come before it.
+fn split_legacy(opcode: &'static [u8]) -> (&'static [u8], &'static [u8]) {
+    let mut at = 0;
+    while at < opcode.len() && matches!(opcode[at], 0x66 | 0xf2 | 0xf3) {
+        at += 1;
+    }
+    opcode.split_at(at)
+}
+
+/// Whether a form's immediate is the kind that has a one-byte form of its own opcode.
+fn is_wide_immediate(width: Immediate) -> bool {
+    matches!(width, Immediate::I8OrI32 | Immediate::I8OrI32Signed)
+}
+
+/// The accumulator's own form, when the operands take it: the opcode with no ModRM byte, whose
+/// register field is the accumulator's.
+///
+/// It is only shorter than the general form when the general form would have carried a four-byte
+/// immediate: the one-byte form is shorter still, so `add eax, -1` is `83 c0 ff` and not the
+/// five-byte accumulator form. A byte operation has no four-byte form to compare against, so the
+/// accumulator's two-byte form is always the one used there.
+fn accumulator(form: &Form, operands: &[Operand]) -> Option<u8> {
+    if !matches!(form.shape, Shape::Group(_)) {
+        return None;
+    }
+    if !matches!(form.mnemonic, "add" | "sub" | "cmp" | "and" | "or" | "xor") {
+        return None;
+    }
+    let register = register_of(operands.first())?;
+    if !matches!(register.name, "rax" | "eax" | "al") {
+        return None;
+    }
+    if !matches!(operands.get(1), Some(Operand::Immediate(_))) {
+        return None;
+    }
+    let one_byte_form = immediate_width(form.immediate, operands) == ImmWidth::Byte;
+    if register.name != "al" && one_byte_form {
+        return None;
+    }
+    // The accumulator's opcode is four above the general one, which is the ISA's own numbering: the
+    // register field is 001 for `add r/m64, r64` and 101 for `add rax, imm32`.
+    Some(form.opcode[0] | 0b100)
+}
+
+/// How a memory operand is encoded: its mod bits, its r/m field, the SIB byte when one is needed, the
+/// displacement, and the fixup when the address is a name rather than a number.
+struct MemoryFields {
+    mod_bits: u8,
+    rm_field: u8,
+    sib: Option<u8>,
+    displacement: Vec<u8>,
+    fixup: Option<(FixupKind, i64)>,
+}
+
+fn memory_fields(memory: &Memory) -> MemoryFields {
+    let Some(base) = memory.base else {
+        // `[rip+name]`: the address is the program counter's plus a displacement the linker fills
+        // in, so there is no base register and the whole field is the relocation's. The field itself
+        // is zero, which is what the host writes for a name it cannot resolve: the displacement a
+        // name is written with belongs to the relocation's addend, and a field that carried it too
+        // would add it twice once the linker ran.
+        let displacement = vec![0, 0, 0, 0];
+        let fixup = memory
+            .symbol
+            .as_ref()
+            .map(|_| (FixupKind::PcRelative32, memory.displacement - 4));
+        return MemoryFields {
+            mod_bits: 0b00,
+            rm_field: 0b101,
+            sib: None,
+            displacement,
+            fixup,
+        };
+    };
+    // The frame pointer and r13 have no form without a displacement, so a displacement of zero is
+    // written as one byte there rather than left out.
+    let needs_a_byte = matches!(base.name, "rbp" | "r13");
+    let mod_bits = if memory.displacement == 0 && !needs_a_byte {
+        0b00
+    } else if (-128..=127).contains(&memory.displacement) {
+        0b01
+    } else {
+        0b10
+    };
+    let sib_needed = memory.index.is_some() || matches!(base.name, "rsp" | "r12");
+    let rm_field = if sib_needed {
+        0b100
+    } else {
+        base.index & 0b111
+    };
+    let sib = sib_needed.then(|| {
+        let (index_field, scale) = match memory.index {
+            Some(index) => (index.index & 0b111, scale_bits(memory.scale)),
+            // The field that means "no index" is the one a stack pointer cannot use.
+            None => (0b100, 0),
+        };
+        scale << 6 | index_field << 3 | (base.index & 0b111)
+    });
+    let displacement = match mod_bits {
+        0b01 => (memory.displacement as i8).to_le_bytes().to_vec(),
+        0b10 => (memory.displacement as i32).to_le_bytes().to_vec(),
+        _ => Vec::new(),
+    };
+    MemoryFields {
+        mod_bits,
+        rm_field,
+        sib,
+        displacement,
+        fixup: None,
+    }
+}
+
+/// The two bits a scale is written with.
+fn scale_bits(scale: u8) -> u8 {
+    match scale {
+        1 => 0,
+        2 => 1,
+        4 => 2,
+        _ => 3,
+    }
+}
+
+/// How wide the immediate a form writes actually is, given the value it was written with. This is the
+/// one place that question is answered: the opcode's width, the immediate's bytes and the length of
+/// the instruction all come from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImmWidth {
+    None,
+    Byte,
+    Dword,
+    Qword,
+}
+
+fn immediate_width(width: Immediate, operands: &[Operand]) -> ImmWidth {
+    let value = immediate(operands).unwrap_or(0);
+    match width {
+        Immediate::None => ImmWidth::None,
+        Immediate::I8 | Immediate::I8Signed => ImmWidth::Byte,
+        Immediate::I32 | Immediate::I32Signed => ImmWidth::Dword,
+        Immediate::I64 => ImmWidth::Qword,
+        Immediate::I8OrI32 => {
+            if sign_extends_from_a_byte(value, 32) {
+                ImmWidth::Byte
+            } else {
+                ImmWidth::Dword
+            }
+        }
+        Immediate::I8OrI32Signed => {
+            if sign_extends_from_a_byte(value, 64) {
+                ImmWidth::Byte
+            } else {
+                ImmWidth::Dword
+            }
+        }
+        // A shift by one has a form with no immediate at all.
+        Immediate::I8OrNone => {
+            if value == 1 {
+                ImmWidth::None
+            } else {
+                ImmWidth::Byte
+            }
+        }
+    }
+}
+
+/// The immediate's bytes, in the width the form takes. The width was already checked against the
+/// value when the line was read, so nothing is truncated here.
+fn push_immediate(bytes: &mut Vec<u8>, width: ImmWidth, operands: &[Operand]) {
+    let value = immediate(operands).unwrap_or(0);
+    match width {
+        ImmWidth::None => {}
+        ImmWidth::Byte => bytes.push(value as u8),
+        ImmWidth::Dword => bytes.extend_from_slice(&(value as i32).to_le_bytes()),
+        ImmWidth::Qword => bytes.extend_from_slice(&value.to_le_bytes()),
+    }
+}
+
+/// The register an operand names, when it names one.
+fn register_of(operand: Option<&Operand>) -> Option<Register> {
+    match operand {
+        Some(Operand::Register(register)) => Some(*register),
+        _ => None,
+    }
+}
+
+/// The number an operand's register is encoded with, when it is a register.
+fn register_index(operand: Option<&Operand>) -> Option<u8> {
+    register_of(operand).map(|register| register.index)
+}
+
+/// Whether an operand needs a REX prefix of its own: the four byte registers `spl`, `bpl`, `sil` and
+/// `dil` are only reachable with one, because their numbers meant `ah`, `ch`, `dh` and `bh` before
+/// the prefix existed.
+fn needs_a_rex(operands: &[Operand]) -> bool {
+    operands.iter().any(|operand| match operand {
+        Operand::Register(register) => {
+            register.width == Width::W8 && matches!(register.name, "spl" | "bpl" | "sil" | "dil")
+        }
+        _ => false,
+    })
 }
 
 /// Whether the low byte of a value, sign-extended to the width of the destination, is the value
@@ -960,53 +1353,6 @@ fn immediate(operands: &[Operand]) -> Option<i64> {
         Operand::Immediate(value) => Some(*value),
         _ => None,
     })
-}
-
-/// Whether the encoding carries a REX prefix: a 64-bit form, an extended register, or an 8-bit
-/// register whose number is only reachable with the prefix.
-fn rex(form: &Form, operands: &[Operand]) -> bool {
-    if form.wide {
-        return true;
-    }
-    operands.iter().any(|operand| match operand {
-        Operand::Register(register) => {
-            register.index >= 8
-                || (register.width == Width::W8
-                    && matches!(register.name, "spl" | "bpl" | "sil" | "dil"))
-        }
-        Operand::Memory(memory) => {
-            memory.base.is_some_and(|register| register.index >= 8)
-                || memory.index.is_some_and(|register| register.index >= 8)
-        }
-        _ => false,
-    })
-}
-
-/// What a memory operand costs beyond the ModRM byte: a SIB byte when an index or a stack base
-/// needs one, and a displacement of none, one byte or four.
-fn memory_tail(memory: &Memory) -> usize {
-    if memory.base.is_none() && memory.symbol.is_some() {
-        // RIP-relative: the displacement is four bytes and the linker fills it in.
-        return 4;
-    }
-    let mut bytes = 0;
-    let stack_base = memory
-        .base
-        .is_some_and(|register| matches!(register.name, "rsp" | "r12"));
-    if memory.index.is_some() || stack_base {
-        bytes += 1;
-    }
-    let needs_a_byte = memory
-        .base
-        .is_some_and(|register| matches!(register.name, "rbp" | "r13"));
-    let displacement = if memory.displacement == 0 && !needs_a_byte {
-        0
-    } else if (-128..=127).contains(&memory.displacement) {
-        1
-    } else {
-        4
-    };
-    bytes + displacement
 }
 
 #[cfg(test)]

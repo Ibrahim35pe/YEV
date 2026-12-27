@@ -344,6 +344,155 @@ fn the_instruction_a_line_is_written_on_is_kept() {
     assert_eq!(lines, vec![3, 4]);
 }
 
+/// The bytes the host assembler writes for a text of instructions, all of them in one file and one
+/// section, in the order they are given.
+///
+/// The lines are assembled together rather than one at a time because the question is the bytes and
+/// not the count: one `as` and one `objcopy` answer for the whole set, and the answer is the run of
+/// bytes the same lines produce in a program.
+fn host_bytes(lines: &[String]) -> Vec<u8> {
+    let directory = std::env::temp_dir().join("yev-yma-bytes");
+    std::fs::create_dir_all(&directory).expect("a directory of its own");
+    let source = directory.join("all.s");
+    let object = directory.join("all.o");
+    let binary = directory.join("all.bin");
+    let mut text = String::from("    .text\n");
+    for line in lines {
+        text.push_str("    ");
+        text.push_str(line);
+        text.push('\n');
+    }
+    std::fs::write(&source, text).expect("the source is writable");
+    let assembled = std::process::Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the set: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let copied = std::process::Command::new("objcopy")
+        .arg("-O")
+        .arg("binary")
+        .arg("--only-section=.text")
+        .arg(&object)
+        .arg(&binary)
+        .output()
+        .expect("objcopy runs");
+    assert!(copied.status.success(), "objcopy refused the set");
+    let bytes = std::fs::read(&binary).expect("the binary is there");
+    let _ = std::fs::remove_dir_all(&directory);
+    bytes
+}
+
+/// Whether an instruction's operand is a label rather than a number, which is what decides whether
+/// the host can assemble the line on its own.
+fn operand_is_a_label(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let mnemonic = words.next().unwrap_or("");
+    let operand = words.next().unwrap_or("");
+    if !(mnemonic == "call" || mnemonic.starts_with('j')) {
+        return false;
+    }
+    operand
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_' || first == '.')
+        || operand
+            .strip_suffix('f')
+            .or_else(|| operand.strip_suffix('b'))
+            .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The line the host is asked for: a line whose operand is a label cannot be assembled on its own,
+/// because the label is not there, so the generator substitutes a name and leaves it undefined. The
+/// assembler then emits the near form with a relocation against the name, which is the count and the
+/// bytes YMA fixes, and unlike a target placed at a fixed distance the method has no distance limit
+/// at all.
+fn host_line(line: &str) -> String {
+    if operand_is_a_label(line) {
+        let mnemonic = line.split_whitespace().next().unwrap_or("");
+        format!("{mnemonic} target_here")
+    } else {
+        line.to_string()
+    }
+}
+
+/// Every instruction the back end emits, encoded by YEV and by the host, compared byte for byte.
+///
+/// The length comparison next door asks how many bytes a line takes; this one asks which bytes, which
+/// is the question an encoder has to answer and the one a length can agree with while the encoding is
+/// wrong: an opcode with its register field in the wrong place, a REX bit on the wrong operand or a
+/// displacement written at the wrong width all keep the count and change the instruction.
+///
+/// The measured set is the same 1,451 lines `tests/yma-lengths.txt` records, so the table the encoder
+/// reads is the table the host has already checked, and the comparison is the host's own bytes rather
+/// than a second reading of the same rule.
+#[test]
+fn every_instruction_the_back_end_emits_encodes_to_the_bytes_the_host_writes() {
+    let measured = measured();
+    let mut lines: Vec<String> = Vec::new();
+    let mut mine: Vec<u8> = Vec::new();
+    let mut starts: Vec<(usize, String)> = Vec::new();
+    for (bytes, line) in &measured {
+        let text = to_yma(line);
+        let assembly = yev::yma::parse(&text).unwrap_or_else(|diagnostic| {
+            panic!("`{line}` -> `{text}` is refused: {}", diagnostic.message)
+        });
+        let instruction = match assembly.items.first() {
+            Some(yev::yma::Item::Instruction(instruction)) => instruction,
+            _ => panic!("`{line}` -> `{text}` is not an instruction"),
+        };
+        let encoded = yev::yma::encode(instruction);
+        assert_eq!(
+            encoded.bytes.len(),
+            *bytes,
+            "`{line}` -> `{text}`: the encoder writes {} bytes and the host assembler wrote {bytes}",
+            encoded.bytes.len()
+        );
+        starts.push((mine.len(), format!("{line}` -> `{text}")));
+        mine.extend_from_slice(&encoded.bytes);
+        lines.push(host_line(line));
+    }
+    let host = host_bytes(&lines);
+    assert_eq!(
+        mine.len(),
+        host.len(),
+        "the two encodings are the same length in total"
+    );
+    if mine != host {
+        let first = mine
+            .iter()
+            .zip(&host)
+            .position(|(mine, host)| mine != host)
+            .expect("a difference");
+        let (start, line) = starts
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= first)
+            .expect("the line the byte belongs to");
+        let offset = first - start;
+        panic!(
+            "the encodings differ at byte {first}, which is byte {offset} of `{line}`:\n\
+             the encoder wrote {}\nthe host wrote     {}",
+            hex(&mine[*start..(start + 12).min(mine.len())]),
+            hex(&host[*start..(start + 12).min(host.len())])
+        );
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 /// What the host assembler says one instruction costs, measured here rather than recorded: the
 /// shapes below are the ones the length rule covers that the corpus does not happen to contain, so
 /// there is no emitted line to measure them from and the host is asked directly.
