@@ -500,6 +500,24 @@ fn suffix_name(bytes: List<Int64>, start: Int64, end: Int64) -> String {
 // and no exponent. A separator may stand between two digits and nowhere else. The value is the
 // digits' own, so `007` is `7`; a float's value is the nearest float to its decimal, and the text
 // that carries it is `float_text`'s, which is the form `yev tokens` writes.
+// Whether a suffix names a type for numbers with a fraction. Stage 0 checks the kind at lex time
+// (`YEV1017`, `YEV1022`) and the width later, so `300#Int8` is lexed and `1.5#Int8` is not.
+fn is_float_name(name: String) -> Bool {
+    if (name == "Float16") {
+        return true;
+    }
+    if (name == "Float32") {
+        return true;
+    }
+    if (name == "Float64") {
+        return true;
+    }
+    if (name == "Decimal") {
+        return true;
+    }
+    return false;
+}
+
 // Whether a value written as decimal digits is past what an integer literal holds. The limit is
 // `Int128`'s maximum, which is Stage 0's `YEV1021`, and the comparison is on the digits because the
 // subset has no `Int128` to hold the value in.
@@ -666,6 +684,14 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool) -> Int64 {
         suffix = suffix_name(bytes, suffix_start, k);
         if (suffix == "") {
             panic("a suffix that names no numeric type");
+        }
+    }
+    if (suffix != "") {
+        if (is_float && is_float_name(suffix) == false) {
+            panic("a suffix that names an integer type cannot fix a number written with a fraction or an exponent");
+        }
+        if (is_float == false && is_float_name(suffix)) {
+            panic("a suffix that names a float type cannot fix a whole number: name an integer type, or write the literal with a fractional part");
         }
     }
     let span: String = span_text(start, k);

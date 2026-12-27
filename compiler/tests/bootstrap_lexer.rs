@@ -725,6 +725,10 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         "0x1F",
         "42_1",
         "170141183460469231731687303715884105727",
+        // The kind is checked at lex time and the width later: both of these are lexed, and a
+        // `300#Int8` is the checker's question, not the lexer's.
+        "300#Int8",
+        "99999999999999999999#Int64",
     ];
     // Lines Stage 0 refuses: the scan does not have to write Stage 0's code, but it must stop.
     let refused = [
@@ -740,6 +744,13 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
         "0x1Fz",
         "0b",
         "170141183460469231731687303715884105728",
+        // A suffix that names the other kind: `YEV1022` on a fraction or an exponent, `YEV1017` on a
+        // whole number.
+        "1.5#Int8",
+        "1e5#Int8",
+        "1#Float16",
+        "65504#Float16",
+        "70000#Float16",
     ];
     let mut defects: Vec<String> = Vec::new();
     for line in lexed {

@@ -63,12 +63,17 @@ spelling in the source: `42#Int` writes `IntTyped 42 Int64`, because `Int` and `
 whose names are `Int64` and `UInt64`. A letter run right after a number with no `#` is the next
 token, so `42abc` is `Int 42` and `Ident 616263`.
 
-The scan stops where Stage 0 refuses, and every stop it makes is a panic, which is `YEV4043`: a `$`
-with no name after it, an unknown escape, a text literal that is never closed, a `#` with no name
-after it, a suffix that names no numeric type, a byte this language has no token for, a digit
-separator that does not sit between two digits, a base prefix with no digit after it, a base literal
-with a point or with letters after its digits, a point with no digit after it, an exponent with no
-digit, and a value past `Int128`. Stage 0's own codes for the same
+The scan stops on every class Stage 0 refuses that it can meet, and each stop is a panic, which is
+`YEV4043`. The classes it stops on are: a `$` with no name after it; an unknown escape; a text
+literal that is never closed; a `#` with no name after it; a suffix that names no numeric type; a
+suffix that names the other kind, `1.5#Int8` or `1#Float16`, which Stage 0 refuses as `YEV1022` and
+`YEV1017`; a byte this language has no token for; a digit separator that does not sit between two
+digits; a base prefix with no digit after it; a base literal with a point or with letters after its
+digits; a point with no digit after it; an exponent with no digit; and a value past `Int128`.
+
+That is a list of classes and not the whole of Stage 0's refusals: a suffix whose value is outside
+its own type's width is lexed by both and checked later, so `300#Int8` and `65504#Float16` are
+written as the scan writes them and refused, if at all, after the lexer. Stage 0's own codes for the same
 conditions are `YEV1024` for the `$`, `YEV1005` for the escape, `YEV1006` and `YEV1018` for the
 unterminated literals, and `YEV1003` for a value it cannot represent; the scan reports `YEV4043`
 because it does not make Stage 0's refusal - it stops.
@@ -108,15 +113,20 @@ is the bare-`$` input, and that one is watched failing: with the scan made to wr
 for a `$` that has no name after it before it stops, the harness fails on the stream it wrote,
 `MacroParam  8..9`, where Stage 0 writes nothing at all because it has collected its tokens first.
 
-The cut check is a check and not a guard. Its failure mode for a scan that holds one token back was
-watched at cut 189 of `two_positions_in_a_row.yev`, where the held-back scan writes nothing where
-the whole case has `Ident 6e6573746564 145..151` - but the whole-case comparison went red at the same
-time, so what was watched is the criterion being false for that writer, not the check saying so. A
-mutation that isolates the cut would hold every token's line until the next one is decided, and the
-numbers and strings are printed inside `scan_number` and `scan_string`, which return the end position
-to the loop; that mutation is a restructure of the program rather than a mutation of it.
+For the `as?` peek the check is a guard, and that was watched: the reviewer mutated the rule that
+makes `as?` one token and the check failed at cut 117 of `numeric_conversion.yev`. The measurement is
+the reviewer's; this record's author watched the criterion fail for a held-back writer instead, and
+not the check saying so.
+
+For the held-back writer the check is a check. That failure mode was watched at cut 189 of
+`two_positions_in_a_row.yev`, where the held-back scan writes nothing where the whole case has
+`Ident 6e6573746564 145..151` - but the whole-case comparison went red at the same time, so what was
+watched is the criterion being false for that writer, not the check saying so. A mutation that
+isolates the cut would hold every token's line until the next one is decided, and the numbers and
+strings are printed inside `scan_number` and `scan_string`, which return the end position to the
+loop; that mutation is a restructure of the program rather than a mutation of it.
 
 The lines the corpus cannot reach - a letter run right after a number, an exponent after a position,
 `Int` and `UInt` as spellings, a separator in the wrong place, a value past `Int128` - are held by
-`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: fourteen lines Stage 0 lexes, which the
-scan must write the same stream for, and eleven it refuses, which the scan must stop on.
+`a_line_the_corpus_does_not_reach_is_lexed_the_same_way`: 15 lines Stage 0 lexes, which the
+scan must write the same stream for, and 17 it refuses, which the scan must stop on.
