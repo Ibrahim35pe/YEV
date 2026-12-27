@@ -1,0 +1,48 @@
+// What a symbol table written as a list of pairs costs, measured rather than guessed.
+//
+// The compiler's source may not use a map (docs/bootstrap/subset.md), so its symbol table is a list
+// of pairs walked from the front. This program has that shape and nothing else: it builds `names`
+// pairs, then does `lookups` scans of them. Change the two numbers and build it to measure another
+// size; the answer it prints is checked, so a run that folded the scan away would print nothing
+// useful and say so.
+struct Pair {
+    left: Int64,
+    right: Int64,
+}
+
+fn build(n: Int64) -> List<Pair> {
+    var out: List<Pair> = [];
+    var i: Int64 = 0;
+    while (i < n) {
+        out = push(out, Pair(i, i * 2));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn find(pairs: List<Pair>, key: Int64) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(pairs)) {
+        var pair: Pair = pairs[i];
+        if (pair.left == key) {
+            return pair.right;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn scan(pairs: List<Pair>, lookups: Int64) -> Int64 {
+    var total: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < lookups) {
+        total = total + find(pairs, i % len(pairs));
+        i = i + 1;
+    }
+    return total;
+}
+
+var names: Int64 = 10000;
+var lookups: Int64 = 100000;
+var table: List<Pair> = build(names);
+print(scan(table, lookups));

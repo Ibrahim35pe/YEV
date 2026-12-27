@@ -66,6 +66,49 @@ was watched stopping there while the probe was being written:
 The list is not a plan. A construct leaves it when the lowering reaches it, and it joins the subset
 by joining the probe in the same patch that makes the probe pass.
 
+## A symbol table is a list of pairs
+
+The source builds no map. Its symbol table is a `List` of `struct Binding { name: String, kind: Int64 }`,
+appended with `push`, and a lookup walks it from index 0 and answers the first entry whose name is the
+key. A name declared twice is appended again and the lookup takes the last match, which is what a
+scan from the front with no in-place replacement can offer, and which is also what the language says
+a redefinition means.
+
+The reason is the fixed point. A map would put the map, its bracket literal, `get` and the lowering
+of all three between the source and the binary that builds it, and the fixed point should depend on
+the least language we can get away with.
+
+**What the scan costs.** A lookup over a table of n names compares n times at worst and n/2 times on
+average, and there is nothing in the language that makes it cheaper. Measured: 7,500 scans of a
+750-name table answer in 8 ms, on the machine that ran the suite (Intel Xeon 6975P-C, one vCPU, debug
+build of the compiler, `--release` not used). That is about 1 µs a scan of 750 names, or about 3 ns a
+comparison.
+
+**What building the table costs, and the ceiling it puts on the source.** A collection is a value
+(part 07 §7.2, YEV-TYPE-23): `push` answers a new list, the old one stays in the arena, and nothing is
+ever freed. Building a table of n entries therefore costs n²/2 × the entry's bytes in an arena of
+8 MiB, and the ceiling arrives quickly. Measured on the same machine, through the same path a reader
+runs:
+
+| Shape | Builds and runs | Refused with `YEV5029` |
+| --- | --- | --- |
+| a table of pairs, 16 bytes an entry | 750 entries | 1,000 entries |
+| a list of `Int64`, 8 bytes an entry | 1,000 entries | 1,500 entries |
+
+Both columns agree with n²/2 × the entry's size against 8 MiB: 1,000 pairs is 8.0 MB and 1,500
+`Int64`s is 9.0 MB. `bootstrap/cost/lookup.yev` is the probe, and `compiler/tests/bootstrap_cost.rs`
+holds both numbers - the sum a 750-name table answers, and the size at which a 1,000-name one stops
+while it is being built.
+
+**What it means for the source.** A table grown one `push` at a time holds about a thousand entries
+and no more, so the compiler's tables are per-scope and small, and it keeps no table of every name in
+a program. This is a constraint of the back end and not of the language: an in-place `push` when the
+list is uniquely owned would make building a list cost n × the entry's size instead of n²/2 ×, and it
+would lift the ceiling without adding a feature the source has to learn. It is not taken here, because
+it is a change to the back end and this phase's list does not contain it. If the source cannot be
+written in a shape an ordinary YEV program would take, that is the moment to revisit it, and the
+record will say so rather than the source quietly bending around it.
+
 ## What the toolchain refuses today
 
 These are words the lexer reserves and the compiler refuses, so a source that used one would not
