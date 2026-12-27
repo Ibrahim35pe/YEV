@@ -23,6 +23,7 @@ pub mod checker;
 pub mod derive;
 pub mod diagnostic;
 pub mod elf;
+pub mod float_parse;
 pub mod float_text;
 pub mod interp;
 pub mod lexer;

@@ -41,6 +41,24 @@ according to a declared definition, with a separate interface for grapheme lengt
 **YEV-STD-02.** Text-to-number conversion MUST return a `Result`. There MUST be no
 implicit conversion from text to a number.
 
+**YEV-STD-16.** `float_parse(text: String) -> ?Float64` answers the nearest `Float64` to
+the decimal the text holds, and `none` when the text names no value the type can hold.
+A decimal is an optional sign, digits with an optional point, and an optional exponent
+that carries a sign of its own and at least one digit; nothing else is one, so `inf`,
+`infinity`, `nan` and every other spelling of a value that is not written as digits
+answer `none`, and so does a decimal whose nearest float is outside the finite range.
+The optional is the answer because the question is about the text: a lexer gives this
+function the source it is reading, and "this text names no value I can hold" is what
+it needs in order to report a diagnostic about the source. This is not the fault of
+part 07 YEV-TYPE-20, which is about a computation whose result leaves the finite range:
+a conversion that cannot answer is an optional with no answer, not a run that stops.
+The edges are held by one table, byte for byte: the largest value and the next decimal
+past it, `1e400` in both signs, the smallest subnormal from either side of the digit
+string that names it, and the spellings above. The table holds the interpreter today.
+The compiled path does not emit a parse yet: a native build refuses this construct by
+name, `YEV5028`, and when the back end emits the runtime's own parse the same table
+runs there and holds the two paths to each other.
+
 **YEV-STD-14.** Two texts join with `+`, answering a new text whose bytes are the
 left text's bytes followed by the right text's. The operands are unchanged, and the
 answer is allocated: a join costs the length of both texts, not a share of one. `+` is

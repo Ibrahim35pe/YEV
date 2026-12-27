@@ -3472,14 +3472,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 return Ok(Value::Str(format!("{number:?}")));
             }
             FLOAT_PARSE => {
-                // The nearest float to the decimal the text holds, or `none` when the text is not a
-                // number - a text that is not one is ordinary input to a lexer, not a fault (part
-                // 20 §20.2). The parse is Rust's, which is correctly rounded; a mantissa divided by
-                // a power of ten is not, and disagrees on about one decimal string in twelve.
+                // The nearest float to the decimal the text holds, or `none` when the text names no
+                // value this language holds - a text that names none is ordinary input to a lexer,
+                // not a fault (part 20 §20.2). The shape is a decimal and nothing else, so `inf`,
+                // `infinity` and `nan` are not numbers here, and neither is a decimal whose nearest
+                // float leaves the finite range: a `Float64` holds finite values only, and the
+                // fault that rule names belongs to a computation, not to a conversion that cannot
+                // answer (part 07 YEV-TYPE-20).
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
-                return Ok(match text.parse::<f64>() {
-                    Ok(number) => Value::Some(Box::new(Value::Float(number))),
-                    Err(_) => Value::None,
+                return Ok(match crate::float_parse::parse(&text) {
+                    Some(number) => Value::Some(Box::new(Value::Float(number))),
+                    None => Value::None,
                 });
             }
             INT_TEXT => {
