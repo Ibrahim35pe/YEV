@@ -46,30 +46,63 @@ fn a_constant_kept_in_a_register_is_written_once_and_read_from_there() {
     );
 }
 
+/// Build a program the way a user does, through the compiler, and run it: what it wrote, and the
+/// assembly the build left beside the binary.
+fn build_and_run(program: &str, name: &str, profile: &str) -> (String, String) {
+    let directory = std::env::temp_dir().join(format!("yev-registers-{profile}-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory of its own is creatable");
+    let source_path = directory.join(name);
+    std::fs::write(&source_path, program).expect("the program is written");
+    let binary = directory.join("program");
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .args([
+            "build",
+            &source_path.to_string_lossy(),
+            "-o",
+            &binary.to_string_lossy(),
+            "--profile",
+            profile,
+        ])
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        output.status.success(),
+        "{name}: the {profile} build should succeed, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let assembly = std::fs::read_to_string(binary.with_extension("s")).unwrap_or_default();
+    let ran = Command::new(&binary)
+        .current_dir(std::env::temp_dir())
+        .output()
+        .expect("the program runs");
+    let _ = std::fs::remove_dir_all(&directory);
+    (String::from_utf8_lossy(&ran.stdout).into_owned(), assembly)
+}
+
 #[test]
 fn a_constant_whose_use_follows_a_call_keeps_its_slot() {
     // `%r11` is caller-saved and the runtime's own routines use it, so a value read after a call
-    // cannot live there. The rule refuses it and the slot path answers as it always did.
-    let assembly = assembly_of(
-        "fn one() -> Int64 { return 1; }\nprint(one() + 7);\n",
-        "after_a_call.yev",
-    )
-    .expect("the emitter accepts it");
-    let program = program_part(&assembly);
-    assert!(
-        !program.contains("mov $7, %r11"),
-        "the constant is read after a call and keeps its slot: {program}"
-    );
+    // cannot live there. The call has to be one the optimiser cannot inline away and the constant
+    // one it cannot fold into the call, or the rule is never consulted: `f(1)` is a call with a
+    // parameter, `a + 2` is read after it, and the debug profile emits the call before the
+    // constant. The answer is the test's teeth - with the between-check disabled the debug build
+    // answers `1` and `516`, because the register holds what the call left in it.
+    let program =
+        "fn f(n: Int64) -> Int64 { return n; }\nlet a = 40;\nprint(f(1));\nprint(a + 2);\n";
+    for profile in ["debug", "release"] {
+        let (stdout, _) = build_and_run(program, "after_a_call.yev", profile);
+        assert_eq!(
+            stdout, "1\n42\n",
+            "{profile}: the constant read after a call keeps its slot, so the sum is 42"
+        );
+    }
 }
 
 /// Every case the allocator changed, built and run through both profiles, must answer what the
 /// interpreter answers. The allocator writes code in both profiles and the debug profile skips the
 /// passes that would have shaken a defect loose, so the release run of the corpus is not enough.
 #[test]
-#[ignore = "a defect this guard found, and not the allocator's: the debug profile segfaults on \
-            `a_lambda_that_panics_reports_its_own_frame`, on this tree and on the tree before the \
-            allocator alike, where the release build answers with `YEV4043`. It is unignored by the \
-            increment that fixes the debug profile"]
 fn every_case_the_allocator_changed_answers_the_same_in_both_profiles() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut cases: Vec<PathBuf> = std::fs::read_dir(&directory)

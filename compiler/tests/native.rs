@@ -393,6 +393,30 @@ fn every_case_the_back_end_compiles_answers_what_the_interpreter_answers() {
 }
 
 #[test]
+fn adding_two_texts_is_refused_by_name() {
+    // A stop's message is the prefix joined to the text the program wrote, and the lowering joins
+    // them itself when that text is a literal. A message that is not a literal reaches the back end
+    // as an addition on two texts, which needs a routine this back end does not have, so it is
+    // refused by name. Before the refusal existed the emitter answered the addition as a
+    // comparison, and the `Bool` it produced was handed to the panic routine, which read a text
+    // out of it and killed the process with a signal (part 16 §16.5).
+    let source = Source::new(
+        "adding_texts.yev",
+        "fn stop_with(message: String) { panic(message); }\nstop_with(\"inside\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the checker accepts the program");
+    let refusal = emitted(&compiled).expect_err("the emitter refuses the addition");
+    assert!(
+        refusal.starts_with("YEV5028"),
+        "the refusal carries the rule's own code: {refusal}"
+    );
+    assert!(
+        refusal.contains("adding two texts"),
+        "and names the construct it refuses: {refusal}"
+    );
+}
+
+#[test]
 fn a_case_the_host_refuses_is_a_named_skip_and_never_a_silent_drop() {
     // The skip rule, on a made case: a case the emitter accepts and the host will not build is
     // named with the toolchain's own words and is not a defect, and a case that builds and answers

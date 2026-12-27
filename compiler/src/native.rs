@@ -2321,7 +2321,25 @@ fn emit_bin(
         }
     }
     if matches!(ty, Type::String) {
-        // Two texts are equal when their bytes are, and each handle names its own length.
+        // Two texts are equal when their bytes are, and each handle names its own length. Nothing
+        // else on two texts is emitted: joining two texts needs a runtime routine this back end does
+        // not have, and
+        // answering it as a comparison is what a debug build of a `panic` did before this - it
+        // compared the message with its prefix and handed the `Bool` to the panic routine, which
+        // read a text out of `1` and killed the process with a signal instead of a sentence. A
+        // construct the back end cannot emit is refused by name (part 16 §16.5). The arena is here
+        // and `yev_alloc` bumps through it; what is missing is a routine that joins two texts into
+        // one, so the reason names that and not a heap.
+        if !matches!(op, Op::Eq | Op::NotEq) {
+            return Err(crate::diagnostic::Diagnostic::new(
+                crate::diagnostic::Phase::Lower,
+                NOT_COMPILED,
+                "adding two texts is not compiled to machine code yet: the sum is a text whose bytes \
+                 have to be written somewhere, and this back end has no routine that joins two texts"
+                    .to_string(),
+                crate::span::Span { start: 0, end: 0 },
+            ));
+        }
         out.push_str(&format!(
             "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_equal\n",
             layout.read(lhs),

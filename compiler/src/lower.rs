@@ -409,6 +409,9 @@ struct Body<'a> {
     /// Names a lambda written in this body needs and this body does not bind itself: it has to
     /// capture them, so the lambda inside it can read them from this body's own scope.
     needs: Vec<(String, Type)>,
+    /// The constants this body has emitted, by value, so a message that is a literal can be joined
+    /// here rather than by an addition the back end cannot emit.
+    constants: HashMap<u32, Constant>,
 }
 
 impl<'a> Body<'a> {
@@ -438,6 +441,7 @@ impl<'a> Body<'a> {
             current: 0,
             terminated: false,
             loops: Vec::new(),
+            constants: HashMap::new(),
             for_count: 0,
             lift,
             outer: None,
@@ -2315,8 +2319,7 @@ impl<'a> Body<'a> {
                     // block that has ended defines nothing more, and a `panic` in a match arm
                     // still has to answer the arm's type.
                     let unit = self.constant(Constant::Unit);
-                    let prefix = self.constant(Constant::Str("panic: ".to_string()));
-                    let message = self.binary(Op::Add, prefix, lowered[0]);
+                    let message = self.panic_message("panic: ", lowered[0]);
                     self.run_defers(0)?;
                     self.terminate(Inst::Panic {
                         message,
@@ -2348,8 +2351,7 @@ impl<'a> Body<'a> {
                     self.open_block(stop);
                     // The report says what failed and what the program said about it, in the
                     // interpreter's words (part 12 §12.8).
-                    let prefix = self.constant(Constant::Str("an assertion failed: ".to_string()));
-                    let message = self.binary(Op::Add, prefix, lowered[1]);
+                    let message = self.panic_message("an assertion failed: ", lowered[1]);
                     self.terminate(Inst::Panic {
                         message,
                         offset: span.start as u32,
@@ -2943,8 +2945,22 @@ impl<'a> Body<'a> {
 
     fn constant(&mut self, value: Constant) -> ValueId {
         let dst = self.value();
+        self.constants.insert(dst.0, value.clone());
         self.emit(Inst::Const { dst, value });
         dst
+    }
+
+    /// The message a stop prints: the prefix and the text the program wrote. When that text is a
+    /// literal the two are joined here, into one constant, so a build that does not run the
+    /// optimiser still carries a message the back end can print: concatenation at run time needs a
+    /// runtime routine this stage does not have, and the emitter refuses it by name (part 12 §12.8).
+    fn panic_message(&mut self, prefix: &str, message: ValueId) -> ValueId {
+        if let Some(Constant::Str(text)) = self.constants.get(&message.0) {
+            let joined = format!("{prefix}{text}");
+            return self.constant(Constant::Str(joined));
+        }
+        let prefix = self.constant(Constant::Str(prefix.to_string()));
+        self.binary(Op::Add, prefix, message)
     }
 
     fn binary(&mut self, op: Op, lhs: ValueId, rhs: ValueId) -> ValueId {

@@ -380,6 +380,32 @@ unrolled iteration still has to report the line it was written on. Vectorisation
 optimisation and the build structure that reproduces it wait for a back end and a target that make
 them mean something.
 
+### The register allocator
+
+Every value has a frame slot and every instruction loads it, computes and stores it, except for the
+values the back end keeps in a register between their definition and their one use. There is one
+register, `%r11`, and eligibility is a refusal rather than an attempt: a value is kept there only when
+it is one slot wide; a constant in a block defines it; exactly one instruction in the whole function
+reads it, so nothing else can reach the slot the definition no longer writes; that instruction's arm
+reads a value from where the allocator put it rather than naming a slot; it stands after the definition
+in the same block; nothing between the two is anything but a constant, a parameter copy, a copy, a
+`phi`, a `not` or a binary operation; and nothing else holds the register at that point. Anything else
+keeps its slot, which stays the home of every value. A `Float64` is refused as well, because it lives
+in an XMM register and a `movsd` cannot name `%r11`.
+
+`%r11` is caller-saved and the runtime's own routines use it — `yev_ft_decimal` answers its decimal
+point in it — so "no call between the definition and the use" is the whole safety argument and not a
+detail. The rule is written as a refusal because a wrong allocation is not a slow program: it is a
+program that reads whatever the register last held, and the slot path is always correct.
+
+The claim is instruction count, counted from the emitted assembly of every case the emitter accepts,
+on the tree the change was cut from: 115 cases, 11,353 instructions before and 11,156 after, 197 fewer,
+77 cases changed and none longer, the largest saving `text_equality_after_a_choice` at 227 to 216.
+`a_constant_kept_in_a_register_is_written_once_and_read_from_there` holds the shape of the emitted
+code, and `a_constant_whose_use_follows_a_call_keeps_its_slot` holds the refusal: with the
+between-check disabled the debug build answers `1` and `516` where the interpreter answers `1` and
+`42`, which is what makes the rule's absence visible rather than merely slower.
+
 ## 16.4 Build profiles
 
 | Profile | Purpose |
@@ -518,8 +544,9 @@ names it: `addsd` written for `subsd`, a comparison's operands swapped, the pari
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
-bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need a
-heap and stay refused by name until one exists. A value of an enum takes one slot for its case and one
+bytes, and nothing is allocated. Concatenation, `text_length`, `text_slice` and `text_byte` need routines this
+back end does not have yet - the arena and `yev_alloc` are there, and what is missing is the routine
+that joins or walks two texts - so they stay refused by name until those exist. A value of an enum takes one slot for its case and one
 for each field of that case, so building a case writes its tag and then its fields, a `match` compares
 the tag, and a field is one load; a value wider than one slot is passed as its whole run of slots, and
 a function that returns one is refused by name until a convention for that exists. A range is a value
@@ -642,8 +669,10 @@ statements. A body that stops the run counts as leaving, so a loop whose first p
 overflows an `Int64` or calls past the depth limit is compiled and stops where the interpreter stops.
 The rule is syntactic, and it is a boundary rather than a promise: a loop on a run-time condition that
 never goes false is not caught by it, and its native run goes where the interpreter would have stopped. A native stop carries the interpreter's
-code and sentence and nothing else: a binary holds no source text, so it names no position and draws
-no caret, where `yev run` adds both. `compiler/tests/native.rs`
+code and sentence, and it names the position a stop has when the module carries one: a `panic` or an
+`assert` prints the calls in progress and the line each call is written on, from the numbers the
+module records, in both profiles. What a binary cannot do is quote the source, because it holds none:
+it draws no caret and prints no line of text, where `yev run` adds both. `compiler/tests/native.rs`
 holds the back end to the phase's sentence over the conformance corpus, and it keeps two sets apart,
 because only one of them is a property of the back end. The first is what the emitter accepts: the
 cases that reach a module from `yev::native::assembly`, computed without invoking the host's assembler
@@ -671,7 +700,7 @@ are programs the reader or the checker must reject, and the conformance suite ho
 diagnostic in its `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts
 09, 11 and 13 and not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
 UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
-refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 529 and requires each to be one
+refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 545 and requires each to be one
 of those four, so no case disappears from both sets with nothing saying why.
 
 A conversion between the two numbers is emitted, and its range is the type's, not the machine's.
