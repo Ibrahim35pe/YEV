@@ -41,6 +41,16 @@ according to a declared definition, with a separate interface for grapheme lengt
 **YEV-STD-02.** Text-to-number conversion MUST return a `Result`. There MUST be no
 implicit conversion from text to a number.
 
+**YEV-STD-03.** Two texts join with `+`, answering a new text whose bytes are the
+left text's bytes followed by the right text's. The operands are unchanged, and the
+answer is allocated: a join costs the length of both texts, not a share of one. `+` is
+the only arithmetic operator that takes two texts.
+
+**YEV-STD-04.** Two texts compare with `==` and `!=`, byte for byte: the answer is
+true when the two hold the same bytes in the same order, and no other comparison
+operator takes two texts. `==` and `!=` are defined for values of any one type, and
+their meaning for texts is the bytes they hold.
+
 ## 20.3 yev.collections — collections
 
 `map`, `filter`, `flatMap`, `reduce`, `fold`, `first`, `last`, `any`, `all`,

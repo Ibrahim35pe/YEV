@@ -116,6 +116,16 @@ fn run() {
     print(text_slice(word, 0, 2));
     var absent: ?List<Int64> = read_bytes("/yev/probe/absent");
     print(len(absent ?? [7]));
+    // A text joined with another, and two texts compared: the lexer in YEV builds every written
+    // line by joining, and decides whether a payload is the one it expected by comparing.
+    var joined: String = word + "!";
+    print(joined);
+    if (joined == "yev!") {
+        print("joined holds");
+    }
+    if (joined == "yev?") {
+        print("compared wrongly");
+    }
 }
 
 run();
@@ -172,6 +182,18 @@ fn a_program_inside_the_subset_compiles_and_runs() {
     assert!(
         printed.contains("ye"),
         "text_slice answered the first two bytes: {printed}"
+    );
+    assert!(
+        printed.contains("yev!"),
+        "the joined text is both texts one after the other: {printed}"
+    );
+    assert!(
+        printed.contains("joined holds"),
+        "two texts compared equal when they hold the same bytes: {printed}"
+    );
+    assert!(
+        !printed.contains("compared wrongly"),
+        "two texts that differ did not compare equal: {printed}"
     );
     assert!(
         printed.contains("40"),
