@@ -309,6 +309,110 @@ pub struct Token {
     pub span: Span,
 }
 
+/// A token's kind and payload in the written form the bootstrap comparison reads
+/// (`docs/bootstrap/tokens.md`): the variant's name, then its payload where it has one, separated by
+/// a space, and a text payload written as its bytes in lowercase hex so that no escaping rule can
+/// make two different texts read the same. A number is written in decimal.
+impl TokenKind {
+    pub fn written(&self) -> String {
+        match self {
+            TokenKind::Int(value) => format!("Int {value}"),
+            TokenKind::IntTyped(value, suffix) => format!("IntTyped {value} {suffix}"),
+            TokenKind::Float(value) => format!("Float {value:?}"),
+            TokenKind::FloatTyped(value, suffix) => format!("FloatTyped {value:?} {suffix}"),
+            TokenKind::Str(text) => format!("Str {}", hex(text)),
+            TokenKind::Ident(name) => format!("Ident {}", hex(name)),
+            TokenKind::Amp => "Amp".to_string(),
+            TokenKind::At => "At".to_string(),
+            TokenKind::Dollar => "Dollar".to_string(),
+            TokenKind::Macro => "Macro".to_string(),
+            TokenKind::MacroParam(name) => format!("MacroParam {}", hex(name)),
+            TokenKind::Let => "Let".to_string(),
+            TokenKind::Var => "Var".to_string(),
+            TokenKind::Const => "Const".to_string(),
+            TokenKind::Fn => "Fn".to_string(),
+            TokenKind::Return => "Return".to_string(),
+            TokenKind::If => "If".to_string(),
+            TokenKind::Else => "Else".to_string(),
+            TokenKind::While => "While".to_string(),
+            TokenKind::True => "True".to_string(),
+            TokenKind::False => "False".to_string(),
+            TokenKind::Import => "Import".to_string(),
+            TokenKind::Pub => "Pub".to_string(),
+            TokenKind::Sealed => "Sealed".to_string(),
+            TokenKind::Async => "Async".to_string(),
+            TokenKind::As => "As".to_string(),
+            TokenKind::AsQuestion => "AsQuestion".to_string(),
+            TokenKind::None => "None".to_string(),
+            TokenKind::Enum => "Enum".to_string(),
+            TokenKind::Struct => "Struct".to_string(),
+            TokenKind::Record => "Record".to_string(),
+            TokenKind::Extension => "Extension".to_string(),
+            TokenKind::Trait => "Trait".to_string(),
+            TokenKind::Match => "Match".to_string(),
+            TokenKind::When => "When".to_string(),
+            TokenKind::For => "For".to_string(),
+            TokenKind::In => "In".to_string(),
+            TokenKind::Loop => "Loop".to_string(),
+            TokenKind::Break => "Break".to_string(),
+            TokenKind::Continue => "Continue".to_string(),
+            TokenKind::Where => "Where".to_string(),
+            TokenKind::Guard => "Guard".to_string(),
+            TokenKind::Defer => "Defer".to_string(),
+            TokenKind::LParen => "LParen".to_string(),
+            TokenKind::RParen => "RParen".to_string(),
+            TokenKind::LBrace => "LBrace".to_string(),
+            TokenKind::RBrace => "RBrace".to_string(),
+            TokenKind::Comma => "Comma".to_string(),
+            TokenKind::Semi => "Semi".to_string(),
+            TokenKind::Colon => "Colon".to_string(),
+            TokenKind::Arrow => "Arrow".to_string(),
+            TokenKind::Question => "Question".to_string(),
+            TokenKind::QuestionQuestion => "QuestionQuestion".to_string(),
+            TokenKind::Dot => "Dot".to_string(),
+            TokenKind::LBracket => "LBracket".to_string(),
+            TokenKind::RBracket => "RBracket".to_string(),
+            TokenKind::Assign => "Assign".to_string(),
+            TokenKind::Plus => "Plus".to_string(),
+            TokenKind::Minus => "Minus".to_string(),
+            TokenKind::Star => "Star".to_string(),
+            TokenKind::Slash => "Slash".to_string(),
+            TokenKind::Percent => "Percent".to_string(),
+            TokenKind::EqEq => "EqEq".to_string(),
+            TokenKind::BangEq => "BangEq".to_string(),
+            TokenKind::Lt => "Lt".to_string(),
+            TokenKind::LtEq => "LtEq".to_string(),
+            TokenKind::Gt => "Gt".to_string(),
+            TokenKind::GtEq => "GtEq".to_string(),
+            TokenKind::AndAnd => "AndAnd".to_string(),
+            TokenKind::OrOr => "OrOr".to_string(),
+            TokenKind::Bang => "Bang".to_string(),
+            TokenKind::Eof => "Eof".to_string(),
+        }
+    }
+}
+
+/// A text payload as its bytes in lowercase hex.
+fn hex(text: &str) -> String {
+    text.as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+impl Token {
+    /// The token in the written form the bootstrap comparison reads: its kind and payload, a tab,
+    /// and its span as `start..end`.
+    pub fn written(&self) -> String {
+        format!(
+            "{}\t{}..{}",
+            self.kind.written(),
+            self.span.start,
+            self.span.end
+        )
+    }
+}
+
 impl Token {
     /// Build a token.
     pub fn new(kind: TokenKind, span: Span) -> Self {

@@ -1,0 +1,152 @@
+//! Stage 0's token stream in a written form, over the whole corpus (docs/bootstrap/tokens.md).
+//!
+//! The bootstrap's second item is a lexer written in YEV, held to Stage 0's tokens one at a time.
+//! That comparison needs something exact to be held to, and this is it: `yev tokens <file>` writes
+//! one line a token - the kind, its payload where it has one, a tab, and the span - and this test
+//! holds that form to the source it came from over every case in the corpus. A case the lexer
+//! refuses is held to refusing with a code, because the YEV lexer has to refuse it with the same one.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
+/// number moving is a change to what the bootstrap is held to, and it says so here.
+const CASES: usize = 544;
+
+/// The cases whose text the lexer refuses, pinned for the same reason: these are the ones the YEV
+/// lexer has to refuse with the same code rather than tokenise.
+const REFUSED_BY_THE_LEXER: usize = 23;
+
+fn cases() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is readable")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "yev").then_some(path)
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// What one case answered: its lines when it lexed, or the code it was refused with.
+enum Answer {
+    Tokens(Vec<String>),
+    Refused(String),
+}
+
+fn tokens(path: &Path) -> Answer {
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("tokens")
+        .arg(path)
+        .output()
+        .expect("the compiler runs");
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    if output.status.success() {
+        return Answer::Tokens(stdout.lines().map(str::to_string).collect());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let first = stderr.lines().next().unwrap_or_default().to_string();
+    assert!(
+        first.starts_with("error[YEV"),
+        "a refusal carries a code: {}: {stderr}",
+        path.display()
+    );
+    Answer::Refused(first)
+}
+
+/// `kind[ payload]` and `start..end`, the two halves of a written token.
+fn split(line: &str) -> (&str, usize, usize) {
+    let (kind, span) = line
+        .rsplit_once('\t')
+        .unwrap_or_else(|| panic!("a written token has a tab: {line:?}"));
+    let (start, end) = span
+        .split_once("..")
+        .unwrap_or_else(|| panic!("a written span is `start..end`: {line:?}"));
+    (
+        kind,
+        start.parse().expect("a written start is a number"),
+        end.parse().expect("a written end is a number"),
+    )
+}
+
+#[test]
+fn every_case_lexes_to_a_stream_that_is_the_source_it_came_from() {
+    let mut lexed = 0;
+    let mut refused: Vec<String> = Vec::new();
+    let mut defects = Vec::new();
+    for path in cases() {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let source = std::fs::read(&path).expect("the case is readable");
+        let lines = match tokens(&path) {
+            Answer::Refused(reason) => {
+                refused.push(format!("{name}: {reason}"));
+                continue;
+            }
+            Answer::Tokens(lines) => lines,
+        };
+        lexed += 1;
+        if lines.is_empty() {
+            defects.push(format!("{name}: the stream is empty"));
+            continue;
+        }
+        let last = lines.last().expect("a stream has a last line");
+        if !last.starts_with("Eof") {
+            defects.push(format!(
+                "{name}: the stream does not end with `Eof`: {last:?}"
+            ));
+        }
+        let mut previous = 0;
+        for line in &lines {
+            let (kind, start, end) = split(line);
+            if start < previous {
+                defects.push(format!(
+                    "{name}: a token starts before the one before it: {line:?}"
+                ));
+            }
+            if end < start || end > source.len() {
+                defects.push(format!(
+                    "{name}: a span leaves the source, whose length is {}: {line:?}",
+                    source.len()
+                ));
+            }
+            previous = start;
+            if let Some(payload) = kind.strip_prefix("Ident ") {
+                let bytes: Option<Vec<u8>> = (0..payload.len() / 2)
+                    .map(|index| u8::from_str_radix(&payload[index * 2..index * 2 + 2], 16).ok())
+                    .collect();
+                match bytes {
+                    Some(bytes) if bytes == source[start..end] => {}
+                    Some(_) => defects.push(format!(
+                        "{name}: an identifier's payload is not the text its span names: {line:?}"
+                    )),
+                    None => defects.push(format!(
+                        "{name}: an identifier's payload is not hex: {line:?}"
+                    )),
+                }
+            }
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the written stream is not the source it came from:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(
+        lexed + refused.len(),
+        CASES,
+        "the corpus holds {CASES} cases: {lexed} lexed and {} refused, which are {refused:#?}",
+        refused.len()
+    );
+    assert_eq!(
+        refused.len(),
+        REFUSED_BY_THE_LEXER,
+        "the cases the lexer refuses are the ones the corpus says it refuses; each is named here \
+         with the code and the reason it gave: {refused:#?}"
+    );
+}

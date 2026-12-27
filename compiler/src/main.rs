@@ -9,6 +9,7 @@
 //! yev check <dir>   compile a project without running it
 //! yev derive <file> print the source `@derive` generates, and nothing else
 //! yev metadata <file> print the description the types that ask for one emit
+//! yev tokens <file> print the tokens the lexer answers, one to a line
 //! ```
 
 use std::io::{self, Write};
@@ -49,6 +50,14 @@ fn main() -> ExitCode {
             print_help();
             ExitCode::from(EXIT_OK)
         }
+        Some("tokens") => match args.get(1) {
+            Some(path) => print_tokens(path),
+            None => {
+                eprintln!("error: `yev tokens` needs a file to work on");
+                eprintln!("usage: yev tokens <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("metadata") => match args.get(1) {
             Some(path) => print_metadata(path),
             None => {
@@ -371,6 +380,30 @@ fn print_usage() {
 /// `yev derive <file>`: the source the program's `@derive` attributes generate, printed as YEV
 /// source and nothing else, so a build can be compared with another byte for byte
 /// (part 14 §14.4, YEV-META-05).
+/// Prints the tokens a file lexes to, in the written form the bootstrap comparison reads
+/// (`docs/bootstrap/tokens.md`): the kind and payload, a tab, and the span.
+fn print_tokens(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match yev::lexer::tokenize(&source) {
+        Ok(tokens) => {
+            for token in &tokens {
+                println!("{}", token.written());
+            }
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_derived(path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
@@ -432,6 +465,7 @@ fn print_help() {
     println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");
+    println!("    yev tokens <file>   print the tokens the lexer answers, one to a line");
     println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");
     println!();
