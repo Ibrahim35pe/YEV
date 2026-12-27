@@ -138,6 +138,10 @@ pub const GROUP_LIVE: &str = "group_live";
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
+/// `read_bytes(path)`: the bytes of the file the path names, or `none` when it cannot be read
+/// (part 20 §20.5). Bytes and not text, because a compiler reads bytes and decides what they mean.
+pub const READ_BYTES: &str = "read_bytes";
+
 /// `push(items, item)`: a new list with `item` after the elements of `items`
 /// (part 07 §7.2). A value operation, not a mutation.
 pub const PUSH: &str = "push";
@@ -161,6 +165,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         WITH_TIMEOUT => Some(Some(2)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
+        READ_BYTES => Some(Some(1)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
         _ => None,
@@ -3109,6 +3114,26 @@ impl Checker {
             READ_TEXT => {
                 self.handle_argument(&args[0].value)?;
                 self.require(Type::String, expected, span)
+            }
+            READ_BYTES => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::String) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3136",
+                        format!(
+                            "`read_bytes` reads the file a `String` names, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(
+                    Type::Option(Box::new(Type::List(Box::new(Type::Int(
+                        crate::types::Width::W64,
+                    ))))),
+                    expected,
+                    span,
+                )
             }
             TEXT_LENGTH => {
                 let found = self.check_expr(&args[0].value, None)?;

@@ -121,3 +121,42 @@ print(read_text(input));
     assert_eq!(out, "moved\n");
     assert_eq!(open, 0);
 }
+
+#[test]
+fn read_bytes_answers_none_for_a_missing_file_and_some_of_nothing_for_an_empty_one() {
+    let full = path("read-bytes");
+    std::fs::write(&full, [0u8, 65, 255]).expect("the file is written");
+    let empty = path("read-bytes-empty");
+    std::fs::write(&empty, []).expect("the empty file is written");
+    let program = format!(
+        r#"
+let present: ?List<Int64> = read_bytes("{full}");
+let missing: ?List<Int64> = read_bytes("{full}.absent");
+let nothing: ?List<Int64> = read_bytes("{empty}");
+if (missing == none) {{ print("missing none"); }} else {{ print("missing some"); }}
+if (nothing == none) {{ print("empty none"); }} else {{ print("empty some"); }}
+let bytes: List<Int64> = present ?? [];
+print(len(bytes));
+print(bytes[0]);
+print(bytes[1]);
+print(bytes[2]);
+print(len(nothing ?? []));
+"#
+    );
+    let (printed, open) = run(&program);
+    assert_eq!(
+        printed, "missing none\nempty some\n3\n0\n65\n255\n0\n",
+        "a missing file is `none`, an empty one is `some` of nothing, and the bytes are the file's"
+    );
+    assert_eq!(open, 0, "reading a file leaves no handle open");
+}
+
+#[test]
+fn read_bytes_of_something_that_is_not_a_path_is_refused_when_the_program_is_checked() {
+    let source = Source::new(
+        "test.yev",
+        "let bytes = read_bytes(1);\nprint(len(bytes ?? []));\n",
+    );
+    let refused = yev::compile(&source).expect_err("a number is not a path");
+    assert_eq!(refused.code, "YEV3136", "{}", refused.message);
+}

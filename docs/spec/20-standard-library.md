@@ -216,6 +216,17 @@ than a patch over part of one. Three project tests hold the rule: one with a lib
 modules where the second imports the first, one with the project's module answering for
 that import, and one where a project's own `yev.core` answers for `yev.collections`.
 
+`read_bytes(path: String) -> ?List<Int64>` answers the bytes of the file the path names, and `none`
+when the file cannot be read. It answers bytes and not text because a compiler reads bytes and decides
+what they mean: a primitive that decoded the file first would put that decision in the wrong place, and
+would have to say what it does with a file that is not UTF-8 at all. It answers an optional because a
+missing file is ordinary rather than a mistake: a program that reads a path it was given has to handle
+the file not being there, and `?T` is how this language says that, so the call site says what it does
+instead of the run stopping. It arrived in phase 13 as a prerequisite of the bootstrap, whose second
+item is a compiler written in YEV that has to read a source file before it can do anything with it. The
+file builtins before it read a file the program had opened (`open`, `read_text`), which is a resource
+rule the bootstrap does not need and cannot use from a program with no scope to open one in.
+
 `yev.text` counts and cuts bytes, because that is what the language's text builtins do
 (part [09](09-object-model.md) §9.4): `length("é")` is 2, and `trim` removes the four
 one-byte spaces it names (space, tab, line feed, carriage return) and no other space in

@@ -11,8 +11,8 @@ use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
     GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
-    READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE, TEXT_BYTE,
-    TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
+    READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE,
+    TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -3442,6 +3442,18 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     ));
                 };
                 return Ok(answer);
+            }
+            READ_BYTES => {
+                let value = args.into_iter().next().expect("one argument");
+                let path = expect_text(value, span)?;
+                // A file that cannot be read is ordinary, so it answers `none` rather than
+                // stopping the run (part 20 §20.5).
+                return match std::fs::read(&path) {
+                    Ok(bytes) => Ok(Value::Some(Box::new(Value::List(
+                        bytes.iter().map(|byte| Value::Int(*byte as i128)).collect(),
+                    )))),
+                    Err(_) => Ok(Value::None),
+                };
             }
             TEXT_LENGTH => {
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
