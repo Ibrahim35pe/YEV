@@ -777,7 +777,7 @@ fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
     for (index, text) in texts.iter().enumerate() {
         let assembly = yma::parse(text).expect("it parses");
         let bytes = yev::elf::object(&assembly).expect("it assembles");
-        objects.push(yev::linker::read(&bytes).expect("it reads"));
+        objects.push(yev::linker::open(&bytes, &format!("input{index}.o")).expect("it opens"));
         names.push(format!("input{index}.o"));
     }
     let binary = yev::linker::link(&objects, &names).expect("it links");
@@ -1060,7 +1060,7 @@ fn object_and_note(text: &str) -> (Vec<u8>, usize) {
 }
 
 #[test]
-fn an_object_without_the_format_note_is_refused_as_an_object_from_before_the_marker() {
+fn an_object_that_does_not_say_which_version_it_is_is_refused_by_name() {
     let (bytes, _) = object_and_note(MEMORY);
     // The note is renamed rather than cut, so the file is still a well-formed object whose only
     // difference is that it carries no `.note.yev`.
@@ -1071,12 +1071,7 @@ fn an_object_without_the_format_note_is_refused_as_an_object_from_before_the_mar
         .expect("the name is in the section names");
     without[at..at + 10].copy_from_slice(b".note.yex\0");
     let refusal = yev::linker::open(&without, "old.o").expect_err("it is refused");
-    assert_eq!(
-        refusal.code,
-        yev::linker::OBJECT_VERSION_REFUSED,
-        "{}",
-        refusal.message
-    );
+    assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
     assert!(refusal.message.contains("old.o"), "{}", refusal.message);
     assert!(
         refusal.message.contains("no `.note.yev`"),
@@ -1091,12 +1086,7 @@ fn an_object_whose_note_is_owned_by_someone_else_is_refused_with_the_owner() {
     let owner = at - 4;
     bytes[owner..owner + 4].copy_from_slice(b"ACME");
     let refusal = yev::linker::open(&bytes, "other.o").expect_err("it is refused");
-    assert_eq!(
-        refusal.code,
-        yev::linker::OBJECT_VERSION_REFUSED,
-        "{}",
-        refusal.message
-    );
+    assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
     assert!(
         refusal.message.contains("ACME"),
         "the message names the owner: {}",
@@ -1109,12 +1099,7 @@ fn an_object_of_another_format_version_is_refused_with_both_versions() {
     let (mut bytes, at) = object_and_note(MEMORY);
     bytes[at..at + 4].copy_from_slice(&2u32.to_le_bytes());
     let refusal = yev::linker::open(&bytes, "future.o").expect_err("it is refused");
-    assert_eq!(
-        refusal.code,
-        yev::linker::OBJECT_VERSION_REFUSED,
-        "{}",
-        refusal.message
-    );
+    assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
     assert!(
         refusal.message.contains("version 2") && refusal.message.contains("version 1"),
         "the message names both versions: {}",
@@ -1131,4 +1116,61 @@ fn an_object_of_this_format_version_opens_and_links() {
     );
     let linked = yev::linker::link(&[object], &["program.o".to_string()]).expect("it links");
     assert!(!linked.is_empty(), "the executable is written");
+}
+
+#[test]
+fn a_file_that_is_not_an_object_is_refused_as_that_and_not_as_a_version_problem() {
+    let refusal = yev::linker::open(b"not", "short.o").expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::NOT_AN_OBJECT,
+        "the file's own checks come first: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn a_note_that_is_not_a_version_note_says_so_rather_than_saying_there_is_no_note() {
+    let (bytes, at) = object_and_note(MEMORY);
+    // The descriptor's length is set to zero: the section is there, and it is not a version note.
+    let mut empty_descriptor = bytes.clone();
+    empty_descriptor[at - 12..at - 8].copy_from_slice(&0u32.to_le_bytes());
+    let refusal = yev::linker::open(&empty_descriptor, "odd.o").expect_err("it is refused");
+    assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
+    assert!(
+        refusal.message.contains("not a version note"),
+        "the message says the note is not a version note: {}",
+        refusal.message
+    );
+    assert!(
+        !refusal.message.contains("carries no"),
+        "the file does carry a note: {}",
+        refusal.message
+    );
+
+    // And the type is checked, because the writer writes it.
+    let mut wrong_type = bytes;
+    wrong_type[at - 8..at - 4].copy_from_slice(&2u32.to_le_bytes());
+    let refusal = yev::linker::open(&wrong_type, "typed.o").expect_err("it is refused");
+    assert!(
+        refusal.message.contains("type is 2"),
+        "the message names the type: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn a_link_refuses_an_object_it_cannot_date() {
+    let assembly = yma::parse(MEMORY).expect("it parses");
+    let bytes = yev::elf::object(&assembly).expect("it assembles");
+    let object = yev::linker::read(&bytes).expect("it reads");
+    assert_eq!(object.version, None, "a plain read dates nothing");
+    let refusal =
+        yev::linker::link(&[object], &["undated.o".to_string()]).expect_err("it is refused");
+    assert_eq!(refusal.code, yev::linker::NOT_DATED, "{}", refusal.message);
+    assert!(
+        refusal.message.contains("undated.o"),
+        "the message names the file: {}",
+        refusal.message
+    );
 }

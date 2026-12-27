@@ -109,6 +109,9 @@ pub struct Relocation {
 /// An object, read.
 #[derive(Debug, Clone)]
 pub struct Object {
+    /// The format version the object said it was written in, once that has been checked; `None`
+    /// for an object read without the check, which a link refuses because it cannot be dated.
+    pub version: Option<u32>,
     pub sections: Vec<Section>,
     pub symbols: Vec<Symbol>,
     pub relocations: Vec<Relocation>,
@@ -290,6 +293,7 @@ pub fn read(bytes: &[u8]) -> Result<Object, Diagnostic> {
         }
     }
     Ok(Object {
+        version: None,
         sections,
         symbols,
         relocations,
@@ -559,6 +563,24 @@ struct Placement {
 
 /// Link objects into an executable that the kernel loads at `BASE` and starts at `_start`.
 pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic> {
+    for (index, object) in objects.iter().enumerate() {
+        if object.version != Some(crate::elf::OBJECT_VERSION) {
+            let name = names
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| format!("object {index}"));
+            let reason = "it was read without its note, and a link refuses an object it cannot \
+                          date; read it through `linker::open`";
+            return Err(Diagnostic::new(
+                Phase::Assemble,
+                NOT_DATED,
+                format!(
+                    "{name} is not an object of the format version this linker reads: {reason}"
+                ),
+                Span { start: 0, end: 1 },
+            ));
+        }
+    }
     let map = resolve(objects, names)?;
     let mut placed: Vec<Placed> = Vec::new();
     let mut placements: Vec<Placement> = Vec::new();
@@ -888,21 +910,21 @@ fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) ->
     out
 }
 
-/// An object whose format version this linker does not read.
-pub const OBJECT_VERSION_REFUSED: &str = "YEV6021";
-
 /// Read an object the linker was given: the format's version first, then the object.
 ///
 /// The note is checked before anything else, so an object of another format version is refused by
 /// its version rather than by a parse failure three steps in. An object with no note at all is its
-/// own refusal and its own sentence: it is an object from before the marker existed, which is a
-/// different thing to tell someone than a version that is wrong.
+/// own sentence: an object that does not say which version it is, a note that is not a version
+/// note, a note owned by someone else and a version that is wrong are four things to report.
 pub fn open(bytes: &[u8], name: &str) -> Result<Object, Diagnostic> {
-    let refusal = |message: String| -> Diagnostic {
+    // The file's own checks come first: a file that is not an object of the target at all is
+    // reader's own refusal, and saying anything about its version note would be a false sentence.
+    let mut object = read(bytes)?;
+    let refused = |reason: String| -> Diagnostic {
         Diagnostic::new(
             Phase::Assemble,
-            OBJECT_VERSION_REFUSED,
-            message,
+            NOT_DATED,
+            format!("{name} is not an object of the format version this linker reads: {reason}"),
             Span {
                 start: 0,
                 end: bytes.len().max(1),
@@ -910,33 +932,37 @@ pub fn open(bytes: &[u8], name: &str) -> Result<Object, Diagnostic> {
         )
     };
     match note_of(bytes) {
-        None => {
-            return Err(refusal(format!(
-                "{name} carries no `.note.yev`, so its object format cannot be told apart from one \
-                 this linker does not read; this linker reads format version {}",
-                crate::elf::OBJECT_VERSION
-            )))
-        }
-        Some((owner, version)) => {
+        None => Err(refused(format!(
+            "it carries no `.note.yev`, and this linker reads format version {}",
+            crate::elf::OBJECT_VERSION
+        ))),
+        Some(Err(reason)) => Err(refused(format!(
+            "its `.note.yev` is not a version note: {reason}"
+        ))),
+        Some(Ok((owner, version))) => {
             if owner != "YEV" {
-                return Err(refusal(format!(
-                    "{name} carries a note owned by `{owner}`, and this linker reads the note \
-                     `YEV` writes"
+                return Err(refused(format!(
+                    "its note is owned by `{owner}`, and this linker reads the note `YEV` writes"
                 )));
             }
             if version != crate::elf::OBJECT_VERSION {
-                return Err(refusal(format!(
-                    "{name} is object format version {version}, and this linker reads version {}",
+                return Err(refused(format!(
+                    "it is format version {version}, and this linker reads version {}",
                     crate::elf::OBJECT_VERSION
                 )));
             }
+            object.version = Some(version);
+            Ok(object)
         }
     }
-    read(bytes)
 }
 
-/// The owner and the version word of the object format's note, if the file carries one.
-fn note_of(bytes: &[u8]) -> Option<(String, u32)> {
+/// The owner and the version word of the object format's note.
+///
+/// `None` when the file carries no section of that name; a reason when it carries one that is not a
+/// version note - the type is checked, and the lengths, because a note the writer would not write is
+/// not one this linker can read a version out of.
+fn note_of(bytes: &[u8]) -> Option<Result<(String, u32), String>> {
     if bytes.len() < 64 || &bytes[0..4] != b"\x7fELF" {
         return None;
     }
@@ -962,23 +988,39 @@ fn note_of(bytes: &[u8]) -> Option<(String, u32)> {
         }
         let at = u64(header, 24) as usize;
         if at + 12 > bytes.len() {
-            return None;
+            return Some(Err(
+                "the note's header is past the end of the file".to_string()
+            ));
         }
         let name_length = u32(bytes, at) as usize;
         let description_length = u32(bytes, at + 4) as usize;
+        let kind = u32(bytes, at + 8);
+        if kind != 1 {
+            return Some(Err(format!(
+                "its type is {kind} and a version note's type is 1"
+            )));
+        }
+        if description_length != 4 {
+            return Some(Err(format!(
+                "its descriptor is {description_length} bytes and a version word is four"
+            )));
+        }
         let owner_at = at + 12;
         let owner_end = owner_at + name_length;
         if owner_end > bytes.len() {
-            return None;
+            return Some(Err("its owner name is past the end of the file".to_string()));
         }
         let owner = String::from_utf8_lossy(&bytes[owner_at..owner_end])
             .trim_end_matches('\0')
             .to_string();
         let description_at = owner_at + name_length.div_ceil(4) * 4;
-        if description_at + description_length > bytes.len() || description_length < 4 {
-            return None;
+        if description_at + description_length > bytes.len() {
+            return Some(Err("its descriptor is past the end of the file".to_string()));
         }
-        return Some((owner, u32(bytes, description_at)));
+        return Some(Ok((owner, u32(bytes, description_at))));
     }
     None
 }
+
+/// An object that does not say which format version it was written in.
+pub const NOT_DATED: &str = "YEV6021";

@@ -292,8 +292,10 @@ compiler's: it changes when the layout of what is written changes, and not when 
 back end changes. The linker checks the note before it reads anything else, so an object of another
 version is refused by its version rather than by a parse failure three steps in, and the three
 refusals - no note at all, a note owned by someone else, a version word that is not the one this
-linker writes - are separate sentences, because an object from before the marker existed is a
-different thing to report than a version that is wrong.
+linker writes - are separate sentences, because an object that does not say which version it is, a
+note that is not a version note and a version that is wrong are three different things to report.
+The linker also records the version on the object it read and refuses to link an object it cannot
+date, so the question cannot be skipped by a caller that reads the bytes itself.
 
 **YEV-IND-15.** It MUST support static and dynamic linking according to the target's
 rules, with error messages that show the source of a conflicting or missing symbol.
