@@ -10,6 +10,7 @@ search for. The first digit is the phase:
 | `YEV2xxx` | parse | The tokens do not form a valid program. |
 | `YEV3xxx` | check | The program is well-formed but not correct: names, arity, declarations. Codes in this range are errors, and `YEV3047` is a warning: the program is accepted and runs. |
 | `YEV4xxx` | runtime | The program was accepted and failed while running. |
+| `YEV6xxx` | assemble | YEV Machine Assembly could not be turned into instructions for the target. |
 
 A rendered diagnostic looks like this:
 
@@ -334,6 +335,22 @@ the message names the function and block it is in.
 | `YEV5014` | a run executes at most the number of instructions a run may execute | Part 16 §16.2: a module that does not finish is stopped rather than running until the process is killed. |
 | `YEV5015` | a run writes what the program printed, and the output could not be written | Part 16 §16.2: a run writes the program's output to the stream it was given, and a stream that refuses it stops the run with the function it happened in. |
 | `YEV5016` | a construct the lowering does not reach yet is refused where it appears | Part 16 §16.1: the lowering from the checked tree to YIR reaches a subset of the language, and a construct outside it is refused at the place it appears rather than lowered into something that means less than the source says. |
+
+## Assembly (YEV6xxx)
+
+These are the refusals of the YEV Assembler, which reads YEV Machine Assembly (part
+[31](docs/spec/31-independence-and-native-toolchain.md) §31.3). A program never raises one: the
+text is what the back end writes or what a person writes by hand, and a refusal names the line it
+is on, so the span points into the assembly file rather than into a YEV source.
+
+| Code | Message | Why |
+| --- | --- | --- |
+| `YEV6001` | `<mnemonic>` is not an instruction of the x86-64 target this assembler builds for | YEV-IND-09: an instruction is tied to the architecture and ISA it is written for, so a mnemonic this target does not have is refused where it is written rather than encoded. |
+| `YEV6002` | `<mnemonic>` takes no `<operands>` here | YEV-IND-09: a form is a mnemonic with the operand kinds it takes, and operands of another kind are refused at the line they are written on. |
+| `YEV6003` | `<name>` is not a register of the x86-64 target | YEV-IND-09: register names are verified against the target's register file rather than passed to an encoder. |
+| `YEV6004` | `<directive>` is not a directive this assembler knows | YEV-IND-10: the assembler supports the directives it documents, and one it does not know is refused rather than ignored, because an ignored directive is an object that is not what its text says. |
+| `YEV6006` | the immediate `<value>` does not fit the `<width>` `<mnemonic>` takes here | Part 31 §31.3: the machine has no form that carries a wider value for that shape, so encoding it would truncate a number the program wrote. A value that does fit a wider form of the same mnemonic is accepted in that form, which is why `mov rax, 0x123456789` is a ten-byte move and `movq [rax], 0x123456789` is refused. |
+| `YEV6005` | a line is a label, a directive or an instruction, and this one is none of the three | Part 31 §31.3: the text has three shapes, and a line outside them is a mistake in the text rather than something to guess at. |
 
 ## Runtime (YEV4xxx)
 

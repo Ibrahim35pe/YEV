@@ -1,0 +1,532 @@
+//! YMA, held to the back end's own output (part 31 §31.3).
+//!
+//! Three things are checked here, and each one is watched failing before it lands:
+//!
+//! 1. The mnemonic set of the assembler's table is exactly the mnemonic set the back end emits. It
+//!    is compared in both directions: a mnemonic the emitter gains and the table lacks is a break,
+//!    and one the table accepts and the emitter never writes is surface that will be wrong later.
+//! 2. Every instruction the back end emits parses, and the length the table gives it is the length
+//!    the host assembler gives it. `tests/yma-lengths.txt` is the measured side: every distinct
+//!    instruction line the emitter produced on the corpus, each assembled with `as --64` and
+//!    measured with `objcopy -O binary --only-section=.text`, recorded with its byte count. A line
+//!    whose operand is a label cannot be assembled alone, so the generator substitutes the symbol and
+//!    leaves it undefined: the assembler emits the near form with a relocation against it, which is
+//!    the count YMA fixes, and unlike a target placed at a fixed distance the method has no
+//!    distance limit at all. `tools/yma-lengths.sh` regenerates the file from the emitter, so the
+//!    numbers can be re-measured after a change to it.
+//! 3. Each refusal is a case of its own: an unknown mnemonic, operands no form takes, an unknown
+//!    register, an unknown directive and a line that is none of the three.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use yev::source::Source;
+
+fn cases() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|other| other.to_str()),
+                Some("yev" | "notutf8")
+            )
+        })
+        .collect();
+    cases.sort();
+    cases
+}
+
+/// Every assembly the back end writes over the corpus, and the cases it refuses.
+fn emitted() -> Vec<String> {
+    let mut assemblies = Vec::new();
+    for path in cases() {
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let text = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let compiled = match yev::compile(&source) {
+            Ok(compiled) => compiled,
+            Err(_) => continue,
+        };
+        let module = match yev::lower_optimised(&compiled) {
+            Ok(module) => module,
+            Err(_) => continue,
+        };
+        if let Ok(assembly) = yev::native::assembly(&module) {
+            assemblies.push(assembly);
+        }
+    }
+    assemblies
+}
+
+/// The mnemonics an assembly text writes, in the order they appear.
+fn mnemonics_of(assembly: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for line in assembly.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('.') || line.ends_with(':')
+        {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let first = match words.next() {
+            Some(word) => word,
+            None => continue,
+        };
+        if first == "rep" {
+            if let Some(next) = words.next() {
+                found.insert(next.to_string());
+            }
+            continue;
+        }
+        found.insert(first.to_string());
+    }
+    found
+}
+
+/// The mnemonic set the assembler accepts, read from its own table.
+fn accepted() -> BTreeSet<String> {
+    yev::yma::mnemonics()
+        .iter()
+        .map(|name| name.to_string())
+        .collect()
+}
+
+#[test]
+fn the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits() {
+    let mut emitted_mnemonics = BTreeSet::new();
+    let assemblies = emitted();
+    assert!(!assemblies.is_empty(), "the corpus emits something");
+    for assembly in &assemblies {
+        emitted_mnemonics.extend(mnemonics_of(assembly));
+    }
+    let accepted = accepted();
+    let missing: Vec<&String> = emitted_mnemonics.difference(&accepted).collect();
+    let extra: Vec<&String> = accepted.difference(&emitted_mnemonics).collect();
+    assert!(
+        missing.is_empty(),
+        "the back end emits mnemonics the assembler does not accept: {missing:?}"
+    );
+    assert!(
+        extra.is_empty(),
+        "the assembler accepts mnemonics the back end never emits: {extra:?}"
+    );
+}
+
+/// An operand written the way the back end writes it, turned into YMA's spelling.
+fn to_yma_operand(operand: &str) -> String {
+    // An indirect operand is written with a star in the back end's syntax and is just a memory
+    // operand in YMA's.
+    let operand = operand.trim().trim_start_matches('*');
+    if let Some(register) = operand.strip_prefix('%') {
+        return register.to_string();
+    }
+    if let Some(immediate) = operand.strip_prefix('$') {
+        return immediate.to_string();
+    }
+    if let Some(open) = operand.find('(') {
+        let displacement = &operand[..open];
+        let inner = operand[open + 1..].trim_end_matches(')');
+        let parts: Vec<&str> = inner.split(',').collect();
+        let base = parts.first().copied().unwrap_or("");
+        let index = parts.get(1).copied().unwrap_or("");
+        let scale = parts.get(2).copied().unwrap_or("");
+        let mut text = String::from("[");
+        if base == "rip" {
+            text.push_str("rip+");
+            text.push_str(displacement);
+            if !index.is_empty() {
+                text.push('+');
+                text.push_str(index.trim_start_matches('%'));
+                text.push('*');
+                text.push_str(scale);
+            }
+        } else {
+            text.push_str(base.trim_start_matches('%'));
+            if !index.is_empty() {
+                text.push('+');
+                text.push_str(index.trim_start_matches('%'));
+                if !scale.is_empty() {
+                    text.push('*');
+                    text.push_str(scale);
+                }
+            }
+            if !displacement.is_empty() {
+                if displacement.starts_with('-') {
+                    text.push_str(displacement);
+                } else {
+                    text.push('+');
+                    text.push_str(displacement);
+                }
+            }
+        }
+        text.push(']');
+        return text;
+    }
+    operand.to_string()
+}
+
+/// A line the back end writes, in YMA: the mnemonic, then the operands in the manual's order.
+fn to_yma(line: &str) -> String {
+    let line = line.trim();
+    let (mnemonic, rest) = match line.split_once(char::is_whitespace) {
+        Some((mnemonic, rest)) => (mnemonic, rest.trim()),
+        None => (line, ""),
+    };
+    if mnemonic == "rep" {
+        // `rep stosq` is a prefix and an instruction, which YMA writes the same way.
+        return format!("rep {rest}");
+    }
+    let mut operands: Vec<String> = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (index, character) in rest.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                operands.push(to_yma_operand(&rest[start..index]));
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if !rest.is_empty() {
+        operands.push(to_yma_operand(&rest[start..]));
+    }
+    operands.reverse();
+    if operands.is_empty() {
+        mnemonic.to_string()
+    } else {
+        format!("{mnemonic} {}", operands.join(", "))
+    }
+}
+
+/// The measured side: every distinct instruction the emitter wrote, with what the host assembler
+/// said it costs.
+fn measured() -> Vec<(usize, String)> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yma-lengths.txt");
+    let text = std::fs::read_to_string(&path).expect("the measured lengths are there");
+    let mut measured = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (bytes, instruction) = line
+            .split_once('\t')
+            .expect("a byte count and an instruction");
+        measured.push((
+            bytes.parse::<usize>().expect("a byte count"),
+            instruction.to_string(),
+        ));
+    }
+    measured
+}
+
+#[test]
+fn every_instruction_the_back_end_emits_parses_and_costs_what_the_host_says() {
+    let measured = measured();
+    assert!(
+        measured.len() > 1_400,
+        "the measured set is the whole emitted instruction set, and it is {} lines",
+        measured.len()
+    );
+    let mut wrong = Vec::new();
+    for (bytes, line) in &measured {
+        let text = to_yma(line);
+        let assembly = match yev::yma::parse(&text) {
+            Ok(assembly) => assembly,
+            Err(diagnostic) => {
+                wrong.push(format!("`{line}` -> `{text}`: {}", diagnostic.message));
+                continue;
+            }
+        };
+        let instruction = match assembly.items.first() {
+            Some(yev::yma::Item::Instruction(instruction)) => instruction,
+            _ => {
+                wrong.push(format!("`{line}` -> `{text}`: no instruction"));
+                continue;
+            }
+        };
+        if instruction.length != *bytes {
+            wrong.push(format!(
+                "`{line}` -> `{text}`: the table says {} bytes and the host assembler says {bytes}",
+                instruction.length
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} instructions disagree:\n{}",
+        wrong.len(),
+        measured.len(),
+        wrong.join("\n")
+    );
+}
+
+/// A refusal names the line it is wrong on.
+fn refusal(text: &str) -> yev::diagnostic::Diagnostic {
+    yev::yma::parse(text).expect_err("it is refused")
+}
+
+#[test]
+fn a_mnemonic_this_target_does_not_have_is_refused_by_name() {
+    let diagnostic = refusal("    movq2 rax, rbx\n");
+    assert_eq!(diagnostic.code, yev::yma::UNKNOWN_MNEMONIC);
+    assert!(
+        diagnostic.message.contains("movq2"),
+        "the message names the mnemonic: {}",
+        diagnostic.message
+    );
+    assert_eq!((diagnostic.span.start, diagnostic.span.end), (4, 9));
+}
+
+#[test]
+fn operands_no_form_takes_are_refused_with_the_operands_named() {
+    // `mov` has no form that moves a 64-bit register into an 8-bit one.
+    let diagnostic = refusal("    mov al, rax\n");
+    assert_eq!(diagnostic.code, yev::yma::OPERAND_KINDS);
+    assert!(
+        diagnostic.message.contains("mov"),
+        "the message names the mnemonic: {}",
+        diagnostic.message
+    );
+}
+
+#[test]
+fn a_register_this_target_does_not_have_is_refused() {
+    let diagnostic = refusal("    mov rax, rbz\n");
+    assert_eq!(diagnostic.code, yev::yma::UNKNOWN_REGISTER);
+    assert!(
+        diagnostic.message.contains("rbz"),
+        "the message names the register: {}",
+        diagnostic.message
+    );
+}
+
+#[test]
+fn a_directive_this_assembler_does_not_know_is_refused() {
+    let diagnostic = refusal("    .globl2 yev_main\n");
+    assert_eq!(diagnostic.code, yev::yma::UNKNOWN_DIRECTIVE);
+    assert!(
+        diagnostic.message.contains(".globl2"),
+        "the message names the directive: {}",
+        diagnostic.message
+    );
+}
+
+#[test]
+fn a_line_that_is_none_of_the_three_is_refused() {
+    let diagnostic = refusal("    mov rax rbx\n");
+    assert_eq!(diagnostic.code, yev::yma::MALFORMED_LINE);
+}
+
+#[test]
+fn the_instruction_a_line_is_written_on_is_kept() {
+    let assembly =
+        yev::yma::parse("// a comment\n\n    push rbp\n    mov rbp, rsp\n").expect("it parses");
+    let lines: Vec<usize> = assembly
+        .items
+        .iter()
+        .map(|item| match item {
+            yev::yma::Item::Instruction(instruction) => instruction.line,
+            _ => 0,
+        })
+        .collect();
+    assert_eq!(lines, vec![3, 4]);
+}
+
+/// What the host assembler says one instruction costs, measured here rather than recorded: the
+/// shapes below are the ones the length rule covers that the corpus does not happen to contain, so
+/// there is no emitted line to measure them from and the host is asked directly.
+fn host_length(att: &str) -> usize {
+    let directory = std::env::temp_dir().join(format!(
+        "yev-yma-{}",
+        att.chars()
+            .map(|character| if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '_'
+            })
+            .collect::<String>()
+    ));
+    std::fs::create_dir_all(&directory).expect("a directory of its own");
+    let source = directory.join("one.s");
+    let object = directory.join("one.o");
+    let binary = directory.join("one.bin");
+    std::fs::write(&source, format!("    .text\n    .globl f\nf:\n    {att}\n"))
+        .expect("the source is writable");
+    let assembled = std::process::Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused `{att}`: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let copied = std::process::Command::new("objcopy")
+        .arg("-O")
+        .arg("binary")
+        .arg("--only-section=.text")
+        .arg(&object)
+        .arg(&binary)
+        .output()
+        .expect("objcopy runs");
+    assert!(copied.status.success(), "objcopy refused `{att}`");
+    let bytes = std::fs::metadata(&binary)
+        .expect("the binary is there")
+        .len() as usize;
+    let _ = std::fs::remove_dir_all(&directory);
+    bytes
+}
+
+#[test]
+fn the_length_rule_knows_the_forms_the_corpus_does_not_contain() {
+    // The accumulator has a form with no ModRM byte, and a 32-bit `imul` has a form of its own.
+    // None of these lines is in the corpus today, and each one would be refused or mis-measured by
+    // a rule that only knew the shapes the corpus happens to use.
+    for line in [
+        "add $0x1234, %rax",
+        "sub $0x1234, %rax",
+        "cmp $0x1234, %eax",
+        "add $0x12, %al",
+        "imul $0x1234, %rax",
+        "and $0x1234, %eax",
+        // The same byte value in both spellings: `0x80` and `-128` are one byte, and a byte
+        // operation takes either.
+        "add $0x80, %al",
+        "add $-128, %al",
+        // Four bytes in a 32-bit destination take the whole 32-bit range, spelled either way.
+        "xor $0x80, %eax",
+        "xor $0xff, %eax",
+        "xor $0x100, %eax",
+        // A value that would be sign-extended into a different number takes the form that carries
+        // all eight bytes instead of being truncated.
+        "mov $0xffffffff, %rax",
+        // The one-byte form is chosen by whether the low byte sign-extends back to the value, and
+        // not by whether the value looks small: `0xffffffff` is `-1` in four bytes, so the one-byte
+        // form writes it, and `0xffffff7f` is not, so the four-byte form writes it.
+        "add $0xffffffff, %eax",
+        "add $0xffffff80, %eax",
+        "add $0xffffff7f, %eax",
+        "xor $0xffffffff, %eax",
+    ] {
+        let text = to_yma(line);
+        let assembly = yev::yma::parse(&text).unwrap_or_else(|diagnostic| {
+            panic!("`{line}` -> `{text}` is refused: {}", diagnostic.message)
+        });
+        let instruction = match assembly.items.first() {
+            Some(yev::yma::Item::Instruction(instruction)) => instruction,
+            _ => panic!("`{line}` -> `{text}` is not an instruction"),
+        };
+        let host = host_length(line);
+        assert_eq!(
+            instruction.length, host,
+            "`{line}` -> `{text}`: the table says {} bytes and the host assembler says {host}",
+            instruction.length
+        );
+    }
+}
+
+#[test]
+fn an_immediate_too_wide_for_the_form_is_refused() {
+    // The machine has no form for these, so encoding them would truncate a value the program wrote.
+    for (line, value) in [
+        ("cmpb [rax], 0x1234", "4660"),
+        ("add al, 0x1234", "4660"),
+        ("add al, 0x100", "256"),
+        ("movq [rax], 0x123456789", "4886718345"),
+        ("movq [rax], -0x80000001", "-2147483649"),
+    ] {
+        let diagnostic = refusal(line);
+        assert_eq!(
+            diagnostic.code,
+            yev::yma::IMMEDIATE_WIDTH,
+            "`{line}` is refused as {} and not as an immediate that does not fit",
+            diagnostic.code
+        );
+        assert!(
+            diagnostic.message.contains(value),
+            "the message names the value: {}",
+            diagnostic.message
+        );
+    }
+}
+
+#[test]
+fn a_wide_immediate_moves_in_the_ten_byte_form() {
+    // The same value the row above refuses for a slot moves into a register, in the form that
+    // carries all eight bytes.
+    let assembly = yev::yma::parse("mov rax, 0x123456789").expect("it parses");
+    let instruction = match assembly.items.first() {
+        Some(yev::yma::Item::Instruction(instruction)) => instruction,
+        _ => panic!("it is an instruction"),
+    };
+    assert_eq!(instruction.length, host_length("mov $0x123456789, %rax"));
+}
+
+/// The distinct instruction lines the back end writes over the corpus, with the byte count the host
+/// assembler gives each one. This is what `tools/yma-lengths.sh` runs to rewrite the measured file,
+/// so the numbers can be re-measured after a change to the emitter instead of being taken on trust.
+#[test]
+#[ignore = "rewrites tests/yma-lengths.txt; run it through tools/yma-lengths.sh"]
+fn regenerate_the_measured_lengths() {
+    use std::collections::BTreeSet;
+    let mut lines: BTreeSet<String> = BTreeSet::new();
+    for assembly in emitted() {
+        for line in assembly.lines() {
+            let line = line.trim();
+            if line.is_empty()
+                || line.starts_with('#')
+                || line.starts_with('.')
+                || line.ends_with(':')
+            {
+                continue;
+            }
+            lines.insert(line.to_string());
+        }
+    }
+    let mut measured: Vec<(usize, String)> = Vec::new();
+    for line in lines {
+        let mnemonic = line.split_whitespace().next().unwrap_or("");
+        let operand = line.split_whitespace().nth(1).unwrap_or("");
+        let count = if matches!(mnemonic, "call") || mnemonic.starts_with('j') {
+            let target_is_a_label =
+                operand.chars().next().is_some_and(|first| {
+                    first.is_ascii_alphabetic() || first == '_' || first == '.'
+                }) || operand
+                    .strip_suffix('f')
+                    .or_else(|| operand.strip_suffix('b'))
+                    .is_some_and(|number| {
+                        !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())
+                    });
+            if target_is_a_label {
+                host_length(&format!("{mnemonic} target_here"))
+            } else {
+                host_length(&line)
+            }
+        } else {
+            host_length(&line)
+        };
+        measured.push((count, line));
+    }
+    measured.sort();
+    let mut text = String::new();
+    for (count, line) in measured {
+        text.push_str(&format!("{count}\t{line}\n"));
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yma-lengths.txt");
+    std::fs::write(&path, text).expect("the measured file is writable");
+}

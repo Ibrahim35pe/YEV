@@ -18,6 +18,8 @@ pub enum Phase {
     Lower,
     /// A program that was accepted but failed while running.
     Runtime,
+    /// Turning YEV Machine Assembly into an object file.
+    Assemble,
 }
 
 impl Phase {
@@ -29,6 +31,7 @@ impl Phase {
             Phase::Resolve => "check",
             Phase::Lower => "lower",
             Phase::Runtime => "runtime",
+            Phase::Assemble => "assemble",
         }
     }
 }

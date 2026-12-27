@@ -42,6 +42,7 @@ pub mod types;
 pub mod value;
 pub mod yir;
 pub mod yir_eval;
+pub mod yma;
 
 use std::io::Write;
 

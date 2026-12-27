@@ -83,6 +83,106 @@ ordinary application development.
 - **YEV-IND-13.** The ecosystem MUST provide a disassembler to display the
   instructions and symbols and compare them with the back end's output.
 
+### The shape of YMA
+
+A YMA file is a sequence of lines. A line is a label, a directive, or an instruction, and a comment
+runs from `//` to the end of the line. A label is a name and a colon. A directive begins with a dot.
+An instruction is a mnemonic and its operands, separated by commas.
+
+```text
+// the entry of a compiled program
+.text
+.globl yev_main
+yev_main:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 16
+    mov rax, 4609434218613702656
+    mov [rbp-8], rax
+    mov rdi, [rbp-8]
+    call yev_print_float
+    xor eax, eax
+    pop rbp
+    ret
+```
+
+Five decisions give the text its shape, and each is a decision rather than a habit carried over
+from another assembler.
+
+**Operands are written in the order the manual writes them**, the destination first. Part 31 §31.2
+makes the architecture's manual the reference for what an instruction means, so the text reads in
+the order the manual writes it, and a reader comparing the two does not reverse them in their head.
+
+**An operand's class is readable from its spelling.** A register is a name without a sigil (`rax`,
+`eax`, `al`, `xmm0`), an immediate is a bare number (`-16`, `0x10`), a name is a symbol (`yev_main`),
+and a memory operand is bracketed: `[rbp-16]`, `[rip+yev_depth]`, `[rax+rdx*8+8]`. There is no
+prefix that turns a number into an immediate and none that turns a name into a register, because the
+three are already distinct and a sigil is a second way to say what the spelling says.
+
+**One width per branch, and it is the near width.** An assembler that picks a short branch when the
+target is close writes different bytes for the same text, so two builds of one program can differ
+only in how far apart its code fell. YMA fixes the branch width, so the same text is the same bytes,
+which is what makes an object comparable byte for byte (§31.6).
+
+**A label is a name or a number.** `1:` defines a numeric label and `1f` and `1b` refer to the next
+and the previous one, which is what the back end writes for a target that lives for a few
+instructions; a name invented per branch would only make the text longer.
+
+**The instruction set is exactly the set the back end emits.** The table in `compiler/src/yma.rs`
+lists every form the back end writes, with the operand kinds it takes and what its encoding costs,
+and a test compares the two sets in both directions: a mnemonic the back end gains and the table
+lacks is a break, and a mnemonic the table accepts and the back end never writes is surface that
+will be wrong later. That test is
+`the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits`.
+
+**The length of an instruction is a function of its operands, not a constant per mnemonic.** A
+displacement of zero, one byte or four, an index register that needs a SIB byte, an immediate that
+fits in one byte, a 64-bit move of a value that does not fit in four, and the accumulator's form
+without a ModRM byte all change the count, so the table carries a form and a rule rather than a
+number. The accumulator is why the rule is written over the operands and not over their classes:
+`add rax, 0x1234` is six bytes where the general form is seven, and `add al, 0x12` is two, and a
+rule that knew only the shapes the corpus happens to contain would go red on the first correct
+encoding of either.
+
+The one-byte immediate form is chosen by the machine's question and not by the value's size: it
+writes a byte and extends it, so `add eax, 0xffffffff` takes it, because extending `0xff` back gives
+`0xffffffff`, while `add eax, 0xffffff7f` does not, because extending `0x7f` gives `127`. The
+boundary is exact and measured, and the accumulator form is only shorter when the general form would
+have carried four bytes, which is why `add eax, -1` is three bytes and not the five-byte
+accumulator form.
+
+The rule is measured rather than asserted. `every_instruction_the_back_end_emits_parses_and_costs_what_the_host_says`
+takes every distinct instruction line the back end produced over the conformance corpus, parses it
+as YMA, and compares the length the table gives with the bytes the host assembler gives the same
+instruction; `compiler/tests/yma-lengths.txt` is the measured side, one line per instruction with
+the byte count the host assembler produced for it, and `tools/yma-lengths.sh` regenerates that file
+from the emitter so the numbers can be re-measured after a change to it rather than taken on trust. The file holds every distinct line, and the
+branches are in it: a line whose operand is a label cannot be assembled alone, so the generator
+substitutes the symbol and leaves it undefined, and the assembler emits the near form with a
+relocation against it. That is the count YMA fixes, and it is the stronger method of the two
+available: a target placed at a fixed distance answers only for that distance, while an undefined
+symbol has no distance to be wrong about. The near-width decision above is held by those lines and
+by nothing else: change the branch forms to the one-byte immediate and the comparison fails at three
+hundred and fifty-five of the lines.
+
+A shape the corpus does not contain but the rule covers is measured at the host directly rather
+than recorded: `the_length_rule_knows_the_forms_the_corpus_does_not_contain` assembles the
+accumulator forms and the 32-bit `imul` with `as` while the test runs and compares the bytes, so a
+rule that covers a shape nobody emits yet is still held to the machine.
+
+An instruction outside the table, or one whose operands do not fit any of its forms, is refused
+where it is written, with the line and the mnemonic named, rather than encoded into an object nobody
+should trust (YEV-IND-09, YEV-IND-11). An immediate wider than the form takes is refused the same
+way and for the same reason: the encoder would truncate it, and a truncated operand is a written
+value ignored.
+
+The width is counted in bytes and not in sign, because the machine writes bytes: a byte takes `0x80`
+and `-128` alike, and four bytes in a 32-bit destination take the whole 32-bit range in either
+spelling. Into a 64-bit destination the machine sign-extends what it writes, so a four-byte
+immediate there takes the signed range and no more: `mov rax, 0xffffffff` is refused rather than
+written as the `-1` it would become, and a value that needs all eight bytes takes the ten-byte form
+that carries them. The refusals are `YEV6001` to `YEV6006`, and each one has a case that names it.
+
 ## 31.4 The YEV Linker
 
 **YEV-IND-14.** The YEV Linker MUST be responsible for collecting object files and
