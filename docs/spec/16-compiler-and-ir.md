@@ -583,12 +583,15 @@ names it: `addsd` written for `subsd`, a comparison's operands swapped, the pari
 and the divisor's guard removed. A text is a handle to bytes the
 module owns: a literal is emitted in `.rodata` with its length in the eight bytes in front of it, so
 `print` writes the length and then the bytes and equality compares the two lengths and then the
-bytes, and nothing is allocated. The four text operations are missing at three different places now, and the difference matters
-to whoever picks them up. `text_length` reaches the back end: a text's length is the eight bytes in
-front of the handle, so it is one load, and phase 13 added it because the compiler's own lexer
-cannot be written without it. `text_slice` and `text_byte` are still refused by the lowering, with
-`YEV5016`, and never reach the back end at all: the interpreter answers `ab` and `65` for them, and
-what is missing for those two is in the lowering. Concatenation reaches the emitter and is
+bytes, and nothing is allocated. The four text operations are missing at two different places now, and the difference matters
+to whoever picks them up. `text_length` and `text_byte` reach the back end: a text's length is the
+eight bytes in front of the handle, so counting is one load, and reading a byte is that load, a
+check of the position against the length, and one load at the position - the check stops the run with
+`YEV4052` in the interpreter's own sentence, so a stop reads the same on either path. Phase 13 added
+both because the compiler's own lexer cannot be written without them, and both are stated in part 13's
+row as prerequisites of its second item rather than as items of their own. `text_slice` is still
+refused by the lowering, with `YEV5016`, and never reaches the back end at all: the interpreter
+answers `ab` for it, and what is missing is in the lowering. Concatenation reaches the emitter and is
 refused there with `YEV5028` unless the optimiser folds it, because joining two texts needs a runtime
 routine this back end does not have - the arena and `yev_alloc` are there, and the routine that writes
 one text's bytes after another's is not.

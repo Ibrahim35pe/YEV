@@ -110,6 +110,8 @@ case runaway_recursion.yev
 case set_literal_and_membership.yev
 case subsequence_backwards_range.yev
 case subsequence_out_of_range.yev
+case text_byte_past_the_end.yev
+case text_byte_reads_one_byte.yev
 case text_equality_after_a_choice.yev
 case text_equality_reads_every_byte.yev
 case text_equality_through_a_parameter.yev

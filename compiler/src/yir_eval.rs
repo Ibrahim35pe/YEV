@@ -266,6 +266,12 @@ pub const FAULTS: &[(&str, &str)] = &[
     // The report a panic carries is built where the panic is, with the interpreter's sentence, so
     // the fault holds it whole (part 12 §12.8).
     ("YEV5027", "{report}"),
+    // The interpreter's sentence for the same condition, word for word (part 09 §9.4): a byte read
+    // from outside a text. The number is this evaluator's own, because it reports a module.
+    (
+        "YEV5031",
+        "`text_byte` reads a byte inside the text, which is {length} bytes long, and position {position} is not inside it",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -298,6 +304,8 @@ pub const DEPTH: usize = 12;
 pub const FLOAT_RANGE: usize = 13;
 /// The index of the fault for a run that reaches a `panic`.
 pub const PANIC: usize = 14;
+/// The index of the fault for a byte read from outside a text.
+pub const TEXT_BYTE_OUTSIDE: usize = 15;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -707,6 +715,32 @@ fn call(
                         .map(|value| values[value.0 as usize].clone())
                         .collect();
                     define(&mut values, *dst, Value::List(std::sync::Arc::new(items)));
+                }
+                Inst::TextByte {
+                    dst,
+                    text,
+                    position,
+                } => {
+                    let Value::Str(found) = values[text.0 as usize].clone() else {
+                        unreachable!("validated: a byte is read from a text")
+                    };
+                    let Value::Int(index) = values[position.0 as usize] else {
+                        unreachable!("validated: a byte's position is a number")
+                    };
+                    let byte = usize::try_from(index)
+                        .ok()
+                        .and_then(|index| found.as_bytes().get(index).copied());
+                    let Some(byte) = byte else {
+                        return Err(Fault {
+                            code: FAULTS[TEXT_BYTE_OUTSIDE].0,
+                            message: FAULTS[TEXT_BYTE_OUTSIDE]
+                                .1
+                                .replace("{length}", &found.len().to_string())
+                                .replace("{position}", &index.to_string()),
+                            frames: Vec::new(),
+                        });
+                    };
+                    values[dst.0 as usize] = Value::Int(byte as i64);
                 }
                 Inst::TextLength { dst, value } => {
                     let found = values[value.0 as usize].clone();

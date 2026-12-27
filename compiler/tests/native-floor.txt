@@ -110,6 +110,8 @@ case runaway_recursion.yev exit=1 out="" err="error[YEV4005]: maximum call depth
 case set_literal_and_membership.yev exit=0 out="2\ntrue\nfalse\na\nb\n" err=""
 case subsequence_backwards_range.yev exit=1 out="" err="error[YEV4032]: `subsequence` copies a range inside 0 to 2, and this call asked for 2 to 1\n"
 case subsequence_out_of_range.yev exit=1 out="" err="error[YEV4032]: `subsequence` copies a range inside 0 to 2, and this call asked for 0 to 3\n"
+case text_byte_past_the_end.yev exit=1 out="" err="error[YEV4052]: `text_byte` reads a byte inside the text, which is 3 bytes long, and position 3 is not inside it\n"
+case text_byte_reads_one_byte.yev exit=0 out="65\n195\n169\n" err=""
 case text_equality_after_a_choice.yev exit=0 out="false\ntrue\ntrue\nfalse\ntrue\n" err=""
 case text_equality_reads_every_byte.yev exit=0 out="true\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\n" err=""
 case text_equality_through_a_parameter.yev exit=0 out="true\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\nfalse\n" err=""

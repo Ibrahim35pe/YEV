@@ -111,6 +111,13 @@ pub const SUBSEQUENCE_MIDDLE: &str = ", and this call asked for ";
 pub const SUBSEQUENCE_BETWEEN: &str = " to ";
 pub const SUBSEQUENCE_TAIL: &str = "\n";
 
+/// What a run says when it reads a byte a text does not have. It is the interpreter's sentence, with
+/// the numbers this run actually had, so a stop on either path reads the same (part 16 §16.5).
+pub const TEXT_BYTE_HEAD: &str =
+    "error[YEV4052]: `text_byte` reads a byte inside the text, which is ";
+pub const TEXT_BYTE_MIDDLE: &str = " bytes long, and position ";
+pub const TEXT_BYTE_TAIL: &str = " is not inside it\n";
+
 /// What a run says when it reads a position a list does not have. It is the interpreter's sentence,
 /// with the numbers this run actually had, so a stop on either path reads the same (part 16 §16.5).
 pub const AT_HEAD: &str = "error[YEV4026]: this list has ";
@@ -411,6 +418,7 @@ fn types_of(
                 Inst::List { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Length { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextLength { dst, .. } => set(*dst, Type::I64, &mut types),
+                Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::Subsequence { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::Map { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
                 Inst::MapGet { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
@@ -595,6 +603,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::List { .. } => "a list in a native build".to_string(),
         Inst::Length { .. } => "`len` in a native build".to_string(),
         Inst::TextLength { .. } => "`text_length` in a native build".to_string(),
+        Inst::TextByte { .. } => "`text_byte` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
         Inst::Append { .. } => "`push` in a native build".to_string(),
@@ -1801,6 +1810,22 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        Inst::TextByte {
+            dst,
+            text,
+            position,
+        } => {
+            // A byte of a text is read after the position is checked against the length: a
+            // position the text does not have stops the run with the interpreter's sentence, so a
+            // stop reads the same on either path (part 16 §16.5). The comparison is unsigned, so a
+            // negative position is outside the text too.
+            out.push_str(&format!(
+                "    mov {}, %rax\n    mov -8(%rax), %rcx\n    mov {}, %rdx\n    cmp %rcx, %rdx\n    jae 1f\n    movzbl (%rax,%rdx), %eax\n    mov %rax, {}\n    jmp 2f\n1:\n    mov %rcx, %rdi\n    mov %rdx, %rsi\n    call yev_fault_text_byte\n2:\n",
+                layout.slot(*text),
+                layout.slot(*position),
+                layout.slot(*dst)
+            ));
+        }
         Inst::TextLength { dst, value } => {
             // A text is a handle to bytes the module owns, with its length in the eight bytes in
             // front of them (part 16 §16.5), so its length is one load at a negative offset.
@@ -2716,6 +2741,18 @@ yev_false:
         SUBSEQUENCE_TAIL
     ));
     out.push_str(&format!("yev_at_head:\n    .ascii {:?}\n", AT_HEAD));
+    out.push_str(&format!(
+        "yev_text_byte_head:\n    .ascii {:?}\n",
+        TEXT_BYTE_HEAD
+    ));
+    out.push_str(&format!(
+        "yev_text_byte_middle:\n    .ascii {:?}\n",
+        TEXT_BYTE_MIDDLE
+    ));
+    out.push_str(&format!(
+        "yev_text_byte_tail:\n    .ascii {:?}\n",
+        TEXT_BYTE_TAIL
+    ));
     out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
     out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
     out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
@@ -3121,6 +3158,34 @@ yev_fault_at:
     call yev_print_i64_err
     lea yev_at_tail(%rip), %rsi
     mov ${at_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
+# fault_text_byte: %rdi is the length of the text, %rsi the position that was read. The sentence is
+# the interpreter's, so a stop on either path reads the same (part 16 §16.5).
+yev_fault_text_byte:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    lea yev_text_byte_head(%rip), %rsi
+    mov ${text_byte_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_byte_middle(%rip), %rsi
+    mov ${text_byte_middle}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -16(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_text_byte_tail(%rip), %rsi
+    mov ${text_byte_tail}, %rdx
     mov $2, %rdi
     call yev_write
     mov $60, %rax
@@ -3874,7 +3939,10 @@ yev_pf_done:
         subsequence_tail = SUBSEQUENCE_TAIL.len(),
         at_head = AT_HEAD.len(),
         at_middle = AT_MIDDLE.len(),
-        at_tail = AT_TAIL.len()
+        at_tail = AT_TAIL.len(),
+        text_byte_head = TEXT_BYTE_HEAD.len(),
+        text_byte_middle = TEXT_BYTE_MIDDLE.len(),
+        text_byte_tail = TEXT_BYTE_TAIL.len()
     ));
     out
 }

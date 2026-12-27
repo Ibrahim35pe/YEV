@@ -233,6 +233,13 @@ pub enum Inst {
     Length { dst: ValueId, value: ValueId },
     /// The number of bytes a text holds, as a number: `text_length` (part 09 §9.4).
     TextLength { dst: ValueId, value: ValueId },
+    /// One byte of a text, as a number from 0 to 255: `text_byte` (part 09 §9.4). A position the
+    /// text does not have stops the run, in the words the interpreter uses for the same condition.
+    TextByte {
+        dst: ValueId,
+        text: ValueId,
+        position: ValueId,
+    },
     /// One value of a list, by a position the run checks against its length.
     At {
         dst: ValueId,
@@ -452,6 +459,7 @@ impl Inst {
             | Inst::List { dst, .. }
             | Inst::Length { dst, .. }
             | Inst::TextLength { dst, .. }
+            | Inst::TextByte { dst, .. }
             | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
@@ -519,6 +527,15 @@ impl Inst {
             Inst::TextLength { dst, value } => {
                 renumber(dst, map);
                 renumber(value, map);
+            }
+            Inst::TextByte {
+                dst,
+                text,
+                position,
+            } => {
+                renumber(dst, map);
+                renumber(text, map);
+                renumber(position, map);
             }
             Inst::At { dst, value, index } => {
                 renumber(dst, map);
@@ -700,6 +717,7 @@ impl Inst {
             Inst::List { values, .. } => values.clone(),
             Inst::Length { value, .. } => vec![*value],
             Inst::TextLength { value, .. } => vec![*value],
+            Inst::TextByte { text, position, .. } => vec![*text, *position],
             Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
@@ -1683,6 +1701,38 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                             function,
                             Some(block),
                             format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::TextByte {
+                    dst,
+                    text,
+                    position,
+                } => {
+                    let found = types[text.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", text.0, found.written()),
+                        ));
+                    }
+                    let index = types[position.0 as usize].clone();
+                    if index != Type::I64 {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", position.0, index.written()),
                         ));
                     }
                     push_value(
