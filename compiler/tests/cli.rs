@@ -493,6 +493,20 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
             }
         }
     }
+    // Where the labels are. A label is where a jump lands, and a jump lands with the routine's
+    // frame intact: the second epilogue of a routine that has two is reached that way, after the
+    // `ret` of the first, and a walker that reads the block after the `ret` as the state at entry
+    // would look for a frame the machine still has. The symbols are the labels the assembler kept.
+    let symbols = Command::new("nm")
+        .args(["--defined-only", &object.to_string_lossy()])
+        .output()
+        .expect("nm runs");
+    let mut labels: Vec<u64> = String::from_utf8_lossy(&symbols.stdout)
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter_map(|address| u64::from_str_radix(address, 16).ok())
+        .collect();
+    labels.sort_unstable();
     let disassembly = Command::new("objdump")
         .args(["-d", "--no-show-raw-insn", &object.to_string_lossy()])
         .output()
@@ -521,6 +535,9 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
     {
         let mut below: i64 = 8;
         let mut framed = false;
+        // Whether the routine has a frame at all: a label restores the frame of a routine that
+        // pushed one, and there is nothing to restore in a routine that did not.
+        let mut has_frame = false;
         // Every register the routine has saved, and how far below the canonical frame address its
         // slot is: the caller's frame pointer is one of them and not the only one.
         let mut saved: Vec<(String, i64)> = Vec::new();
@@ -529,6 +546,23 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
             .filter(|(address, _)| address >= start)
             .take_while(|(address, _)| address <= end)
         {
+            // A label inside this routine and not the start of another: the first instruction of
+            // the next routine shares its address with the end of this one's range.
+            let starts_another = entries.iter().any(|entry| entry.start == *address);
+            if address > start
+                && address < end
+                && !starts_another
+                && labels.contains(address)
+                && has_frame
+            {
+                // A jump lands inside the frame the routine built, whatever the `ret` of another
+                // epilogue said the state was: the frame pointer still holds the frame and the
+                // caller's frame pointer is still saved sixteen below it.
+                framed = true;
+                below = 16;
+                saved.retain(|(name, _)| name != "rbp");
+                saved.push(("rbp".to_string(), 16));
+            }
             let expected = if framed {
                 "rbp+16".to_string()
             } else {
@@ -596,19 +630,11 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
                     below -= size.parse::<i64>().unwrap_or(0);
                 }
             } else if instruction.starts_with("mov")
-                && instruction.ends_with("%rsp")
-                && instruction.contains("%rbp")
-            {
-                // A routine with two exits reaches its second epilogue through this, after the
-                // `ret` of the first: the frame pointer still holds the frame, so the address is
-                // its plus sixteen and the caller's frame pointer is still saved there.
-                framed = true;
-                below = 16;
-            } else if instruction.starts_with("mov")
                 && instruction.ends_with("%rbp")
                 && instruction.contains("%rsp")
             {
                 framed = true;
+                has_frame = true;
             } else if instruction.starts_with("ret") {
                 below = 8;
                 framed = false;

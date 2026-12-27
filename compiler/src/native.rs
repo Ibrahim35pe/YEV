@@ -2592,6 +2592,7 @@ fn with_unwind(runtime: &str) -> String {
     // `yev_pf_...` target and the assembler would drop most of them.
     let mut comment_before = false;
     let mut globl_before: Option<String> = None;
+    let mut has_frame = false;
     for line in runtime.lines() {
         let trimmed = line.trim();
         let section = trimmed.starts_with(".section")
@@ -2632,6 +2633,17 @@ fn with_unwind(runtime: &str) -> String {
         if label && !routine {
             out.push_str(line);
             out.push('\n');
+            // A label inside a routine is where a jump lands, and a jump lands with the routine's
+            // frame intact. The second epilogue of a routine that has two is reached this way: the
+            // `ret` of the first put the count back to the state at entry, so the block after it
+            // would otherwise be described as `rsp+8` with the caller's frame pointer unsaved,
+            // while the machine there still has the frame pointer holding the frame and the
+            // caller's frame pointer saved sixteen below it. The label re-declares both.
+            if open && !framed && has_frame {
+                out.push_str("    .cfi_def_cfa %rbp, 16\n    .cfi_offset %rbp, -16\n");
+                framed = true;
+                below = 16;
+            }
             continue;
         }
         if routine {
@@ -2642,6 +2654,7 @@ fn with_unwind(runtime: &str) -> String {
             out.push_str("\n    .cfi_startproc\n");
             open = true;
             framed = false;
+            has_frame = false;
             // The stack pointer starts eight below the canonical frame address, where the return
             // address is: a routine that opens by saving a register saves it at `c-16` and not at
             // `c-8`, and a walker reading `c-8` there would take the next register's slot for it.
@@ -2655,6 +2668,7 @@ fn with_unwind(runtime: &str) -> String {
                 out.push_str(line);
                 out.push_str("\n    .cfi_def_cfa_offset 16\n    .cfi_offset %rbp, -16\n");
                 below = 16;
+                has_frame = true;
                 continue;
             }
             if trimmed == "mov %rsp, %rbp" && !framed {
