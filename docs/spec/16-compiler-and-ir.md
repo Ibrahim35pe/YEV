@@ -413,6 +413,14 @@ eight bytes from where the machine has it is a case that fails at the address wh
 the two frameless routines are covered by the same test as the framed ones. The weaker check that
 every function has an entry at all stays as `a_built_object_carries_an_unwind_entry_for_every_function`.
 
+The labels are the object's symbols in the text. The walk reads `nm --defined-only` and keeps a
+symbol only where the letter between its address and its name is `t` or `T`, because a symbol in the
+data is not a place a jump lands: every section of a relocatable object starts at address zero, so
+the data's addresses are offsets into the data and an address alone does not say which section it is
+in. The object the walk reads has symbols outside the text whose addresses fall inside a routine,
+and the test holds both that they are there and that every address the walk takes is a symbol in the
+text.
+
 ### The register allocator
 
 Every value has a frame slot and every instruction loads it, computes and stores it, except for the

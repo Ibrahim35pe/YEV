@@ -539,22 +539,57 @@ fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
         .args(["--defined-only", &object.to_string_lossy()])
         .output()
         .expect("nm runs");
-    let mut labels: Vec<u64> = String::from_utf8_lossy(&symbols.stdout)
+    // Every symbol the object defines: its address, the letter `nm` prints between the address and
+    // the name, and the name.
+    let mut defined: Vec<(u64, char, String)> = String::from_utf8_lossy(&symbols.stdout)
         .lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
-            let address = fields.next()?;
-            // A label in the text is a place a jump lands; a label in the data sections shares an
-            // address with whatever code happens to sit there and is not a label at all. `nm` says
-            // which by the letter it prints between the address and the name.
-            let kind = fields.next()?;
-            if !matches!(kind, "t" | "T") {
-                return None;
-            }
-            u64::from_str_radix(address, 16).ok()
+            let address = u64::from_str_radix(fields.next()?, 16).ok()?;
+            let kind = fields.next()?.chars().next()?;
+            let name = fields.next()?.to_string();
+            Some((address, kind, name))
         })
         .collect();
+    defined.sort_unstable();
+    // A label in the text is a place a jump lands; a label in the data sections shares an address
+    // with whatever code happens to sit there and is not a label at all. `nm` says which by the
+    // letter it prints between the address and the name.
+    let mut labels: Vec<u64> = defined
+        .iter()
+        .filter(|(_, kind, _)| matches!(kind, 't' | 'T'))
+        .map(|(address, _, _)| *address)
+        .collect();
     labels.sort_unstable();
+    // The filter has work to do, and this holds both sides of it: the object has symbols outside
+    // the text whose addresses fall inside a routine - every section of a relocatable object starts
+    // at zero, so the data's addresses are offsets into the data and an address alone does not say
+    // which section it is in - and every address the walk takes is a symbol in the text.
+    let outside: Vec<&(u64, char, String)> = defined
+        .iter()
+        .filter(|(address, kind, _)| {
+            !matches!(kind, 't' | 'T')
+                && entries
+                    .iter()
+                    .any(|entry| entry.start < *address && *address < entry.end)
+        })
+        .collect();
+    assert!(
+        !outside.is_empty(),
+        "the object has symbols outside the text inside a routine, which is what the filter is for"
+    );
+    let text: Vec<u64> = defined
+        .iter()
+        .filter(|(_, kind, _)| matches!(kind, 't' | 'T'))
+        .map(|(address, _, _)| *address)
+        .collect();
+    for address in &labels {
+        assert!(
+            text.contains(address),
+            "the walk takes {address:#x}, which is a symbol in the text: a symbol in the data can \
+             print the same address and is not a place a jump lands"
+        );
+    }
     let disassembly = Command::new("objdump")
         .args(["-d", "--no-show-raw-insn", &object.to_string_lossy()])
         .output()
