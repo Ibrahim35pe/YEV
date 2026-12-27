@@ -27,6 +27,7 @@ pub mod float_text;
 pub mod interp;
 pub mod lexer;
 pub mod link;
+pub mod linker;
 pub mod lower;
 pub mod macros;
 pub mod modules;

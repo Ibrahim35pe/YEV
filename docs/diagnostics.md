@@ -358,6 +358,7 @@ is on, so the span points into the assembly file rather than into a YEV source.
 | `YEV6011` | `<flags or type>` is not a section flag or type this assembler writes | Part 31 §31.6: the sections the target's loader reads are the ones this assembler writes, and a flag or a type it does not write is refused rather than approximated. |
 | `YEV6012` | `.space <size>` is not a size | Part 31 §31.6: a section holds a number of bytes, and a number below zero is not one. |
 | `YEV6013` | a frame is described where no frame is open, or opens where no name is written | Part 31 §31.2 and §31.7: the unwinding tables describe the frame of a function, so a `.cfi_startproc` has to name the code it describes and a frame directive outside a frame has nothing to describe. |
+| `YEV6014` | the file is not an ELF64 relocatable object this linker reads: `<why>` | Part 31 §31.4: a linker begins by reading what it was given, and a file whose class, byte order, type, machine or section headers are not the target's is refused by name rather than read as though it were. |
 
 ## Runtime (YEV4xxx)
 
