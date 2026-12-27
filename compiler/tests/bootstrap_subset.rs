@@ -108,6 +108,14 @@ fn run() {
     if (flag) {
         print("flag holds");
     }
+    // The text builtins and the read, which the lexer in YEV is written with: a text's length, one
+    // of its bytes, a slice of it, and the bytes of a file - or `none` when the path names none.
+    var word: String = "yev";
+    print(text_length(word));
+    print(text_byte(word, 1));
+    print(text_slice(word, 0, 2));
+    var absent: ?List<Int64> = read_bytes("/yev/probe/absent");
+    print(len(absent ?? [7]));
 }
 
 run();
@@ -157,6 +165,14 @@ fn a_program_inside_the_subset_compiles_and_runs() {
         "the defer block ran: {printed}"
     );
     assert!(printed.contains("flag holds"), "the flag held: {printed}");
+    assert!(
+        printed.contains("101"),
+        "text_byte answered the byte of `e`: {printed}"
+    );
+    assert!(
+        printed.contains("ye"),
+        "text_slice answered the first two bytes: {printed}"
+    );
     assert!(
         printed.contains("40"),
         "the arithmetic came to 40: {printed}"

@@ -43,6 +43,8 @@ when the compiler accepts it, and adding one means adding it to the probe first.
 | `some`, `none`, `??` | [07](../spec/07-types-and-values.md) §7.6 | `answer_or` |
 | arithmetic, comparison, `&&`, `!` | [08](../spec/08-functions-and-expressions.md) | `flag` |
 | `print` | [20](../spec/20-standard-library.md) | `run` |
+| `text_length`, `text_byte` and `text_slice` on a `String` | [20](../spec/20-standard-library.md) §20.2 | `text_length(word)`, `text_byte(word, 1)`, `text_slice(word, 0, 2)` |
+| `read_bytes` on a path, answering its bytes or `none` | [20](../spec/20-standard-library.md) §20.5 | `read_bytes("/yev/probe/absent")` |
 | `Float64` and its arithmetic | [07](../spec/07-types-and-values.md) | lowered, and the compiler source uses it nowhere: the lexer's number parsing is integer work |
 
 `Float64` is the one row the probe does not use. It is in the subset because the lowering reaches it
