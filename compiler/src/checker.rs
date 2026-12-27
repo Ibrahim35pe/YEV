@@ -76,6 +76,11 @@ pub const TEXT_SLICE: &str = "text_slice";
 /// `text_byte(text, position)`: the byte at a position, as a number from 0 to 255.
 pub const TEXT_BYTE: &str = "text_byte";
 
+/// `int_text(number)`: the decimal digits of an `Int64`, as a text (part 20 §20.2). The magnitude is
+/// taken as an unsigned value rather than as a positive `Int64`, so the whole range converts,
+/// including the value whose magnitude does not fit one.
+pub const INT_TEXT: &str = "int_text";
+
 /// `spawn(f)`: puts a call of `f` on the queue and answers the task (part 13 §13.4).
 pub const SPAWN: &str = "spawn";
 
@@ -165,6 +170,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         WITH_TIMEOUT => Some(Some(2)),
         TEXT_SLICE => Some(Some(3)),
         TEXT_BYTE => Some(Some(2)),
+        INT_TEXT => Some(Some(1)),
         READ_BYTES => Some(Some(1)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
@@ -3148,6 +3154,20 @@ impl Checker {
                     ));
                 }
                 self.require(Type::Int(crate::types::Width::W64), expected, span)
+            }
+            INT_TEXT => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::Int(crate::types::Width::W64)) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3168",
+                        format!(
+                            "`int_text` writes the digits of an `Int64`, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(Type::String, expected, span)
             }
             TEXT_SLICE => {
                 let found = self.check_expr(&args[0].value, None)?;

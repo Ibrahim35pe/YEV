@@ -900,6 +900,47 @@ print(last);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn int_text_answers_the_digits_the_interpreter_answers() {
+    // The whole range converts, the value whose magnitude does not fit a positive `Int64` included:
+    // the magnitude is taken as an unsigned value, so `neg` leaving that value as it is does not
+    // matter. It is written as `-9223372036854775807 - 1` because the literal of its magnitude is
+    // outside `Int64` and the parser refuses it.
+    let program = r#"
+let smallest: Int64 = -9223372036854775807 - 1;
+print(int_text(0));
+print(int_text(42));
+print(int_text(-7));
+print(int_text(smallest));
+let digits: String = int_text(1234567890);
+print(text_length(digits));
+"#;
+    let source = Source::new("case.yev", program.to_string());
+    let interpreted = interpreted(&source, "int-text");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, "0\n42\n-7\n-9223372036854775808\n10\n"),
+        "the interpreter writes the digits of the whole range"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+    match built("int-text", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (0, "0\n42\n-7\n-9223372036854775808\n10\n", ""),
+                "the native run answers what the interpreter answers"
+            );
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
 /// A program built for the host, so a test can ask what a run stops with.
 fn ran(name: &str, program: &str) -> Answer {
     let source = Source::new("case.yev", program.to_string());

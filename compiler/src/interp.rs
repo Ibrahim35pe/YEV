@@ -10,8 +10,8 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, GET, GROUP,
-    GROUP_LIVE, HAS, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH, RANGE,
-    READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE,
+    GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC, PRINT, PUSH,
+    RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM, SUBSEQUENCE,
     TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
@@ -3458,6 +3458,13 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             TEXT_LENGTH => {
                 let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
                 return Ok(Value::Int(text.len() as i128));
+            }
+            INT_TEXT => {
+                // The decimal digits of an `Int64`, and the whole range converts: `i128` holds the
+                // magnitude of every `Int64`, the one whose magnitude does not fit a positive
+                // `Int64` included (part 20 §20.2).
+                let number = expect_int(args.into_iter().next().expect("one argument"), span)?;
+                return Ok(Value::Str(number.to_string()));
             }
             TEXT_SLICE => {
                 let mut values = args.into_iter();

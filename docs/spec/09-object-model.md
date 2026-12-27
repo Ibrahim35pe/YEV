@@ -158,3 +158,12 @@ their unit, as YEV-TYPE-01 asks. A `String` is UTF-8 (part [07](07-types-and-val
 refused too (`YEV4050`, `YEV4052`). A position a program computes is checked when it runs;
 a first argument that is not a `String` is refused when the program is checked (`YEV3128`,
 `YEV3129`, `YEV3130`).
+
+`int_text(number: Int64) -> String` answers the decimal digits of a number, and it is the one
+builtin that goes the other way: text out of a number, for a program that writes a number into
+text. Its magnitude is taken as an unsigned value rather than as a positive `Int64`, so every
+value of the type converts, the smallest one included: `int_text(-9223372036854775807 - 1)`
+answers `-9223372036854775808` instead of stopping. That value is written as a subtraction
+because the literal of its magnitude is outside `Int64` and the parser refuses it, which is the
+same reason the language has no literal for it. An argument that is not an `Int64` is refused
+when the program is checked (`YEV3168`).

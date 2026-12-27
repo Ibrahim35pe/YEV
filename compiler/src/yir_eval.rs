@@ -820,6 +820,14 @@ fn call(
                     };
                     values[dst.0 as usize] = Value::Int(count);
                 }
+                Inst::IntText { dst, value } => {
+                    let found = values[value.0 as usize].clone();
+                    let digits = match found {
+                        Value::Int(number) => number.to_string(),
+                        _ => unreachable!("validated: the digits of an integer are read from one"),
+                    };
+                    values[dst.0 as usize] = Value::Str(digits);
+                }
                 Inst::Length { dst, value } => {
                     let found = values[value.0 as usize].clone();
                     let count = match found {

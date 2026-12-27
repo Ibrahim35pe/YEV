@@ -455,6 +455,7 @@ fn types_of(
                 Inst::TextLength { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
+                Inst::IntText { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::ReadBytes { dst, .. } => set(
                     *dst,
                     Type::Optional(Box::new(Type::List(Box::new(Type::I64)))),
@@ -646,6 +647,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::TextLength { .. } => "`text_length` in a native build".to_string(),
         Inst::TextByte { .. } => "`text_byte` in a native build".to_string(),
         Inst::TextSlice { .. } => "`text_slice` in a native build".to_string(),
+        Inst::IntText { .. } => "`int_text` in a native build".to_string(),
         Inst::ReadBytes { .. } => "`read_bytes` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
@@ -1926,6 +1928,15 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        Inst::IntText { dst, value } => {
+            // The digits are the runtime's: it writes them into a run in the arena and answers the
+            // text, whose length sits in the eight bytes in front of its bytes (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {}, %rdi\n    call yev_int_text\n    mov %rax, {}\n",
+                layout.slot(*value),
+                layout.slot(*dst)
+            ));
+        }
         Inst::Build { dst, name, fields } => {
             // A struct is its fields in the declaration's order, each taking the slots its type needs,
             // after the value's own slot (part 07 §7.2).
@@ -3044,6 +3055,60 @@ yev_read_file_no_room:
     syscall
 yev_read_file_none:
     xor %rax, %rax
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# int_text: %rdi is the number, and the answer is a text holding its decimal digits, in the arena
+# with the length in the eight bytes in front of them. The magnitude is taken as an unsigned value,
+# so the one Int64 whose magnitude does not fit a positive Int64 converts like the rest: `neg` leaves
+# it as it is and the division reads it as 2^63 (part 20 §20.2).
+yev_int_text:
+    push %rbp
+    mov %rsp, %rbp
+    sub $64, %rsp
+    mov %rdi, %rax
+    xor %r8, %r8
+    test %rax, %rax
+    jns yev_int_text_digits
+    mov $1, %r8
+    neg %rax
+yev_int_text_digits:
+    lea -1(%rbp), %r10
+    mov %r10, %r9
+    mov $10, %rcx
+yev_int_text_loop:
+    xor %rdx, %rdx
+    div %rcx
+    add $48, %dl
+    dec %r9
+    mov %dl, (%r9)
+    test %rax, %rax
+    jnz yev_int_text_loop
+    test %r8, %r8
+    jz yev_int_text_built
+    dec %r9
+    movb $45, (%r9)
+yev_int_text_built:
+    mov %r10, %r11
+    sub %r9, %r11
+    lea 8(%r11), %rdi
+    call yev_alloc
+    mov %r11, (%rax)
+    lea 8(%rax), %rdi
+    mov %r9, %rsi
+    mov %r11, %rcx
+yev_int_text_copy:
+    test %rcx, %rcx
+    jz yev_int_text_copied
+    movzbl (%rsi), %edx
+    mov %dl, (%rdi)
+    inc %rsi
+    inc %rdi
+    dec %rcx
+    jmp yev_int_text_copy
+yev_int_text_copied:
+    add $8, %rax
     mov %rbp, %rsp
     pop %rbp
     ret

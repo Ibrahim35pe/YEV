@@ -111,6 +111,7 @@
 3	mov %edx, %r13d
 3	mov %esi, %r13d
 3	mov %r10, %r11
+3	mov %r10, %r9
 3	mov %r10, %rax
 3	mov %r10, %rcx
 3	mov %r10, %rdi
@@ -120,6 +121,7 @@
 3	mov %r11, %rcx
 3	mov %r11, %rdi
 3	mov %r11, %rsi
+3	mov %r11, (%rax)
 3	mov %r12, %rax
 3	mov %r12, %rdi
 3	mov %r12, %rsi
@@ -227,6 +229,7 @@
 3	sub %r14d, %ecx
 3	sub %r8, %rcx
 3	sub %r8d, %ecx
+3	sub %r9, %r11
 3	sub %r9, %rax
 3	sub %r9, %rcx
 3	sub %r9, %rdx
@@ -264,6 +267,7 @@
 4	add $24, %rsp
 4	add $32, %rsp
 4	add $8, %r11
+4	add $8, %rax
 4	add $8, %rdi
 4	add $8, %rdx
 4	add $8, %rsi
@@ -323,6 +327,7 @@
 4	lea (%rcx,%r14,8), %rsi
 4	lea (%rdi,%r14,8), %rdi
 4	lea (%rsp,%rdx,8), %rsp
+4	lea -1(%rbp), %r10
 4	lea -1(%rbp), %rsi
 4	lea -104(%rbp), %rsi
 4	lea -112(%rbp), %r9
@@ -348,6 +353,7 @@
 4	lea 1(%rax), %rcx
 4	lea 1(%rdx), %rax
 4	lea 8(%r10), %rdi
+4	lea 8(%r11), %rdi
 4	lea 8(%rax), %rcx
 4	lea 8(%rax), %rdi
 4	lea 8(%rdx), %rdi
@@ -701,6 +707,7 @@
 5	jmp yev_inc_done
 5	jmp yev_inner_b2
 5	jmp yev_inner_done
+5	jmp yev_int_text_copy
 5	jmp yev_main_b1
 5	jmp yev_main_b10
 5	jmp yev_main_b2
@@ -981,11 +988,13 @@
 6	jne yev_width_b4
 6	jns 1f
 6	jns yev_ft_dec_ret
+6	jns yev_int_text_digits
 6	jnz 2b
 6	jnz 8f
 6	jnz yev_ft_dec_dig
 6	jnz yev_ft_dec_div
 6	jnz yev_ft_dec_emit
+6	jnz yev_int_text_loop
 6	jnz yev_pf_low_normal
 6	jnz yev_pf_nonzero
 6	jnz yev_pf_normal
@@ -1011,6 +1020,8 @@
 6	jz yev_ft_dec_bits
 6	jz yev_ft_dec_digits
 6	jz yev_ft_dec_m5c
+6	jz yev_int_text_built
+6	jz yev_int_text_copied
 6	jz yev_me_no
 6	jz yev_pf_carry_new
 6	jz yev_pf_next

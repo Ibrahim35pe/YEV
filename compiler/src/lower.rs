@@ -2371,6 +2371,23 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::INT_TEXT {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`int_text` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::IntText {
+                        dst,
+                        value: lowered[0],
+                    });
+                    return Ok(dst);
+                }
                 if callee == crate::checker::LEN {
                     if lowered.len() != 1 {
                         return Err(not_lowered(

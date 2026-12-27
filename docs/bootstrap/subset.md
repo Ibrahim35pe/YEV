@@ -45,6 +45,7 @@ when the compiler accepts it, and adding one means adding it to the probe first.
 | `print` | [20](../spec/20-standard-library.md) | `run` |
 | `text_length`, `text_byte` and `text_slice` on a `String` | [20](../spec/20-standard-library.md) §20.2 | `text_length(word)`, `text_byte(word, 1)`, `text_slice(word, 0, 2)` |
 | `read_bytes` on a path, answering its bytes or `none` | [20](../spec/20-standard-library.md) §20.5 | `read_bytes("/yev/probe/absent")` |
+| `int_text` on an `Int64`, answering its decimal digits | [09](../spec/09-object-model.md), [20](../spec/20-standard-library.md) §20.2 | `int_text(total)` |
 | `Float64` and its arithmetic | [07](../spec/07-types-and-values.md) | lowered, and the compiler source uses it nowhere: the lexer's number parsing is integer work |
 
 `Float64` is the one row the probe does not use. It is in the subset because the lowering reaches it
