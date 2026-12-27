@@ -284,10 +284,13 @@ arithmetic done to it, because an absolute name turned into a section index is a
 exist. A relocation of a type this linker does not apply - anything other than `R_X86_64_64`,
 `R_X86_64_PC32` and `R_X86_64_PLT32` - is refused by name at the resolver, since a field left holding
 a number the linker never computed is an object that looks linked and is not. A constructor array,
-`.init_array` or `.fini_array`, is refused for the same reason from the other side: the startup this
-linker produces does not call constructors, so a program carrying one would behave differently from
-the same program built by the host. Each refusal has its row in `docs/diagnostics.md` and its case in
-`compiler/tests/linker.rs`.
+`.init_array` or `.fini_array`, is refused because the startup this linker produces does not call
+constructors, so the section would be placed and never called. A common block is refused because its
+place is the linker's to choose and this linker chooses nothing it was not told to place. A name's
+place in the map is a section and an offset, or an absolute number with no section, which is what a
+relocation against an absolute name adds; every refusal names the file it came from rather than an
+index into the linker's argument list. Each refusal has its row in `docs/diagnostics.md` and its case
+in `compiler/tests/linker.rs`.
 
 **YEV-IND-20.** A platform MAY impose its own linker or a final signing step; that
 does not remove YEV's ownership of the linking interface or of object-file

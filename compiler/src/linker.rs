@@ -328,6 +328,8 @@ pub const UNDEFINED_SYMBOL: &str = "YEV6016";
 pub const RELOCATION_TYPE: &str = "YEV6017";
 /// A constructor array, which the startup this linker produces does not call.
 pub const CONSTRUCTOR_ARRAY: &str = "YEV6018";
+/// A common block, whose place this linker does not decide.
+pub const COMMON_BLOCK: &str = "YEV6019";
 
 /// A name and the place it was defined.
 #[derive(Debug, Clone)]
@@ -335,9 +337,10 @@ pub struct Resolved {
     pub name: String,
     /// The object the definition came from, by the order the linker was given them.
     pub object: usize,
-    /// The section of that object, by its own numbering.
-    pub section: usize,
-    /// The place in that section.
+    /// The section of that object, by its own numbering; `None` for a name whose value is a number
+    /// rather than a place, which is what an absolute definition is.
+    pub section: Option<usize>,
+    /// The place in that section, or the number an absolute name stands for.
     pub value: u64,
 }
 
@@ -357,10 +360,16 @@ impl LinkMap {
         let mut out = String::new();
         for symbol in &self.symbols {
             let object = names.get(symbol.object).map(String::as_str).unwrap_or("?");
-            out.push_str(&format!(
-                "{:24} {object}  section {} + {:#x}\n",
-                symbol.name, symbol.section, symbol.value
-            ));
+            match symbol.section {
+                Some(section) => out.push_str(&format!(
+                    "{:24} {object}  section {section} + {:#x}\n",
+                    symbol.name, symbol.value
+                )),
+                None => out.push_str(&format!(
+                    "{:24} {object}  absolute {:#x}\n",
+                    symbol.name, symbol.value
+                )),
+            }
         }
         out
     }
@@ -372,7 +381,13 @@ impl LinkMap {
 /// different program than the one written. A name an object refers to and no object defines is
 /// refused too, and the message names both the name and the object that wants it, which is what
 /// part 31 §31.4 asks a linker's errors to show.
-pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
+pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnostic> {
+    let name_of = |index: usize| -> String {
+        names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| format!("object {index}"))
+    };
     let mut map = LinkMap::default();
     for (index, object) in objects.iter().enumerate() {
         for symbol in &object.symbols {
@@ -382,17 +397,39 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
             if !symbol.global {
                 continue;
             }
-            let Place::Section(section) = symbol.place else {
-                continue;
+            // A global name is one of three things here. A place in a section is a definition with
+            // a section and an offset. An absolute name is a definition whose value is a number, and
+            // it is entered with no section so that a relocation against it adds the number rather
+            // than looking for a place. A common block is neither: its place is the linker's to
+            // decide, and this linker does not decide it.
+            let section = match symbol.place {
+                Place::Section(section) => Some(section),
+                Place::Absolute => None,
+                Place::Common => {
+                    return Err(Diagnostic::new(
+                        Phase::Assemble,
+                        COMMON_BLOCK,
+                        format!(
+                            "{} defines `{}` as a common block, and this linker does not decide \
+                             where a common block lives",
+                            name_of(index),
+                            symbol.name
+                        ),
+                        Span { start: 0, end: 1 },
+                    ))
+                }
+                Place::Undefined => continue,
             };
             if let Some(previous) = map.find(&symbol.name) {
                 return Err(Diagnostic::new(
                     Phase::Assemble,
                     DUPLICATE_DEFINITION,
                     format!(
-                        "`{}` is defined in object {} and again in object {}, and a link that \
-                         picked one would run a different program than the one written",
-                        symbol.name, previous.object, index
+                        "`{}` is defined in {} and again in {}, and a link that picked one would \
+                         run a different program than the one written",
+                        symbol.name,
+                        name_of(previous.object),
+                        name_of(index)
                     ),
                     Span { start: 0, end: 1 },
                 ));
@@ -419,8 +456,9 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
                 Phase::Assemble,
                 CONSTRUCTOR_ARRAY,
                 format!(
-                    "object {index} carries `{}`, and the startup this linker produces does not \
-                     call a constructor array",
+                    "{} carries `{}`, and the startup this linker produces does not call a \
+                     constructor array, so the section would be placed and never called",
+                    name_of(index),
                     section.name
                 ),
                 Span { start: 0, end: 1 },
@@ -436,8 +474,9 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
                     Phase::Assemble,
                     RELOCATION_TYPE,
                     format!(
-                        "object {index} needs {} at {:#x} in `{}`, and this linker applies \
-                         R_X86_64_64, R_X86_64_PC32 and R_X86_64_PLT32 only",
+                        "{} needs {} at {:#x} in `{}`, and this linker applies R_X86_64_64, \
+                         R_X86_64_PC32 and R_X86_64_PLT32 only",
+                        name_of(index),
                         relocation_name(relocation.kind),
                         relocation.offset,
                         section.name
@@ -454,7 +493,8 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
                     Phase::Assemble,
                     UNDEFINED_SYMBOL,
                     format!(
-                        "object {index} refers to `{}`, and no object given to the linker defines it",
+                        "{} refers to `{}`, and no object given to the linker defines it",
+                        name_of(index),
                         symbol.name
                     ),
                     Span { start: 0, end: 1 },

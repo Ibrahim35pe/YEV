@@ -305,11 +305,12 @@ helper:
 #[test]
 fn a_name_one_object_defines_and_another_refers_to_resolves_to_the_object_that_defines_it() {
     let objects = [object_of(CALLER), object_of(CALLEE)];
-    let map = yev::linker::resolve(&objects).expect("it resolves");
+    let map = yev::linker::resolve(&objects, &names()).expect("it resolves");
     let helper = map.find("helper").expect("the name is resolved");
     assert_eq!(helper.object, 1, "`helper` comes from the second object");
     assert_eq!(
-        helper.section, 1,
+        helper.section,
+        Some(1),
         "`helper` sits in that object's `.text`, which the file numbers 1"
     );
     let start = map.find("_start").expect("the entry is resolved");
@@ -329,7 +330,7 @@ fn a_name_one_object_defines_and_another_refers_to_resolves_to_the_object_that_d
 #[test]
 fn a_name_defined_in_two_objects_is_refused_by_name() {
     let objects = [object_of(CALLEE), object_of(CALLEE)];
-    let refusal = yev::linker::resolve(&objects).expect_err("it is refused");
+    let refusal = yev::linker::resolve(&objects, &names()).expect_err("it is refused");
     assert_eq!(
         refusal.code,
         yev::linker::DUPLICATE_DEFINITION,
@@ -338,8 +339,8 @@ fn a_name_defined_in_two_objects_is_refused_by_name() {
     );
     assert!(refusal.message.contains("helper"), "{}", refusal.message);
     assert!(
-        refusal.message.contains('0') && refusal.message.contains('1'),
-        "the message names both objects: {}",
+        refusal.message.contains("caller.o") && refusal.message.contains("callee.o"),
+        "the message names both files: {}",
         refusal.message
     );
 }
@@ -349,7 +350,7 @@ fn a_name_no_object_defines_is_refused_with_the_object_that_wants_it() {
     let mut caller = CALLER.to_string();
     caller = caller.replace("call helper", "call missing");
     let objects = [object_of(&caller), object_of(CALLEE)];
-    let refusal = yev::linker::resolve(&objects).expect_err("it is refused");
+    let refusal = yev::linker::resolve(&objects, &names()).expect_err("it is refused");
     assert_eq!(
         refusal.code,
         yev::linker::UNDEFINED_SYMBOL,
@@ -358,8 +359,8 @@ fn a_name_no_object_defines_is_refused_with_the_object_that_wants_it() {
     );
     assert!(refusal.message.contains("missing"), "{}", refusal.message);
     assert!(
-        refusal.message.contains("object 0"),
-        "the message names the object that wants it: {}",
+        refusal.message.contains("caller.o"),
+        "the message names the file that wants it: {}",
         refusal.message
     );
 }
@@ -569,7 +570,8 @@ fn a_relocation_type_the_linker_does_not_apply_is_refused_by_name() {
             .any(|relocation| relocation.kind == 42),
         "the object carries the type the host wrote"
     );
-    let refusal = yev::linker::resolve(&[object]).expect_err("it is refused");
+    let refusal =
+        yev::linker::resolve(&[object], &["got.o".to_string()]).expect_err("it is refused");
     assert_eq!(
         refusal.code,
         yev::linker::RELOCATION_TYPE,
@@ -609,7 +611,8 @@ fn a_constructor_array_is_refused_rather_than_linked_without_running_it() {
         String::from_utf8_lossy(&assembled.stderr)
     );
     let object = yev::linker::read(&std::fs::read(&path).expect("it is there")).expect("it reads");
-    let refusal = yev::linker::resolve(&[object]).expect_err("it is refused");
+    let refusal =
+        yev::linker::resolve(&[object], &["got.o".to_string()]).expect_err("it is refused");
     assert_eq!(
         refusal.code,
         yev::linker::CONSTRUCTOR_ARRAY,
@@ -619,6 +622,95 @@ fn a_constructor_array_is_refused_rather_than_linked_without_running_it() {
     assert!(
         refusal.message.contains(".init_array"),
         "the message names the section: {}",
+        refusal.message
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// The names the linker was given, in the order it was given them.
+fn names() -> Vec<String> {
+    vec!["caller.o".to_string(), "callee.o".to_string()]
+}
+
+/// An object the host assembles from a text, read back.
+fn host_object_from(directory: &std::path::Path, name: &str, text: &str) -> yev::linker::Object {
+    let source = directory.join(format!("{name}.s"));
+    let object = directory.join(format!("{name}.o"));
+    std::fs::write(&source, text).expect("it is writable");
+    let assembled = Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    yev::linker::read(&std::fs::read(&object).expect("it is there")).expect("it reads")
+}
+
+#[test]
+fn an_absolute_definition_resolves_to_its_number_and_not_to_a_place() {
+    let directory = std::env::temp_dir().join("yev-linker-absolute");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let defines = host_object_from(
+        &directory,
+        "defines",
+        "    .globl absolute_thing\n    .set absolute_thing, 42\n    .text\n    .globl helper\nhelper:\n    ret\n",
+    );
+    let refers = host_object_from(
+        &directory,
+        "refers",
+        "    .text\n    .globl _start\n_start:\n    call helper\n    .quad absolute_thing\n    ret\n",
+    );
+    let objects = [refers, defines];
+    let map = yev::linker::resolve(&objects, &["refers.o".to_string(), "defines.o".to_string()])
+        .expect("it resolves");
+    let absolute = map
+        .find("absolute_thing")
+        .expect("the absolute name is in the map");
+    assert_eq!(
+        absolute.value, 42,
+        "the name stands for the number it was set to"
+    );
+    assert_eq!(
+        absolute.section, None,
+        "an absolute name has no section, which is what a relocation against it adds"
+    );
+    let report = map.report(&["refers.o".to_string(), "defines.o".to_string()]);
+    assert!(
+        report.contains("absolute 0x2a"),
+        "the map says the name is absolute: {report}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_common_block_is_refused_because_the_linker_would_have_to_place_it() {
+    let directory = std::env::temp_dir().join("yev-linker-common");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let object = host_object_from(
+        &directory,
+        "common",
+        "    .text\n    .globl _start\n_start:\n    ret\n    .comm block, 8\n",
+    );
+    let refusal =
+        yev::linker::resolve(&[object], &["common.o".to_string()]).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::COMMON_BLOCK,
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.message.contains("block"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains("common.o"),
+        "the message names the file: {}",
         refusal.message
     );
     let _ = std::fs::remove_dir_all(&directory);
