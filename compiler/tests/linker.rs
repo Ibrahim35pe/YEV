@@ -1222,3 +1222,50 @@ fn a_section_that_arrives_with_an_address_is_refused_rather_than_laid_on_top_of(
         refusal.message
     );
 }
+
+#[test]
+fn a_layout_that_does_not_fit_the_address_space_is_refused_rather_than_wrapped() {
+    let assembly = yma::parse(MEMORY).expect("it parses");
+    let mut bytes = yev::elf::object(&assembly).expect("it assembles");
+    // A `.bss` of nearly the whole address space: placing it would take the cursor past the last
+    // address, and a wrapped cursor puts the next section on top of the first one.
+    let shoff = u64::from_le_bytes(bytes[40..48].try_into().expect("eight bytes")) as usize;
+    let shentsize = u16::from_le_bytes(bytes[58..60].try_into().expect("two bytes")) as usize;
+    let shnum = u16::from_le_bytes(bytes[60..62].try_into().expect("two bytes")) as usize;
+    let shstrndx = u16::from_le_bytes(bytes[62..64].try_into().expect("two bytes")) as usize;
+    let names = u64::from_le_bytes(
+        bytes[shoff + shstrndx * shentsize + 24..shoff + shstrndx * shentsize + 32]
+            .try_into()
+            .expect("eight bytes"),
+    ) as usize;
+    let mut patched = false;
+    for index in 0..shnum {
+        let header = shoff + index * shentsize;
+        let name_at = names
+            + u32::from_le_bytes(bytes[header..header + 4].try_into().expect("four")) as usize;
+        let end = bytes[name_at..]
+            .iter()
+            .position(|byte| *byte == 0)
+            .map(|length| name_at + length)
+            .unwrap_or(bytes.len());
+        if &bytes[name_at..end] == b".bss" {
+            bytes[header + 32..header + 40]
+                .copy_from_slice(&0xffff_ffff_ffff_dff0u64.to_le_bytes());
+            patched = true;
+        }
+    }
+    assert!(patched, "the object has a `.bss` section");
+    let object = yev::linker::open(&bytes, "huge.o").expect("it opens");
+    let refusal = yev::linker::link(&[object], &["huge.o".to_string()]).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::ADDRESS_SPACE,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("huge.o") && refusal.message.contains(".bss"),
+        "the message names the file and the section: {}",
+        refusal.message
+    );
+}

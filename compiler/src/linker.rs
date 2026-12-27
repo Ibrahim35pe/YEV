@@ -604,7 +604,7 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
                     Phase::Assemble,
                     PLACED_SECTION,
                     format!(
-                        "{name} places `{}` at {:#x}, and a relocatable object's sections are placed by the linker; a section that arrives with an address overlaps whatever the linker puts where it claims to be",
+                        "{name} gives `{}` the address {:#x}, and a relocatable object's sections are placed by the linker: the address is ignored, because honouring it would put the section wherever it asked rather than where the layout puts it",
                         section.name, section.address
                     ),
                     Span { start: 0, end: 1 },
@@ -651,10 +651,12 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
             2
         };
         if rank != permission {
-            cursor = align_up(cursor, 0x1000);
+            cursor = align_up(cursor, 0x1000)
+                .ok_or_else(|| not_fitting(names, *index, &entry.name, entry.size, entry.align))?;
             permission = rank;
         }
-        cursor = align_up(cursor, entry.align.max(1));
+        cursor = align_up(cursor, entry.align.max(1))
+            .ok_or_else(|| not_fitting(names, *index, &entry.name, entry.size, entry.align))?;
         if placements.len() <= *index {
             placements.resize_with(*index + 1, || Placement {
                 addresses: Vec::new(),
@@ -674,7 +676,13 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
             writable: entry.is_writable(),
             align: entry.align,
         });
-        cursor += entry.size.max(entry.data.len() as u64);
+        // The cursor is monotone: it only ever moves forward, and every move is checked, so a
+        // section whose size or alignment would take it past the end of the address space is
+        // refused rather than wrapped. A wrapped cursor places two sections at one address, which
+        // in a release build is a linked program that is silently wrong.
+        cursor = cursor
+            .checked_add(entry.size.max(entry.data.len() as u64))
+            .ok_or_else(|| not_fitting(names, *index, &entry.name, entry.size, entry.align))?;
     }
 
     // The relocations, written into the placed bytes.
@@ -743,9 +751,27 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
     Ok(write_executable(&placed, entry, &symbols))
 }
 
-fn align_up(value: u64, align: u64) -> u64 {
+fn align_up(value: u64, align: u64) -> Option<u64> {
     let align = align.max(1);
-    value.div_ceil(align) * align
+    let rounded = value.checked_add(align - 1)?;
+    Some(rounded / align * align)
+}
+
+/// The refusal for a section the layout cannot reach.
+fn not_fitting(names: &[String], index: usize, section: &str, size: u64, align: u64) -> Diagnostic {
+    let name = names
+        .get(index)
+        .cloned()
+        .unwrap_or_else(|| format!("object {index}"));
+    Diagnostic::new(
+        Phase::Assemble,
+        ADDRESS_SPACE,
+        format!(
+            "{name} asks for a layout that does not fit the address space: `{section}` is {size} \
+             bytes at alignment {align}, and placing it would take the cursor past the last address"
+        ),
+        Span { start: 0, end: 1 },
+    )
 }
 
 /// The file: a header, the segments, the placed sections, and the headers that describe them.
@@ -1057,3 +1083,5 @@ fn note_of(bytes: &[u8]) -> Option<Result<(String, u32), String>> {
 pub const NOT_DATED: &str = "YEV6021";
 /// A section an object placed at an address.
 pub const PLACED_SECTION: &str = "YEV6025";
+/// A layout that does not fit the address space.
+pub const ADDRESS_SPACE: &str = "YEV6026";
