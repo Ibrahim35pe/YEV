@@ -820,6 +820,21 @@ fn call(
                     };
                     values[dst.0 as usize] = Value::Int(count);
                 }
+                Inst::FloatParse { dst, text } => {
+                    // The nearest float to the decimal the text holds, or `none` when the text is
+                    // not a number (part 20 §20.2). The parse is Rust's, which is correctly
+                    // rounded, so the evaluated path and the interpreter answer the same value for
+                    // the same text rather than two roundings of it.
+                    let found = values[text.0 as usize].clone();
+                    let written = match found {
+                        Value::Str(text) => text,
+                        _ => unreachable!("validated: a parse is given a text"),
+                    };
+                    values[dst.0 as usize] = match written.parse::<f64>() {
+                        Ok(number) => Value::Some(Box::new(Value::Float(number))),
+                        Err(_) => Value::None,
+                    };
+                }
                 Inst::FloatText { dst, value } => {
                     let found = values[value.0 as usize].clone();
                     let number = match found {

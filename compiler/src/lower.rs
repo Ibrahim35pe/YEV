@@ -2264,6 +2264,23 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::FLOAT_PARSE {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`float_parse` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::FloatParse {
+                        dst,
+                        text: lowered[0],
+                    });
+                    return Ok(dst);
+                }
                 if callee == crate::checker::TEXT_SLICE {
                     if lowered.len() != 3 {
                         return Err(not_lowered(

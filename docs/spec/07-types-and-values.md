@@ -180,7 +180,7 @@ YEV-TYPE-16, YEV-TYPE-17, YEV-TYPE-18 and YEV-TYPE-19 are built: `fn name<T>(...
 declares type parameters, a call infers them from its arguments, `where T: Show`
 constrains one, and a body is checked with the parameter standing for any type, so
 `value + 1` on a `T` is refused and `value.show()` is allowed only where a clause grants
-`Show`. YEV-TYPE-20, YEV-TYPE-21 and YEV-TYPE-22 are stated and not built: recursion,
+`Show`. YEV-TYPE-25, YEV-TYPE-21 and YEV-TYPE-22 are stated and not built: recursion,
 the run-time cost and the diagnostic's shape follow them.
 
 **YEV-TYPE-16.** A type parameter stands for one type at a time: every type the language has, with no kind system and no subtyping, so a
@@ -222,7 +222,7 @@ grants may be done with it, and what the body does must hold for every type the 
 may bind. The body is not re-checked per call, so a call cannot make a body legal that
 was written illegal, and a body cannot depend on which type a call happened to pass.
 
-**YEV-TYPE-20.** A generic function may call itself with
+**YEV-TYPE-25.** A generic function may call itself with
 the same type arguments, with no bound and no termination proof: the language does not
 prove termination for any function, generic or not, and a recursion that never ends is
 stopped at run time by the call-depth limit (`YEV4005`). The case this decides: a

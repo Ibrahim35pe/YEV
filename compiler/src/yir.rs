@@ -249,6 +249,8 @@ pub enum Inst {
     IntText { dst: ValueId, value: ValueId },
     /// The decimal form of a float, as a text: `float_text` (part 20 §20.2).
     FloatText { dst: ValueId, value: ValueId },
+    /// The nearest float to the decimal a text holds, or `none`: `float_parse` (part 20 §20.2).
+    FloatParse { dst: ValueId, text: ValueId },
     /// The bytes between two positions of a text: `text_slice` (part 09 §9.4). A range the text does
     /// not have stops the run, and so does a cut that falls inside a character.
     TextSlice {
@@ -481,6 +483,7 @@ impl Inst {
             | Inst::ReadBytes { dst, .. }
             | Inst::IntText { dst, .. }
             | Inst::FloatText { dst, .. }
+            | Inst::FloatParse { dst, .. }
             | Inst::Subsequence { dst, .. }
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
@@ -569,6 +572,10 @@ impl Inst {
             Inst::FloatText { dst, value } => {
                 renumber(dst, map);
                 renumber(value, map);
+            }
+            Inst::FloatParse { dst, text } => {
+                renumber(dst, map);
+                renumber(text, map);
             }
             Inst::TextSlice {
                 dst,
@@ -766,6 +773,7 @@ impl Inst {
             Inst::ReadBytes { path, .. } => vec![*path],
             Inst::IntText { value, .. } => vec![*value],
             Inst::FloatText { value, .. } => vec![*value],
+            Inst::FloatParse { text, .. } => vec![*text],
             Inst::Subsequence { list, from, to, .. } => vec![*list, *from, *to],
             Inst::At { value, index, .. } => vec![*value, *index],
             Inst::Append { value, element, .. } => vec![*value, *element],
@@ -1788,6 +1796,25 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         Type::I64,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::FloatParse { dst, text } => {
+                    let found = types[text.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", text.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Optional(Box::new(Type::F64)),
                         function,
                         block,
                     )?;

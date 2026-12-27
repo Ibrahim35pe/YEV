@@ -87,6 +87,13 @@ pub const INT_TEXT: &str = "int_text";
 /// value.
 pub const FLOAT_TEXT: &str = "float_text";
 
+/// `float_parse(text)`: the nearest `Float64` to the decimal a text holds, or `none` when the text
+/// is not a number (part 20 §20.2). The counterpart of `float_text`, and the reason it exists is
+/// the lexer: a decimal payload becomes a value, and the nearest float is what a correctly rounded
+/// conversion answers - the mantissa divided by a power of ten is not that, and disagrees with the
+/// correctly rounded answer on about one decimal string in twelve.
+pub const FLOAT_PARSE: &str = "float_parse";
+
 /// `spawn(f)`: puts a call of `f` on the queue and answers the task (part 13 §13.4).
 pub const SPAWN: &str = "spawn";
 
@@ -178,6 +185,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         TEXT_BYTE => Some(Some(2)),
         INT_TEXT => Some(Some(1)),
         FLOAT_TEXT => Some(Some(1)),
+        FLOAT_PARSE => Some(Some(1)),
         READ_BYTES => Some(Some(1)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
@@ -3189,6 +3197,24 @@ impl Checker {
                     ));
                 }
                 self.require(Type::String, expected, span)
+            }
+            FLOAT_PARSE => {
+                let found = self.check_expr(&args[0].value, None)?;
+                if !matches!(found, Type::String) {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3170",
+                        format!(
+                            "`float_parse` reads a number from a `String`, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(
+                    Type::Option(Box::new(Type::Float(crate::types::Width::W64))),
+                    expected,
+                    span,
+                )
             }
             TEXT_SLICE => {
                 let found = self.check_expr(&args[0].value, None)?;

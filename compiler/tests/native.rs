@@ -946,6 +946,43 @@ print(text_length(digits));
 }
 
 #[test]
+fn float_parse_answers_the_nearest_float_and_none_for_a_text_that_is_not_one() {
+    // The interpreter and the evaluated path answer the same value for the same text, and a text
+    // that is not a number answers `none` rather than a fault - that is ordinary input to a lexer.
+    // The module path refuses the construct by name until the runtime's parse is written, because a
+    // mantissa over a power of ten is not the nearest float and would answer a different value from
+    // the interpreter for about one decimal string in twelve.
+    let program = r#"
+let nearest: ?Float64 = float_parse("1.5");
+let answered: Float64 = nearest ?? 0.0;
+print(float_text(answered));
+let not_a_number: ?Float64 = float_parse("not a number");
+let fallback: Float64 = not_a_number ?? 2.5;
+print(float_text(fallback));
+let large: ?Float64 = float_parse("1e300");
+let read_back: Float64 = large ?? 0.0;
+print(float_text(read_back));
+"#;
+    let source = Source::new("case.yev", program);
+    let interpreted = interpreted(&source, "float-parse");
+    assert_eq!(
+        (interpreted.status, interpreted.output.as_str()),
+        (0, "1.5\n2.5\n1e300\n"),
+        "the interpreter answers the nearest float and none for a text that is not one"
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let refusal = emitted(&compiled).expect_err("the emitter refuses the parse by name");
+    assert!(
+        refusal.starts_with("YEV5028"),
+        "the refusal carries the rule's own code: {refusal}"
+    );
+    assert!(
+        refusal.contains("float_parse"),
+        "and names the construct it refuses: {refusal}"
+    );
+}
+
+#[test]
 fn a_text_join_at_run_time_answers_the_two_texts_one_after_the_other() {
     // The join is the runtime's, not the compiler's: `piece` answers a text the compiler cannot see
     // through, so nothing here is folded and the answer comes from `yev_text_join` in the module.

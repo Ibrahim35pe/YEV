@@ -9,10 +9,10 @@ use std::io::{BufReader, BufWriter, Read, Write};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
-    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, FLOAT_TEXT,
-    GET, GROUP, GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN, PANIC,
-    PRINT, PUSH, RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN, STREAM,
-    SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
+    Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, FLOAT_PARSE,
+    FLOAT_TEXT, GET, GROUP, GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN,
+    PANIC, PRINT, PUSH, RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN,
+    STREAM, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -3470,6 +3470,17 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                     _ => unreachable!("checked: a float_text is given a Float64"),
                 };
                 return Ok(Value::Str(format!("{number:?}")));
+            }
+            FLOAT_PARSE => {
+                // The nearest float to the decimal the text holds, or `none` when the text is not a
+                // number - a text that is not one is ordinary input to a lexer, not a fault (part
+                // 20 §20.2). The parse is Rust's, which is correctly rounded; a mantissa divided by
+                // a power of ten is not, and disagrees on about one decimal string in twelve.
+                let text = expect_text(args.into_iter().next().expect("one argument"), span)?;
+                return Ok(match text.parse::<f64>() {
+                    Ok(number) => Value::Some(Box::new(Value::Float(number))),
+                    Err(_) => Value::None,
+                });
             }
             INT_TEXT => {
                 // The decimal digits of an `Int64`, and the whole range converts: `i128` holds the

@@ -86,6 +86,7 @@ contract this page holds itself to.
 | YEV-TYPE-10 | Equality between incompatible types is not allowed without a comparison protocol | case: null_and_equality | case: equality_across_types |
 | YEV-TYPE-06 | `enum` with data-carrying cases, `sealed` hierarchies, and `match` | case: enum_and_match, case: destructuring_a_case_field | case: match_unknown_case, case: enum_duplicate_case |
 | YEV-TYPE-13 | Equality is structural, same-type, and total except for a float's `NaN` | case: structural_equality | case: equality_across_types |
+| YEV-TYPE-20 | A float holds finite values only: no infinity and no `NaN`, and a computation that would produce one stops the run | case: float_forms | case: a_float_division_by_zero_stops, case: a_float_that_leaves_its_range_stops |
 | YEV-TYPE-14 | Ordering is defined for two numbers of one type and nowhere else yet | case: number_ordering | case: string_ordering |
 | YEV-TYPE-15 | A container key is a type whose equality is reflexive and whose value cannot change | case: map_key_types | case: float_cannot_be_a_key, case: list_cannot_be_a_key, case: set_of_floats |
 | YEV-TYPE-16 | A type parameter stands for one type at a time | case: generic_identity, case: generic_first | case: generic_parameter_in_no_parameter |
@@ -139,9 +140,9 @@ contract this page holds itself to.
 | YEV-TYPE-01 | Indexing text states its unit | Q-04 in `docs/spec/OPEN-QUESTIONS.md`; part 07 §7.8 |
 | YEV-TYPE-11 | Unit types with dimensions, currencies or distinguished identifiers | Part 07 §7.8; Phase 4 |
 | YEV-TYPE-12 | Capability and permission state in the type system | Part 07 §7.8; Phase 17 |
-| YEV-TYPE-20 | Recursion with no bound is allowed and stopped at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-21 | The interpreter needs no type at run time | Part 07 §7.4; the build follows the text |
 | YEV-TYPE-22 | A diagnostic names a type parameter beside its function | Part 07 §7.4; the build follows the text |
+| YEV-TYPE-25 | A generic function may call itself with the same type arguments, with no bound and no termination proof | Part 07 §7.4; the build follows the text |
 
 ## The rules of part 08 that no program can yet exercise
 

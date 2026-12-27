@@ -457,6 +457,9 @@ fn types_of(
                 Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::IntText { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::FloatText { dst, .. } => set(*dst, Type::String, &mut types),
+                Inst::FloatParse { dst, .. } => {
+                    set(*dst, Type::Optional(Box::new(Type::F64)), &mut types)
+                }
                 Inst::ReadBytes { dst, .. } => set(
                     *dst,
                     Type::Optional(Box::new(Type::List(Box::new(Type::I64)))),
@@ -650,6 +653,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::TextSlice { .. } => "`text_slice` in a native build".to_string(),
         Inst::IntText { .. } => "`int_text` in a native build".to_string(),
         Inst::FloatText { .. } => "`float_text` in a native build".to_string(),
+        Inst::FloatParse { .. } => "`float_parse` in a native build".to_string(),
         Inst::ReadBytes { .. } => "`read_bytes` in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
@@ -1939,6 +1943,14 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
+        // The runtime's parse is not written: `float_parse` needs a correctly rounded conversion
+        // from decimal to binary, and the mantissa-over-a-power-of-ten shortcut is wrong on about
+        // one decimal string in twelve. It is refused by name rather than answered wrongly, and the
+        // refusal is the general one (`YEV5028`) because the condition is the general one - a
+        // construct this back end does not emit yet (part 16 §16.3).
+        Inst::FloatParse { .. } => {
+            return Err(refuse(inst, function));
+        }
         Inst::FloatText { dst, value } => {
             // The digits are the runtime's: `yev_float_text` sets the flag the float formatter
             // reads, calls it, and answers the text it built instead of writing it (part 16 §16.5).
@@ -2483,7 +2495,7 @@ fn emit_bin(
             // Joining two texts: a text's bytes are the run behind its handle and its length is the
             // eight bytes in front of them, so the answer is one run in the arena holding both
             // lengths and both runs, and `yev_text_join` writes it. The operands are unchanged and
-            // the answer is a new text (part 20 §20.2, YEV-STD-03).
+            // the answer is a new text (part 20 §20.2, YEV-STD-14).
             out.push_str(&format!(
                 "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_join\n    mov %rax, {}\n",
                 layout.read(lhs),
