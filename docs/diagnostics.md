@@ -359,6 +359,8 @@ is on, so the span points into the assembly file rather than into a YEV source.
 | `YEV6012` | `.space <size>` is not a size | Part 31 §31.6: a section holds a number of bytes, and a number below zero is not one. |
 | `YEV6013` | a frame is described where no frame is open, or opens where no name is written | Part 31 §31.2 and §31.7: the unwinding tables describe the frame of a function, so a `.cfi_startproc` has to name the code it describes and a frame directive outside a frame has nothing to describe. |
 | `YEV6014` | the file is not an ELF64 relocatable object this linker reads: `<why>` | Part 31 §31.4: a linker begins by reading what it was given, and a file whose class, byte order, type, machine or section headers are not the target's is refused by name rather than read as though it were. |
+| `YEV6015` | `<name>` is defined in object `<a>` and again in object `<b>` | Part 31 §31.4: a link that picked one of two definitions would run a different program than the one written, so the conflict is refused and both objects are named. |
+| `YEV6016` | object `<n>` refers to `<name>`, and no object given to the linker defines it | Part 31 §31.4: an undefined name is refused with the object that wants it, so the message says which input to fix rather than only which name is missing. |
 
 ## Runtime (YEV4xxx)
 

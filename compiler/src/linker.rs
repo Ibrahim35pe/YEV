@@ -293,3 +293,103 @@ fn u64(bytes: &[u8], at: usize) -> u64 {
     eight.copy_from_slice(&bytes[at..at + 8]);
     u64::from_le_bytes(eight)
 }
+
+/// A name defined twice across objects.
+pub const DUPLICATE_DEFINITION: &str = "YEV6015";
+/// A name an object refers to and no object defines.
+pub const UNDEFINED_SYMBOL: &str = "YEV6016";
+
+/// A name and the place it was defined.
+#[derive(Debug, Clone)]
+pub struct Resolved {
+    pub name: String,
+    /// The object the definition came from, by the order the linker was given them.
+    pub object: usize,
+    /// The section of that object, by its own numbering.
+    pub section: usize,
+    /// The place in that section.
+    pub value: u64,
+}
+
+/// What every name means once the objects are together, and where each one came from.
+#[derive(Debug, Default)]
+pub struct LinkMap {
+    pub symbols: Vec<Resolved>,
+}
+
+impl LinkMap {
+    pub fn find(&self, name: &str) -> Option<&Resolved> {
+        self.symbols.iter().find(|symbol| symbol.name == name)
+    }
+
+    /// The map as a link map writes it: one line per name, the object and the place it came from.
+    pub fn report(&self, names: &[String]) -> String {
+        let mut out = String::new();
+        for symbol in &self.symbols {
+            let object = names.get(symbol.object).map(String::as_str).unwrap_or("?");
+            out.push_str(&format!(
+                "{:24} {object}  section {} + {:#x}\n",
+                symbol.name, symbol.section, symbol.value
+            ));
+        }
+        out
+    }
+}
+
+/// Resolve every name the objects refer to.
+///
+/// A name defined in two objects is refused, because a link that quietly picked one would run a
+/// different program than the one written. A name an object refers to and no object defines is
+/// refused too, and the message names both the name and the object that wants it, which is what
+/// part 31 §31.4 asks a linker's errors to show.
+pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
+    let mut map = LinkMap::default();
+    for (index, object) in objects.iter().enumerate() {
+        for symbol in &object.symbols {
+            if symbol.name.is_empty() || symbol.section_symbol || symbol.section.is_none() {
+                continue;
+            }
+            if !symbol.global {
+                continue;
+            }
+            if let Some(previous) = map.find(&symbol.name) {
+                return Err(Diagnostic::new(
+                    Phase::Assemble,
+                    DUPLICATE_DEFINITION,
+                    format!(
+                        "`{}` is defined in object {} and again in object {}, and a link that \
+                         picked one would run a different program than the one written",
+                        symbol.name, previous.object, index
+                    ),
+                    Span { start: 0, end: 1 },
+                ));
+            }
+            map.symbols.push(Resolved {
+                name: symbol.name.clone(),
+                object: index,
+                section: symbol.section.expect("a definition has a section"),
+                value: symbol.value,
+            });
+        }
+    }
+    for (index, object) in objects.iter().enumerate() {
+        for relocation in &object.relocations {
+            let symbol = &object.symbols[relocation.symbol];
+            if symbol.section.is_some() || symbol.section_symbol {
+                continue;
+            }
+            if map.find(&symbol.name).is_none() {
+                return Err(Diagnostic::new(
+                    Phase::Assemble,
+                    UNDEFINED_SYMBOL,
+                    format!(
+                        "object {index} refers to `{}`, and no object given to the linker defines it",
+                        symbol.name
+                    ),
+                    Span { start: 0, end: 1 },
+                ));
+            }
+        }
+    }
+    Ok(map)
+}

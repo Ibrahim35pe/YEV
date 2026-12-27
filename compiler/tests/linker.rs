@@ -250,3 +250,86 @@ fn a_file_that_is_not_an_object_is_refused_by_name() {
         );
     }
 }
+
+/// One object, assembled from a YMA text and read back the way a linker reads it.
+fn object_of(text: &str) -> yev::linker::Object {
+    let assembly = yma::parse(text).expect("it parses");
+    let bytes = yev::elf::object(&assembly).expect("it assembles");
+    yev::linker::read(&bytes).expect("it reads")
+}
+
+/// A program that calls a name it does not define.
+const CALLER: &str = r#"
+    .text
+    .globl _start
+_start:
+    call helper
+    ret
+"#;
+
+/// The name the caller wants.
+const CALLEE: &str = r#"
+    .text
+    .globl helper
+helper:
+    ret
+"#;
+
+#[test]
+fn a_name_one_object_defines_and_another_refers_to_resolves_to_the_object_that_defines_it() {
+    let objects = [object_of(CALLER), object_of(CALLEE)];
+    let map = yev::linker::resolve(&objects).expect("it resolves");
+    let helper = map.find("helper").expect("the name is resolved");
+    assert_eq!(helper.object, 1, "`helper` comes from the second object");
+    assert_eq!(helper.section, 0, "`helper` sits in that object's `.text`");
+    let start = map.find("_start").expect("the entry is resolved");
+    assert_eq!(start.object, 0, "`_start` comes from the first object");
+    let report = map.report(&["caller.o".to_string(), "callee.o".to_string()]);
+    assert!(report.contains("helper"), "{report}");
+    assert!(
+        report.contains("callee.o"),
+        "the map names the object: {report}"
+    );
+    assert!(
+        report.contains("caller.o"),
+        "the map names the object of every name: {report}"
+    );
+}
+
+#[test]
+fn a_name_defined_in_two_objects_is_refused_by_name() {
+    let objects = [object_of(CALLEE), object_of(CALLEE)];
+    let refusal = yev::linker::resolve(&objects).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::DUPLICATE_DEFINITION,
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.message.contains("helper"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains('0') && refusal.message.contains('1'),
+        "the message names both objects: {}",
+        refusal.message
+    );
+}
+
+#[test]
+fn a_name_no_object_defines_is_refused_with_the_object_that_wants_it() {
+    let mut caller = CALLER.to_string();
+    caller = caller.replace("call helper", "call missing");
+    let objects = [object_of(&caller), object_of(CALLEE)];
+    let refusal = yev::linker::resolve(&objects).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::UNDEFINED_SYMBOL,
+        "{}",
+        refusal.message
+    );
+    assert!(refusal.message.contains("missing"), "{}", refusal.message);
+    assert!(
+        refusal.message.contains("object 0"),
+        "the message names the object that wants it: {}",
+        refusal.message
+    );
+}
