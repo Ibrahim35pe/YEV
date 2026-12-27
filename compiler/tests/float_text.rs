@@ -103,8 +103,15 @@ fn a_seeded_sweep_of_bit_patterns_agrees() {
 #[test]
 #[ignore = "the long sweep: two hundred thousand patterns, run once per increment with --ignored"]
 fn two_hundred_thousand_patterns_agree() {
+    // Two hundred thousand patterns, or the count named in `YEV_SWEEP_PATTERNS`: the continuous
+    // integration job runs a bounded share of the sweep, and the default stays the sweep, which is
+    // what the local per-increment run uses (part 16 §16.5).
+    let count: usize = std::env::var("YEV_SWEEP_PATTERNS")
+        .ok()
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(200_000);
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
-    for _ in 0..200_000 {
+    for _ in 0..count {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
