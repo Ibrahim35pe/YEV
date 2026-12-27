@@ -226,13 +226,7 @@ fn round_trip(name: &str, assembly: &str) -> Result<Answer, String> {
     }
     let output_path = directory.join("stdout");
     let stopped_path = directory.join("stderr");
-    let output_file = std::fs::File::create(&output_path).map_err(|error| error.to_string())?;
-    let stopped_file = std::fs::File::create(&stopped_path).map_err(|error| error.to_string())?;
-    let mut child = Command::new(&binary_path)
-        .current_dir(&directory)
-        .stdout(output_file)
-        .stderr(stopped_file)
-        .spawn()
+    let mut child = spawn_with_its_own_files(&binary_path, &directory, &output_path, &stopped_path)
         .map_err(|error| format!("the program did not run: {error}"))?;
     // A broken encoder can make a program loop, and `Command::output()` waits for a loop forever:
     // the run would sit until the suite's own timeout with nothing printed about the case that
@@ -571,13 +565,7 @@ fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
     std::fs::set_permissions(&binary_path, permissions).map_err(|error| error.to_string())?;
     let output_path = directory.join("stdout");
     let stopped_path = directory.join("stderr");
-    let output_file = std::fs::File::create(&output_path).map_err(|error| error.to_string())?;
-    let stopped_file = std::fs::File::create(&stopped_path).map_err(|error| error.to_string())?;
-    let mut child = Command::new(&binary_path)
-        .current_dir(&directory)
-        .stdout(output_file)
-        .stderr(stopped_file)
-        .spawn()
+    let mut child = spawn_with_its_own_files(&binary_path, &directory, &output_path, &stopped_path)
         .map_err(|error| format!("the program did not run: {error}"))?;
     let started = std::time::Instant::now();
     let mut overran = false;
@@ -704,4 +692,43 @@ fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
         unexpected.len(),
         unexpected.join("\n")
     );
+}
+
+/// The number of times a spawn that the kernel refuses as "text file busy" is tried again.
+///
+/// The refusal is not an answer from the program: it is the kernel saying the file was open for
+/// writing at the instant of the exec. The suite runs its cases in threads of one process, and a
+/// `fork` in one thread inherits the descriptors another thread holds for the moment before its own
+/// `exec`, so two cases can collide over a binary neither of them shares. Retrying is the fix, with
+/// the reason here rather than a sleep for its own sake; the descriptor closes when the other
+/// child execs, which is microseconds.
+const BUSY_ATTEMPTS: usize = 50;
+
+/// Starts a program with its output going to files of its own, retrying a busy executable.
+fn spawn_with_its_own_files(
+    binary: &std::path::Path,
+    directory: &std::path::Path,
+    output: &std::path::Path,
+    stopped: &std::path::Path,
+) -> std::io::Result<std::process::Child> {
+    let mut attempts = 0;
+    loop {
+        // The files are created and closed here, so the only descriptor open when the exec happens
+        // is the program's own.
+        let output_file = std::fs::File::create(output)?;
+        let stopped_file = std::fs::File::create(stopped)?;
+        match Command::new(binary)
+            .current_dir(directory)
+            .stdout(output_file)
+            .stderr(stopped_file)
+            .spawn()
+        {
+            Ok(child) => return Ok(child),
+            Err(error) if error.raw_os_error() == Some(26) && attempts < BUSY_ATTEMPTS => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
