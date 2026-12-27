@@ -62,13 +62,30 @@ impl Section {
     }
 }
 
+/// Where a name lives, in the terms the format states it.
+///
+/// The section index is the file's own numbering, in which the null section is 0, and the two
+/// numbers a name can carry instead of an index are their own cases rather than an index with
+/// arithmetic done to it: an absolute name is a number, not a place, and a name this object does not
+/// define is not a place either. Folding them into an index is how a reader turns "absolute" into
+/// "the section after the last one".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// A place in a section, by the file's numbering.
+    Section(usize),
+    /// A name this object refers to and does not define.
+    Undefined,
+    /// A name whose value is a number rather than an address.
+    Absolute,
+    /// A name whose place the linker decides; this linker refuses it rather than guessing.
+    Common,
+}
+
 /// One entry of the symbol table, as the object records it.
 #[derive(Debug, Clone)]
 pub struct Symbol {
     pub name: String,
-    /// The section the name points into, as the file numbers its sections; `None` for a name this
-    /// object does not define.
-    pub section: Option<usize>,
+    pub place: Place,
     pub value: u64,
     pub size: u64,
     pub global: bool,
@@ -100,6 +117,14 @@ pub struct Object {
 impl Object {
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.sections.iter().find(|section| section.name == name)
+    }
+
+    /// The section a place names, by the file's own numbering.
+    pub fn place(&self, place: Place) -> Option<&Section> {
+        match place {
+            Place::Section(index) => self.sections.get(index),
+            _ => None,
+        }
     }
 
     /// The relocations that apply to one section, in the order the object lists them.
@@ -228,10 +253,11 @@ pub fn read(bytes: &[u8]) -> Result<Object, Diagnostic> {
                     let shndx = u16(bytes, at + 6);
                     symbols.push(Symbol {
                         name: String::from_utf8_lossy(&bytes[name_at..end]).to_string(),
-                        section: if shndx == 0 {
-                            None
-                        } else {
-                            Some(shndx as usize - 1)
+                        place: match shndx {
+                            0 => Place::Undefined,
+                            0xfff1 => Place::Absolute,
+                            0xfff2 => Place::Common,
+                            index => Place::Section(index as usize),
                         },
                         value: u64(bytes, at + 8),
                         size: u64(bytes, at + 16),
@@ -298,6 +324,10 @@ fn u64(bytes: &[u8], at: usize) -> u64 {
 pub const DUPLICATE_DEFINITION: &str = "YEV6015";
 /// A name an object refers to and no object defines.
 pub const UNDEFINED_SYMBOL: &str = "YEV6016";
+/// A relocation type this linker does not apply.
+pub const RELOCATION_TYPE: &str = "YEV6017";
+/// A constructor array, which the startup this linker produces does not call.
+pub const CONSTRUCTOR_ARRAY: &str = "YEV6018";
 
 /// A name and the place it was defined.
 #[derive(Debug, Clone)]
@@ -346,12 +376,15 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
     let mut map = LinkMap::default();
     for (index, object) in objects.iter().enumerate() {
         for symbol in &object.symbols {
-            if symbol.name.is_empty() || symbol.section_symbol || symbol.section.is_none() {
+            if symbol.name.is_empty() || symbol.section_symbol {
                 continue;
             }
             if !symbol.global {
                 continue;
             }
+            let Place::Section(section) = symbol.place else {
+                continue;
+            };
             if let Some(previous) = map.find(&symbol.name) {
                 return Err(Diagnostic::new(
                     Phase::Assemble,
@@ -367,15 +400,53 @@ pub fn resolve(objects: &[Object]) -> Result<LinkMap, Diagnostic> {
             map.symbols.push(Resolved {
                 name: symbol.name.clone(),
                 object: index,
-                section: symbol.section.expect("a definition has a section"),
+                section,
                 value: symbol.value,
             });
         }
     }
     for (index, object) in objects.iter().enumerate() {
+        // A section whose contents the startup this linker produces would not run. An object that
+        // carries one is refused rather than linked, because a program whose constructor never ran
+        // would behave differently from the same program built by the host, and dropping the call
+        // quietly is the defect that refusal exists to prevent.
+        if let Some(section) = object
+            .sections
+            .iter()
+            .find(|section| section.name == ".init_array" || section.name == ".fini_array")
+        {
+            return Err(Diagnostic::new(
+                Phase::Assemble,
+                CONSTRUCTOR_ARRAY,
+                format!(
+                    "object {index} carries `{}`, and the startup this linker produces does not \
+                     call a constructor array",
+                    section.name
+                ),
+                Span { start: 0, end: 1 },
+            ));
+        }
         for relocation in &object.relocations {
+            if !matches!(
+                relocation.kind,
+                R_X86_64_64 | R_X86_64_PC32 | R_X86_64_PLT32
+            ) {
+                let section = &object.sections[relocation.section];
+                return Err(Diagnostic::new(
+                    Phase::Assemble,
+                    RELOCATION_TYPE,
+                    format!(
+                        "object {index} needs {} at {:#x} in `{}`, and this linker applies \
+                         R_X86_64_64, R_X86_64_PC32 and R_X86_64_PLT32 only",
+                        relocation_name(relocation.kind),
+                        relocation.offset,
+                        section.name
+                    ),
+                    Span { start: 0, end: 1 },
+                ));
+            }
             let symbol = &object.symbols[relocation.symbol];
-            if symbol.section.is_some() || symbol.section_symbol {
+            if symbol.place != Place::Undefined || symbol.section_symbol {
                 continue;
             }
             if map.find(&symbol.name).is_none() {

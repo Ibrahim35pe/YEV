@@ -361,6 +361,8 @@ is on, so the span points into the assembly file rather than into a YEV source.
 | `YEV6014` | the file is not an ELF64 relocatable object this linker reads: `<why>` | Part 31 §31.4: a linker begins by reading what it was given, and a file whose class, byte order, type, machine or section headers are not the target's is refused by name rather than read as though it were. |
 | `YEV6015` | `<name>` is defined in object `<a>` and again in object `<b>` | Part 31 §31.4: a link that picked one of two definitions would run a different program than the one written, so the conflict is refused and both objects are named. |
 | `YEV6016` | object `<n>` refers to `<name>`, and no object given to the linker defines it | Part 31 §31.4: an undefined name is refused with the object that wants it, so the message says which input to fix rather than only which name is missing. |
+| `YEV6017` | object `<n>` needs `<type>` at `<offset>` in `<section>`, and this linker applies `R_X86_64_64`, `R_X86_64_PC32` and `R_X86_64_PLT32` only | Part 31 §31.4: a relocation this linker cannot apply is refused by name rather than left in the field, because a field holding a number the linker never computed is an object that looks linked and is not. The reader keeps the type as the object records it; the resolver is where the decision is made. |
+| `YEV6018` | object `<n>` carries `<section>`, and the startup this linker produces does not call a constructor array | Part 31 §31.4: a program whose constructor never ran would behave differently from the same program built by the host, so an object carrying `.init_array` or `.fini_array` is refused until the startup that runs them exists. |
 
 ## Runtime (YEV4xxx)
 

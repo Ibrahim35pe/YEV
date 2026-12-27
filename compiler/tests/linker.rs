@@ -144,12 +144,13 @@ fn every_symbol_the_reader_finds_is_the_symbol_the_host_reads() {
             "the value of `{}`: {line}",
             symbol.name
         );
-        assert_eq!(
-            section,
-            symbol.section.map(|section| section + 1).unwrap_or(0),
-            "the section of `{}`: {line}",
-            symbol.name
-        );
+        let place = match symbol.place {
+            yev::linker::Place::Section(index) => index,
+            yev::linker::Place::Undefined => 0,
+            yev::linker::Place::Absolute => 0xfff1,
+            yev::linker::Place::Common => 0xfff2,
+        };
+        assert_eq!(section, place, "the section of `{}`: {line}", symbol.name);
         assert_eq!(
             symbol.global,
             fields[4] == "GLOBAL",
@@ -159,6 +160,17 @@ fn every_symbol_the_reader_finds_is_the_symbol_the_host_reads() {
         compared += 1;
     }
     assert!(compared >= 3, "the reader found {compared} named symbols");
+    let text_symbol = read
+        .symbols
+        .iter()
+        .find(|symbol| symbol.section_symbol && symbol.place == yev::linker::Place::Section(1))
+        .expect("a section symbol for the section the file numbers 1");
+    assert_eq!(
+        read.place(text_symbol.place)
+            .map(|section| section.name.as_str()),
+        Some(".text"),
+        "the section symbol the file numbers 1 names `.text`"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -237,7 +249,22 @@ fn a_file_that_is_not_an_object_is_refused_by_name() {
         },
         {
             let mut object = object();
+            object[5] = 2; // big-endian
+            object
+        },
+        {
+            let mut object = object();
             object[16] = 2; // an executable, not a relocatable
+            object
+        },
+        {
+            let mut object = object();
+            object[16] = 3; // a shared object, not a relocatable
+            object
+        },
+        {
+            let mut object = object();
+            object[18] = 0x28; // a machine that is not x86-64
             object
         },
     ] {
@@ -281,7 +308,10 @@ fn a_name_one_object_defines_and_another_refers_to_resolves_to_the_object_that_d
     let map = yev::linker::resolve(&objects).expect("it resolves");
     let helper = map.find("helper").expect("the name is resolved");
     assert_eq!(helper.object, 1, "`helper` comes from the second object");
-    assert_eq!(helper.section, 0, "`helper` sits in that object's `.text`");
+    assert_eq!(
+        helper.section, 1,
+        "`helper` sits in that object's `.text`, which the file numbers 1"
+    );
     let start = map.find("_start").expect("the entry is resolved");
     assert_eq!(start.object, 0, "`_start` comes from the first object");
     let report = map.report(&["caller.o".to_string(), "callee.o".to_string()]);
@@ -332,4 +362,264 @@ fn a_name_no_object_defines_is_refused_with_the_object_that_wants_it() {
         "the message names the object that wants it: {}",
         refusal.message
     );
+}
+
+/// The same comparisons against an object the host's own assembler wrote.
+///
+/// The reader was written against the object this assembler writes, and a reader that agreed with
+/// its own writer would let a shared misreading of the format pass. `as` writes its own: a section
+/// symbol per section, a local before the first global, an undefined name, an absolute name and a
+/// relocation against a section symbol.
+const HOST_TEXT: &str = r#"
+    .text
+    .globl _start
+    .type _start, @function
+_start:
+    push %rbp
+    mov %rsp, %rbp
+    call helper
+    mov $1, %eax
+    pop %rbp
+    ret
+    .size _start, .-_start
+    .local local_before
+local_before:
+    ret
+    .data
+counter:
+    .quad 7
+    .quad local_before
+    .quad absolute_thing
+    .set absolute_thing, 42
+    .section .rodata
+message:
+    .asciz "hi"
+"#;
+
+fn host_object(directory: &std::path::Path) -> Vec<u8> {
+    let source = directory.join("host.s");
+    let object = directory.join("host.o");
+    std::fs::write(&source, HOST_TEXT).expect("it is writable");
+    let assembled = Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    std::fs::read(&object).expect("it is there")
+}
+
+#[test]
+fn an_object_the_host_wrote_is_read_the_way_the_host_reads_it() {
+    let directory = std::env::temp_dir().join("yev-linker-host");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let path = directory.join("host.o");
+    std::fs::write(&path, host_object(&directory)).expect("it is writable");
+    let read = yev::linker::read(&std::fs::read(&path).expect("it is there")).expect("it reads");
+
+    let dump = readelf(&["-S", "-W"], &path);
+    let mut sections = 0;
+    for section in read
+        .sections
+        .iter()
+        .filter(|section| !section.name.is_empty())
+    {
+        let line = dump
+            .lines()
+            .find(|line| line.split_whitespace().any(|field| field == section.name))
+            .unwrap_or_else(|| panic!("no `{}` in:\n{dump}", section.name));
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let at = fields
+            .iter()
+            .position(|field| *field == section.name)
+            .expect("the name");
+        let size = u64::from_str_radix(fields[at + 4], 16).expect("a size");
+        let align: u64 = fields
+            .last()
+            .expect("an alignment")
+            .parse()
+            .expect("an alignment");
+        assert_eq!(size, section.size, "the size of `{}`: {line}", section.name);
+        assert_eq!(
+            align.max(1),
+            section.align,
+            "the alignment of `{}`: {line}",
+            section.name
+        );
+        assert_eq!(
+            section.is_executable(),
+            fields[at + 6].contains('X'),
+            "`{}` is executable exactly when the host says so: {line}",
+            section.name
+        );
+        sections += 1;
+    }
+    assert!(sections >= 4, "the reader found {sections} named sections");
+
+    let dump = readelf(&["-s", "-W"], &path);
+    let mut absolute = 0;
+    let mut undefined = 0;
+    let mut named = 0;
+    for symbol in read.symbols.iter().filter(|symbol| !symbol.name.is_empty()) {
+        let line = dump
+            .lines()
+            .find(|line| line.split_whitespace().last() == Some(symbol.name.as_str()))
+            .unwrap_or_else(|| panic!("no `{}` in:\n{dump}", symbol.name));
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let value = u64::from_str_radix(fields[1], 16).expect("a value");
+        assert_eq!(
+            value, symbol.value,
+            "the value of `{}`: {line}",
+            symbol.name
+        );
+        match symbol.place {
+            yev::linker::Place::Section(index) => {
+                let stated: usize = fields[6].parse().expect("a section index");
+                assert_eq!(stated, index, "the section of `{}`: {line}", symbol.name);
+                let section = read.sections.get(index).expect("an index the object has");
+                assert!(
+                    !section.name.is_empty(),
+                    "`{}` points at a section, not at the null section: {line}",
+                    symbol.name
+                );
+            }
+            yev::linker::Place::Absolute => {
+                assert_eq!(fields[6], "ABS", "`{}` is absolute: {line}", symbol.name);
+                absolute += 1;
+            }
+            yev::linker::Place::Undefined => {
+                assert_eq!(fields[6], "UND", "`{}` is undefined: {line}", symbol.name);
+                undefined += 1;
+            }
+            yev::linker::Place::Common => panic!("no common block in this text"),
+        }
+        assert_eq!(
+            symbol.global,
+            fields[4] == "GLOBAL",
+            "the binding of `{}`: {line}",
+            symbol.name
+        );
+        named += 1;
+    }
+    assert!(named >= 4, "the reader found {named} named symbols");
+    assert_eq!(absolute, 1, "the text has one absolute name");
+    assert_eq!(undefined, 1, "the text has one undefined name");
+
+    let dump = readelf(&["-r", "-W"], &path);
+    let mut compared = 0;
+    for relocation in &read.relocations {
+        let line = dump
+            .lines()
+            .find(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                fields.len() > 3
+                    && u64::from_str_radix(fields[0], 16).ok() == Some(relocation.offset)
+            })
+            .unwrap_or_else(|| panic!("no relocation at {:x}:\n{dump}", relocation.offset));
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(
+            fields[2],
+            yev::linker::relocation_name(relocation.kind),
+            "the type at {:x}: {line}",
+            relocation.offset
+        );
+        compared += 1;
+    }
+    assert!(compared >= 2, "the reader found {compared} relocations");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_relocation_type_the_linker_does_not_apply_is_refused_by_name() {
+    // `undef@GOTPCREL` is `R_X86_64_REX_GOTPCRELX`, type 42, which this linker does not apply.
+    let directory = std::env::temp_dir().join("yev-linker-type");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let source = directory.join("got.s");
+    std::fs::write(
+        &source,
+        "    .text\n    .globl _start\n_start:\n    movq undef@GOTPCREL(%rip), %rax\n    ret\n",
+    )
+    .expect("it is writable");
+    let path = directory.join("got.o");
+    let assembled = Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&path)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let object = yev::linker::read(&std::fs::read(&path).expect("it is there")).expect("it reads");
+    assert!(
+        object
+            .relocations
+            .iter()
+            .any(|relocation| relocation.kind == 42),
+        "the object carries the type the host wrote"
+    );
+    let refusal = yev::linker::resolve(&[object]).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::RELOCATION_TYPE,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("R_X86_64_42"),
+        "the message names the type: {}",
+        refusal.message
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_constructor_array_is_refused_rather_than_linked_without_running_it() {
+    let directory = std::env::temp_dir().join("yev-linker-init");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let source = directory.join("init.s");
+    std::fs::write(
+        &source,
+        "    .text\n    .globl _start\n_start:\n    ret\n    .section .init_array,\"aw\"\n    .quad _start\n",
+    )
+    .expect("it is writable");
+    let path = directory.join("init.o");
+    let assembled = Command::new("as")
+        .arg("--64")
+        .arg("-o")
+        .arg(&path)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let object = yev::linker::read(&std::fs::read(&path).expect("it is there")).expect("it reads");
+    let refusal = yev::linker::resolve(&[object]).expect_err("it is refused");
+    assert_eq!(
+        refusal.code,
+        yev::linker::CONSTRUCTOR_ARRAY,
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains(".init_array"),
+        "the message names the section: {}",
+        refusal.message
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }

@@ -274,6 +274,21 @@ size and file sources.
 protection and matching build settings.
 **YEV-IND-19.** It MUST provide a strict verification mode that rejects undefined
 symbols, hidden dependencies and conflicting definitions of public symbols.
+**What this linker reads, and what it refuses.** The linker reads ELF64 relocatable objects for
+`x86_64-unknown-linux-gnu`: the header, the section headers, the symbol table and every `SHT_RELA`
+section. A file whose class, byte order, type or machine is not the target's, or whose section
+headers are not where its header says they are, is refused by name rather than read as though it
+were the file the linker expected. A name in the symbol table is a place in a section, an undefined
+name, an absolute number or a common block, and those are four cases rather than an index with
+arithmetic done to it, because an absolute name turned into a section index is a place that does not
+exist. A relocation of a type this linker does not apply - anything other than `R_X86_64_64`,
+`R_X86_64_PC32` and `R_X86_64_PLT32` - is refused by name at the resolver, since a field left holding
+a number the linker never computed is an object that looks linked and is not. A constructor array,
+`.init_array` or `.fini_array`, is refused for the same reason from the other side: the startup this
+linker produces does not call constructors, so a program carrying one would behave differently from
+the same program built by the host. Each refusal has its row in `docs/diagnostics.md` and its case in
+`compiler/tests/linker.rs`.
+
 **YEV-IND-20.** A platform MAY impose its own linker or a final signing step; that
 does not remove YEV's ownership of the linking interface or of object-file
 production.
