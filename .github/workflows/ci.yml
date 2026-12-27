@@ -49,14 +49,15 @@ jobs:
     # a discipline is not a mechanism; this job is the mechanism, and it is why the gate can stay
     # short without the sweeps being forgotten (part 16 §16.5).
     #
-    # The count here is four thousand and not two hundred thousand. The full sweep stays in the
-    # tree, and it is the count the local per-increment run uses; this job runs a bounded share of
-    # it, named by `YEV_SWEEP_PATTERNS`, because a two-hundred-thousand-statement program costs
-    # minutes even with a linear lowering: the interpreter walks every statement and the assembler
-    # reads eight hundred thousand instructions. The sweep is also what found the lowering's
-    # quadratic, which is the argument for keeping it at its full size in the tree and for running
-    # a share of it on every push. Raise the number when the full sweep's cost on this runner has
-    # been measured, not before.
+    # The count here is ten thousand and not two hundred thousand. The full sweep stays in the tree
+    # and is what the local per-increment run uses; this job runs a bounded share of it, named by
+    # `YEV_SWEEP_PATTERNS`, and the cost of the full one is known rather than guessed: on the tree
+    # the line lookup was fixed on, a hundred thousand values cost 65 s through the interpreter's
+    # formatter and 78 s through the emitted one, in a debug build, so two hundred thousand is about
+    # two minutes each and the pair about four. Ten thousand of each costs about four seconds and
+    # holds a tenth of the gate's own pattern count per sweep, on every push to main. The sweep is
+    # also what found the lowering's quadratic, which is the argument for running a share of it
+    # here and for keeping the full one in the tree.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -71,5 +72,5 @@ jobs:
 
       - name: Run the long sweeps
         env:
-          YEV_SWEEP_PATTERNS: 4000
+          YEV_SWEEP_PATTERNS: 10000
         run: cargo test -- --ignored

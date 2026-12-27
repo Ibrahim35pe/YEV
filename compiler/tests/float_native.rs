@@ -166,8 +166,8 @@ fn a_few_thousand_patterns_are_written_as_the_host_writes_them() {
 /// How many patterns the long sweep uses: two hundred thousand, or the count named in
 /// `YEV_SWEEP_PATTERNS` when the environment sets one. The default is the sweep, which is what the
 /// local per-increment run uses; the variable is how the continuous integration job runs a bounded
-/// share of it, because a two-hundred-thousand-statement program costs minutes in a debug build
-/// (part 16 §16.5).
+/// share of it, because the full one costs about two minutes in a debug build and the job runs on
+/// every push (part 16 §16.5).
 fn sweep_patterns() -> usize {
     std::env::var("YEV_SWEEP_PATTERNS")
         .ok()
