@@ -747,8 +747,11 @@ _start:
     mov [rip+cell], rax
     mov rcx, 7
     mov [rip+scratch], rcx
+    mov rdx, 3
+    mov [rip+arena+524288], rdx
     mov rax, [rip+cell]
     add rax, [rip+scratch]
+    add rax, [rip+arena+524288]
     mov rdi, rax
     mov rax, 60
     syscall
@@ -760,6 +763,9 @@ cell:
     .globl scratch
 scratch:
     .space 8
+    .globl arena
+arena:
+    .space 1048576
 "#;
 
 fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
@@ -862,7 +868,7 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
             continue;
         }
         let address = u64::from_str_radix(fields[at + 2], 16).expect("an address");
-        let size = u64::from_str_radix(fields[at + 3], 16).expect("a size");
+        let size = u64::from_str_radix(fields[at + 4], 16).expect("a size");
         let kind = fields[at + 1];
         if address == 0 || (size == 0 && kind != "NOBITS") {
             continue;
@@ -877,6 +883,18 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
             u64::from_str_radix(fields[4].trim_start_matches("0x"), 16).expect("a file size");
         let memory_size =
             u64::from_str_radix(fields[5].trim_start_matches("0x"), 16).expect("a memory size");
+        assert!(
+            file_size <= memory_size,
+            "a segment cannot carry more file bytes than memory bytes: {line}"
+        );
+        let offset =
+            u64::from_str_radix(fields[1].trim_start_matches("0x"), 16).expect("an offset");
+        let length = std::fs::metadata(&path).expect("the file").len();
+        assert!(
+            offset + file_size <= length,
+            "a segment's file bytes are in the file ({offset:#x} + {file_size:#x} > {length:#x}): \
+             {line}"
+        );
         let held: Vec<&(u64, u64, bool)> = placed
             .iter()
             .filter(|(at, size, _)| *at >= address && at + size <= address + memory_size)
@@ -926,8 +944,9 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
     let status = Command::new(&path).status().expect("it runs");
     assert_eq!(
         status.code(),
-        Some(12),
-        "the program wrote 5 to `.data` and 7 to `.bss` and read both back"
+        Some(15),
+        "the program wrote 5 to `.data`, 7 to `.bss` and 3 half a mebibyte into the arena, and read \
+         all three back"
     );
     let _ = std::fs::remove_dir_all(path.parent().expect("a directory"));
 }

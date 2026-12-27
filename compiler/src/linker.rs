@@ -826,24 +826,43 @@ fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) ->
 
     // The segments: the headers, one per permission range, and the stack.
     let mut phdrs: Vec<u8> = Vec::new();
-    let mut push = |kind: u32, flags: u32, vaddr: u64, offset: u64, size: u64, align: u64| {
-        let mut phdr = vec![0u8; 56];
-        phdr[0..4].copy_from_slice(&kind.to_le_bytes());
-        phdr[4..8].copy_from_slice(&flags.to_le_bytes());
-        phdr[8..16].copy_from_slice(&offset.to_le_bytes());
-        phdr[16..24].copy_from_slice(&vaddr.to_le_bytes());
-        phdr[32..40].copy_from_slice(&size.to_le_bytes());
-        phdr[40..48].copy_from_slice(&size.to_le_bytes());
-        phdr[48..56].copy_from_slice(&align.to_le_bytes());
-        phdrs.extend_from_slice(&phdr);
-    };
-    push(PT_LOAD, PF_R, BASE, 0, header_bytes, 0x1000);
+    let mut push =
+        |kind: u32, flags: u32, vaddr: u64, offset: u64, file: u64, memory: u64, align: u64| {
+            let mut phdr = vec![0u8; 56];
+            phdr[0..4].copy_from_slice(&kind.to_le_bytes());
+            phdr[4..8].copy_from_slice(&flags.to_le_bytes());
+            phdr[8..16].copy_from_slice(&offset.to_le_bytes());
+            phdr[16..24].copy_from_slice(&vaddr.to_le_bytes());
+            phdr[32..40].copy_from_slice(&file.to_le_bytes());
+            phdr[40..48].copy_from_slice(&memory.to_le_bytes());
+            phdr[48..56].copy_from_slice(&align.to_le_bytes());
+            phdrs.extend_from_slice(&phdr);
+        };
+    push(PT_LOAD, PF_R, BASE, 0, header_bytes, header_bytes, 0x1000);
     for (flags, _, first, last) in &ranges {
         let start = placed[*first].address;
         let end = placed[*last].address + placed[*last].size;
-        push(PT_LOAD, *flags, start, start - BASE, end - start, 0x1000);
+        // The file carries the bytes of the sections that have bytes; the memory range runs to the
+        // end of the last section, `.bss` included. One size for both would claim file bytes the
+        // file does not have, and a program that wrote into its `.bss` past the file's end would
+        // take SIGBUS from the page the kernel could not fill.
+        let with_bytes = placed[*first..=*last]
+            .iter()
+            .filter(|section| section.size == section.bytes.len() as u64 && section.size > 0)
+            .map(|section| section.address + section.size)
+            .max()
+            .unwrap_or(start);
+        push(
+            PT_LOAD,
+            *flags,
+            start,
+            start - BASE,
+            with_bytes - start,
+            end - start,
+            0x1000,
+        );
     }
-    push(PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 16);
+    push(PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16);
 
     // The header.
     out[0..4].copy_from_slice(b"\x7fELF");
