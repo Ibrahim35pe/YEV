@@ -487,6 +487,7 @@ struct Stops {
 fn stop_hook(
     function: &Function,
     line: u32,
+    stop_line: u32,
     slot: usize,
     scope: u32,
     layout: &Layout,
@@ -528,9 +529,15 @@ fn stop_hook(
         if !visible.contains(&variable.scope) {
             continue;
         }
-        let bound = value_slot
-            .get(&variable.value.0)
-            .is_some_and(|defined| *defined < slot);
+        // A name is bound where its own `let` is, not where the value it was given was made: the record
+        // carries the line the binding is written on, and a stop above that line is a stop before the
+        // name exists. The value's own slot cannot answer this, because `let after = at;` emits nothing.
+        let bound = match variable.bound {
+            Some(bound_line) => bound_line < stop_line,
+            None => value_slot
+                .get(&variable.value.0)
+                .is_some_and(|defined| *defined < slot),
+        };
         if !bound {
             let (sentence, length) = text(&format!(
                 "    {} = not yet bound at this line\n",
@@ -1235,6 +1242,7 @@ fn emit_function(
                         let scope = block.scopes.get(position).copied().unwrap_or(0);
                         stop_hook(
                             function,
+                            line,
                             line,
                             slot - 1,
                             scope,

@@ -317,3 +317,28 @@ fn a_watchpoint_on_a_name_that_never_reaches_the_frame_is_refused() {
         "the refusal does not say why: {error}"
     );
 }
+
+/// A name bound by copying a value that already exists is not bound above its own `let`: the record carries
+/// the line the binding is written on, and the stop reads that rather than the slot of the value the name was
+/// given, which was made on an earlier line.
+#[test]
+fn a_name_bound_by_a_copy_is_not_yet_bound_above_its_own_let() {
+    let text = "struct Point { x: Int64, y: Int64 }\n\nlet at = Point(1, 2);\nlet after = at;\nprint(after.x);\n";
+    let path = write_case("copy-binding", text);
+    let above = path.with_extension("copy-above");
+    let (built, error) = build(&path, &above, &["--break", "3"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (_, err, _) = run_binary(&above);
+    assert!(
+        err.contains("    after = not yet bound at this line\n"),
+        "a name bound on a later line was printed as a value: {err}"
+    );
+    let below = path.with_extension("copy-below");
+    let (built, error) = build(&path, &below, &["--break", "5"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (_, err, _) = run_binary(&below);
+    assert!(
+        err.contains("    after = <Point>\n"),
+        "a name bound above the stop was not printed: {err}"
+    );
+}
