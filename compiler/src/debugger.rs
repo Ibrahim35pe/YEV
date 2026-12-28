@@ -100,6 +100,9 @@ pub struct Debugger<'t> {
     seen: Vec<Option<String>>,
     /// How many more statements stop because the debugger is stepping.
     remaining: usize,
+    /// The commands a script has left to give, when the run is driven by one. A command is only
+    /// read at a stop, so a scripted run stops at its first statement to read the first one.
+    script: Option<std::collections::VecDeque<String>>,
     stops: Vec<Record>,
     trace: &'t mut (dyn Write + Send),
 }
@@ -137,9 +140,24 @@ impl<'t> Debugger<'t> {
             changed,
             seen,
             remaining,
+            script: None,
             stops: Vec::new(),
             trace,
         }
+    }
+
+    /// A debugger driven by commands read at each stop.
+    ///
+    /// The commands are the flags spelled out: `break <line>`, `delete <breakpoint>`, `watch <name>`,
+    /// `print <name>`, `stack`, `tasks`, `step <count>` and `continue`. The loop is the same debugger
+    /// with the same stop, read and step - a command changes the same fields the flags set - so there
+    /// is one debugger and not two that can drift. A command can only be given at a stop, so a
+    /// scripted run stops at its first statement to read the first one.
+    pub fn scripted(commands: &str, trace: &'t mut (dyn Write + Send)) -> Self {
+        let mut debugger = Self::new(Vec::new(), Vec::new(), Vec::new(), 0, false, trace);
+        debugger.script = Some(commands.lines().map(|line| line.to_string()).collect());
+        debugger.remaining = 1;
+        debugger
     }
 
     /// Every stop it made, in order.
@@ -331,6 +349,9 @@ impl Observer for Debugger<'_> {
                 let _ = writeln!(self.trace, "  {line}");
             }
         }
+        if self.script.is_some() {
+            self.read_commands(stop);
+        }
         self.stops.push(Record {
             why,
             line: stop.line,
@@ -339,6 +360,127 @@ impl Observer for Debugger<'_> {
             stack,
             tasks,
         });
+    }
+}
+
+impl Debugger<'_> {
+    /// Read commands at a stop until one of them resumes the run.
+    fn read_commands(&mut self, stop: &Stop<'_>) {
+        loop {
+            let Some(line) = self.script.as_mut().and_then(|script| script.pop_front()) else {
+                // The script ran out: the run goes on to its end, which is what a script that says
+                // nothing more means.
+                self.remaining = 0;
+                return;
+            };
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (command, rest) = match line.split_once(char::is_whitespace) {
+                Some((command, rest)) => (command, rest.trim()),
+                None => (line, ""),
+            };
+            match command {
+                "break" => match rest.parse::<usize>() {
+                    Ok(line) => {
+                        self.breaks.push(line);
+                        self.fired.push(0);
+                        let _ = writeln!(
+                            self.trace,
+                            "breakpoint {} set on line {line}",
+                            self.breaks.len() - 1
+                        );
+                    }
+                    Err(_) => {
+                        let _ = writeln!(
+                            self.trace,
+                            "`break` needs a line number, and `{rest}` is not one"
+                        );
+                    }
+                },
+                "delete" => match rest.parse::<usize>() {
+                    Ok(index) if index < self.breaks.len() => {
+                        self.breaks.remove(index);
+                        self.fired.remove(index);
+                        let _ = writeln!(self.trace, "breakpoint {index} deleted");
+                    }
+                    _ => {
+                        let _ = writeln!(
+                            self.trace,
+                            "`delete` needs the number of a breakpoint this run has"
+                        );
+                    }
+                },
+                "watch" => {
+                    if rest.is_empty() {
+                        let _ = writeln!(self.trace, "`watch` needs a name");
+                    } else {
+                        self.watches.push(rest.to_string());
+                        self.changed.push(0);
+                        self.seen.push(None);
+                        let _ = writeln!(
+                            self.trace,
+                            "watchpoint {} on `{rest}`",
+                            self.watches.len() - 1
+                        );
+                    }
+                }
+                "print" => {
+                    if rest.is_empty() {
+                        let _ = writeln!(self.trace, "`print` needs a name");
+                    } else {
+                        match read(stop, rest) {
+                            Some(value) => {
+                                let _ = writeln!(self.trace, "  {rest} = {value}");
+                            }
+                            None => {
+                                let _ = writeln!(self.trace, "  {rest} = <not in scope>");
+                            }
+                        }
+                    }
+                }
+                "stack" => {
+                    for frame in stack(stop) {
+                        let _ = write!(self.trace, "  {}:", frame.function);
+                        for (name, value) in &frame.values {
+                            let _ = write!(self.trace, " {name} = {value}");
+                        }
+                        let _ = writeln!(self.trace);
+                    }
+                }
+                "tasks" => {
+                    for line in render_tasks(stop) {
+                        let _ = writeln!(self.trace, "  {line}");
+                    }
+                }
+                "step" => match rest.parse::<usize>() {
+                    Ok(count) if count > 0 => {
+                        self.remaining = count;
+                        return;
+                    }
+                    _ => {
+                        let _ =
+                            writeln!(self.trace, "`step` needs a count of at least one statement");
+                    }
+                },
+                "continue" => {
+                    self.remaining = 0;
+                    return;
+                }
+                "quit" => {
+                    // Quitting ends the commands, not the run: the program is a person's, and a
+                    // debugger that killed it would be taking a decision that is not its own.
+                    self.script = None;
+                    self.remaining = 0;
+                    let _ = writeln!(self.trace, "the commands are over; the run continues");
+                    return;
+                }
+                other => {
+                    let _ = writeln!(self.trace, "unknown command `{other}`");
+                }
+            }
+        }
     }
 }
 

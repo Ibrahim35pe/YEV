@@ -140,7 +140,7 @@ step-alone test.
 ## The command, and what state this is
 
 `yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... [--step <count>]
-[--tasks]` runs the program and prints the
+[--tasks] [--script <file|->]` runs the program and prints the
 stops to standard error; the program's own output goes to standard output and is byte for byte what
 the same program writes without a debugger. At the end it reports what each breakpoint answered, in the
 order they were given, and exits 0 when the run completed — a breakpoint that never stopped is
@@ -154,6 +154,36 @@ to run. It is held by both now.
 The `Stop` a callback receives carries the line and column, the calls in progress, the names in scope
 and the task table — and nothing else. Anything a callback was offered and nothing read is gone rather
 than left as surface on a public trait.
+
+## A script, read at the stops
+
+`--script <file|->` reads the commands from a file, or from standard input, and gives one at each
+stop. The first stop is the program's first statement, because a command can only be given where the
+run is stopped; from there the script says what the flags say:
+
+| command | what it does |
+| --- | --- |
+| `break <line>` | sets a breakpoint, as `--break` does |
+| `delete <index>` | removes the breakpoint the report would number `<index>` |
+| `watch <name>` | watches a name, as `--watch` does |
+| `print <name>` | reads a name at this stop, as `--print` does |
+| `stack` | prints the frames and the names each owns |
+| `tasks` | prints the task tree |
+| `step <count>` | runs that many statements |
+| `continue` | runs on to the next stop |
+| `quit` | ends the run there |
+
+Blank lines and lines beginning with `#` are skipped. A command the loop does not know is reported and the run goes on: the next line of the script is read
+at the next stop. When the script runs out the run continues to completion, and the report is the same
+report the flags produce.
+
+The loop is the same four things the flags already were — the stop, the read, the step and the watch —
+driven by commands read between stops. There is no second debugger behind `--script`: a command sets
+the same breakpoint list, the same watch list and the same step count the flags set, so the two ways
+into the run cannot drift into two behaviors. The tests are what holds that: the scripted run's
+program output is byte for byte the plain run's, and the breakpoint it sets from the script stops on
+every turn of a loop. The piped form is held by its own test, because it is the form a person uses:
+with `-` made to fall through to a file named `-`, that test is the one that goes red.
 
 ## The guard, and what it does and does not hold
 
@@ -180,7 +210,7 @@ re-entrant, with no test to say so.
 
 ## What it does not do yet
 
-A scripted command loop; and the native debugger (row 14B). Ownership and resource display is row 14B
+The native debugger (row 14B). Ownership and resource display is row 14B
 too, and not because it is unbuilt: ownership and resources are properties of the machine YDI
 describes — slots, regions, the task table — so a display built on the interpreter would be a display
 of something the program does not have. The task tree shown at a

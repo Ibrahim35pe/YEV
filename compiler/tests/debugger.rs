@@ -778,3 +778,153 @@ fn a_task_spawned_inside_a_task_shows_both_task_frames() {
         stack
     );
 }
+
+/// A program whose loop runs three times, for a script to stop inside.
+const SCRIPTED: &str = "var i = 0;\nwhile (i < 3) {\n    i = i + 1;\n}\nprint(i);\n";
+
+/// `yev debug --script`: the commands are read at the stops, and each one is a flag spelled out.
+///
+/// The first stop is the first statement, because a command can only be given at a stop; then the
+/// script sets a breakpoint, reads a name, and continues three times. The oracle is the program's own
+/// output, which is untouched: `3`, once, with three stops on the line that makes it.
+#[test]
+fn a_script_sets_a_breakpoint_reads_a_name_and_continues() {
+    use std::process::Command;
+
+    let directory = common::scratch("debugger-script");
+    let program = directory.join("scripted.yev");
+    std::fs::write(&program, SCRIPTED).expect("a file");
+    let script = directory.join("commands.txt");
+    std::fs::write(&script, "break 3\nprint i\ncontinue\ncontinue\ncontinue\n").expect("a script");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("debug")
+        .arg(&program)
+        .arg("--script")
+        .arg(&script)
+        .output()
+        .expect("yev debug runs");
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the run did not complete: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "3\n",
+        "the program's own output is not what the same program writes without a debugger"
+    );
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("stop 1:1 in the program (step)"),
+        "the scripted run did not stop at its first statement: {stderr}"
+    );
+    assert!(
+        stderr.contains("breakpoint 0 set on line 3"),
+        "the script's breakpoint was not set: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .matches("stop 3:5 in the program (breakpoint 0)")
+            .count(),
+        3,
+        "the breakpoint did not stop on every turn: {stderr}"
+    );
+    assert!(
+        stderr.contains("  i = <not in scope>"),
+        "the script's read did not answer where the name was not bound: {stderr}"
+    );
+    assert!(
+        stderr.contains("breakpoint 0: stopped 3 times"),
+        "the report is not what the run answered: {stderr}"
+    );
+}
+
+/// A command the loop does not know is reported and does not end the run.
+#[test]
+fn a_script_with_an_unknown_command_says_so_and_the_run_finishes() {
+    use std::process::Command;
+
+    let directory = common::scratch("debugger-script-unknown");
+    let program = directory.join("scripted.yev");
+    std::fs::write(&program, SCRIPTED).expect("a file");
+    let script = directory.join("commands.txt");
+    std::fs::write(&script, "bogus\ncontinue\n").expect("a script");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("debug")
+        .arg(&program)
+        .arg("--script")
+        .arg(&script)
+        .output()
+        .expect("yev debug runs");
+    assert_eq!(run.status.code(), Some(0), "the run did not finish");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "3\n");
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("unknown command `bogus`"),
+        "an unknown command was not reported: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+/// `--script -` reads the commands from a pipe, which is how a person uses it.
+///
+/// The same script and the same oracle as the file test: three stops on the loop's line, the program's
+/// own `3` on stdout, exit 0. The commands arrive on standard input, so the run has to read them before
+/// it reads the program.
+#[test]
+fn a_script_read_from_a_pipe_drives_the_same_run() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let directory = common::scratch("debugger-script-stdin");
+    let program = directory.join("scripted.yev");
+    std::fs::write(&program, SCRIPTED).expect("a file");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("debug")
+        .arg(&program)
+        .arg("--script")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("yev debug starts");
+    child
+        .stdin
+        .as_mut()
+        .expect("a pipe")
+        .write_all(b"break 3\ncontinue\ncontinue\ncontinue\n")
+        .expect("the commands are written");
+    let run = child.wait_with_output().expect("yev debug finishes");
+
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the piped run did not complete: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "3\n",
+        "the program's own output is not what the same program writes without a debugger"
+    );
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("breakpoint 0 set on line 3"),
+        "the piped script's breakpoint was not set: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .matches("stop 3:5 in the program (breakpoint 0)")
+            .count(),
+        3,
+        "the piped script did not stop on every turn: {stderr}"
+    );
+    assert!(
+        stderr.contains("breakpoint 0: stopped 3 times"),
+        "the report is not what the run answered: {stderr}"
+    );
+}

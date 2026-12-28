@@ -160,8 +160,9 @@ fn main() -> ExitCode {
             let mut watches: Vec<String> = Vec::new();
             let mut step: usize = 0;
             let mut tasks = false;
+            let mut script: Option<String> = None;
             let usage = "usage: yev debug <file> [--break <line>]... [--print <name>]... \
-                         [--watch <name>]... [--step <count>] [--tasks]";
+                         [--watch <name>]... [--step <count>] [--tasks] [--script <file|->]";
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -222,6 +223,19 @@ fn main() -> ExitCode {
                             }
                         }
                     }
+                    "--script" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(source) => script = Some(source.clone()),
+                            None => {
+                                eprintln!(
+                                    "error: `--script` needs a file, or `-` for standard input"
+                                );
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
                     "--tasks" => tasks = true,
                     other if path.is_none() => path = Some(other),
                     other => {
@@ -233,7 +247,7 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => debug(path, breaks, watches, prints, step, tasks),
+                Some(path) => debug(path, breaks, watches, prints, step, tasks, script),
                 None => {
                     eprintln!("error: `yev debug` needs a file to work on");
                     eprintln!("{usage}");
@@ -705,6 +719,7 @@ fn debug(
     prints: Vec<String>,
     step: usize,
     tasks: bool,
+    script: Option<String>,
 ) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
@@ -726,9 +741,28 @@ fn debug(
         eprintln!("error: a directory for the run was not made: {error}");
         return ExitCode::from(EXIT_ERROR);
     }
+    // A scripted run reads its commands from a file or from standard input, and every command is
+    // one the flags also spell: the loop is the same debugger, not a second one.
+    let mut commands = String::new();
+    if let Some(source) = &script {
+        let read = if source == "-" {
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut commands)
+        } else {
+            std::fs::read_to_string(source).map(|text| {
+                commands = text;
+                commands.len()
+            })
+        };
+        if let Err(error) = read {
+            eprintln!("error: the commands in {source} could not be read: {error}");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
     let mut trace = std::io::stderr();
-    let mut debugger =
-        yev::debugger::Debugger::new(breaks, watches, prints, step, tasks, &mut trace);
+    let mut debugger = match &script {
+        Some(_) => yev::debugger::Debugger::scripted(&commands, &mut trace),
+        None => yev::debugger::Debugger::new(breaks, watches, prints, step, tasks, &mut trace),
+    };
     let mut out = std::io::stdout();
     let result = yev::run_observed(&source, &directory, &mut out, &mut debugger);
     let _ = std::fs::remove_dir_all(&directory);
