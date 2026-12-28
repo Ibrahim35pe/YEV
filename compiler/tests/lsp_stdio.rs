@@ -514,3 +514,31 @@ fn a_document_that_does_not_parse_publishes_the_parser_error() {
         "a file that does not parse published an empty list: {published}"
     );
 }
+
+/// The linter's findings are published beside the compiler's: a program the compiler accepts can still have
+/// something worth a hint, and the hint carries its own code and link at warning severity.
+#[test]
+fn a_lint_finding_is_published_as_a_warning() {
+    let directory = common::scratch("lsp-stdio-lint");
+    let path = directory.join("linted.yev");
+    let text = "fn f() -> Int64 {\n    let unused = 1;\n    return 2;\n}\n\nprint(f());\n";
+    let mut chunks = vec![frame(&did_open(&path, text))];
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let published = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("publishDiagnostics"))
+        .unwrap_or_else(|| panic!("nothing was published"));
+    assert!(
+        published.contains("\"code\":\"YEV7001\""),
+        "the lint finding was not published: {published}"
+    );
+    assert!(
+        published.contains("\"severity\":2"),
+        "a lint finding was published as an error: {published}"
+    );
+    assert!(
+        published.contains("docs/diagnostics.md#yev7001"),
+        "the lint finding does not carry its link: {published}"
+    );
+}

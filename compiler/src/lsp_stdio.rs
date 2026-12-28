@@ -745,6 +745,18 @@ fn published(
                             ),
                         );
                     }
+                    for finding in crate::lint::lint(source, compiled.program()) {
+                        push(
+                            source.name_at(finding.span.start).to_string(),
+                            diagnostic_entry(
+                                finding.code,
+                                &finding.message,
+                                finding.span,
+                                source,
+                                2,
+                            ),
+                        );
+                    }
                 }
                 Err(diagnostic) => {
                     let source = &project.source;
@@ -776,6 +788,14 @@ fn published(
                 push(
                     path.to_string(),
                     diagnostic_entry(warning.code, &warning.message, warning.span, &source, 2),
+                );
+            }
+            // The linter's findings are what an editor shows as a hint beside the errors: they are not
+            // reasons to refuse a program, so they are published as warnings and the build is untouched.
+            for finding in crate::lint::lint(&source, compiled.program()) {
+                push(
+                    path.to_string(),
+                    diagnostic_entry(finding.code, &finding.message, finding.span, &source, 2),
                 );
             }
         }

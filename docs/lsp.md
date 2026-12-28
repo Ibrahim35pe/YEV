@@ -77,6 +77,10 @@ for a warning; `code` as the stable code string; `codeDescription.href` as that 
 because an editor draws its own range and shows the link. A document that does not parse gets the one error
 the parser stopped at rather than an empty list: an empty list would say the file is fine.
 
+A program the compiler accepts is linted as well, and the linter's findings are published beside the
+compiler's at severity 2 with their own codes and links: a lint is a hint about a program that builds, not a
+reason to refuse one.
+
 The limit that follows from the compiler, not from the server: each phase reports one diagnostic and stops, so
 a report carries one squiggle at a time today. The next change makes the checker and the linter report
 everything they find in one pass, because both can keep going past a bad call or a lint finding; the parser
