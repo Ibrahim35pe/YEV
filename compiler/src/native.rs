@@ -264,6 +264,28 @@ fn emit(
     debug_file: Option<&str>,
     breaks: &[u32],
 ) -> Result<Assembly, crate::diagnostic::Diagnostic> {
+    emit_with_watches(module, debug_file, breaks, &[])
+}
+
+/// The same, watching the names in `watches`: a check after every instruction that writes a slot one of
+/// those names is bound to, so a stop is the value changing and not the line that assigns it. Every
+/// binding of the name is watched, which is what the record's one-entry-per-binding change bought
+/// (part 31 §31.7).
+pub fn assembly_with_watches(
+    module: &Module,
+    debug_file: Option<&str>,
+    breaks: &[u32],
+    watches: &[String],
+) -> Result<Assembly, crate::diagnostic::Diagnostic> {
+    emit_with_watches(module, debug_file, breaks, watches)
+}
+
+fn emit_with_watches(
+    module: &Module,
+    debug_file: Option<&str>,
+    breaks: &[u32],
+    watches: &[String],
+) -> Result<Assembly, crate::diagnostic::Diagnostic> {
     // A module that is not a YIR module is refused here rather than emitted: the emitter's own
     // `expect`s say "validated", and a check that only a test runs is not a check the compiler
     // makes (part 16 §16.2).
@@ -300,7 +322,10 @@ fn emit(
     // What a stop prints, one hook per trap, and the sentences those hooks write. A stop that named
     // only its line would tell a reader nothing they could not read in the source, so each one names
     // the values the frame holds at that line (part 31 §31.7).
-    let mut stops = Stops::default();
+    let mut stops = Stops {
+        names: watches.to_vec(),
+        ..Stops::default()
+    };
     for function in &module.functions {
         emit_function(
             &mut out,
@@ -338,8 +363,75 @@ fn emit(
         runtime_section,
         &stops.hooks,
         &stops.texts,
+        &stops.watches,
+        &stops.words,
     )));
     Ok(Assembly { text: out, frames })
+}
+
+/// The check a watchpoint makes after a store to a watched slot.
+///
+/// Two words of `.bss` per watched slot: the value the program last left there, and whether it has written
+/// the slot at all. Three cases, and the third is why the second word exists: not yet written, stop;
+/// written and different, stop; written and equal, silent. Without it, a program whose first store writes
+/// zero would be silent, because zero would equal zero.
+///
+/// The hook preserves the machine the way a stop does: the flags, every register it touches, and the
+/// stack's alignment at the calls it makes.
+fn watch_hook(name: &str, label: &str, offset: i64, ty: &Type, stops: &mut Stops) {
+    let mut next_text = 0usize;
+    let mut text = |bytes: &str| -> (String, usize) {
+        let label = format!("{label}_t{next_text}");
+        next_text += 1;
+        stops
+            .texts
+            .push_str(&format!("{label}:\n    .ascii {bytes:?}\n"));
+        (label, bytes.len())
+    };
+    let words = format!("yev_watch_words_{name}");
+    if stops.worded.insert(name.to_string()) {
+        stops.words.push_str(&format!(
+            "{words}_value:\n    .quad 0\n{words}_seen:\n    .quad 0\n"
+        ));
+    }
+    let read = format!("mov {offset}(%rbp), %rax");
+    stops.watches.push_str(&format!(
+        "{label}:\n    lahf\n    push %rax\n    push %rcx\n    push %rdx\n    push %rsi\n    push %rdi\n    push %r8\n    push %r9\n    push %r10\n    push %r11\n    {read}\n    cmp {words}_value(%rip), %rax\n    jne {label}_stop\n    cmpq $0, {words}_seen(%rip)\n    je {label}_stop\n    jmp {label}_done\n{label}_stop:\n    mov %rax, {words}_value(%rip)\n    movq $1, {words}_seen(%rip)\n"
+    ));
+    let (prefix, prefix_len) = text(&format!("watch {name} = "));
+    stops.watches.push_str(&format!(
+        "    lea {prefix}(%rip), %rsi\n    mov $2, %rdi\n    mov ${prefix_len}, %rdx\n    call yev_write\n"
+    ));
+    match ty {
+        Type::I64 => {
+            let (newline, newline_len) = text("\n");
+            stops.watches.push_str(&format!(
+                "    {read}\n    mov %rax, %rdi\n    call yev_print_i64_err\n    lea {newline}(%rip), %rsi\n    mov $2, %rdi\n    mov ${newline_len}, %rdx\n    call yev_write\n"
+            ));
+        }
+        Type::Bool => {
+            let (yes, yes_len) = text("true\n");
+            let (no, no_len) = text("false\n");
+            stops.watches.push_str(&format!(
+                "    {read}\n    cmpq $0, %rax\n    je {no}_pick\n    lea {yes}(%rip), %rsi\n    mov ${yes_len}, %rdx\n    jmp {yes}_write\n{no}_pick:\n    lea {no}(%rip), %rsi\n    mov ${no_len}, %rdx\n{yes}_write:\n    mov $2, %rdi\n    call yev_write\n"
+            ));
+        }
+        Type::String => {
+            let (newline, newline_len) = text("\n");
+            stops.watches.push_str(&format!(
+                "    {read}\n    mov %rax, %rsi\n    mov -8(%rsi), %rdx\n    mov $2, %rdi\n    call yev_write\n    lea {newline}(%rip), %rsi\n    mov $2, %rdi\n    mov ${newline_len}, %rdx\n    call yev_write\n"
+            ));
+        }
+        other => {
+            let (sentence, length) = text(&format!("<{}>\n", other.written()));
+            stops.watches.push_str(&format!(
+                "    lea {sentence}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n"
+            ));
+        }
+    }
+    stops.watches.push_str(&format!(
+        "{label}_done:\n    pop %r11\n    pop %r10\n    pop %r9\n    pop %r8\n    pop %rdi\n    pop %rsi\n    pop %rdx\n    pop %rcx\n    pop %rax\n    sahf\n    ret\n"
+    ));
 }
 
 /// The stops one build writes: the hook bodies, and the sentences those hooks write. They travel
@@ -349,6 +441,17 @@ fn emit(
 struct Stops {
     hooks: String,
     texts: String,
+    /// One hook per watched slot, and the two words each keeps in `.bss`: the value the program last
+    /// left there, and whether it has written the slot at all.
+    watches: String,
+    words: String,
+    /// The names whose words have been written, so a name bound in several functions or at several
+    /// slots keeps one pair of words: a watchpoint is on the name's value, and a name has one value at
+    /// a time however many slots carry it.
+    worded: std::collections::HashSet<String>,
+    /// The names being watched, carried here rather than as another parameter of the emitter: the two
+    /// travel together, and a hook without its name would be a stop with nothing to print.
+    names: Vec<String>,
 }
 
 /// What a stop prints, and the machine it has to leave as it found it.
@@ -1077,6 +1180,25 @@ fn emit_function(
         }
     }
     let mut trap_count = 0usize;
+    // Every slot a watched name is bound to, and the hook that checks it: the record names one slot per
+    // binding, so a name a loop reassigns is watched at every slot it is given.
+    let mut watched: Vec<(String, i64)> = Vec::new();
+    for variable in &function.variables {
+        if !stops.names.contains(&variable.name) {
+            continue;
+        }
+        let value = variable.value.0 as usize;
+        if layout.registers.contains(&variable.value.0) {
+            continue;
+        }
+        let offset = layout.offsets.get(value).copied().unwrap_or(0);
+        if watched.iter().any(|(_, other)| *other == offset) {
+            continue;
+        }
+        let label = format!("yev_watch_{}_{}", variable.name, offset.unsigned_abs());
+        watch_hook(&variable.name, &label, offset, &types[value], stops);
+        watched.push((label, offset));
+    }
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
@@ -1122,10 +1244,28 @@ fn emit_function(
                             layout.slot(*value),
                             layout.slot(*phi)
                         ));
+                        // A phi write is a store no instruction claims, so the check has to be written
+                        // here too: a loop's variable is carried to the next pass by this store.
+                        let place = layout.offsets.get(phi.0 as usize).copied();
+                        if let Some((label, _)) =
+                            watched.iter().find(|(_, offset)| place == Some(*offset))
+                        {
+                            out.push_str(&format!("    call {label}\n"));
+                        }
                     }
                 }
             }
             emit_inst(out, module, function, &types, &layout, inst, &done)?;
+            // A watchpoint is a check after the store, and the store is the instruction that says it
+            // writes this slot: the same `defined()` YDI records a name's slot from, so a new
+            // instruction shape cannot escape the check without breaking the record first.
+            if let Some(defined) = inst.defined() {
+                let place = layout.offsets.get(defined.0 as usize).copied();
+                if let Some((label, _)) = watched.iter().find(|(_, offset)| place == Some(*offset))
+                {
+                    out.push_str(&format!("    call {label}\n"));
+                }
+            }
         }
     }
     out.push_str(&format!(
@@ -3198,7 +3338,14 @@ fn spawnable(module: &Module) -> Vec<String> {
     sites
 }
 
-fn runtime(module: &Module, code_section: &str, hooks: &str, hook_texts: &str) -> String {
+fn runtime(
+    module: &Module,
+    code_section: &str,
+    hooks: &str,
+    hook_texts: &str,
+    watches: &str,
+    watch_words: &str,
+) -> String {
     let mut out = String::from(
         r#"
     .section .rodata
@@ -3253,7 +3400,7 @@ yev_false:
     // storage, because a `.space` in `.data` is bytes in the file and the object writer carries
     // storage only where a section says it is uninitialised (`docs/ydi.md`).
     out.push_str(&format!(
-        "yev_task_head:\n    .quad 0\nyev_task_tail:\n    .quad 0\nyev_task_site:\n    .space {}\nyev_task_done:\n    .space {}\nyev_task_parent:\n    .space {}\n",
+        "yev_task_head:\n    .quad 0\nyev_task_tail:\n    .quad 0\n@@WATCH_WORDS@@\nyev_task_site:\n    .space {}\nyev_task_done:\n    .space {}\nyev_task_parent:\n    .space {}\n",
         8 * (TASKS + 1),
         8 * (TASKS + 1),
         8 * (TASKS + 1)
@@ -3372,6 +3519,7 @@ yev_write:
     mov $1, %rax
     syscall
     ret
+@@WATCH_HOOKS@@
 @@BREAK_HOOKS@@
 # yev_drain: run the queued tasks in the order they were spawned, until the task whose identity is
 # in %rdi has finished. 0 means "until the queue is empty", which is what the run does before it
@@ -5585,6 +5733,8 @@ yev_pf_done:
     out.replace("{dispatch}", &dispatch)
         .replace("{callers}", callers.trim_end())
         .replace("@@BREAK_HOOKS@@", hooks)
+        .replace("@@WATCH_HOOKS@@", watches)
+        .replace("@@WATCH_WORDS@@", watch_words)
 }
 
 #[cfg(test)]

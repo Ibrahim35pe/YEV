@@ -247,6 +247,23 @@ refused too.
 A breakpoint inside a spawned task stops in that task's frame: a task is a frame on the same stack, and the
 trap is a call, so nothing has to know which task it is in.
 
+## Watchpoints
+
+`--watch <name>` stops when the value the name holds changes, not when the line that assigns it runs. The
+check is written after every instruction that stores to a slot the name is bound to, and the rule has three
+cases: a slot the program has not written stops the run whatever the value, a store of a different value
+stops it, and a store of the value the name already holds does not.
+
+What a watchpoint means in this record is worth stating, because a reader who knows other debuggers will
+assume a memory address: it watches **every binding of the name**. YDI carries one `variable` line per
+binding, so `var n = 0;` and `n = n + 1;` inside a loop are several slots and the watch follows all of them.
+A loop of three passes that changes the value three times stops four times: once for the first store, which
+writes `0`, and once for each change. A loop that assigns the same value on every pass stops twice, the first
+store and the first `5`, and then nothing.
+
+A value the allocator keeps in a register has no slot to check, so a name whose only binding is one of those
+is not watched. That is stated here rather than left to be discovered.
+
 ## Stepping
 
 `--step` on a build asks for a trap on every line the module carries, so the program prints a stop for each

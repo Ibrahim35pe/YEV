@@ -249,3 +249,53 @@ fn stepping_stops_on_every_line_the_program_reaches() {
         "the stops are not the lines the program reaches, in order: {err}"
     );
 }
+
+/// A watchpoint stops when the name's value changes, and the count is the number of changes the program
+/// makes: the first store always stops, whatever it writes, and a store of the value the name already
+/// holds does not.
+#[test]
+fn a_watchpoint_stops_on_every_change_and_not_on_a_repeated_value() {
+    let changing = "var n = 0;\nwhile (n < 3) {\n    n = n + 1;\n}\nprint(n);\n";
+    let path = write_case("watch", changing);
+    let output = path.with_extension("watch");
+    let (built, error) = build(&path, &output, &["--watch", "n"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, code) = run_binary(&output);
+    assert_eq!(out, "3\n", "the program's own output changed: {out}");
+    assert_eq!(code, 0);
+    assert_eq!(
+        err, "watch n = 0\nwatch n = 1\nwatch n = 2\nwatch n = 3\n",
+        "the stops are not the changes the loop makes: {err}"
+    );
+}
+
+#[test]
+fn a_loop_that_assigns_the_same_value_stops_once_for_it() {
+    let same =
+        "var n = 0;\nvar i = 0;\nwhile (i < 3) {\n    n = 5;\n    i = i + 1;\n}\nprint(n);\n";
+    let path = write_case("watch-same", same);
+    let output = path.with_extension("watch-same");
+    let (built, error) = build(&path, &output, &["--watch", "n"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, code) = run_binary(&output);
+    assert_eq!(out, "5\n");
+    assert_eq!(code, 0);
+    assert_eq!(
+        err, "watch n = 0\nwatch n = 5\n",
+        "a store of the value the name already holds stopped the run: {err}"
+    );
+}
+
+#[test]
+fn a_build_with_no_watch_writes_the_object_it_wrote_before() {
+    let compiled =
+        yev::compile(&yev::source::Source::new("watch.yev", PROGRAM)).expect("it compiles");
+    let module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let plain = yev::native::assembly_with_frames(&module, Some("watch.yev")).expect("it emits");
+    let none = yev::native::assembly_with_watches(&module, Some("watch.yev"), &[], &[])
+        .expect("it emits with no watch");
+    assert_eq!(
+        plain.text, none.text,
+        "a build with no watch is not the object it was"
+    );
+}

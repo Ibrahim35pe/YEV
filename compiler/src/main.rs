@@ -457,6 +457,9 @@ fn main() -> ExitCode {
             // Stepping is the same mechanism with a trap on every line the module carries: a stop is a
             // line reached, and a resume is a return, so the program runs to its end printing them.
             let mut stepping = false;
+            // The names a watchpoint checks after every store: a stop is the value changing, not the
+            // line that assigns it (part 31 §31.7).
+            let mut watches: Vec<String> = Vec::new();
             // What `yev build` builds when nothing is asked for: the profile that runs the
             // optimisation passes, which is what this command has always done (part 16 §16.4).
             let mut profile = Profile::Release;
@@ -477,6 +480,23 @@ fn main() -> ExitCode {
                         }
                     }
                     "--step" => stepping = true,
+                    "--watch" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(name) => {
+                                if !watches.contains(name) {
+                                    watches.push(name.clone());
+                                }
+                            }
+                            None => {
+                                eprintln!("error: `--watch` needs a name to watch");
+                                eprintln!(
+                                    "usage: yev build <file|dir> [-o <path>] [--profile <name>] [--break <line>]... [--watch <name>]..."
+                                );
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
                     "--break" => {
                         position += 1;
                         match args
@@ -532,7 +552,7 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => build(path, output, profile, &breaks, stepping),
+                Some(path) => build(path, output, profile, &breaks, stepping, &watches),
                 None => {
                     eprintln!("error: `yev build` needs a file to work on");
                     eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
@@ -642,6 +662,7 @@ fn build(
     profile: Profile,
     breaks: &[u32],
     stepping: bool,
+    watches: &[String],
 ) -> ExitCode {
     // A directory is a project, and a project builds the same way a file does once it is compiled:
     // `yev run <dir>` already resolves one, so what differs is where the compiled program comes from
@@ -685,6 +706,7 @@ fn build(
             &binary,
             breaks,
             stepping,
+            watches,
         );
     }
     let source = match read_source(path) {
@@ -712,7 +734,7 @@ fn build(
         Profile::Release => None,
     };
     emit(
-        &compiled, &source, debug_file, profile, &binary, breaks, stepping,
+        &compiled, &source, debug_file, profile, &binary, breaks, stepping, watches,
     )
 }
 
@@ -771,6 +793,9 @@ fn read_ydi(path: &str) -> ExitCode {
 }
 
 /// Lower a compiled program and write the executable: the part a file and a project share.
+// The debugger's three questions are separate arguments here because each is a flag of its own on the
+// command line, and bundling them for the linter would put a struct between a flag and the field it sets.
+#[allow(clippy::too_many_arguments)]
 fn emit(
     compiled: &yev::Compiled,
     source: &Source,
@@ -779,6 +804,7 @@ fn emit(
     binary: &Path,
     breaks: &[u32],
     stepping: bool,
+    watches: &[String],
 ) -> ExitCode {
     let lowered = match profile {
         Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
@@ -799,7 +825,7 @@ fn emit(
     // to describe.
     // A breakpoint is a trap before the first instruction of its line, and a trap needs the line
     // table: a release build carries none, so the pair is refused rather than silently ignored.
-    if (!breaks.is_empty() || stepping) && debug_file.is_none() {
+    if (!breaks.is_empty() || stepping || !watches.is_empty()) && debug_file.is_none() {
         eprintln!(
             "error: a breakpoint needs the line table a debug build carries: build with `--profile debug`"
         );
@@ -837,7 +863,7 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     }
-    let assembly = match yev::native::assembly_with_breaks(&module, debug_file, &stops) {
+    let assembly = match yev::native::assembly_with_watches(&module, debug_file, &stops, watches) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
             report(&diagnostic, source);
