@@ -81,8 +81,9 @@ pub struct UseRecord {
     pub span: Span,
     /// The index in `Record::scopes` of the scope the name was found in.
     pub scope: usize,
-    /// The index in that scope's bindings of the binding it resolved to.
-    pub binding: usize,
+    /// The index in that scope's bindings of the binding it resolved to, or `None` when the name is a
+    /// function, a builtin or a case: those are resolved, but no scope binds them.
+    pub binding: Option<usize>,
 }
 
 /// How a name was bound, which decides whether it can be assigned to later.
@@ -259,6 +260,37 @@ impl Resolver {
         self.scopes.pop();
     }
 
+    /// Record a place a name is read, with the scope it was found in and the binding it resolved to.
+    ///
+    /// The binding is the one the lookup found, not a second lookup by name: the scope is the innermost
+    /// one that holds the name, and the binding is the last of that name in that scope, which is the one
+    /// the resolver's own `binding` answers for an assignment.
+    fn use_name(&mut self, name: &str, span: Span) {
+        if self.record.is_none() {
+            return;
+        }
+        let mut found = None;
+        for index in (0..self.scopes.len()).rev() {
+            if self.scopes[index].contains_key(name) {
+                found = Some(index);
+                break;
+            }
+        }
+        let record = self.record.as_mut().expect("the record is there");
+        let binding = found.and_then(|index| {
+            record
+                .scopes
+                .get(index)
+                .and_then(|scope| scope.bindings.iter().rposition(|bound| bound.name == name))
+        });
+        record.uses.push(UseRecord {
+            name: name.to_string(),
+            span,
+            scope: found.unwrap_or(0),
+            binding,
+        });
+    }
+
     /// Bind a name in the scope that is open, and record where it is declared.
     fn bind(&mut self, name: &str, binding: Binding, declaration: Span) {
         self.scopes
@@ -293,6 +325,27 @@ impl Resolver {
     }
 
     fn check_program(&mut self, program: &Program) -> Result<(), Diagnostic> {
+        // The file's own scope covers the file's items. It is recorded so that a scope index means the
+        // same thing in the resolver's scopes and in the record: index n is index n in both.
+        if let Some(record) = self.record.as_mut() {
+            let span_of = |item: &crate::ast::Item| match item {
+                crate::ast::Item::Fn(declaration) => declaration.span,
+                crate::ast::Item::Struct(declaration) => declaration.span,
+                crate::ast::Item::Enum(declaration) => declaration.span,
+                crate::ast::Item::Trait(declaration) => declaration.span,
+                crate::ast::Item::Extension(declaration) => declaration.span,
+                crate::ast::Item::Stmt(statement) => statement.span(),
+                _ => Span::new(0, 0),
+            };
+            let range = match (program.items.first(), program.items.last()) {
+                (Some(first), Some(last)) => Span::new(span_of(first).start, span_of(last).end),
+                _ => Span::new(0, 0),
+            };
+            record.scopes.push(ScopeRecord {
+                range,
+                bindings: Vec::new(),
+            });
+        }
         for function in program.functions() {
             self.reject_builtin(&function.name, function.name_span)?;
             // A name may hold more than one declaration when they take different numbers
@@ -1097,6 +1150,7 @@ impl Resolver {
                 self.check_expr(fallback)?;
             }
             Expr::Var { name, span } => {
+                self.use_name(name, *span);
                 if !self.is_defined(name)
                     && !self.bare_cases.contains(name)
                     && !self.functions.contains_key(name)
@@ -1476,6 +1530,34 @@ mod tests {
         check("let x = 1; { let x = 2; print(x); } print(x);").expect("should pass");
     }
 
+    /// A read of a name is a use, and it carries the scope it was found in and the binding it resolved
+    /// to - so a tool can answer "where is this declared" without looking the name up again.
+    #[test]
+    fn a_use_carries_its_scope_and_the_binding_it_resolved_to() {
+        let text = "fn f(n: Int64) -> Int64 {\n    return n;\n}\n";
+        let source = crate::source::Source::new("a.yev", text);
+        let compiled = crate::compile(&source).expect("it compiles");
+        let record = super::resolve_with_record(compiled.program()).expect("it resolves");
+        let use_of_n = record
+            .uses
+            .iter()
+            .find(|used| used.name == "n")
+            .expect("the return reads n");
+        assert_eq!(
+            &text[use_of_n.span.start..use_of_n.span.end],
+            "n",
+            "a use points at the name"
+        );
+        assert_eq!(use_of_n.scope, 1, "the function's scope, not the file's");
+        let binding = use_of_n.binding.expect("a parameter is a binding");
+        assert_eq!(
+            record.scopes[1].bindings[binding].name, "n",
+            "the binding the use resolved to is the parameter"
+        );
+        let declaration = record.scopes[1].bindings[binding].declaration;
+        assert_eq!(&text[declaration.start..declaration.end], "n");
+    }
+
     /// A block inside a function is a scope of its own, and the record has it with what it binds.
     #[test]
     fn the_record_holds_the_scope_a_block_opens() {
@@ -1485,17 +1567,17 @@ mod tests {
         let record = super::resolve_with_record(compiled.program()).expect("it resolves");
         assert_eq!(
             record.scopes.len(),
-            2,
-            "the function and the block: {:?}",
+            3,
+            "the file, the function and the block: {:?}",
             record.scopes
         );
-        let inner: Vec<&str> = record.scopes[1]
+        let inner: Vec<&str> = record.scopes[2]
             .bindings
             .iter()
             .map(|binding| binding.name.as_str())
             .collect();
         assert_eq!(inner, vec!["inner"], "the block binds what it declares");
-        let range = record.scopes[1].range;
+        let range = record.scopes[2].range;
         assert!(
             text[range.start..range.end].starts_with("let inner"),
             "the block's range covers its own statements: {:?}",
@@ -1513,11 +1595,11 @@ mod tests {
         let record = super::resolve_with_record(compiled.program()).expect("it resolves");
         assert_eq!(
             record.scopes.len(),
-            2,
-            "a scope per function, and nothing else: {:?}",
+            3,
+            "the file and one scope per function, and nothing else: {:?}",
             record.scopes
         );
-        let first = &record.scopes[0];
+        let first = &record.scopes[1];
         let names: Vec<&str> = first
             .bindings
             .iter()
