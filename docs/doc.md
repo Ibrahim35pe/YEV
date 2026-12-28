@@ -12,7 +12,10 @@ One page per source file, named after the file: `point.yev` is `point.md`, and a
 directory keeps its place under that directory, so `lib/point.yev` is `lib/point.md`. A page has a
 heading, a line saying what it is, and then its declarations grouped by kind - structs, enums, traits,
 functions, in that order - each with the line it is written on, the prose written above it, and its
-fields or parameters.
+fields or parameters. A function's signature is written as the source writes it: its type parameters
+after its name, its parameters, what it returns, and its `where` clauses - because without the `<T>` a
+page introduces a name it never declares, and without the clause a requirement on that name is
+invisible exactly where a reader looks for it.
 
 **The walk stops at a cache.** A directory below a root the command was given is not walked when it
 holds `CACHEDIR.TAG`, the marker the cache convention defines and the one cargo writes into its build
@@ -24,8 +27,9 @@ reads directories through the same function, so there is one rule rather than tw
 
 **A page describes what is written.** Every type on it is the type the source writes, printed by the
 same function the derive tool uses, not the type the checker inferred, and a type the source does not
-write is not printed at all: a parameter with no annotation is a name and no type, and a function with
-no return type written has no `->`. The checker's types exist only for a program that checks, and
+write is not printed at all: a function with no return type written has no `->`. The parser requires a
+type on every parameter, so a page never meets a parameter without one; the page prints a parameter as
+the source writes it, which is a name and its type. The checker's types exist only for a program that checks, and
 documentation that changed its source of truth depending on whether a program happens to check would be
 worse than documentation that always says what the source says. So a page does not depend on the
 program checking, and a reader knows what they are reading.

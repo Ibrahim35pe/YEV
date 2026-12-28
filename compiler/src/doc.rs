@@ -94,7 +94,7 @@ pub fn page(source: &Source, program: &Program) -> Page {
     if structs.is_empty() && enums.is_empty() && traits.is_empty() && functions.is_empty() {
         let _ = writeln!(
             text,
-            "This file declares no struct, an enum, a trait or a function.\n"
+            "This file declares no struct, enum, trait or function.\n"
         );
         return Page {
             path: page_path(source),
@@ -183,21 +183,22 @@ pub fn page(source: &Source, program: &Program) -> Page {
                     .params
                     .iter()
                     .map(|param| match &param.annotation {
-                        Some(written) => format!("`{}`: `{}`", param.name, written_type(written)),
-                        // A parameter the source gives no type is printed as the source writes it: a name
-                        // and no type, rather than a type nobody wrote.
-                        None => format!("`{}`", param.name),
+                        Some(written) => format!("{}: {}", param.name, written_type(written)),
+                        // The parser requires a type on a parameter, so this is a shape a source
+                        // cannot produce today; printing it as written keeps the page from
+                        // inventing one if it ever can.
+                        None => param.name.clone(),
                     })
                     .collect();
                 let _ = writeln!(
                     text,
-                    "- `{}`({}){}",
+                    "- `{}({}){}`",
                     method.name,
                     parameters.join(", "),
                     method
                         .return_type
                         .as_ref()
-                        .map(|written| format!(" -> `{}`", written_type(written)))
+                        .map(|written| format!(" -> {}", written_type(written)))
                         .unwrap_or_default(),
                 );
             }
@@ -220,27 +221,7 @@ pub fn page(source: &Source, program: &Program) -> Page {
                 source,
                 declaration_line(source, &declaration.attributes, declaration.span),
             );
-            let parameters: Vec<String> = declaration
-                .params
-                .iter()
-                .map(|param| match &param.annotation {
-                    Some(written) => format!("`{}`: `{}`", param.name, written_type(written)),
-                    // A parameter the source gives no type is printed as the source writes it: a name
-                    // and no type, rather than a type nobody wrote.
-                    None => format!("`{}`", param.name),
-                })
-                .collect();
-            let _ = writeln!(
-                text,
-                "`fn {}({}){}`\n",
-                declaration.name,
-                parameters.join(", "),
-                declaration
-                    .return_type
-                    .as_ref()
-                    .map(|written| format!(" -> `{}`", written_type(written)))
-                    .unwrap_or_default(),
-            );
+            let _ = writeln!(text, "`{}`\n", signature(declaration));
         }
     }
 
@@ -250,6 +231,61 @@ pub fn page(source: &Source, program: &Program) -> Page {
         symbols,
         text,
     }
+}
+
+/// A function's signature as the source writes it: its type parameters, its parameters, what it
+/// returns, and the `where` clauses that constrain the type parameters.
+///
+/// The type parameters and the clauses are on the signature because without them a reader meets `T`
+/// without being told it is a parameter, and `sorted` needing `T: Ord` is invisible exactly where a
+/// reader looks for it.
+fn signature(declaration: &FnDecl) -> String {
+    let mut written = String::from("fn ");
+    written.push_str(&declaration.name);
+    if !declaration.type_params.is_empty() {
+        written.push('<');
+        let names: Vec<&str> = declaration
+            .type_params
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        written.push_str(&names.join(", "));
+        written.push('>');
+    }
+    written.push('(');
+    let parameters: Vec<String> = declaration
+        .params
+        .iter()
+        .map(|param| match &param.annotation {
+            Some(annotation) => format!("{}: {}", param.name, written_type(annotation)),
+            None => param.name.clone(),
+        })
+        .collect();
+    written.push_str(&parameters.join(", "));
+    written.push(')');
+    if let Some(returned) = &declaration.return_type {
+        written.push_str(" -> ");
+        written.push_str(&written_type(returned));
+    }
+    if !declaration.where_clauses.is_empty() {
+        let clauses: Vec<String> = declaration
+            .where_clauses
+            .iter()
+            .map(|clause| {
+                let mut one = format!("{}: {}", clause.parameter, clause.trait_name);
+                if !clause.trait_args.is_empty() {
+                    one.push('<');
+                    let args: Vec<String> = clause.trait_args.iter().map(written_type).collect();
+                    one.push_str(&args.join(", "));
+                    one.push('>');
+                }
+                one
+            })
+            .collect();
+        written.push_str(" where ");
+        written.push_str(&clauses.join(", "));
+    }
+    written
 }
 
 /// Where one source file's page goes: its own name, with `.yev` replaced by `.md`.

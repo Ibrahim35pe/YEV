@@ -42,7 +42,7 @@ fn a_page_names_what_is_written_and_where_it_is_written() {
         page.text
     );
     assert!(
-        page.text.contains("`fn bump(`n`: `Int32`) -> `Int32``"),
+        page.text.contains("`fn bump(n: Int32) -> Int32`"),
         "the function's written signature is missing: {:?}",
         page.text
     );
@@ -58,6 +58,28 @@ fn root() -> PathBuf {
         .parent()
         .expect("the crate sits in the repository")
         .to_path_buf()
+}
+
+/// Every file under `root`, by its path relative to it, sorted, with what it holds.
+fn tree(root: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).expect("a directory of the output") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let name = path
+                    .strip_prefix(root)
+                    .expect("a file under the root")
+                    .to_path_buf();
+                found.push((name, std::fs::read_to_string(&path).expect("a page")));
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The index lists the pages in the order they were made, and each entry links to its page.
@@ -256,14 +278,17 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
         "the pages and the refusals have to be the files: {} pages, {refused} refused",
         written.len() - 1
     );
-    for page in &written {
-        let name = std::path::Path::new(page)
-            .strip_prefix(&first)
-            .expect("a page under the output directory")
-            .to_path_buf();
-        let one = std::fs::read_to_string(first.join(&name)).expect("the first run wrote it");
-        let two = std::fs::read_to_string(second.join(&name)).expect("the second run wrote it");
-        assert_eq!(one, two, "two runs disagree about {name:?}");
+    // Both trees, not one side's list: a page the second run wrote and the first did not would be
+    // missed by walking only the first run's output.
+    let one = tree(&first);
+    let two = tree(&second);
+    assert_eq!(
+        one.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
+        two.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(),
+        "the two runs did not write the same set of files"
+    );
+    for ((name, first_text), (_, second_text)) in one.iter().zip(two.iter()) {
+        assert_eq!(first_text, second_text, "two runs disagree about {name:?}");
     }
 }
 
@@ -325,6 +350,28 @@ fn the_command_writes_the_index_in_its_stated_order() {
     assert!(
         out.join("lib/deeper/a.md").is_file(),
         "a page did not keep its place under the directory it was found in"
+    );
+}
+
+/// A generic function with a `where` clause: the shape a reader of the library meets first.
+const GENERIC: &str = "/// Whether any value in `items` is `wanted`.\npub fn contains<T>(items: List<T>, wanted: T) -> Bool where T: Eq {\n    return true;\n}\n";
+
+/// A signature carries its type parameters and its `where` clause, as the source writes them.
+///
+/// The oracle is the source line: `pub fn contains<T>(items: List<T>, wanted: T) -> Bool where T: Eq`
+/// has to appear as a signature a reader can read, because without the `<T>` the page introduces a
+/// name it never declares, and without the clause `T: Eq` is a requirement nobody can see.
+#[test]
+fn a_signature_carries_its_type_parameters_and_its_where_clause() {
+    let source = Source::new("generic.yev", GENERIC);
+    let program = yev::parser::parse(yev::lexer::tokenize(&source).expect("the file lexes"))
+        .expect("the file parses");
+    let page = page(&source, &program);
+    assert!(
+        page.text
+            .contains("`fn contains<T>(items: List<T>, wanted: T) -> Bool where T: Eq`"),
+        "the signature does not carry its type parameters and where clause: {:?}",
+        page.text
     );
 }
 
