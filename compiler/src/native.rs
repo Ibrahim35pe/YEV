@@ -282,7 +282,7 @@ pub fn assembly_with_frames(
 
 /// The label a function is emitted under: the program's names are not the machine's, and a
 /// function called `write` would otherwise be the runtime's.
-fn label(name: &str) -> String {
+pub fn label(name: &str) -> String {
     let mut out = String::from("yev_");
     for ch in name.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {

@@ -31,7 +31,7 @@ use crate::yir::Module;
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 3;
+pub const YDI_VERSION: u32 = 4;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +53,9 @@ pub struct Function {
     pub frame: Option<(usize, usize)>,
     /// A place per slot, in slot order: where the value in that slot lives when the program stops.
     pub places: Vec<(usize, Place)>,
+    /// Where a slot's bytes begin and how many there are, in slot order: the offset from the
+    /// function's first byte and the length, read back from the object the assembler wrote.
+    pub ats: Vec<(usize, u64, usize)>,
 }
 
 /// Where a value lives: the words of the frame it was written to, or the fact that it was kept in a
@@ -100,6 +103,7 @@ pub fn write(
     module: &Module,
     file: &str,
     frames: &[crate::native::Frame],
+    slots: &[Placed],
 ) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(&format!("YDI {YDI_VERSION}\n"));
@@ -230,13 +234,44 @@ pub fn write(
                 }
             }
         }
+        // Where each slot's bytes begin and how many there are, read back from the object the
+        // assembler wrote: the offset from the function's first byte, then the length. A function
+        // with no entry is a defect in the build rather than a thing to describe around, because a
+        // slot nobody can point at is not a slot a debugger can stop in.
+        let placed = slots
+            .iter()
+            .find(|(name, _)| name == &function.name)
+            .map(|(_, slots)| slots)
+            .ok_or_else(|| {
+                format!(
+                    "the object has no places for the function {}",
+                    quote(&function.name)
+                )
+            })?;
+        let mut previous: Option<u64> = None;
+        for (slot, offset, bytes) in placed {
+            if let Some(previous) = previous {
+                if *offset < previous {
+                    return Err(format!(
+                        "slot {slot} of the function {} starts at {offset:#x}, before {previous:#x}",
+                        quote(&function.name)
+                    ));
+                }
+            }
+            previous = Some(offset + *bytes as u64);
+            out.push_str(&format!("at {slot} {offset} {bytes}\n"));
+        }
     }
     Ok(out)
 }
 
+/// Where a function's slots begin in the object and how long each is: the function's name as the
+/// source wrote it, and a `(slot, offset, bytes)` triple per slot in slot order.
+pub type Placed = (String, Vec<(usize, u64, usize)>);
+
 /// Read a YDI file back.
 ///
-/// The parse is strict: a line that is not one of the six forms, a version this module does not
+/// The parse is strict: a line that is not one of the seven forms, a version this module does not
 /// write, a `line` before the `function` it belongs to, or a table that does not open with the
 /// frame's slot at line 0 is an error, because a reader that guessed would be a reader that
 /// silently reads a different format.
@@ -283,6 +318,7 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     variables: Vec::new(),
                     frame: None,
                     places: Vec::new(),
+                    ats: Vec::new(),
                 });
             }
             "line" => {
@@ -423,6 +459,35 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     .last_mut()
                     .ok_or_else(|| format!("a place before any function: {line:?}"))?;
                 function.places.push((slot, place));
+            }
+            "at" => {
+                let fields: Vec<&str> = rest.split(' ').collect();
+                let [slot, offset, bytes] = fields.as_slice() else {
+                    return Err(format!(
+                        "an at line says the slot, the offset and the length: {line:?}"
+                    ));
+                };
+                let slot: usize = slot
+                    .parse()
+                    .map_err(|_| format!("the slot is not a number: {slot:?}"))?;
+                let offset: u64 = offset
+                    .parse()
+                    .map_err(|_| format!("the offset is not a number: {offset:?}"))?;
+                let bytes: usize = bytes
+                    .parse()
+                    .map_err(|_| format!("the length is not a number: {bytes:?}"))?;
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("an at line before any function: {line:?}"))?;
+                if let Some((_, last, last_bytes)) = function.ats.last() {
+                    if offset < last + *last_bytes as u64 {
+                        return Err(format!(
+                            "slot {slot} starts at {offset:#x} and the slot before it runs to {:#x}: a slot cannot begin inside another",
+                            last + *last_bytes as u64
+                        ));
+                    }
+                }
+                function.ats.push((slot, offset, bytes));
             }
             other => return Err(format!("a kind this reader does not know: {other:?}")),
         }
@@ -746,26 +811,61 @@ mod tests {
         }
     }
 
+    /// Where the object says the test function's slots begin: two slots, the first two bytes and
+    /// the second three, which is enough for the writer to have something to print.
+    fn a_placement() -> Vec<Placed> {
+        vec![("f".to_string(), vec![(1, 0, 2), (2, 2, 3)])]
+    }
+
+    /// A function the object has no places for is refused, and the refusal names it. The build
+    /// stops before the file is written, because a file whose slots have no offsets is worse than
+    /// no file: a reader would take the missing lines for slots that have no place.
+    #[test]
+    fn a_function_the_object_has_no_places_for_is_refused() {
+        let refused = write(&a_module_written_on(&[5]), "a.yev", &a_frame(), &[])
+            .expect_err("the writer refuses a function with no places");
+        assert!(
+            refused.contains("the object has no places for the function \"f\""),
+            "the refusal names the function: {refused}"
+        );
+    }
+
     /// A lineless instruction after one that has a line is refused, and the refusal names the
     /// function and the slot. The module is built, not written as text: the writer is what has to
     /// hold the rule, and a hand-written string would only show that the parse can read one.
     #[test]
     fn an_instruction_with_no_line_after_one_that_has_a_line_is_refused() {
-        let refused = write(&a_module_written_on(&[5, 0]), "a.yev", &a_frame())
-            .expect_err("the writer refuses a lineless instruction after a line");
+        let refused = write(
+            &a_module_written_on(&[5, 0]),
+            "a.yev",
+            &a_frame(),
+            &a_placement(),
+        )
+        .expect_err("the writer refuses a lineless instruction after a line");
         assert!(
             refused.contains("the function \"f\"") && refused.contains("slot 2"),
             "the refusal names the function and the slot: {refused}"
         );
         // The same shape without the lineless instruction writes, and the frame is slot 0.
-        let written = write(&a_module_written_on(&[5]), "a.yev", &a_frame()).expect("this writes");
+        let written = write(
+            &a_module_written_on(&[5]),
+            "a.yev",
+            &a_frame(),
+            &a_placement(),
+        )
+        .expect("this writes");
         assert!(
             written.contains("function \"f\" 2\nline 0 0\nline 1 5\n"),
             "the table opens with the frame: {written}"
         );
         // A parameter copy before the first line is not refused: it shares the frame's entry.
-        let written =
-            write(&a_module_written_on(&[0, 5]), "a.yev", &a_frame()).expect("this writes too");
+        let written = write(
+            &a_module_written_on(&[0, 5]),
+            "a.yev",
+            &a_frame(),
+            &a_placement(),
+        )
+        .expect("this writes too");
         assert!(
             written.contains("function \"f\" 3\nline 0 0\nline 2 5\n"),
             "a copy at the front shares the frame's entry: {written}"
@@ -776,12 +876,12 @@ mod tests {
     #[test]
     fn a_table_that_does_not_open_with_the_frame_is_refused() {
         for text in [
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nframe 16 16\nplace 1 -8 1\n",
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 5\nframe 16 16\nplace 1 -8 1\n",
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 1 0\nframe 16 16\nplace 1 -8 1\n",
-            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 5\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 1 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 4\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
         ] {
             assert!(parse(text).is_err(), "this should not parse: {text:?}");
         }

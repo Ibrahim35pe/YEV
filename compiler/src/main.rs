@@ -411,9 +411,18 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     }
+    // Where every slot's bytes begin, read back from the object: the file describes the object a
+    // debugger opens, so its offsets are the object's and not a count taken from the text.
+    let slots = match slots_of(&object_path, &module) {
+        Ok(slots) => slots,
+        Err(reason) => {
+            eprintln!("error: could not read the object's places: {reason}");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
     if let Some(file) = debug_file {
         let ydi_path = binary.with_extension("ydi");
-        let text = match yev::ydi::write(&module, file, &assembly.frames) {
+        let text = match yev::ydi::write(&module, file, &assembly.frames, &slots) {
             Ok(text) => text,
             Err(reason) => {
                 eprintln!("error: could not write {}: {reason}", ydi_path.display());
@@ -504,6 +513,61 @@ fn read_source(path: &str) -> Result<Source, Diagnostic> {
 fn report_unreadable(diagnostic: &Diagnostic, path: &str) {
     eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
     eprintln!("  --> {path}");
+}
+
+/// Where each function's slots begin in the object the assembler wrote, and how long each is.
+///
+/// The numbers are the object's own: the compiler's assembler and `as` do not place a branch at the
+/// same offset, so a count taken from the text would describe a placement nobody runs. The offset is
+/// measured from the function's own symbol, and the last slot runs to the label the emitter writes
+/// after the epilogue, so the slots cover the function's bytes with no gap at the end.
+fn slots_of(
+    path: &std::path::Path,
+    module: &yev::yir::Module,
+) -> Result<Vec<yev::ydi::Placed>, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+    let symbols = yev::elf::symbols(&bytes)?;
+    let value = |name: &str| {
+        symbols
+            .iter()
+            .find(|symbol| symbol.name == name)
+            .map(|symbol| symbol.value)
+    };
+    let mut placed = Vec::new();
+    for function in &module.functions {
+        let label = yev::native::label(&function.name);
+        let base = value(&label).ok_or_else(|| format!("the object has no symbol `{label}`"))?;
+        let end = value(&format!(".L{label}_end"))
+            .ok_or_else(|| format!("the object has no end label for `{label}`"))?;
+        let prefix = format!(".L{label}_s");
+        let mut slots: Vec<(usize, u64)> = symbols
+            .iter()
+            .filter_map(|symbol| {
+                let slot: usize = symbol.name.strip_prefix(&prefix)?.parse().ok()?;
+                Some((slot, symbol.value.checked_sub(base)?))
+            })
+            .collect();
+        slots.sort_by_key(|(slot, _)| *slot);
+        if slots.is_empty() {
+            return Err(format!("the object has no slot labels for `{label}`"));
+        }
+        let mut ats = Vec::new();
+        for (index, (slot, offset)) in slots.iter().enumerate() {
+            let next = slots
+                .get(index + 1)
+                .map(|(_, offset)| *offset)
+                .unwrap_or(end.saturating_sub(base));
+            if next < *offset {
+                return Err(format!(
+                    "slot {slot} of `{label}` starts at {offset:#x} and the one after it at {next:#x}"
+                ));
+            }
+            ats.push((*slot, *offset, (next - *offset) as usize));
+        }
+        placed.push((function.name.clone(), ats));
+    }
+    Ok(placed)
 }
 
 fn report(diagnostic: &Diagnostic, source: &Source) {
