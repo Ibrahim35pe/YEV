@@ -622,9 +622,7 @@ fn raised_codes() -> std::collections::BTreeMap<String, Vec<String>> {
             continue;
         }
         let mut text = std::fs::read_to_string(&path).expect("a source file is readable");
-        if let Some(cut) = text.find("#[cfg(test)]") {
-            text.truncate(cut);
-        }
+        without_tests(&mut text);
         let name = path
             .file_name()
             .expect("a file name")
@@ -706,6 +704,34 @@ fn names_a_code(text: &str) -> bool {
         at = start + 3;
     }
     false
+}
+
+/// Remove the test module from a source file's text, and nothing else.
+///
+/// Cutting at the first `#[cfg(test)]` to the end of the file hid a diagnostic written after a test
+/// module - `token.rs` has one - from both directions of the check. This removes the attribute and the
+/// block it is on, by counting braces from the block's opening one, so code below it is still read.
+fn without_tests(text: &mut String) {
+    let Some(attribute) = text.find("#[cfg(test)]") else {
+        return;
+    };
+    let Some(open) = text[attribute..].find('{').map(|at| attribute + at) else {
+        return;
+    };
+    let mut depth = 0usize;
+    for (offset, character) in text[open..].char_indices() {
+        match character {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    text.replace_range(attribute..open + offset + 1, "");
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A source file that raises a diagnostic is a file this test reads: the list cannot fall behind

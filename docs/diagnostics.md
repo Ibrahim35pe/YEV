@@ -51,7 +51,11 @@ specification it comes from. A code with no row is a message a reader cannot loo
 failure this section exists to make impossible.
 
 The anchor is the code in lower case, `<a id="yev3016"></a>`, written at the start of the row's code
-cell, and the target is this file at `main`. That makes the anchor a published surface: a reader has
+cell, and the target is this file at `main`. The `#yevNNNN` fragment lands because GitHub's page script turns an `id` written in
+a row into the element id it serves, so the link works in a browser and not in a raw fetch or a
+script-less reader: the anchor is the browser's, and this document says so rather than implying the
+target is a plain fragment identifier. That has been reasoned from the page's behaviour and not yet
+verified on the live page; the push route checks it after the commit lands. That makes the anchor a published surface: a reader has
 already followed links that name it, so changing the scheme or moving this file breaks every link a
 terminal has printed. It changes only together with the rows it points at.
 
