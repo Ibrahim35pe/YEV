@@ -402,6 +402,91 @@ fn prose_is_read_the_way_it_is_written() {
     );
 }
 
+/// A function type prints the way the source writes it, in both tools that print one.
+///
+/// The source writes `(Int64) -> Int64`: the inputs are inputs, in the parentheses the source put
+/// them in, not type arguments. The page and the reflection description are two commands that render
+/// the same type from the same parse, so the test asks both for the type and compares the two strings
+/// against the source's own text - a normalized form on either side fails, and so does the two of them
+/// drifting apart.
+#[test]
+fn a_function_type_prints_as_the_source_writes_it_in_both_tools() {
+    use std::process::Command;
+
+    let directory = common::scratch("doc-function-type");
+    let program = directory.join("ops.yev");
+    std::fs::write(
+        &program,
+        "@reflect\nstruct Ops {\n    name: String,\n    step: (Int64) -> Int64,\n}\n\n/// Runs the step.\npub fn apply(f: (Int64) -> Int64, x: Int64) -> Int64 {\n    return f(x);\n}\n",
+    )
+    .expect("a file");
+    let out = directory.join("pages");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&program)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("yev doc runs");
+    assert!(
+        run.status.success(),
+        "`yev doc` failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let page = std::fs::read_to_string(out.join("ops.md")).expect("the page is written");
+    let field = page
+        .lines()
+        .find(|line| line.starts_with("- `step`"))
+        .expect("the page names the field");
+    let from_page = field
+        .split('`')
+        .nth(3)
+        .expect("the field's type is in a code span");
+
+    let metadata = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("metadata")
+        .arg(&program)
+        .output()
+        .expect("yev metadata runs");
+    assert!(
+        metadata.status.success(),
+        "`yev metadata` failed: {}",
+        String::from_utf8_lossy(&metadata.stderr)
+    );
+    let described = String::from_utf8(metadata.stdout).expect("the description is text");
+    let line = described
+        .lines()
+        .find(|line| line.trim_start().starts_with("step:"))
+        .expect("the description names the field");
+    let from_metadata = line
+        .trim_start()
+        .strip_prefix("step:")
+        .expect("the field's type follows its name")
+        .trim();
+
+    assert_eq!(
+        from_page, "(Int64) -> Int64",
+        "the page does not print the type the source writes: {field}"
+    );
+    assert_eq!(
+        from_metadata, "(Int64) -> Int64",
+        "the description does not print the type the source writes: {line}"
+    );
+    assert_eq!(
+        from_page, from_metadata,
+        "the two tools print the same type differently"
+    );
+    assert!(
+        page.contains("`fn apply(f: (Int64) -> Int64, x: Int64) -> Int64`"),
+        "the signature does not print the parameter's type as the source writes it: {page}"
+    );
+    assert!(
+        !page.contains("(<"),
+        "a type's inputs were printed as type arguments: {page}"
+    );
+}
+
 /// Every page under a directory, as paths relative to it, sorted.
 fn pages_under(directory: &std::path::Path) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();

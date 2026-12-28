@@ -239,37 +239,50 @@ fn extensions_of(declaration: &StructDecl) -> Result<Vec<ExtensionDecl>, Diagnos
 }
 
 /// A type as the source writes it, for the generated and the emitted text.
+///
+/// The form is the source's, not a normalized one: `(Int64) -> Int64` is printed with the parentheses
+/// the source put around the inputs, and its inputs are inputs rather than type arguments, so they are
+/// never printed in angle brackets. The parser records a function type's inputs in `args` (its `name`
+/// is empty), which is why the two cases are separated here rather than folded into one.
 pub fn written_type(syntax: &TypeSyntax) -> String {
-    let name = match &syntax.tuple {
-        Some(elements) => format!(
-            "({})",
-            elements
-                .iter()
-                .map(written_type)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        None => syntax.name.clone(),
+    let mut written = if let Some(output) = &syntax.output {
+        let inputs = syntax
+            .args
+            .iter()
+            .map(written_type)
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("({inputs}) -> {}", written_type(output))
+    } else {
+        let name = match &syntax.tuple {
+            Some(elements) => format!(
+                "({})",
+                elements
+                    .iter()
+                    .map(written_type)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => syntax.name.clone(),
+        };
+        let mut written = name;
+        if !syntax.args.is_empty() {
+            written.push('<');
+            written.push_str(
+                &syntax
+                    .args
+                    .iter()
+                    .map(written_type)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            written.push('>');
+        }
+        if let Some(length) = syntax.length {
+            written.push_str(&format!(", {length}"));
+        }
+        written
     };
-    let mut written = name;
-    if !syntax.args.is_empty() {
-        written.push('<');
-        written.push_str(
-            &syntax
-                .args
-                .iter()
-                .map(written_type)
-                .collect::<Vec<_>>()
-                .join(", "),
-        );
-        written.push('>');
-    }
-    if let Some(length) = syntax.length {
-        written.push_str(&format!(", {length}"));
-    }
-    if let Some(output) = &syntax.output {
-        written = format!("({written}) -> {}", written_type(output));
-    }
     if syntax.optional {
         written = format!("?{written}");
     }

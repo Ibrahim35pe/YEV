@@ -27,7 +27,12 @@ reads directories through the same function, so there is one rule rather than tw
 
 **A page describes what is written.** Every type on it is the type the source writes, printed by the
 same function the derive tool uses, not the type the checker inferred, and a type the source does not
-write is not printed at all: a function with no return type written has no `->`. The parser requires a
+write is not printed at all: a function with no return type written has no `->`. The form is the
+source's rather than a normalized one: a function type is printed with the parentheses the source put
+around its inputs, `(Int64) -> Int64`, because those are inputs and not type arguments, and the page and
+`yev metadata` print that same string because they print the same type through the same function. The
+test asks both commands for the type of one field and compares them against the source's own text, so
+a normalized form on either side fails. The parser requires a
 type on every parameter, so a page never meets a parameter without one; the page prints a parameter as
 the source writes it, which is a name and its type. The checker's types exist only for a program that checks, and
 documentation that changed its source of truth depending on whether a program happens to check would be
