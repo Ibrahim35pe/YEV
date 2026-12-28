@@ -355,9 +355,18 @@
 4	cmp $1, %r14
 4	cmp $1, %rax
 4	cmp $1, %rbx
+4	cmp $13, %r12
+4	cmp $17, %r12
 4	cmp $17, %r14d
+4	cmp $2, %r12
 4	cmp $2, %rax
 4	cmp $2, %rdx
+4	cmp $20, %r12
+4	cmp $21, %r12
+4	cmp $24, %r12
+4	cmp $28, %r12
+4	cmp $36, %r12
+4	cmp $40, %r12
 4	cmp (%r13), %rax
 4	cmp -104(%rbp), %rax
 4	cmp -16(%rbp), %rax
@@ -563,6 +572,7 @@
 4	mov -32(%rbp), %rdi
 4	mov -32(%rbp), %rsi
 4	mov -40(%rbp), %r10
+4	mov -40(%rbp), %r12
 4	mov -40(%rbp), %r9
 4	mov -40(%rbp), %rax
 4	mov -40(%rbp), %rcx
@@ -861,7 +871,10 @@
 5	jmp yev_me_entry
 5	jmp yev_me_next
 5	jmp yev_middle_done
+5	jmp yev_open_errno_cause
+5	jmp yev_open_errno_number
 5	jmp yev_open_path
+5	jmp yev_open_unknown_errno
 5	jmp yev_other_done
 5	jmp yev_outer_done
 5	jmp yev_pf_answer
@@ -1138,6 +1151,15 @@
 6	je yev_me_no
 6	je yev_me_text
 6	je yev_open_call
+6	je yev_open_errno_13
+6	je yev_open_errno_17
+6	je yev_open_errno_2
+6	je yev_open_errno_20
+6	je yev_open_errno_21
+6	je yev_open_errno_24
+6	je yev_open_errno_28
+6	je yev_open_errno_36
+6	je yev_open_errno_40
 6	je yev_pf_answer_copy
 6	je yev_pf_down_digits
 6	je yev_pf_exponent_form
@@ -1420,6 +1442,17 @@
 7	lea yev_depth_message_yev_write_through(%rip), %rsi
 7	lea yev_division(%rip), %rsi
 7	lea yev_double(%rip), %rcx
+7	lea yev_errno_13(%rip), %rsi
+7	lea yev_errno_17(%rip), %rsi
+7	lea yev_errno_2(%rip), %rsi
+7	lea yev_errno_20(%rip), %rsi
+7	lea yev_errno_21(%rip), %rsi
+7	lea yev_errno_24(%rip), %rsi
+7	lea yev_errno_28(%rip), %rsi
+7	lea yev_errno_36(%rip), %rsi
+7	lea yev_errno_40(%rip), %rsi
+7	lea yev_errno_head(%rip), %rsi
+7	lea yev_errno_tail(%rip), %rsi
 7	lea yev_false(%rip), %rsi
 7	lea yev_file_size(%rip), %rsi
 7	lea yev_float_inf(%rip), %rsi
@@ -1491,7 +1524,7 @@
 7	lea yev_memory(%rip), %rsi
 7	lea yev_newline(%rip), %rsi
 7	lea yev_no_room(%rip), %rsi
-7	lea yev_open_tick(%rip), %rsi
+7	lea yev_open_cause(%rip), %rsi
 7	lea yev_overflow(%rip), %rsi
 7	lea yev_panic_head(%rip), %rsi
 7	lea yev_read_scratch(%rip), %rax
@@ -1567,6 +1600,7 @@
 7	lea yev_trap_yev_width_0(%rip), %rsi
 7	lea yev_triple(%rip), %rcx
 7	lea yev_true(%rip), %rsi
+7	lea yev_unknown_errno(%rip), %rsi
 7	mov $-1, %r11
 7	mov $-1, %rax
 7	mov $-2, %r11
@@ -1606,17 +1640,20 @@
 7	mov $109, %rdx
 7	mov $11, %r11
 7	mov $11, %rax
+7	mov $11, %rdx
 7	mov $110, %rdx
 7	mov $111, %rdx
 7	mov $112, %rdx
 7	mov $12, %rdx
-7	mov $13, %rdx
+7	mov $14, %rdx
 7	mov $15, %r11
+7	mov $15, %rdx
 7	mov $150, %r11
 7	mov $16, %rdi
 7	mov $16, %rdx
 7	mov $17, %rdx
 7	mov $18, %rdx
+7	mov $19, %rdx
 7	mov $2, %r11
 7	mov $2, %r8
 7	mov $2, %rax
@@ -1626,12 +1663,14 @@
 7	mov $20, %rdx
 7	mov $21, %r11
 7	mov $22, %rax
+7	mov $23, %rdx
 7	mov $24, %rdi
 7	mov $240, %r11
 7	mov $25, %rdx
 7	mov $255, %r11
 7	mov $26, %rdx
 7	mov $27, %rdx
+7	mov $29, %rdx
 7	mov $3, %r11
 7	mov $3, %r9
 7	mov $3, %rax

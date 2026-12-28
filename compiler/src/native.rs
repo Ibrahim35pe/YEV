@@ -39,6 +39,30 @@ pub const DIVISION: &str = "error[YEV4016]: division by zero\n";
 pub const OVERFLOW: &str =
     "error[YEV4078]: a run computes an integer outside the range Int64 has\n";
 
+/// What a run says when it names a file it cannot open, in the interpreter's words and under its
+/// code: the head, the path, the cause, and the system's own number for the error. The cause is a
+/// table because this back end makes its syscalls itself and has no libc to ask, and each entry is
+/// the text the interpreter prints for the same number, which is the C library's.
+pub const CANNOT_OPEN_HEAD: &str = "error[YEV4034]: cannot open `";
+pub const OPEN_CAUSE: &str = "`: ";
+pub const ERRNO_HEAD: &str = " (os error ";
+pub const ERRNO_TAIL: &str = ")";
+pub const UNKNOWN_ERRNO_HEAD: &str = "Unknown error ";
+
+/// The causes this back end names, by the number the kernel answers with. A number that is not here
+/// is printed as `Unknown error <n> (os error <n>)`, which is what the interpreter prints for it too.
+pub const ERRNO_CAUSES: &[(i64, &str)] = &[
+    (2, "No such file or directory"),
+    (13, "Permission denied"),
+    (17, "File exists"),
+    (20, "Not a directory"),
+    (21, "Is a directory"),
+    (24, "Too many open files"),
+    (28, "No space left on device"),
+    (36, "File name too long"),
+    (40, "Too many levels of symbolic links"),
+];
+
 /// What a run says when it reaches the end of the arena this back end gives it. The interpreter has no
 /// such limit, because it allocates from the host, so this is a stated property of this back end, the
 /// way the interpreter's statement ceiling is a property of the interpreter (part 16 §16.5).
@@ -3441,6 +3465,21 @@ fn runtime(
     watches: &str,
     watch_words: &str,
 ) -> String {
+    // The cause of a failed open is chosen by the number the kernel answered with: one comparison
+    // and one jump per entry of the table, and each entry's own stub writes its word.
+    let mut open_cause_dispatch = String::new();
+    for &(number, _) in ERRNO_CAUSES {
+        open_cause_dispatch.push_str(&format!(
+            "    cmp ${number}, %r12\n    je yev_open_errno_{number}\n"
+        ));
+    }
+    open_cause_dispatch.push_str("    jmp yev_open_unknown_errno\n");
+    for &(number, cause) in ERRNO_CAUSES {
+        open_cause_dispatch.push_str(&format!(
+            "yev_open_errno_{number}:\n    lea yev_errno_{number}(%rip), %rsi\n    mov ${}, %rdx\n    jmp yev_open_errno_cause\n",
+            cause.len()
+        ));
+    }
     let mut out = String::from(
         r#"
     .section .rodata
@@ -3541,8 +3580,20 @@ yev_false:
     ));
     out.push_str(&format!("yev_frame_tail:\n    .ascii {:?}\n", FRAME_TAIL));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
-    out.push_str("yev_cannot_open:\n    .ascii \"cannot open `\"\n");
-    out.push_str("yev_open_tick:\n    .ascii \"`\"\n");
+    out.push_str(&format!(
+        "yev_cannot_open:\n    .ascii {:?}\n",
+        CANNOT_OPEN_HEAD
+    ));
+    out.push_str(&format!("yev_open_cause:\n    .ascii {:?}\n", OPEN_CAUSE));
+    out.push_str(&format!("yev_errno_head:\n    .ascii {:?}\n", ERRNO_HEAD));
+    out.push_str(&format!("yev_errno_tail:\n    .ascii {:?}\n", ERRNO_TAIL));
+    out.push_str(&format!(
+        "yev_unknown_errno:\n    .ascii {:?}\n",
+        UNKNOWN_ERRNO_HEAD
+    ));
+    for &(number, cause) in ERRNO_CAUSES {
+        out.push_str(&format!("yev_errno_{number}:\n    .ascii {cause:?}\n"));
+    }
     out.push_str("yev_cannot_write:\n    .ascii \"cannot write through a file\"\n");
     out.push_str("yev_cannot_hold:\n    .ascii \"a file is larger than a run can hold\"\n");
     out.push_str(&format!(
@@ -3741,16 +3792,47 @@ yev_open_call:
     pop %rbp
     ret
 yev_open_failed:
+    # The kernel answers a failed syscall with -errno, and the cause the interpreter prints for that
+    # number is the C library's word for it. This back end makes its own syscalls and has no library
+    # to ask, so the word comes from the table: the number is kept and the message is written in the
+    # interpreter's shape, code and all, because a run that says what went wrong is the same run on
+    # either back end (part 11 §11.5).
+    neg %rax
+    mov %rax, -40(%rbp)
     lea yev_cannot_open(%rip), %rsi
-    mov $13, %rdx
+    mov ${cannot_open_head}, %rdx
     mov $2, %rdi
     call yev_write
     mov -32(%rbp), %rsi
     mov -16(%rbp), %rdx
     mov $2, %rdi
     call yev_write
-    lea yev_open_tick(%rip), %rsi
-    mov $1, %rdx
+    lea yev_open_cause(%rip), %rsi
+    mov ${open_cause}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -40(%rbp), %r12
+{cause_dispatch}
+yev_open_unknown_errno:
+    lea yev_unknown_errno(%rip), %rsi
+    mov ${unknown_errno}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -40(%rbp), %rdi
+    call yev_print_i64_err
+    jmp yev_open_errno_number
+yev_open_errno_cause:
+    mov $2, %rdi
+    call yev_write
+yev_open_errno_number:
+    lea yev_errno_head(%rip), %rsi
+    mov ${errno_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -40(%rbp), %rdi
+    call yev_print_i64_err
+    lea yev_errno_tail(%rip), %rsi
+    mov ${errno_tail}, %rdx
     mov $2, %rdi
     call yev_write
     lea yev_newline(%rip), %rsi
@@ -5976,7 +6058,13 @@ yev_pf_done:
         task_failed_head = TASK_FAILED_HEAD.len(),
         task_failed_parent = TASK_FAILED_PARENT.len(),
         task_failed_program = TASK_FAILED_PROGRAM.len(),
-        task_failed_close = TASK_FAILED_CLOSE.len()
+        task_failed_close = TASK_FAILED_CLOSE.len(),
+        cannot_open_head = CANNOT_OPEN_HEAD.len(),
+        open_cause = OPEN_CAUSE.len(),
+        unknown_errno = UNKNOWN_ERRNO_HEAD.len(),
+        errno_head = ERRNO_HEAD.len(),
+        errno_tail = ERRNO_TAIL.len(),
+        cause_dispatch = open_cause_dispatch
     ));
     // The length of the message a full queue stops with, resolved here because the routine is
     // written as one string and a length is not a label the assembler could take from a name.
