@@ -454,6 +454,9 @@ fn main() -> ExitCode {
             // The lines a breakpoint stops at, in the order they were asked for: a cooperative trap
             // before the first instruction of each, written by the emitter (part 31 §31.7).
             let mut breaks: Vec<u32> = Vec::new();
+            // Stepping is the same mechanism with a trap on every line the module carries: a stop is a
+            // line reached, and a resume is a return, so the program runs to its end printing them.
+            let mut stepping = false;
             // What `yev build` builds when nothing is asked for: the profile that runs the
             // optimisation passes, which is what this command has always done (part 16 §16.4).
             let mut profile = Profile::Release;
@@ -473,6 +476,7 @@ fn main() -> ExitCode {
                             }
                         }
                     }
+                    "--step" => stepping = true,
                     "--break" => {
                         position += 1;
                         match args
@@ -528,7 +532,7 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => build(path, output, profile, &breaks),
+                Some(path) => build(path, output, profile, &breaks, stepping),
                 None => {
                     eprintln!("error: `yev build` needs a file to work on");
                     eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
@@ -632,7 +636,13 @@ enum Profile {
     Release,
 }
 
-fn build(path: &str, output: Option<&str>, profile: Profile, breaks: &[u32]) -> ExitCode {
+fn build(
+    path: &str,
+    output: Option<&str>,
+    profile: Profile,
+    breaks: &[u32],
+    stepping: bool,
+) -> ExitCode {
     // A directory is a project, and a project builds the same way a file does once it is compiled:
     // `yev run <dir>` already resolves one, so what differs is where the compiled program comes from
     // and where the binary lands when `-o` does not say. Stage 1 is a project and Stage 2 builds it,
@@ -667,7 +677,15 @@ fn build(path: &str, output: Option<&str>, profile: Profile, breaks: &[u32]) -> 
             Some(path) => Path::new(path).to_path_buf(),
             None => target.join(&project.name),
         };
-        return emit(&compiled, &project.source, None, profile, &binary, breaks);
+        return emit(
+            &compiled,
+            &project.source,
+            None,
+            profile,
+            &binary,
+            breaks,
+            stepping,
+        );
     }
     let source = match read_source(path) {
         Ok(source) => source,
@@ -693,7 +711,9 @@ fn build(path: &str, output: Option<&str>, profile: Profile, breaks: &[u32]) -> 
         Profile::Debug => Some(path),
         Profile::Release => None,
     };
-    emit(&compiled, &source, debug_file, profile, &binary, breaks)
+    emit(
+        &compiled, &source, debug_file, profile, &binary, breaks, stepping,
+    )
 }
 
 /// Print what a program's YDI says (part 31 §31.7, `docs/ydi.md`).
@@ -758,6 +778,7 @@ fn emit(
     profile: Profile,
     binary: &Path,
     breaks: &[u32],
+    stepping: bool,
 ) -> ExitCode {
     let lowered = match profile {
         Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
@@ -778,11 +799,26 @@ fn emit(
     // to describe.
     // A breakpoint is a trap before the first instruction of its line, and a trap needs the line
     // table: a release build carries none, so the pair is refused rather than silently ignored.
-    if !breaks.is_empty() && debug_file.is_none() {
+    if (!breaks.is_empty() || stepping) && debug_file.is_none() {
         eprintln!(
             "error: a breakpoint needs the line table a debug build carries: build with `--profile debug`"
         );
         return ExitCode::from(EXIT_USAGE);
+    }
+    // Stepping asks for every line the module carries, so the traps it writes are the same ones a
+    // breakpoint on each of those lines would write.
+    let mut stops: Vec<u32> = breaks.to_vec();
+    if stepping {
+        for function in &module.functions {
+            for block in &function.blocks {
+                for line in &block.lines {
+                    if *line != 0 && !stops.contains(line) {
+                        stops.push(*line);
+                    }
+                }
+            }
+        }
+        stops.sort_unstable();
     }
     // A breakpoint on a line no instruction carries would never fire, and a debugger that quietly
     // stops nowhere is worse than one that refuses: the lines the module carries are the ones a stop
@@ -794,14 +830,14 @@ fn emit(
                 carried.extend(block.lines.iter().copied());
             }
         }
-        if let Some(missing) = breaks.iter().find(|line| !carried.contains(line)) {
+        if let Some(missing) = stops.iter().find(|line| !carried.contains(line)) {
             eprintln!(
                 "error: line {missing} carries no instruction, so a breakpoint there would never fire: it is a blank line, a comment, or a declaration that compiles to nothing"
             );
             return ExitCode::from(EXIT_ERROR);
         }
     }
-    let assembly = match yev::native::assembly_with_breaks(&module, debug_file, breaks) {
+    let assembly = match yev::native::assembly_with_breaks(&module, debug_file, &stops) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
             report(&diagnostic, source);

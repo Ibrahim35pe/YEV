@@ -247,6 +247,20 @@ refused too.
 A breakpoint inside a spawned task stops in that task's frame: a task is a frame on the same stack, and the
 trap is a call, so nothing has to know which task it is in.
 
+## Stepping
+
+`--step` on a build asks for a trap on every line the module carries, so the program prints a stop for each
+line it reaches and runs to its end: a resume is a return, and nothing about the program changes except what
+it writes to standard error. A stop is a line reached and not a line in the source, so a loop's line appears
+once per iteration, and a long loop prints a long list. That is the mechanism working, not a defect, and a
+person reading it should expect the list to be as long as the run.
+
+The object grows with the number of stops: every line carries a call and a hook of its own. Measured on the
+corpus's largest case, `float_arithmetic_and_comparisons.yev` (56 lines), a debug build's object is 42,120 bytes
+and the same build with `--step` is 56,128 bytes: about a third larger, and the assembly text grows from 86,248
+to 119,222 bytes. A step build of a program with a thousand lines would be a few times that, which is a size
+worth knowing about and not a reason to change the mechanism.
+
 ## What a stop prints
 
 The line and the function, then every name in scope with its value:

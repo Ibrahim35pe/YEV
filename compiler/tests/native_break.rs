@@ -220,3 +220,32 @@ fn a_value_the_allocator_kept_out_of_the_frame_is_printed_as_that() {
         "a value kept out of the frame was not printed as that: {err}"
     );
 }
+
+/// Stepping is the same trap on every line the module carries: a stop is a line reached, so a line
+/// inside a function stops when the call reaches it and the program still runs to its end.
+#[test]
+fn stepping_stops_on_every_line_the_program_reaches() {
+    let path = write_case("step", PROGRAM);
+    let output = path.with_extension("step");
+    let (built, error) = build(&path, &output, &["--step"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, code) = run_binary(&output);
+    assert_eq!(
+        out, "5\n",
+        "stepping changed what the program prints: {out}"
+    );
+    assert_eq!(code, 0);
+    let stops: Vec<&str> = err
+        .lines()
+        .filter(|line| line.starts_with("stop at line "))
+        .collect();
+    assert_eq!(
+        stops,
+        vec![
+            "stop at line 6 in main",
+            "stop at line 2 in add",
+            "stop at line 3 in add"
+        ],
+        "the stops are not the lines the program reaches, in order: {err}"
+    );
+}
