@@ -3061,7 +3061,10 @@ yev_false:
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
     out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
     out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
-    out.push_str(&format!("yev_task_no_room_message:\n    .ascii {:?}\n", TASK_ROOM));
+    out.push_str(&format!(
+        "yev_task_no_room_message:\n    .ascii {:?}\n",
+        TASK_ROOM
+    ));
     out.push_str(&format!(
         "yev_task_failed_head:\n    .ascii {:?}\nyev_task_failed_parent:\n    .ascii {:?}\nyev_task_failed_program:\n    .ascii {:?}\nyev_task_failed_close:\n    .ascii {:?}\n",
         TASK_FAILED_HEAD, TASK_FAILED_PARENT, TASK_FAILED_PROGRAM, TASK_FAILED_CLOSE
@@ -5337,5 +5340,5 @@ yev_pf_done:
         ));
     }
     out.replace("{dispatch}", &dispatch)
-        .replace("{callers}", &callers.trim_end())
+        .replace("{callers}", callers.trim_end())
 }

@@ -702,15 +702,36 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
     println!("{slots} slots in {functions} functions of {programs} programs agree with `as -L`");
 }
 
-/// The addresses `objdump -d` says an instruction starts at, in the object.
-fn instruction_starts(path: &PathBuf) -> Vec<u64> {
+/// Where the instructions begin in the object, and how long each is, read from a stream the labels
+/// cannot resynchronize.
+///
+/// `objdump -d` starts a fresh line at every symbol it is given, so an address that is a label's is
+/// reported as an instruction start whatever the bytes there are: a label placed two bytes inside an
+/// instruction still comes back as a start, and the property "every slot begins at an instruction"
+/// would be true by construction. Stripping the symbols first removes the resynchronization: the
+/// decoder then walks the section from its first byte and every address it reports is one it found
+/// in the bytes. The copy is stripped, not the object, so the symbols this test compares against are
+/// still there.
+fn instruction_stream(path: &PathBuf, directory: &std::path::Path) -> Vec<(u64, usize)> {
+    let stripped = directory.join("stripped.o");
+    let copied = Command::new("objcopy")
+        .arg("--strip-all")
+        .arg(path)
+        .arg(&stripped)
+        .output()
+        .expect("objcopy runs");
+    assert!(
+        copied.status.success(),
+        "objcopy could not strip a copy: {}",
+        String::from_utf8_lossy(&copied.stderr)
+    );
     let dump = Command::new("objdump")
         .arg("-d")
-        .arg(path)
+        .arg(&stripped)
         .output()
         .expect("objdump runs");
     let dump = String::from_utf8_lossy(&dump.stdout);
-    let mut starts = Vec::new();
+    let mut stream = Vec::new();
     for line in dump.lines() {
         let trimmed = line.trim_start();
         let Some((address, rest)) = trimmed.split_once(':') else {
@@ -723,41 +744,42 @@ fn instruction_starts(path: &PathBuf) -> Vec<u64> {
         if rest.trim().is_empty() || rest.trim_start().starts_with('<') {
             continue;
         }
-        if let Ok(value) = u64::from_str_radix(address, 16) {
-            starts.push(value);
-        }
+        let Ok(start) = u64::from_str_radix(address, 16) else {
+            continue;
+        };
+        // The bytes column is everything before the mnemonic, two hex digits per byte.
+        let bytes = rest
+            .split_whitespace()
+            .take_while(|word| word.len() == 2 && word.chars().all(|c| c.is_ascii_hexdigit()))
+            .count();
+        stream.push((start, bytes));
     }
-    starts
+    stream
 }
 
-/// Every slot begins at an instruction, and the slots tile the function.
-///
-/// This is the one property the object cannot define: `as` will place a label wherever it is written,
-/// including in the middle of an instruction, and its symbol table would record that faithfully. So
-/// the object is asked what an instruction start is, and the slots are held to it. The spans tile
-/// the function from the first slot to the end label with no hole and no overlap.
 fn hold_slots_to_instructions(
     name: &str,
     places: &[(usize, u64, usize)],
     base: u64,
     end: u64,
-    starts: &[u64],
+    stream: &[(u64, usize)],
 ) -> Vec<String> {
     let mut complaints = Vec::new();
+    let begins = |address: u64| stream.iter().any(|(start, _)| *start == address);
     for (slot, offset, bytes) in places {
-        if !starts.contains(&(base + offset)) {
+        let address = base + offset;
+        if !begins(address) {
             complaints.push(format!(
-                "{name}: slot {slot} starts at {:#x}, which is not an instruction",
-                base + offset
+                "{name}: slot {slot} starts at {address:#x}, which is not an instruction"
             ));
         }
         if *bytes == 0 {
             continue;
         }
-        if !starts.contains(&(base + offset + *bytes as u64)) {
+        if !begins(address + *bytes as u64) {
             complaints.push(format!(
                 "{name}: slot {slot} ends at {:#x}, which is inside an instruction",
-                base + offset + *bytes as u64
+                address + *bytes as u64
             ));
         }
     }
@@ -832,7 +854,7 @@ fn every_slot_begins_at_an_instruction() {
         let Ok(placed) = yev::ydi::places(&object_path, &module) else {
             continue;
         };
-        let starts = instruction_starts(&object_path);
+        let stream = instruction_stream(&object_path, &directory);
         programs += 1;
         for (function, ats) in &placed {
             let label = yev::native::label(function);
@@ -845,7 +867,7 @@ fn every_slot_begins_at_an_instruction() {
                 ats,
                 base,
                 end,
-                &starts,
+                &stream,
             ));
         }
     }
@@ -872,7 +894,8 @@ fn every_slot_begins_at_an_instruction() {
 #[test]
 fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently() {
     let directory = directory("corpus");
-    let cases_directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let cases_directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases_directory)
         .expect("the corpus is there")
         .flatten()
@@ -940,18 +963,6 @@ fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently()
         if !assembled.status.success() {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&object_path) else {
-            continue;
-        };
-        let Ok(symbols) = yev::elf::symbols(&bytes) else {
-            continue;
-        };
-        let value = |wanted: &str| {
-            symbols
-                .iter()
-                .find(|symbol| symbol.name == wanted)
-                .map(|symbol| symbol.value)
-        };
         programs += 1;
         let placed = match yev::ydi::places(&object_path, &module) {
             Ok(placed) => placed,

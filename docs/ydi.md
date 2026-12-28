@@ -290,8 +290,23 @@ at 3 62 18
   written, including in the middle of an instruction, and its symbol table would record that
   faithfully, so the cross-check cannot see it. `every_slot_begins_at_an_instruction` asks
   `objdump -d` where the instructions start, holds every slot's first address and its end to that
-  list, and holds the spans to covering the function from the first slot to the end label. Moving one
-  slot's offset by a single byte fails it with the address named.
+  list, and holds the spans to covering the function from the first slot to the end label.
+- The list it holds them to is read from a copy of the object with its symbols stripped, and that is
+  not a detail: `objdump -d` starts a fresh line at every symbol it is handed, so a label two bytes
+  into an instruction is reported as an instruction start and the property is true by construction.
+  Measured on a two-instruction file with a label between the bytes of the first: with the symbol
+  present `objdump` prints `1: cmp $0x1000,%eax` as a start; with the symbols stripped the same
+  bytes decode as one instruction from `0` and nothing is printed at `1`. Stripping the copy lets the
+  decoder walk the section from its first byte, so every address it reports is one it found in the
+  bytes.
+- What that still does not tie down: the number a slot is given. A slot's number appears in its
+  label, in the `at` run and in its `line` entry, and all three are written by the same pass, so
+  numbering every slot one instruction late leaves the boundary check, the tiling check and the
+  cross-check all green. Tying a number to an instruction needs a fact about the address that the
+  emitter did not write, and the one available is the DWARF line table `as -L` emits: it maps an
+  address to a source line, and the file's `line <slot> <source>` gives a source line for a slot, so
+  the two agree only if the number is the instruction at that address. That reader does not exist in
+  the tree yet, so the numbering is unwatched and this file says so rather than claiming otherwise.
 - Why the file reads the object at all, in one number that says what it counts: of the 1978 slot
   labels in the 128 corpus programs the cross-check reaches, 891 sit at a different distance from
   their function's first slot under `as` than under the compiler's own encoder. The count is of slot
