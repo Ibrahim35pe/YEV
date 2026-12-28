@@ -336,11 +336,12 @@ fn read_ydi(path: &str) -> ExitCode {
         let first = lines.first().copied().unwrap_or(0);
         let last = lines.last().copied().unwrap_or(0);
         println!(
-            "function {} {} instructions, lines {first}..{last}, {} scopes, {} names",
+            "function {} {} instructions, lines {first}..{last}, {} scopes, {} names, {} tasks",
             function.name,
             function.instructions,
             function.scopes.len(),
-            function.variables.len()
+            function.variables.len(),
+            function.tasks.len()
         );
     }
     ExitCode::from(EXIT_OK)

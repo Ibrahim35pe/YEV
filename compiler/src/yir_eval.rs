@@ -59,6 +59,9 @@ pub enum Value {
         case: String,
         fields: Vec<Value>,
     },
+    /// A task: the identity the run gave it. The handle says which task, not where its frames are,
+    /// because a task started here runs to completion inside its `spawn` (`docs/ydi.md`).
+    Task(u64),
 }
 
 impl Value {
@@ -82,6 +85,10 @@ impl Value {
             Value::None => Type::Optional(Box::new(Type::Unit)),
             Value::Struct(name, _) => Type::Struct(name.clone()),
             Value::Case { enumeration, .. } => Type::Enum(enumeration.clone()),
+            // A task's result is the result of the function it starts, and this evaluator reaches
+            // `spawn` of a function that returns `Unit` only, so the type is the one such a handle
+            // can have.
+            Value::Task(_) => Type::Task(Box::new(Type::Unit)),
         }
     }
 
@@ -108,6 +115,9 @@ impl Value {
             }
             Value::Closure { name, .. } => {
                 unreachable!("validated: a function value is never printed, and `{name}` is not")
+            }
+            Value::Task(identity) => {
+                unreachable!("validated: a task is never printed, and `{identity}` is not")
             }
             Value::Set { entries, .. } => {
                 crate::value::Value::Set(crate::value::SetValue::from_values(
@@ -414,6 +424,7 @@ fn run_here(
     let mut context = Context {
         frames: Vec::new(),
         source,
+        tasks: 0,
     };
     call(module, function, args, out, &mut steps, 0, &mut context)
 }
@@ -425,6 +436,9 @@ struct Context<'a> {
     /// The program's text, which turns an offset into a line. A module built without one names the
     /// calls and not the lines.
     source: Option<&'a Source>,
+    /// How many tasks the run has started: the identity a `spawn` answers is this counter plus one,
+    /// so the program itself is 0 and no task is ever given it (`docs/ydi.md`).
+    tasks: u64,
 }
 
 fn call(
@@ -518,6 +532,31 @@ fn call(
                     context.frames.pop();
                     let value = answer?;
                     define(&mut values, *dst, value);
+                }
+                // A task started here runs to completion inside this instruction, so the run
+                // continues after it and nothing is left to wait for: the same order the emitted
+                // assembly runs in, and the same order the interpreter's queue reaches for a task
+                // that is joined before anything else runs (`docs/ydi.md`).
+                Inst::Spawn {
+                    dst,
+                    function: callee,
+                    offset,
+                    line: _,
+                } => {
+                    let callee = module
+                        .functions
+                        .iter()
+                        .find(|other| other.name == *callee)
+                        .expect("validated: a spawn names a function the module declares");
+                    context.tasks += 1;
+                    let identity = context.tasks;
+                    context
+                        .frames
+                        .push((crate::link::written_name(&callee.name).to_string(), *offset));
+                    let answer = call(module, callee, &[], out, steps, depth + 1, context);
+                    context.frames.pop();
+                    answer?;
+                    define(&mut values, *dst, Value::Task(identity));
                 }
                 Inst::Phi { dst, incoming, .. } => {
                     let from = came_from

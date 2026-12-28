@@ -392,6 +392,12 @@ fn uncalled(functions: &[Function]) -> Vec<Function> {
                     Inst::Call { function, .. } => {
                         named.insert(function.as_str());
                     }
+                    // A spawn names a function as a call does, and the function it starts is one
+                    // the program runs: a sweep that did not count it would drop the task's body
+                    // and leave a module naming a function it does not declare.
+                    Inst::Spawn { function, .. } => {
+                        named.insert(function.as_str());
+                    }
                     Inst::Func { name, .. } | Inst::Closure { name, .. } => {
                         named.insert(name.as_str());
                     }

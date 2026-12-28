@@ -125,6 +125,15 @@ const ANONYMOUS: &str = "an anonymous function";
 
 const FRAMES: usize = crate::interp::MAX_CALL_DEPTH + 2;
 
+/// Where the identity of the task a frame runs in sits in that frame: its first word, counted from
+/// the frame pointer.
+///
+/// The prologue writes it from `yev_task` for every frame, so a walk reads a frame's task without a
+/// symbol and without guessing from the frame's size, and `spawn` is the only thing that changes
+/// `yev_task`. `docs/ydi.md` states this number and a test reads the record against this constant, so
+/// the stated offset cannot drift from the prologue that writes it.
+pub const TASK_WORD: i64 = -8;
+
 /// What a run says when it asks for a range a list does not have. It is the interpreter's sentence,
 /// with the numbers this run actually had (part 16 §16.5).
 pub const SUBSEQUENCE_HEAD: &str = "error[YEV4032]: `subsequence` copies a range inside 0 to ";
@@ -372,7 +381,10 @@ struct Layout {
 impl Layout {
     fn of(module: &Module, types: &[Type], registers: std::collections::HashSet<u32>) -> Layout {
         let mut offsets = Vec::with_capacity(types.len());
-        let mut used = 0usize;
+        // The frame's first word is the task the frame runs in, not a value's: every value's place
+        // is below it, and a walk that reads the word at [`TASK_WORD`] reads the identity and never
+        // a value (`docs/ydi.md`).
+        let mut used = 1usize;
         for ty in types {
             used += slots_of(module, ty);
             offsets.push(-(used as i64) * 8);
@@ -465,6 +477,9 @@ fn slots_of(module: &Module, ty: &Type) -> usize {
         // A range holds the two bounds it was written with, so walking it again walks it again
         // (part 07 §7.2).
         Type::Range => 3,
+        // A task is the identity the runtime gave it: one word, and the frame of the task it names
+        // is found through the identity, not through the handle (`docs/ydi.md`).
+        Type::Task(_) => 1,
         _ => 1,
     }
 }
@@ -656,6 +671,18 @@ fn types_of(
                         .expect("validated: a call names a function the module declares");
                     set(*dst, callee.result.clone(), &mut types)
                 }
+                Inst::Spawn { dst, function, .. } => {
+                    let callee = module
+                        .functions
+                        .iter()
+                        .find(|other| &other.name == function)
+                        .expect("validated: a spawn names a function the module declares");
+                    set(
+                        *dst,
+                        Type::Task(Box::new(callee.result.clone())),
+                        &mut types,
+                    )
+                }
                 // An instruction that defines nothing says nothing about a value's type, and the
                 // ones this stage cannot emit are refused where they are emitted.
                 Inst::Print { .. }
@@ -691,6 +718,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         }
         Inst::Param { .. } => "a parameter in a native build".to_string(),
         Inst::Call { .. } => "a call in a native build".to_string(),
+        Inst::Spawn { .. } => "a spawn in a native build".to_string(),
         Inst::Print { .. } => "`print` in a native build".to_string(),
         Inst::Copy { .. } => "a copy in a native build".to_string(),
         Inst::Build { .. } => "a struct built in a native build".to_string(),
@@ -814,6 +842,14 @@ fn emit_function(
     if frame > 0 {
         out.push_str(&format!("    sub ${frame}, %rsp\n"));
     }
+    // The task this frame runs in, from the identity the run holds: a frame entered by a call
+    // inherits the caller's task and a frame entered by a `spawn` is the child's, because `spawn`
+    // is what moves `yev_task` and nothing else does. The root frame is written the same way and
+    // reads 0, the identity reserved for the program itself (`docs/ydi.md`).
+    out.push_str(&format!(
+        "    mov yev_task(%rip), %rax\n    mov %rax, {}(%rbp)\n",
+        TASK_WORD
+    ));
     // The language's call-depth limit is the language's, not the process's stack: a frame entered
     // past it stops the run with the interpreter's sentence rather than letting the machine run out
     // of stack, which would be a crash and not an answer (part 08 §8.5).
@@ -1196,6 +1232,42 @@ fn emit_inst(
                 ));
             }
             out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
+        }
+        // A task started from a function of the module: the child runs to completion here, so the
+        // run continues after this instruction with nothing left to wait for and nothing to switch
+        // to (`docs/ydi.md`). The identity comes from a counter, the child's frame reads it from
+        // `yev_task` in its own prologue, and the parent's identity is read back from the parent's
+        // own frame word, which is what tells two frames naming one spawn site apart at run time
+        // even where the file cannot tell them apart.
+        Inst::Spawn {
+            dst,
+            function: callee,
+            line,
+            ..
+        } => {
+            let callee = module
+                .functions
+                .iter()
+                .find(|other| &other.name == callee)
+                .expect("validated: a spawn names a function the module declares");
+            out.push_str(&format!(
+                "    mov yev_task_next(%rip), %rax\n    add $1, %rax\n    mov %rax, yev_task_next(%rip)\n    mov %rax, {}\n    mov %rax, yev_task(%rip)\n",
+                layout.slot(*dst)
+            ));
+            // The frame a report names, as a call writes it: a panic inside the task names the
+            // function it was spawned from, on the line the spawn is written on.
+            let written = crate::link::written_name(&callee.name);
+            out.push_str(&format!(
+                "    mov yev_depth(%rip), %rax\n    imul $24, %rax\n    lea yev_frames(%rip), %rcx\n    add %rax, %rcx\n    lea yev_function_name_{}(%rip), %rax\n    mov %rax, (%rcx)\n    movq ${}, 8(%rcx)\n    movq ${}, 16(%rcx)\n",
+                label(&callee.name),
+                written.len(),
+                line
+            ));
+            out.push_str(&format!(
+                "    call {}\n    mov {}(%rbp), %rax\n    mov %rax, yev_task(%rip)\n",
+                label(&callee.name),
+                TASK_WORD
+            ));
         }
         // A function of the module as a value: one handle to a block the program owns, holding the
         // code to call, the name a report prints and that name's length. The block lives in the same
@@ -2923,6 +2995,9 @@ yev_false:
         }
     }
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
+    // The task a frame runs in, and the counter that names the next one: the program itself is 0,
+    // the identity no spawn is ever given, and the first task a `spawn` starts is 1 (`docs/ydi.md`).
+    out.push_str("yev_task:\n    .quad 0\nyev_task_next:\n    .quad 0\n");
     out.push_str(&format!(
         "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space {}\n",
         READ_SCRATCH

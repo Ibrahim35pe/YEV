@@ -345,24 +345,25 @@ fn the_release_build_writes_no_ydi() {
 fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
     for text in [
         "",
-        "YDI 5\nfile \"a.yev\"\n",
+        // A version this reader does not write: it knows 5.
+        "YDI 4\nfile \"a.yev\"\n",
         "YDI 1\nfile a.yev\n",
-        "YDI 4\nfile \"a.yev\"\nscope 0\n",
-        "YDI 4\nfile \"a.yev\"\nline 0 1\n",
+        "YDI 5\nfile \"a.yev\"\nscope 0\n",
+        "YDI 5\nfile \"a.yev\"\nline 0 1\n",
         // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
         // frame's.
-        "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 4\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 4\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
         // A slot past the count the function line gave.
-        "YDI 4\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 4\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
+    let ok = "YDI 5\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
     assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);
@@ -663,5 +664,143 @@ fn a_name_resolves_to_the_binding_that_has_run_at_that_slot() {
         resolve(main, main.instructions - 1, "x"),
         Some((outer.0.expect("the outer x names a slot"), outer.1)),
         "after the block the outer binding is the one in scope again"
+    );
+}
+
+/// The file names every spawn site and the function a task started there runs.
+///
+/// The slots are the spawn instructions and not the calls around them: the test reads the slots out
+/// of the module's own instructions and holds the file to them, so a writer that named a slot one
+/// off, or named a site twice, fails here. Watched failing by numbering the site from the
+/// instruction after it.
+#[test]
+fn the_file_names_every_spawn_site_and_the_function_it_starts() {
+    let program = "fn work() {\n    print(\"child\");\n}\n\nfn other() {\n    print(\"second\");\n}\n\n\
+                   let a = spawn(work);\njoin(a);\nlet b = spawn(other);\njoin(b);\nprint(\"parent\");\n";
+    let (_path, ydi) = build_and_read("tasks", program);
+    let source = yev::source::Source::new("program.yev".to_string(), program.to_string());
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let mut expected: Vec<(usize, String)> = Vec::new();
+    for function in &module.functions {
+        let mut slot = 1usize;
+        for block in &function.blocks {
+            for inst in &block.insts {
+                if let yev::yir::Inst::Spawn {
+                    function: started, ..
+                } = inst
+                {
+                    expected.push((slot, started.clone()));
+                }
+                slot += 1;
+            }
+        }
+    }
+    let written: Vec<(usize, String)> = ydi
+        .functions
+        .iter()
+        .flat_map(|function| function.tasks.clone())
+        .collect();
+    assert_eq!(
+        written, expected,
+        "the file's task lines are the module's spawn instructions, slot for slot"
+    );
+    assert_eq!(
+        written,
+        vec![(1, "work".to_string()), (3, "other".to_string())],
+        "the two sites the program writes, in the order it writes them"
+    );
+    // A task line names a function the file describes, and every function it names is one this file
+    // has a table for: a reader that followed a name with no table would have nowhere to go.
+    for (_, started) in &written {
+        assert!(
+            ydi.functions
+                .iter()
+                .any(|function| &function.name == started),
+            "the file describes the function a task starts: {started}"
+        );
+    }
+}
+
+/// A task line is refused when it names a function the file does not describe, when it sits at slot
+/// 0, and when the sites are out of slot order.
+///
+/// The column is a name where every other column is a number, so the reader holds it: a file that
+/// named a function it does not describe would send a debugger to a table that is not there.
+#[test]
+fn a_task_line_that_names_nothing_the_file_describes_is_refused() {
+    let header = "YDI 5\nfile \"program.yev\"\nfunction \"work\" 5\nline 0 0\nscope 0 -\nregion 0 0\nframe 16 16\n";
+    let refused = |body: &str| {
+        let text = format!("{header}{body}");
+        yev::ydi::parse(&text).expect_err("the reader refuses this")
+    };
+    let unknown = refused("task 1 \"nowhere\"\n");
+    assert!(
+        unknown.contains("nowhere") && unknown.contains("no function of that name"),
+        "the refusal names the function the file does not have: {unknown}"
+    );
+    let at_zero = refused("task 0 \"work\"\n");
+    assert!(
+        at_zero.contains("slot 0"),
+        "the refusal names the slot: {at_zero}"
+    );
+    let backwards = refused("task 2 \"work\"\ntask 1 \"work\"\n");
+    assert!(
+        backwards.contains("after one at slot"),
+        "the refusal names the order: {backwards}"
+    );
+}
+
+/// The record states where the identity word sits, and the prologue writes it there.
+///
+/// The number is the kind that drifts: a paragraph saying one offset and an emitter writing another
+/// would both look right on their own. So this reads the record's sentence, takes the offset out of
+/// it, and holds it to the constant the emitter uses — and then holds the emitted assembly to the
+/// same number, in every function of a program that spawns. Watched failing by moving the constant
+/// one word.
+#[test]
+fn the_record_states_the_frame_word_that_holds_the_task_and_the_prologue_writes_it_there() {
+    let record = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/ydi.md"),
+    )
+    .expect("the record is there");
+    let stated = record
+        .lines()
+        .find_map(|line| {
+            let rest = line.strip_prefix("- The task a frame runs in sits at ")?;
+            rest.split(' ')
+                .next()
+                .map(|token| token.trim_end_matches(','))
+        })
+        .expect("the record states the offset of the task word");
+    assert_eq!(
+        stated,
+        format!("{}(%rbp)", yev::native::TASK_WORD),
+        "the record states the offset the emitter writes"
+    );
+    let program = "fn work() {\n    print(\"child\");\n}\n\nlet a = spawn(work);\njoin(a);\n";
+    let source = yev::source::Source::new("program.yev".to_string(), program.to_string());
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
+    let assembly = yev::native::assembly(&module).expect("the emitter reaches it");
+    let prologue = format!(
+        "    mov yev_task(%rip), %rax\n    mov %rax, {}(%rbp)\n",
+        yev::native::TASK_WORD
+    );
+    assert_eq!(
+        assembly.matches(&prologue).count(),
+        module.functions.len(),
+        "every function's prologue writes the identity at the stated word, and the root frame does too"
+    );
+    assert!(
+        assembly.contains("    mov yev_task_next(%rip), %rax\n    add $1, %rax\n"),
+        "the identity a spawn answers comes from the counter, so no task is the root's 0"
+    );
+    assert!(
+        assembly.contains(&format!(
+            "    mov {}(%rbp), %rax\n    mov %rax, yev_task(%rip)\n",
+            yev::native::TASK_WORD
+        )),
+        "the parent's identity is read back from the parent's own frame word"
     );
 }

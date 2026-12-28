@@ -46,6 +46,8 @@ pub enum Type {
     Set(Box<Type>),
     /// `(A, B) -> R`: a function value, which is a named function of that type.
     Function(Vec<Type>, Box<Type>),
+    /// `Task<T>`: a handle to a task, which is the identity the runtime gave it, one word wide.
+    Task(Box<Type>),
 }
 
 impl Type {
@@ -72,6 +74,7 @@ impl Type {
                 let written: Vec<String> = inputs.iter().map(Type::written).collect();
                 format!("({}) -> {}", written.join(", "), output.written())
             }
+            Type::Task(inner) => format!("Task<{}>", inner.written()),
         }
     }
 }
@@ -202,6 +205,22 @@ pub enum Inst {
         /// The line that offset falls on, recorded when the module is built. A module carries the
         /// number and not the text, so a report can name the line a call is written on without the
         /// source being present at run time (part 12 §12.8, part 16 §16.5).
+        line: usize,
+    },
+    /// Start a task from a function of the module, and answer the identity the runtime gave it.
+    ///
+    /// The child runs to completion inside this instruction and the run continues after it, so
+    /// there is nothing to switch to and no stack of its own: `docs/ydi.md` says what that makes
+    /// of the tree a debugger draws. `join` is not an instruction at all, because a task that has
+    /// already finished has nothing to wait for; the slot a `join` is written at is a slot like
+    /// any other, and the record says so.
+    Spawn {
+        dst: ValueId,
+        function: String,
+        /// Where the spawn is written, as a byte offset into the program's text: a report that
+        /// names the calls in progress names the spawn as a call (part 12 §12.8).
+        offset: u32,
+        /// The line that offset falls on, so a report names the line the spawn is written on.
         line: usize,
     },
     /// Write the values to the program's output, separated by a space, and end the line.
@@ -447,6 +466,7 @@ impl Inst {
             | Inst::Bin { dst, .. }
             | Inst::Param { dst, .. }
             | Inst::Call { dst, .. }
+            | Inst::Spawn { dst, .. }
             | Inst::Copy { dst, .. }
             | Inst::Build { dst, .. }
             | Inst::Field { dst, .. }
@@ -527,6 +547,9 @@ impl Inst {
                 renumber(dst, map);
                 renumber_all(args, map);
             }
+            // A spawn names a function of the module and reads no value of this one, so only the
+            // identity it defines is renumbered.
+            Inst::Spawn { dst, .. } => renumber(dst, map),
             Inst::Print { values } => renumber_all(values, map),
             Inst::Copy { dst, value } => {
                 renumber(dst, map);
@@ -731,6 +754,9 @@ impl Inst {
     pub fn uses(&self) -> Vec<ValueId> {
         match self {
             Inst::Const { .. } | Inst::Param { .. } => Vec::new(),
+            // A spawn starts a function of the module and reads no value of this one: the function
+            // is named, not carried.
+            Inst::Spawn { .. } => Vec::new(),
             Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
             Inst::Call { args, .. } => args.clone(),
             Inst::Panic { message, .. } => vec![*message],
@@ -891,7 +917,7 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     (
         "YEV5005",
-        "a call names a function the module declares and passes the number of arguments it takes",
+        "a call or a spawn names a function the module declares and passes the number of arguments it takes",
     ),
     (
         "YEV5006",
@@ -1214,6 +1240,44 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         &mut defined_in,
                         *dst,
                         target.result.clone(),
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::Spawn {
+                    dst,
+                    function: callee,
+                    ..
+                } => {
+                    // A spawn names a function the module declares and starts it with nothing, so
+                    // the only thing to hold here is the identity the instruction defines: a
+                    // `Task` of the function's own result type (`docs/ydi.md`).
+                    let Some(target) = module.functions.iter().find(|other| &other.name == callee)
+                    else {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!("`{callee}`"),
+                        ));
+                    };
+                    if !target.params.is_empty() {
+                        return Err(Violation::at(
+                            CALL,
+                            function,
+                            Some(block),
+                            format!(
+                                "`{callee}` takes {} {}",
+                                target.params.len(),
+                                plural_argument(target.params.len())
+                            ),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::Task(Box::new(target.result.clone())),
                         function,
                         block,
                     )?;

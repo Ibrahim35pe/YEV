@@ -26,12 +26,18 @@
 //! Slot 0 of every function is the frame the back end writes, and its source line is 0: the frame
 //! belongs to no line a person wrote. The module's instructions are slots 1 upwards, so a module
 //! instruction's slot is one more than its position in the function.
+//!
+//! Version 5 adds the `task` line and says what the frame's first word is. A `task` line names a
+//! spawn site and the function a task started there runs: `task <slot> <function>`. It names a site
+//! and not an instance, and it carries no parent, because the parent of a task is a run-time fact —
+//! a function spawned from two places has a spawn site inside it with two possible parents, and a
+//! file written before the run could name only one of them (`docs/ydi.md`).
 
-use crate::yir::Module;
+use crate::yir::{Inst, Module};
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 4;
+pub const YDI_VERSION: u32 = 5;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +62,9 @@ pub struct Function {
     /// Where a slot's bytes begin and how many there are, in slot order: the offset from the
     /// function's first byte and the length, read back from the object the assembler wrote.
     pub ats: Vec<(usize, u64, usize)>,
+    /// The function's spawn sites, in slot order: the slot a task is started at, and the function
+    /// that task runs. A site and not an instance, and no parent (`docs/ydi.md`).
+    pub tasks: Vec<(usize, String)>,
 }
 
 /// Where a value lives: the words of the frame it was written to, or the fact that it was kept in a
@@ -121,6 +130,10 @@ pub fn write(
         let mut slots_of_values: std::collections::HashMap<u32, usize> =
             std::collections::HashMap::new();
         let mut index = 1usize;
+        // The spawn sites of this function, in slot order: the slot a task is started at and the
+        // function it runs. A site, not an instance: a spawn in a loop starts many tasks from one
+        // slot and a recursive one can be live at several depths (`docs/ydi.md`).
+        let mut tasks: Vec<(usize, String)> = Vec::new();
         let mut a_line_has_been_written = false;
         for block in &function.blocks {
             for (position, line) in block.lines.iter().enumerate() {
@@ -144,6 +157,12 @@ pub fn write(
                 }
                 if let Some(value) = block.insts.get(position).and_then(|inst| inst.defined()) {
                     slots_of_values.insert(value.0, index);
+                }
+                if let Some(Inst::Spawn {
+                    function: started, ..
+                }) = block.insts.get(position)
+                {
+                    tasks.push((index, started.clone()));
                 }
                 let scope = block.scopes.get(position).copied().unwrap_or(0);
                 if scope as usize >= function.scopes.len().max(1) {
@@ -208,6 +227,9 @@ pub fn write(
                 )
             })?;
         out.push_str(&format!("frame {} {}\n", frame.bytes, frame.alignment));
+        for (slot, started) in &tasks {
+            out.push_str(&format!("task {slot} {}\n", quote(started)));
+        }
         let mut value_at: std::collections::HashMap<usize, u32> = std::collections::HashMap::new();
         for (value, slot) in &slots_of_values {
             value_at.insert(*slot, *value);
@@ -374,6 +396,7 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     frame: None,
                     places: Vec::new(),
                     ats: Vec::new(),
+                    tasks: Vec::new(),
                 });
             }
             "line" => {
@@ -515,6 +538,19 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     .ok_or_else(|| format!("a place before any function: {line:?}"))?;
                 function.places.push((slot, place));
             }
+            "task" => {
+                let (slot, started) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| format!("a task line has no function: {line:?}"))?;
+                let slot: usize = slot
+                    .parse()
+                    .map_err(|_| format!("the slot is not a number: {slot:?}"))?;
+                let started = unquote(started)?;
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a task before any function: {line:?}"))?;
+                function.tasks.push((slot, started));
+            }
             "at" => {
                 let fields: Vec<&str> = rest.split(' ').collect();
                 let [slot, offset, bytes] = fields.as_slice() else {
@@ -550,6 +586,36 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
     let file = file.ok_or("the file has no `file` line")?;
     for function in &functions {
         hold_the_table(function)?;
+    }
+    // A task line names a function, where every other column in this file is a number, so the name
+    // is held to the functions the file describes: a reader that followed a name the file does not
+    // describe would be reading a function nobody wrote down (`docs/ydi.md`).
+    for function in &functions {
+        let mut previous: Option<usize> = None;
+        for (slot, started) in &function.tasks {
+            if *slot == 0 || *slot >= function.instructions {
+                return Err(format!(
+                    "the function {:?} has {} instruction slots and a task at slot {slot}",
+                    function.name, function.instructions
+                ));
+            }
+            if let Some(previous) = previous {
+                if *slot <= previous {
+                    return Err(format!(
+                        "the function {:?} has a task at slot {slot} after one at slot {previous}",
+                        function.name
+                    ));
+                }
+            }
+            previous = Some(*slot);
+            if !functions.iter().any(|other| &other.name == started) {
+                return Err(format!(
+                    "the function {:?} has a task at slot {slot} that starts {started:?}, and this \
+                     file describes no function of that name",
+                    function.name
+                ));
+            }
+        }
     }
     Ok(Ydi { file, functions })
 }

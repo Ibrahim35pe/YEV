@@ -1360,3 +1360,56 @@ print(found[1]);
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// A task started by `spawn` runs to completion inside the instruction, and the run answers what the
+/// interpreter answers for the same program.
+///
+/// The comparison is the guard, and the two are independent enough to disagree: the interpreter puts
+/// a task on its own frame stack and reaches it through a queue, while this back end calls the
+/// function and restores the identity the frame it returns to holds. A `join` that follows its
+/// `spawn` immediately waits for a task that has already finished on both, so the two orders agree —
+/// and a back end that ran the child after the join, or not at all, prints in a different order and
+/// fails here rather than passing quietly. Watched failing by moving the child's `call` after the
+/// identity restore.
+#[test]
+fn a_spawned_task_runs_inside_its_spawn_and_answers_what_the_interpreter_answers() {
+    let text = "fn work() {\n    print(\"child\");\n}\n\nfn other() {\n    print(\"second\");\n}\n\n\
+                let a = spawn(work);\njoin(a);\nlet b = spawn(other);\njoin(b);\nprint(\"parent\");\n";
+    let source = Source::new("spawned.yev".to_string(), text.to_string());
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let assembly = emitted(&compiled).expect("the emitter reaches a spawn of a nullary function");
+    let interpreted = interpreted(&source, "spawned");
+    match built("spawned", &assembly).expect("the host builds it") {
+        Built::Ran(answer) => {
+            assert_eq!(
+                (
+                    answer.status,
+                    answer.output.as_str(),
+                    answer.stopped.as_str()
+                ),
+                (
+                    interpreted.status,
+                    interpreted.output.as_str(),
+                    interpreted.stopped.as_str()
+                ),
+                "the native run answers what the interpreter answers"
+            );
+            assert_eq!(answer.output, "child\nsecond\nparent\n");
+        }
+        Built::Refused(words) => panic!("the host refused the module: {words}"),
+    }
+}
+
+/// A `spawn` the back end cannot carry is refused by name, in the place it is written, and not
+/// compiled into a task that quietly loses its result.
+#[test]
+fn a_spawn_of_a_function_that_answers_something_is_refused_by_name() {
+    let text = "fn work() -> Int64 {\n    return 7;\n}\n\nlet a = spawn(work);\njoin(a);\n";
+    let source = Source::new("spawned-value.yev".to_string(), text.to_string());
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let refused = emitted(&compiled).expect_err("the emitter refuses a task that answers a value");
+    assert!(
+        refused.contains("YEV5016") && refused.contains("`work`") && refused.contains("Int64"),
+        "the refusal names the code, the function and what it returns: {refused}"
+    );
+}

@@ -47,7 +47,7 @@ fn not_lowered(what: &str, span: Span) -> Diagnostic {
         Phase::Lower,
         NOT_LOWERED,
         format!(
-            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a text's length, one of its bytes and a slice of it, the bytes of a file, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list and a `for` over a `range` written in the loop head, a call to a function of the module, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
+            "`{what}` is not lowered to YIR yet: the lowering reaches a function whose parameters and return type name Int64, Bool, Float64, String, Unit, a struct or an enum the module declares, integer, float, boolean and string literals, + - * / on Int64 and Float64, % on Int64, + on two strings, == and != on two values of one type, < <= > >= on two numbers, ! on a Bool, && and ||, as between Int64 and Float64, some, a none whose type the place gives it, ?? on an optional, print, a text's length, one of its bytes and a slice of it, the bytes of a file, a list built from its values with its length and its positions read and a value pushed onto it, a `for` over a list and a `for` over a `range` written in the loop head, a call to a function of the module, `spawn` of a function of the module that takes nothing and returns `Unit` and `join` of a task, return, let, var and an assignment to one, if/else, while with break and continue, loop, guard, a struct built and its fields read, a case of an enum built and a match over its cases, defer whose blocks do not leave the scope themselves, and a bare block"
         ),
         span,
     )
@@ -279,6 +279,10 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
     if syntax.name == "List" && syntax.args.len() == 1 {
         return yir_type(&syntax.args[0], structs, enums)
             .map(|element| Type::List(Box::new(element)));
+    }
+    if syntax.name == "Task" && syntax.args.len() == 1 {
+        return yir_type(&syntax.args[0], structs, enums)
+            .map(|result| Type::Task(Box::new(result)));
     }
     if let Some(elements) = &syntax.tuple {
         let mut types = Vec::new();
@@ -2048,6 +2052,82 @@ impl<'a> Body<'a> {
             Expr::Call {
                 callee, args, span, ..
             } => {
+                // A task is started here and runs to completion inside the instruction the spawn
+                // becomes, so there is nothing left to switch to and nothing to wait for at a
+                // `join` (`docs/ydi.md`). What the back end reaches is `spawn` of a function of
+                // this module that takes nothing and returns `Unit`: a task's result would need a
+                // place to be kept and a way to be read, and this increment keeps none, so a
+                // `spawn` of a function that answers something is refused here rather than
+                // dropped.
+                if callee == crate::checker::SPAWN {
+                    if args.len() != 1 {
+                        return Err(not_lowered(
+                            &format!("`spawn` with {} arguments, where it takes one", args.len()),
+                            *span,
+                        ));
+                    }
+                    let Expr::Var { name, .. } = &args[0].value else {
+                        return Err(not_lowered(
+                            "a `spawn` of something other than a function of this module",
+                            *span,
+                        ));
+                    };
+                    let Some(signature) = self.signatures.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(not_lowered(
+                            &format!("a `spawn` of `{name}`, which this module does not declare"),
+                            *span,
+                        ));
+                    };
+                    if !signature.params.is_empty() {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `spawn` of `{name}`, which takes {}: the back end starts a \
+                                 task from a function that takes nothing, so the arguments it would \
+                                 need have nowhere to be carried",
+                                signature.params.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if signature.result != Type::Unit {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `spawn` of `{name}`, which returns {}: the back end runs a task \
+                                 to completion inside the `spawn` and keeps no result, so it reaches \
+                                 `spawn` of a function that returns `Unit`",
+                                signature.result.written()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Spawn {
+                        dst,
+                        function: name.clone(),
+                        offset: span.start as u32,
+                        line: self.source.line_col(span.start).0,
+                    });
+                    return Ok(dst);
+                }
+                if callee == crate::checker::JOIN {
+                    if args.len() != 1 {
+                        return Err(not_lowered(
+                            &format!("`join` with {} arguments, where it takes one", args.len()),
+                            *span,
+                        ));
+                    }
+                    // The handle is read, so a task named by a variable is a value the frame still
+                    // holds at the join, and the join answers `Unit`: the task it names finished
+                    // inside the `spawn` that started it.
+                    self.lower_expression(&args[0].value)?;
+                    let dst = self.value();
+                    self.emit(Inst::Const {
+                        dst,
+                        value: Constant::Unit,
+                    });
+                    return Ok(dst);
+                }
                 // The types the callee takes, read before the arguments are: a `none` written as an
                 // argument has no type of its own, so the parameter's type is what it is built with.
                 let expected: Vec<Type> = if let Some(definition) =

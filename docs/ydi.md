@@ -54,7 +54,7 @@ print(x);
 ```
 
 ```
-YDI 4
+YDI 5
 file "program.yev"
 function "add" 5
 line 0 0
@@ -64,13 +64,13 @@ region 0 0
 variable 1 0 "a" "Int64"
 variable 2 0 "b" "Int64"
 frame 32 16
-place 1 -8 1
-place 2 -16 1
-place 3 -24 1
-at 1 35 8
-at 2 43 8
-at 3 51 18
-at 4 69 29
+place 1 -16 1
+place 2 -24 1
+place 3 -32 1
+at 1 46 8
+at 2 54 8
+at 3 62 18
+at 4 80 29
 function "main" 7
 line 0 0
 line 1 5
@@ -78,17 +78,17 @@ line 4 6
 scope 0 -
 region 0 0
 variable 3 0 "x" "Int64"
-frame 32 16
+frame 48 16
 place 1 register
-place 2 -16 1
-place 3 -24 1
-place 5 -32 1
-at 1 39 7
-at 2 46 11
-at 3 57 69
-at 4 126 14
-at 5 140 8
-at 6 148 27
+place 2 -24 1
+place 3 -32 1
+place 5 -40 1
+at 1 50 7
+at 2 57 11
+at 3 68 69
+at 4 137 14
+at 5 151 8
+at 6 159 27
 ```
 
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
@@ -153,6 +153,39 @@ instead of writing a file no reader could read. The reader refuses such a table 
 gave the instruction the line before it would say it belongs to a line nobody wrote, which is the
 same defect this file refuses for the frame.
 
+## Tasks
+
+A `spawn` starts a task and the child runs to completion inside the instruction the `spawn`
+becomes, so the run continues after it and there is nothing to switch to; a `join` is not an
+instruction at all, because the task it names has already finished. What the file says about that,
+and what it does not:
+
+- `task <slot> <function>` names a spawn site and the function a task started there runs. There is
+  one line per site, in slot order, and a function that spawns twice has two.
+- The line names a **site and not an instance**. A `spawn` in a loop starts many tasks from one slot,
+  and a recursive one can be live at several depths at once; two instances of one site are
+  indistinguishable in this file, which is right, because the file describes the code. The instance
+  identity is the runtime's counter, read at run time.
+- The line carries no parent, deliberately. A parent is a run-time fact: a function spawned from two
+  places has a spawn site inside it with two possible parents, and a file written before the run
+  could print only one of them and be false for the other. The parent of a running frame is the
+  identity in the frame that called it, which the frame's word answers exactly, recursion included.
+- The task a frame runs in sits at -8(%rbp), the frame's first word, written by the prologue from
+  `yev_task` for every frame, the root's included. Every value's place is below it, so a reader that
+  reads that word reads an identity and never a value. The number is the emitter's own constant
+  (`native::TASK_WORD`), and a test reads this sentence and holds the constant to it, so the stated
+  offset cannot drift from the code that writes it.
+- The program itself is identity 0, and no task is ever given it: the counter starts at 0 and is
+  incremented before it is read, so the first task is 1. A debugger shows 0 as the program's own
+  frame, the root of the tree, and never as a task a line names.
+- What the tree is, plainly: with eager spawn the child's frames sit above the parent's on one stack,
+  so a walk reaches both and the frame word says which side of the boundary each frame is on. It is
+  a chain of nested spawns seen one at a time, and there is never more than one live task. A tree of
+  concurrently live tasks needs the switching increment, and this paragraph changes with it.
+- A report from inside a task names the frames of the run, which with eager spawn include the task's
+  parent. A task with a stack of its own would name only its own frames, and that is the same
+  increment.
+
 ## Where a value lives
 
 The frame is the back end's, not the module's: `Layout::of` computes it while a function is emitted,
@@ -160,18 +193,20 @@ so the table is what the emitter hands a reader rather than something a reader r
 function carries it:
 
 ```
-frame 32 16
+frame 48 16
 place 1 register
-place 2 -16 1
-place 3 -24 1
+place 2 -24 1
+place 3 -32 1
 ```
 
-- `frame <bytes> <alignment>` is the frame the prologue reserves and the alignment it keeps, once per
-  function. A frame is a whole number of its alignment, and every offset below is in words of eight
-  bytes from the frame pointer.
 - `place <slot> <offset> <words>` is where the value in that slot lives: its first word, counted down
   from the frame pointer, and how many words it has. A struct is one word plus its fields' words and
-  an enum one plus its widest case's, so a value is not always one word.
+  an enum one plus its widest case's, so a value is not always one word. No value's first word is
+  -8: that word is the task's, and every place is below it.
+- `frame <bytes> <alignment>` is the frame the prologue reserves and the alignment it keeps, once per
+  function. A frame is a whole number of its alignment, and every offset below is in words of eight
+  bytes from the frame pointer. The frame always holds the task's word, so the smallest frame is 16
+  bytes even for a function that keeps nothing.
 - `place <slot> register` is a value the allocator kept in a register between its definition and its
   use. It is in no word of the frame, and the register's name is not carried: a register is reused by
   the very next instruction, so naming one would tell a reader where to look for a value that may not
@@ -196,9 +231,9 @@ its words, because nothing is reused.
 A stop is an address, and a slot is an instruction, so the file says where each slot's bytes begin:
 
 ```
-at 1 35 8
-at 2 43 18
-at 3 61 29
+at 1 46 8
+at 2 54 8
+at 3 62 18
 ```
 
 - `at <slot> <offset> <bytes>` is one slot's place in the function's code: the offset from the
@@ -279,15 +314,15 @@ case that cannot happen, and this sentence changes when the refusal does.
 | Scopes | yes | the lowering records the scope of every instruction as it emits, because the checker's own tables are gone by the time a module exists |
 | Variables | yes | the same recording: each binding's scope, name, type and the value it was bound to |
 | Types | for a local | each binding carries its type's text; nothing else in the module does |
-| Task information | not yet | a task is a value, and nothing records which task a frame belongs to |
+| Task information | a site, and the identity the frame holds | a `task` line per spawn site names the function a task starts, and the frame's first word is the identity the frame runs in |
 
-The one that is still missing is missing from the module, not from the format: a `task` line is a
-new line kind and a version of the form, not a change to the ones that are here. The version is 4:
-version 1 had lines and names of functions, version 2 added the scopes and the names they bind,
-version 3 added the frame and the place of every value in it, and version 4 added where each slot's
-bytes begin. Each reader refuses the versions it does not write, so a reader of version 3 does not
-read a version 4 file as if every slot had no address, and a reader of version 4 does not read a
-version 3 file as if every slot had one.
+The one that was missing is in the module now, and it needed a lowering change rather than a line:
+`spawn` of a function that takes nothing and returns `Unit`, and `join`, which is a no-op because the
+task it names has already finished. The version is 5: version 1 had lines and names of functions,
+version 2 added the scopes and the names they bind, version 3 added the frame and the place of every
+value in it, version 4 added where each slot's bytes begin, and version 5 added the `task` line and
+the frame's first word as the identity the frame runs in. Each reader refuses the versions it does
+not write, so a reader of version 4 does not read a version 5 file as if no frame held a task.
 
 ## What holds it
 
@@ -348,3 +383,20 @@ before the `function` it belongs to, a table that does not open with the frame's
 scope tree that does not start at the function's own, a region run that does not start at slot 0, or a
 scope a region or a variable names that the tree does not have is an error rather than something
 guessed at.
+
+`the_file_names_every_spawn_site_and_the_function_it_starts` builds a program with two spawns and
+reads the file back: the task lines are the module's own spawn instructions, slot for slot, so a
+writer that numbered a site one off or named one twice fails; each names a function the file has a
+table for; and the two sites are the ones the program writes, in the order it writes them.
+`a_task_line_that_names_nothing_the_file_describes_is_refused` holds the reader to the same rule
+from the other side: a name the file has no table for, a site at slot 0, and sites out of slot order
+are each refused with the reason. `the_record_states_the_frame_word_that_holds_the_task_and_the_prologue_writes_it_there`
+reads the sentence above, takes the offset out of it, and holds it to `native::TASK_WORD`, then holds
+the emitted assembly to the same number in every function's prologue and at the point a `spawn`
+reads the parent's identity back — the paragraph and the emitter cannot disagree without a failure.
+`a_spawned_task_runs_inside_its_spawn_and_answers_what_the_interpreter_answers` runs a program that
+spawns twice and joins both, and holds the run to the interpreter's output: the two reach the same
+order from different machines, so a back end that ran the child somewhere else answers differently.
+`a_spawn_of_a_function_that_answers_something_is_refused_by_name` holds the scope that is still out:
+a task whose function returns a value is refused with `YEV5016`, the function named, and the type it
+returns named.
