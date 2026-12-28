@@ -65,6 +65,14 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("ast") => match args.get(1) {
+            Some(path) => print_ast(path),
+            None => {
+                eprintln!("error: `yev ast` needs a file to work on");
+                eprintln!("usage: yev ast <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("metadata") => match args.get(1) {
             Some(path) => print_metadata(path),
             None => {
@@ -1965,6 +1973,29 @@ fn print_tokens(path: &str) -> ExitCode {
     }
 }
 
+/// Prints the tree the parser built, in the written form the bootstrap comparison reads
+/// (`docs/bootstrap/ast.md`): one line a node, its facts, and its span.
+fn print_ast(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let parsed = yev::lexer::tokenize(&source).and_then(yev::parser::parse);
+    match parsed {
+        Ok(program) => {
+            print!("{}", yev::ast_form::write(&program.items));
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_derived(path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
@@ -2028,6 +2059,7 @@ fn print_help() {
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");
     println!("    yev tokens <file>   print the tokens the lexer answers, one to a line");
+    println!("    yev ast <file>      print the tree the parser builds, one node to a line");
     println!(
         "    yev debug <file>    run the program with a debugger, stopping on the lines given"
     );
