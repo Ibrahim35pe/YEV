@@ -363,3 +363,33 @@ fn a_type_name_in_a_type_position_is_a_use() {
         "the references of a type do not include the places it is written"
     );
 }
+
+/// A type written in a struct's field or an enum's case is a use too: the declaration's own written types
+/// are part of what the file says about a name.
+#[test]
+fn a_type_written_in_a_declaration_is_a_use() {
+    let path = write_case(
+        "declarationtypes",
+        "struct Point {\n    x: Int64,\n}\n\nenum Shape {\n    Circle(value: Point),\n    Empty,\n}\n\nstruct Segment {\n    head: Point,\n    tail: Point,\n}\n",
+    );
+    assert_eq!(
+        ask(&path, "6:19", "--definition"),
+        expected(&path, "definition", &place(&path, 1, 8)),
+        "a type written in an enum's case does not answer with the declaration"
+    );
+    assert_eq!(
+        ask(&path, "1:8", "--references"),
+        expected(
+            &path,
+            "references",
+            &format!(
+                "[{},{},{},{}]",
+                place(&path, 1, 8),
+                place(&path, 6, 19),
+                place(&path, 11, 11),
+                place(&path, 12, 11)
+            )
+        ),
+        "the references of a type do not include its fields and cases"
+    );
+}

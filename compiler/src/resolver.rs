@@ -558,6 +558,7 @@ impl Resolver {
                         }
                         let mut fields = HashSet::new();
                         for field in &case.fields {
+                            self.note_type(&field.annotation);
                             if !fields.insert(field.name.as_str()) {
                                 return Err(Diagnostic::new(
                                     Phase::Resolve,
@@ -588,6 +589,7 @@ impl Resolver {
                     }
                     let mut fields = HashSet::new();
                     for field in &declaration.fields {
+                        self.note_type(&field.annotation);
                         if !fields.insert(field.name.as_str()) {
                             return Err(Diagnostic::new(
                                 Phase::Resolve,

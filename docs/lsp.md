@@ -70,8 +70,9 @@ buffer that does not parse is refused for them.
 ## Gaps, named
 
 A builtin and a case have no declaration in the file and answer `null`; that is the answer, not a gap.
-A type name written in an annotation is a use, in a parameter, a result, a `let` and the types nested
-inside them, so a question on it answers with the declaration and a question on the declaration finds it.
+A type name written in an annotation is a use, in a parameter, a result, a `let`, a struct's field, an
+enum's case and the types nested inside them, so a question on it answers with the declaration and a
+question on the declaration finds every place the type is written.
 A function of another module is offered by completion under the name its own file writes - `greet` - and
 not the name the linker gave it, `util::greet`, because `greet` is what a person types.
 
