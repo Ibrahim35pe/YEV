@@ -69,6 +69,23 @@ pub fn object(assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
     Ok(builder.finish())
 }
 
+/// Where a `.L` label landed: its name, the section it is in, and its offset in that section.
+pub type PlacedLabel = (String, usize, u64);
+
+/// The same object, and where every `.L` label landed while it was being written.
+///
+/// A `.L` name is local by the platform's convention and `as` drops it from the symbol table; this
+/// writer drops it too, and reports the offset instead. That is the one pass that places the bytes
+/// saying where the bytes went, so a caller that needs a place in the text - the debug file's `at`
+/// lines - reads it here rather than counting instructions a second time and hoping the two counts
+/// agree.
+pub fn object_with_labels(assembly: &Assembly) -> Result<(Vec<u8>, Vec<PlacedLabel>), Diagnostic> {
+    let mut builder = Builder::new();
+    builder.run(assembly)?;
+    let labels = builder.labels.clone();
+    Ok((builder.finish(), labels))
+}
+
 /// One section of the object, before it is written.
 struct Section {
     name: String,
@@ -188,6 +205,8 @@ struct Builder {
     /// The label defined at the current offset, for a frame that has to be named by the code it
     /// describes.
     last_label: Option<String>,
+    /// Every `.L` label and where it landed: the section, the offset in it, and the name.
+    labels: Vec<PlacedLabel>,
     current: usize,
     open: Option<Frame>,
 }
@@ -206,6 +225,7 @@ impl Builder {
             relocations: Vec::new(),
             frames: Vec::new(),
             last_label: None,
+            labels: Vec::new(),
             current: 0,
             open: None,
         }
@@ -257,6 +277,14 @@ impl Builder {
                 value,
             });
             self.last_label = Some(name.to_string());
+            return Ok(());
+        }
+        // A `.L` name is local: `as` keeps it out of the symbol table, and so does this writer. It
+        // still has to be placed, because something may need to know where it landed, so it is
+        // reported rather than forgotten. Nothing can name it in a relocation - a local label that
+        // is referenced would need a symbol - so dropping it here cannot break a fixup.
+        if name.starts_with(".L") {
+            self.labels.push((name.to_string(), section, value));
             return Ok(());
         }
         if let Some(existing) = self

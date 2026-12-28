@@ -839,10 +839,16 @@ fn emit_function(
             }
         }
     }
+    // A label per slot, so the pass that places the bytes can say where each slot begins. The
+    // numbering is the debug file's: slot 0 is the frame, and every instruction in the function
+    // takes the next number in block order, the instructions a `phi` emits nothing for included.
+    let mut slot = 1usize;
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
         for (position, inst) in block.insts.iter().enumerate() {
+            out.push_str(&format!(".L{name}_s{slot}:\n"));
+            slot += 1;
             if debug {
                 let line = block.lines.get(position).copied().unwrap_or(0);
                 if written_line != Some(line) {
