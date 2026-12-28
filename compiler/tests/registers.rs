@@ -43,8 +43,16 @@ fn a_constant_kept_in_a_register_is_written_once_and_read_from_there() {
         "the constant is written straight into the register the allocator keeps it in, not through \
          `%rax` and its slot: {program}"
     );
+    // From the instruction after the frame-word write, not from the top of the function: every
+    // function's prologue stores the identity it runs in, which is a `mov %rax, ` to a slot and not
+    // this constant's. The clause is about the constant, so it is read from where the constant is
+    // written onwards, and the frame word is out of its scope by construction rather than by name.
+    let after_the_constant = program
+        .split_once("mov $5, %r11")
+        .map(|(_, rest)| rest)
+        .expect("the constant is written once");
     assert!(
-        !program.contains("mov %rax, "),
+        !after_the_constant.contains("mov %rax, "),
         "and nothing writes it to a slot on the way: {program}"
     );
 }

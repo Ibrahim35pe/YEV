@@ -307,6 +307,11 @@ at 3 62 18
   address to a source line, and the file's `line <slot> <source>` gives a source line for a slot, so
   the two agree only if the number is the instruction at that address. That reader does not exist in
   the tree yet, so the numbering is unwatched and this file says so rather than claiming otherwise.
+- What the file says about tasks is now watched by runs rather than by text: a program that spawns
+  two tasks runs them in the order it spawned them, the first task a run starts is 1 and the program
+  is 0, and a program that queues more tasks than the queue holds stops with `YEV5040` instead of
+  writing past the arrays. The refusal was emitted and unexercised before those tests: with the
+  bound taken out, the same program ends with status 0 and says nothing.
 - Why the file reads the object at all, in one number that says what it counts: of the 1978 slot
   labels in the 128 corpus programs the cross-check reaches, 891 sit at a different distance from
   their function's first slot under `as` than under the compiler's own encoder. The count is of slot

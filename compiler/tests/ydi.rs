@@ -8,6 +8,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// A directory of this test's own, emptied first.
 fn workspace(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("yev-ydi-{name}"));
@@ -852,4 +855,91 @@ fn the_record_states_the_frame_word_that_holds_the_task_and_the_prologue_writes_
             && assembly.contains("    mov %r12, yev_task(%rip)\n"),
         "the drain saves the caller's identity and restores it after the task"
     );
+}
+
+/// Build the program from its own assembly and run it: what it wrote, and how it ended.
+///
+/// The identity a task runs in and the site a failure names are facts about a run, not about the
+/// file's text, so the tests that hold them need a program that actually ran. The build and the run
+/// live in `common`, so every test that starts a program it wrote goes through the one helper that
+/// retries a busy executable.
+fn ran(name: &str, program: &str) -> common::Ran {
+    let source = yev::source::Source::new(format!("{name}.yev"), program.to_string());
+    let compiled = yev::compile(&source).unwrap_or_else(|diagnostic| {
+        panic!(
+            "{name}: it compiles: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    });
+    let module = yev::lower_optimised(&compiled).unwrap_or_else(|diagnostic| {
+        panic!(
+            "{name}: it lowers: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    });
+    let assembly = yev::native::assembly(&module).unwrap_or_else(|diagnostic| {
+        panic!(
+            "{name}: the emitter reaches it: {}: {}",
+            diagnostic.code, diagnostic.message
+        )
+    });
+    common::build_and_run(name, &assembly).unwrap_or_else(|reason| panic!("{name}: {reason}"))
+}
+
+#[test]
+fn a_run_numbers_the_program_zero_and_the_tasks_it_starts_one_then_two() {
+    // The identity is what a debugger shows for a frame and what a failure names, so a run where the
+    // program is not 0, or where two tasks share a number, is the failure the tool exists to make
+    // impossible. Two tasks that both run, in the order they were spawned.
+    let program =
+        "fn first() {\n    print(\"first\");\n}\n\nfn second() {\n    print(\"second\");\n}\n\n\
+                   let a = spawn(first);\njoin(a);\nlet b = spawn(second);\njoin(b);\n";
+    let run = ran("identity", program);
+    assert_eq!(run.status, 0, "the run ends cleanly: {}", run.stopped);
+    assert_eq!(
+        run.output, "first\nsecond\n",
+        "both tasks ran, in the order they were spawned"
+    );
+    // The identities themselves: a task that fails names the task it runs in and the one that
+    // spawned it, and the program's own frame is 0, so a failure in the first task the run starts
+    // names 1 and says the program started it.
+    let naming = "fn boom() {\n    panic(\"bang\");\n}\n\nlet t = spawn(boom);\njoin(t);\n";
+    let failed = ran("identity-names", naming);
+    assert_eq!(
+        failed.status, 1,
+        "a task that fails stops the run: {} {}",
+        failed.output, failed.stopped
+    );
+    assert!(
+        failed.stopped.contains("in task 1, spawned by the program"),
+        "the first task the run starts is 1 and the program is 0: {}",
+        failed.stopped
+    );
+}
+
+#[test]
+fn a_run_that_queues_more_tasks_than_it_holds_is_refused_by_name() {
+    // The queue holds `TASKS` tasks and the check runs before the tail moves, so the largest
+    // identity a spawn takes is `TASKS` and the three arrays, each `TASKS + 1` entries, are in
+    // bounds at it. What this holds is the refusal: a program that keeps spawning stops and says
+    // which rule it broke, rather than writing past the arrays.
+    let tasks = yev::native::TASKS;
+    let program = format!(
+        "fn work() {{\n}}\n\nvar i = 0;\nwhile (i < {}) {{\n    let t = spawn(work);\n    i = i + 1;\n}}\n",
+        tasks + 1
+    );
+    let run = ran("room", &program);
+    assert_eq!(
+        run.status, 1,
+        "the run stops rather than ending cleanly: {} {}",
+        run.output, run.stopped
+    );
+    assert!(
+        run.stopped.contains(yev::native::TASK_ROOM),
+        "the refusal names itself: {}",
+        run.stopped
+    );
+    // The message stops at a colon and names no number, so this holds what it says and nothing
+    // more: the rule it broke. The count the colon promises is a defect of its own, reported rather
+    // than papered over here.
 }

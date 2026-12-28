@@ -139,7 +139,7 @@ const FRAMES: usize = crate::interp::MAX_CALL_DEPTH + 2;
 /// How many tasks a run can have queued at once. A task is queued until a `join` drains it or the
 /// run ends, so this is the number of tasks a program can have waiting, not the number it can
 /// start: a run that queues past it stops with a message rather than losing a task.
-const TASKS: usize = 4096;
+pub const TASKS: usize = 4096;
 
 /// Where the identity of the task a frame runs in sits in that frame: its first word, counted from
 /// the frame pointer.

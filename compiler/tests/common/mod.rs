@@ -91,3 +91,83 @@ pub fn spawn_with_its_own_files(
             .spawn()
     })
 }
+
+/// What a program answered when a test built it from emitted assembly and ran it.
+pub struct Ran {
+    pub output: String,
+    pub stopped: String,
+    pub status: i32,
+}
+
+/// Turn emitted assembly into a program with the host's `as` and `ld`, run it, and answer what it
+/// said. `Err` carries the toolchain's own words when it would not build the module, so a test can
+/// tell "the program answered this" from "the host refused to make the program".
+///
+/// The run is bounded: a program still going after a minute is killed and named, because the
+/// interpreter stops a run at its ceiling and a native run that outlives it is a failure of the back
+/// end rather than a test that hangs (part 17 §17.4).
+pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
+    let directory = std::env::temp_dir().join(format!("yev-run-{name}"));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, assembly).map_err(|error| error.to_string())?;
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .map_err(|error| format!("as did not run: {error}"))?;
+    if !assembled.status.success() {
+        return Err(format!(
+            "as refused the module: {}",
+            String::from_utf8_lossy(&assembled.stderr)
+        ));
+    }
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .map_err(|error| format!("ld did not run: {error}"))?;
+    if !linked.status.success() {
+        return Err(format!(
+            "ld refused the module: {}",
+            String::from_utf8_lossy(&linked.stderr)
+        ));
+    }
+    let mut child = spawn(
+        &binary_path,
+        Some(&directory),
+        Stdio::piped(),
+        Stdio::piped(),
+    )
+    .map_err(|error| format!("the program did not run: {error}"))?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait().map_err(|error| error.to_string())? {
+            Some(_) => break,
+            None if started.elapsed() > std::time::Duration::from_secs(60) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&directory);
+                return Err(String::from(
+                    "the program was still running after sixty seconds, where the interpreter \
+                     stops a run at its ceiling (part 17 §17.4)",
+                ));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    let ran = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_dir_all(&directory);
+    Ok(Ran {
+        output: String::from_utf8_lossy(&ran.stdout).to_string(),
+        stopped: String::from_utf8_lossy(&ran.stderr).to_string(),
+        status: ran.status.code().unwrap_or(-1),
+    })
+}
