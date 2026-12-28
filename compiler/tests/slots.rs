@@ -8,6 +8,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[path = "common/mod.rs"]
+mod common;
+
 use yev::source::Source;
 
 /// The names this run has handed out, and where each was asked for.
@@ -37,10 +40,7 @@ fn directory(name: &str) -> PathBuf {
         }
         claimed.push((name.to_string(), here));
     }
-    let path = std::env::temp_dir().join(format!("yev-slots-{name}"));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("a directory of its own");
-    path
+    common::scratch(&format!("slots-{name}"))
 }
 
 /// The text the emitter writes for a program.

@@ -15,7 +15,7 @@ mod common;
 
 /// A directory of this test's own, so two cases cannot see each other's files.
 fn directory(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("yev-elf-{name}"));
+    let path = common::scratch(&format!("elf-{name}"));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("a directory of its own");
     path

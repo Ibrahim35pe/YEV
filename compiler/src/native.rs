@@ -5452,6 +5452,58 @@ mod emission {
                 t(&[Type::F64, Type::F64]),
             ));
         }
+        // A call whose argument takes more than one slot: the emitter pushes one `mov` and one `push`
+        // per slot, so an argument of two slots is a different shape from an argument of one.
+        shapes.push((
+            Inst::Call {
+                dst: ValueId(0),
+                function: "g".to_string(),
+                args: vec![ValueId(1)],
+                offset: 0,
+                line: 1,
+            },
+            t(&[Type::I64, Type::Struct("S".to_string())]),
+        ));
+        // `Convert` has two bodies: an integer to a float is one instruction, a float to an integer
+        // is a range check that can stop the run.
+        shapes.push((
+            Inst::Convert {
+                dst: ValueId(0),
+                value: ValueId(1),
+                to: Type::I64,
+            },
+            t(&[Type::I64, Type::F64]),
+        ));
+        // `Print` picks its routine from the type of the value, so a `Bool`, a `Float64` and a
+        // `String` are three more shapes.
+        for printed in [Type::Bool, Type::F64, Type::String] {
+            shapes.push((
+                Inst::Print {
+                    values: vec![ValueId(0)],
+                },
+                t(&[printed]),
+            ));
+        }
+        // A case that is not the first of its enum: the emitter reads the index out of the type, so
+        // case `B` is the shape that would be wrong if the index came from the declaration order
+        // rather than from the case's name.
+        shapes.push((
+            Inst::IsCase {
+                dst: ValueId(0),
+                value: ValueId(1),
+                case: "B".to_string(),
+            },
+            t(&[Type::Bool, Type::Enum("E".to_string())]),
+        ));
+        shapes.push((
+            Inst::Case {
+                dst: ValueId(0),
+                enumeration: "E".to_string(),
+                case: "B".to_string(),
+                fields: vec![ValueId(1)],
+            },
+            t(&[Type::Enum("E".to_string()), Type::I64]),
+        ));
         shapes
     }
 
@@ -5479,9 +5531,9 @@ mod emission {
         Subsequence => (Inst::Subsequence { dst: ValueId(0), ty: Type::List(Box::new(Type::I64)), list: ValueId(1), from: ValueId(2), to: ValueId(3) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64, Type::I64])),
         Append => (Inst::Append { dst: ValueId(0), value: ValueId(1), element: ValueId(2) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64])),
         Set => (Inst::Set { dst: ValueId(0), ty: Type::Set(Box::new(Type::I64)), values: vec![ValueId(1)] }, t(&[Type::Set(Box::new(Type::I64)), Type::I64])),
-        Func => (Inst::Func { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), name: "f".to_string() }, t(&[Type::Function(Vec::new(), Box::new(Type::Unit))])),
-        Closure => (Inst::Closure { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), name: "f".to_string(), captures: vec![ValueId(1)] }, t(&[Type::Function(Vec::new(), Box::new(Type::Unit)), Type::I64])),
-        CallValue => (Inst::CallValue { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), callee: ValueId(1), args: vec![ValueId(2)], offset: 0, line: 1 }, t(&[Type::I64, Type::Function(Vec::new(), Box::new(Type::Unit)), Type::I64])),
+        Func => (Inst::Func { dst: ValueId(0), ty: Type::Function(vec![Type::I64], Box::new(Type::Unit)), name: "f".to_string() }, t(&[Type::Function(vec![Type::I64], Box::new(Type::Unit))])),
+        Closure => (Inst::Closure { dst: ValueId(0), ty: Type::Function(vec![Type::I64], Box::new(Type::Unit)), name: "f".to_string(), captures: vec![ValueId(1)] }, t(&[Type::Function(vec![Type::I64], Box::new(Type::Unit)), Type::I64])),
+        CallValue => (Inst::CallValue { dst: ValueId(0), ty: Type::Function(vec![Type::I64], Box::new(Type::Unit)), callee: ValueId(1), args: vec![ValueId(2)], offset: 0, line: 1 }, t(&[Type::I64, Type::Function(vec![Type::I64], Box::new(Type::Unit)), Type::I64])),
         SetHas => (Inst::SetHas { dst: ValueId(0), set: ValueId(1), value: ValueId(2) }, t(&[Type::Bool, Type::Set(Box::new(Type::I64)), Type::I64])),
         SetValues => (Inst::SetValues { dst: ValueId(0), set: ValueId(1) }, t(&[Type::List(Box::new(Type::I64)), Type::Set(Box::new(Type::I64))])),
         Map => (Inst::Map { dst: ValueId(0), ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)), keys: vec![ValueId(1)], values: vec![ValueId(2)] }, t(&[Type::Map(Box::new(Type::String), Box::new(Type::I64)), Type::String, Type::I64])),
@@ -5540,9 +5592,23 @@ mod emission {
             }],
             enums: vec![EnumDef {
                 name: "E".to_string(),
-                cases: vec![("A".to_string(), vec![Type::I64])],
+                cases: vec![
+                    ("A".to_string(), vec![Type::I64]),
+                    ("B".to_string(), vec![Type::I64]),
+                ],
             }],
-            functions: vec![callee],
+            functions: vec![
+                callee,
+                // A function whose one parameter takes two slots, for the multi-slot call shape.
+                Function {
+                    name: "g".to_string(),
+                    params: vec![Type::Struct("S".to_string())],
+                    result: Type::Unit,
+                    blocks: Vec::new(),
+                    scopes: Vec::new(),
+                    variables: Vec::new(),
+                },
+            ],
         };
         let function = Function {
             name: "main".to_string(),
@@ -5573,6 +5639,7 @@ mod emission {
         let mut silent = Vec::new();
         let mut lines = 0usize;
         let mut written = 0usize;
+        let mut written_kinds: Vec<&'static str> = Vec::new();
         for (inst, types) in samples() {
             every_variant_is_listed(&inst);
             let name = crate::yir::kind(&inst);
@@ -5621,6 +5688,7 @@ mod emission {
                 silent.push(name);
             } else {
                 written += 1;
+                written_kinds.push(name);
             }
         }
         refusals.sort();
@@ -5652,6 +5720,16 @@ mod emission {
             silent, SILENT,
             "the shapes that write no line are not the recorded ones: {silent:?}"
         );
+        // The kinds the record says are covered in the emitter, held to the samples that wrote:
+        // `float_parse` is reached by the corpus walk only in the lowering, because the program that
+        // reaches it is one the emitter refuses, so this is the only check that holds its line.
+        for covered in ["float_parse", "not", "map", "map_has"] {
+            assert!(
+                written_kinds.contains(&covered),
+                "the record says {covered} is covered and no sample wrote a line for it: {:?}",
+                written_kinds
+            );
+        }
         assert!(lines > 200, "the samples wrote {lines} lines");
     }
 }

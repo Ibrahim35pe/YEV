@@ -171,3 +171,22 @@ pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
         status: ran.status.code().unwrap_or(-1),
     })
 }
+
+/// A scratch path for one test, unique to this process, without creating anything: a name a test
+/// writes a file to rather than a directory it works in.
+pub fn scratch_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("yev-{name}-{}", std::process::id()))
+}
+
+/// A scratch directory for one test, unique to this process.
+///
+/// The process id is in the path because two `cargo test` invocations at once - a CI matrix, or a
+/// developer running one target while another runs the suite - would otherwise `remove_dir_all` each
+/// other's directory of the same name. A test that builds its own path instead of asking here is a
+/// test that can collide, so the helper is where the guarantee lives rather than each file.
+pub fn scratch(name: &str) -> std::path::PathBuf {
+    let path = scratch_path(name);
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("a scratch directory of its own");
+    path
+}

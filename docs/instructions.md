@@ -136,6 +136,18 @@ Two shapes are recorded rather than covered, and the sets are asserted exactly s
 silently: `map_get` is refused by name (`YEV5028`), and `phi` writes no line because the value is
 moved into its slot by the `copy` its predecessor writes.
 
+The shapes that are not one line per variant are sampled separately, because the emitter writes a
+different body for each: `Bin` per operator in both spellings, `Convert` in both directions, `Print`
+per routine, a call whose argument takes two slots, and a case that is not the first of its enum.
+The corpus reaches most of those; the two the corpus does not reach are the multi-slot argument and
+the non-zero case index, and those are the ones this check exists for.
+
+`float_parse` is covered by the per-shape check and by nothing else: its sample writes the line the
+emitter produces for it, while the corpus walk reaches the kind only in the lowering, because the one
+program that reaches it is a program the emitter refuses. The check asserts that the kinds the record
+calls covered - `float_parse`, `not`, `map` and `map_has` among them - are kinds some sample actually
+wrote a line for, so a kind cannot be listed as covered with no line behind it.
+
 The plan has bitwise operators (`docs/spec/08-functions-and-expressions.md` §8.4 lists "arithmetic,
 logical, comparison, bitwise and assignment operations"), so the `and`, `or` and `xor` immediates in
 the first column are coming rather than hypothetical. Each one is its own commit with its case
