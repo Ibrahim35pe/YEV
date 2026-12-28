@@ -49,6 +49,25 @@ fn ask_in_project(root: &PathBuf, file: &str, at: &str, question: &str) -> Strin
     String::from_utf8(run.stdout).expect("the answer is text")
 }
 
+fn ask_with_buffer(path: &Path, buffer: &Path, at: &str, question: &str) -> String {
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("lsp")
+        .arg(path)
+        .arg("--text")
+        .arg(buffer)
+        .arg("--at")
+        .arg(at)
+        .arg(question)
+        .output()
+        .expect("yev lsp runs");
+    assert!(
+        run.status.success(),
+        "`yev lsp` failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    String::from_utf8(run.stdout).expect("the answer is text")
+}
+
 /// One place in a file, as the answer prints it.
 fn place(path: &Path, line: usize, column: usize) -> String {
     format!(
@@ -252,5 +271,41 @@ fn a_project_answers_across_its_modules() {
         ask_in_project(&root, "src/main.yev", "3:7", "--completion"),
         expected(&main, "completion", "[\"util::greet\"]"),
         "completion does not offer the public function of another module, under the name the linker gave it, and nothing private"
+    );
+}
+
+/// The question is about the buffer in hand, not the file on disk: an editor asks about what is on the
+/// screen, which is not what the file says while it is being typed.
+#[test]
+fn a_buffer_answers_and_not_the_file_on_disk() {
+    let path = write_case(
+        "buffer",
+        "fn f() -> Int64 {\n    return 1;\n}\n\nprint(1);\n",
+    );
+    let directory = path
+        .parent()
+        .expect("the case has a directory")
+        .to_path_buf();
+    let buffer = directory.join("buffer-text.yev");
+    std::fs::write(
+        &buffer,
+        "fn f() -> Int64 {\n    return 1;\n}\n\nprint(f());\n",
+    )
+    .expect("the buffer is written");
+    assert_eq!(
+        ask_with_buffer(&path, &buffer, "5:7", "--definition"),
+        expected(&path, "definition", &place(&path, 1, 4)),
+        "the answer came from the file on disk rather than the buffer"
+    );
+}
+
+/// The column counts characters: a line with an emoji before the position lands where a person points.
+#[test]
+fn a_column_counts_characters_and_not_bytes() {
+    let path = write_case("emoji", "let s = 1;\nprint(\"\u{1F600}\", s);\n");
+    assert_eq!(
+        ask(&path, "2:12", "--definition"),
+        expected(&path, "definition", &place(&path, 1, 5)),
+        "the column was counted in bytes rather than characters"
     );
 }

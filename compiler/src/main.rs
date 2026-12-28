@@ -156,9 +156,10 @@ fn main() -> ExitCode {
         Some("lsp") => {
             let mut path: Option<&str> = None;
             let mut file: Option<&str> = None;
+            let mut text: Option<&str> = None;
             let mut at: Option<(usize, usize)> = None;
             let mut question: Option<&str> = None;
-            let usage = "usage: yev lsp <file|project> [--file <module>] --at <line:column> (--definition | --references | --completion)";
+            let usage = "usage: yev lsp <file|project> [--file <module>] [--text <file>] --at <line:column> (--definition | --references | --completion)";
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -184,6 +185,19 @@ fn main() -> ExitCode {
                             }
                         }
                     }
+                    "--text" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) => text = Some(value),
+                            None => {
+                                eprintln!(
+                                    "error: `--text` needs the path of a file holding the buffer"
+                                );
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
                     "--definition" => question = Some("definition"),
                     "--references" => question = Some("references"),
                     "--completion" => question = Some("completion"),
@@ -201,7 +215,7 @@ fn main() -> ExitCode {
                 eprintln!("{usage}");
                 return ExitCode::from(EXIT_USAGE);
             };
-            lsp(path, file, at, question)
+            lsp(path, file, text, at, question)
         }
         Some("lint") => {
             let mut allow: Vec<String> = Vec::new();
@@ -1172,7 +1186,13 @@ fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
 ///
 /// A file inside a project is answered from the project, because an imported name is not in the file
 /// alone. `--file` names the module a position is in when the target is the project's directory.
-fn lsp(path: &str, file: Option<&str>, at: (usize, usize), question: &str) -> ExitCode {
+fn lsp(
+    path: &str,
+    file: Option<&str>,
+    text: Option<&str>,
+    at: (usize, usize),
+    question: &str,
+) -> ExitCode {
     let target = Path::new(path);
     let root = if target.is_dir() {
         Some(target.to_path_buf())
@@ -1186,6 +1206,12 @@ fn lsp(path: &str, file: Option<&str>, at: (usize, usize), question: &str) -> Ex
     };
     let compiled = match root {
         Some(root) => {
+            if text.is_some() {
+                eprintln!(
+                    "error: `--text` is for a single file; a project is read from its own files, so pass the file the buffer belongs to"
+                );
+                return ExitCode::from(EXIT_USAGE);
+            }
             let project = match yev::project::read_project(&root) {
                 Ok(project) => project,
                 Err(failure) => {
@@ -1208,12 +1234,23 @@ fn lsp(path: &str, file: Option<&str>, at: (usize, usize), question: &str) -> Ex
             }
         }
         None => {
-            let source = match read_source(path) {
-                Ok(source) => source,
-                Err(diagnostic) => {
-                    report_unreadable(&diagnostic, path);
-                    return ExitCode::from(EXIT_ERROR);
-                }
+            // The buffer the caller has in hand is what the question is about: an editor asks about what
+            // is on the screen, which is not what the file says while it is being typed.
+            let source = match text {
+                Some(buffer) => match std::fs::read_to_string(buffer) {
+                    Ok(text) => yev::source::Source::new(path, text),
+                    Err(error) => {
+                        eprintln!("error: the buffer `{buffer}` was not read: {error}");
+                        return ExitCode::from(EXIT_ERROR);
+                    }
+                },
+                None => match read_source(path) {
+                    Ok(source) => source,
+                    Err(diagnostic) => {
+                        report_unreadable(&diagnostic, path);
+                        return ExitCode::from(EXIT_ERROR);
+                    }
+                },
             };
             match yev::compile(&source) {
                 Ok(compiled) => compiled,

@@ -15,12 +15,18 @@ $ yev lsp src/main.yev --at 12:9 --completion
 A question with no answer prints `{"answer":null}`, and a position past the end of the file is an
 error with exit code 1.
 
+## The buffer in hand
+
+`--text <file>` answers about the text in that file rather than the file on disk: an editor asks about
+what is on the screen, which is not what the file says while it is being typed. It applies to a single
+file; a project is read from its own files, so a question about a project's module reads the module.
+
 ## The position
 
 `--at` takes a 1-based line and a 1-based **character** column, the convention the compiler's own
 diagnostics print, so a position copied from a diagnostic is the position this command takes. The
 column counts characters and not bytes: a line with an emoji before the position lands where a person
-would point. A protocol that counts differently converts in one place, at the edge, and not in the
+would point, which a test holds with an emoji written before the name it asks about. A protocol that counts differently converts in one place, at the edge, and not in the
 query layer.
 
 ## What the answers come from
