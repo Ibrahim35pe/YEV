@@ -29,6 +29,12 @@ const EXIT_OK: u8 = 0;
 const EXIT_ERROR: u8 = 1;
 /// Exit code for a mistake in how `yev` itself was called.
 const EXIT_USAGE: u8 = 2;
+/// Exit code for a file `yev format --check` would change.
+///
+/// Its own code, because an editor has to be able to tell "this file is untidy" from "this file does
+/// not lex": a file the lexer refuses exits with `EXIT_ERROR`, the code every other command gives a
+/// diagnostic.
+const EXIT_WOULD_CHANGE: u8 = 3;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -75,6 +81,50 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("format") => {
+            let mut check = false;
+            let mut to_stdout = false;
+            let mut path: Option<&str> = None;
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--check" => check = true,
+                    "--stdout" => to_stdout = true,
+                    other if path.is_none() => path = Some(other),
+                    other => {
+                        eprintln!("error: `{other}` is not an argument `yev format` takes");
+                        eprintln!("usage: yev format (--check | --stdout) <file>");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                }
+                position += 1;
+            }
+            let Some(path) = path else {
+                eprintln!("error: `yev format` needs a file to work on");
+                eprintln!("usage: yev format (--check | --stdout) <file>");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            if check && to_stdout {
+                eprintln!("error: `--check` and `--stdout` ask for different things");
+                eprintln!("usage: yev format (--check | --stdout) <file>");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            if check {
+                format_check(path)
+            } else if to_stdout {
+                format_stdout(path)
+            } else {
+                // The read-only modes are what this build has. A `fmt` that wrote nothing and said
+                // nothing would read as a file that was already tidy, which is the defect this
+                // command exists to avoid.
+                eprintln!(
+                    "error: `yev format` without `--check` or `--stdout` would rewrite the file, and \
+                     rewriting is not built yet"
+                );
+                eprintln!("usage: yev format (--check | --stdout) <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        }
         Some("build") => {
             let mut path: Option<&str> = None;
             let mut output: Option<&str> = None;
@@ -529,8 +579,53 @@ fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {
 fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
     eprintln!("       yev ydi <program|file.ydi>");
+    eprintln!("       yev format (--check | --stdout) <file>");
     eprintln!("       yev --version");
     eprintln!("       yev --help");
+}
+
+/// What `yev format --check` answers about one file: nothing at all when the file is already formatted,
+/// the file's name when it is not, and the lexer's own diagnostic when the file cannot be read.
+fn format_check(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match yev::format::format(&source) {
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+        Ok(text) if text == source.text => ExitCode::from(EXIT_OK),
+        Ok(_) => {
+            println!("{path}");
+            ExitCode::from(EXIT_WOULD_CHANGE)
+        }
+    }
+}
+
+/// What `yev format --stdout` answers: the formatted file, and nothing else.
+fn format_stdout(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match yev::format::format(&source) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
 }
 
 /// `yev derive <file>`: the source the program's `@derive` attributes generate, printed as YEV
@@ -623,6 +718,8 @@ fn print_help() {
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");
     println!("    yev tokens <file>   print the tokens the lexer answers, one to a line");
+    println!("    yev format --check <file>  say whether the formatter would change the file");
+    println!("    yev format --stdout <file> print the formatted file");
     println!("    yev --version       print the language, compiler and edition versions");
     println!("    yev --help          print this help");
     println!();
@@ -630,4 +727,5 @@ fn print_help() {
     println!("    0    the program compiled, and ran if `run` was given");
     println!("    1    the program failed to compile, or failed while running");
     println!("    2    `yev` was called incorrectly");
+    println!("    3    `yev format --check` found a file the formatter would change");
 }

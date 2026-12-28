@@ -26,6 +26,7 @@ pub mod dialect;
 pub mod elf;
 pub mod float_parse;
 pub mod float_text;
+pub mod format;
 pub mod interp;
 pub mod lexer;
 pub mod link;
