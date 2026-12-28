@@ -10,8 +10,16 @@ it (YEV-IND-28).
 
 A debug build writes it beside the program: `yev build program.yev --profile debug -o program`
 writes `program.ydi`. The release profile writes none, because it carries no line table (part 16
-§16.4). The file describes the module the back end emitted, so it is written after the module lowers
-and after the assembly text is built, before the assembler runs.
+§16.4).
+
+The file describes the object a debugger stops in, so it is written after the assembler has run and
+before the linker does. That is not a detail of ordering: the offsets in it are the object's own,
+read back from the assembler's symbol table, and the compiler's assembler and `as` do not put a
+branch at the same address — `as` shortens a jump it can reach and the compiler's fixes every jump
+at five or six bytes, so on one program of two functions 63 of 64 slot labels land at a different
+offset under each. A file written before the assembler ran would describe a placement nobody runs.
+The cost is stated rather than hidden: a build whose assembly the assembler refuses leaves no `.ydi`
+beside it, because there is no object for the file to describe.
 
 ## Why it is a file beside the program and not a section in it
 
@@ -46,7 +54,7 @@ print(x);
 ```
 
 ```
-YDI 3
+YDI 4
 file "program.yev"
 function "add" 5
 line 0 0
@@ -59,6 +67,10 @@ frame 32 16
 place 1 -8 1
 place 2 -16 1
 place 3 -24 1
+at 1 35 8
+at 2 43 8
+at 3 51 18
+at 4 69 29
 function "main" 7
 line 0 0
 line 1 5
@@ -71,6 +83,12 @@ place 1 register
 place 2 -16 1
 place 3 -24 1
 place 5 -32 1
+at 1 39 7
+at 2 46 11
+at 3 57 69
+at 4 126 14
+at 5 140 8
+at 6 148 27
 ```
 
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
@@ -82,6 +100,10 @@ place 5 -32 1
   order the functions were written. The name is the source's own — `add`, where the object's symbol
   is `yev_add` — because this file describes the program a person wrote, and a reader that wants the
   symbol maps it the way the back end does.
+- `at <slot> <offset> <bytes>` gives a slot's place in the function's code: the offset from the
+  function's first byte and the length. The numbers are the object's, read back from the assembler's
+  symbol table; the section on where a slot's bytes are says what they mean and how a stop turns
+  into a slot.
 - `line <slot> <source>` gives the source line a slot was written on. It appears only where the line
   changes from the slot before it, so a table is a list of runs and not one line per slot. Source
   lines are counted from 1, the way an editor and the compiler's own diagnostics count them.
@@ -104,6 +126,9 @@ place 5 -32 1
 - `variable <slot> <scope> <name> "<type>"` is one binding: the scope it was bound in, the name, the
   type as the source writes it, and the slot of the instruction that defines the value. A value this
   function defines no instruction for is `-` in the slot, which is a stated absence and not a guess.
+  Today the shape that produces `-` is a module-level binding read inside a function, and the
+  lowering refuses that with `YEV5016` rather than compiling it, so the language cannot make the
+  case yet: a reader should not go looking for it, and this paragraph changes when the refusal does.
 
 ## What a name resolves to
 
@@ -166,6 +191,66 @@ What it does not answer, plainly: the address of a value the allocator kept in a
 frame's own words are, which the frame walk already answers; and anything about a value's life beyond
 its words, because nothing is reused.
 
+## Where a slot's bytes are
+
+A stop is an address, and a slot is an instruction, so the file says where each slot's bytes begin:
+
+```
+at 1 35 8
+at 2 43 18
+at 3 61 29
+```
+
+- `at <slot> <offset> <bytes>` is one slot's place in the function's code: the offset from the
+  function's first byte and the length. The numbers are the object's, read back from the symbol table
+  of the object the assembler wrote, so a slot's offset is the address a debugger will see minus the
+  function's own address.
+- A slot's bytes run from its own label to the next slot's, and the last one to the label the
+  emitter writes after the epilogue: the epilogue belongs to the last instruction's work, so a map
+  that stopped at the last slot's own instruction would leave the tail of every function
+  undescribed. The gaps cover the function with no hole and no overlap, which is the rule the file
+  is held to.
+- The offsets climb in slot order. Several slots can share one offset, and that is not a defect: a
+  `phi` emits no instruction, so its label lands where the next slot's does. **A stop at a shared
+  offset resolves to the last slot whose label is at that address** — the instruction that begins
+  there is the last one's, and the object's line table has one entry for the address, belonging to
+  that instruction. The earlier slots emitted nothing, so they have no address of their own.
+- A stop at an address that is no label's offset — inside a slot's bytes — resolves to the slot
+  whose range contains it, which is a different rule from the shared-offset one and is written here
+  beside it rather than left to be inferred.
+- A slot with no bytes has a length of zero and shares an offset with the next slot. A zero-length
+  slot is not an address: nothing can stop in it, and a reader must not read a line-table entry at
+  an offset two slots share as though it described both.
+- Every jump the emitter writes has one form and one displacement width: the compiler's assembler
+  picks a form from the mnemonic and the operand kinds and never from an address, so its own count
+  cannot depend on distance. `as` does shorten a jump it can reach, which is why the numbers in the
+  file are the object's and not the compiler's.
+- The linker does not move a slot inside its function: `ld` neither relaxes a branch nor reorders the
+  bytes of a section, so a slot's offset from its function's first byte survives linking. The file is
+  held to that by measurement, not assumption.
+- The label the last slot runs to sits after the epilogue and before anything else the emitter
+  writes for that function: nothing is placed between a function's last byte and it, so the last
+  slot's bytes stop at the function's real end. What follows is the depth-check helper the prologue
+  jumps to, which is outside the function and is not part of any slot.
+- The slot labels are local symbols and the debug object keeps them, so anyone with `readelf` and no
+  compiler can check the file's numbers against the object. That is one symbol per instruction and
+  one for the end of each function in a debug build — the guard program's 64 slots are 64 symbols
+  plus three ends — and a release build writes no YDI and carries none of them. The symbol-count
+  guard varies a function's statements and holds the table flat, so its claim is about slots and not
+  about the one end label a function gains.
+- What does not hold these numbers, though it reads like it does: `tests/yma-lengths.txt` pins the
+  length of every form for a label at an arbitrary distance, which is the near form, and the
+  round-trip frames test drops addresses on purpose because the two assemblers place a branch
+  differently. Both are correct and neither measures placement. The only thing that does is the
+  cross-check that reads the slots back out of the object the assembler wrote and compares them with
+  the file, slot by slot.
+
+What it does not answer: the address of a value the allocator kept in a register, since a register is
+reused by the very next instruction and naming one would point at a value that may not be there; and
+the address of a module-level binding, because the lowering refuses one inside a function with
+`YEV5016` and the `-` binding a name gets is not reachable yet. A reader should not go looking for a
+case that cannot happen, and this sentence changes when the refusal does.
+
 ## Which of YEV-IND-26's fields it carries
 
 | Field | This cut | Where it comes from |
@@ -180,15 +265,17 @@ its words, because nothing is reused.
 | Task information | not yet | a task is a value, and nothing records which task a frame belongs to |
 
 The one that is still missing is missing from the module, not from the format: a `task` line is a
-new line kind and a version of the form, not a change to the ones that are here. The version is 3:
-version 1 had lines and names of functions, version 2 added the scopes and the names they bind, and
-version 3 added the frame and the place of every value in it. Each reader refuses the versions it does
-not write, so a reader of version 2 does not read a version 3 file as if it had no offsets, and a
-reader of version 3 does not read a version 2 file as if it had them.
+new line kind and a version of the form, not a change to the ones that are here. The version is 4:
+version 1 had lines and names of functions, version 2 added the scopes and the names they bind,
+version 3 added the frame and the place of every value in it, and version 4 added where each slot's
+bytes begin. Each reader refuses the versions it does not write, so a reader of version 3 does not
+read a version 4 file as if every slot had no address, and a reader of version 4 does not read a
+version 3 file as if every slot had one.
 
 ## What holds it
 
-`compiler/tests/ydi.rs` holds it, test by test, and each test says what it holds.
+`compiler/tests/ydi.rs` and `compiler/tests/slots.rs` hold it, test by test, and each test says
+what it holds.
 
 `the_debug_build_writes_ydi_and_it_names_the_source_it_describes` builds five programs with the debug
 profile — one with a function declared above `main`'s statements, one with no function at all, one
