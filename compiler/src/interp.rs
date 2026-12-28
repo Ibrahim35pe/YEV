@@ -131,9 +131,7 @@ pub trait Observer {
 
 /// Where a program stands, as a debugger sees it: read-only views of the interpreter's own state.
 pub struct Stop<'a> {
-    /// The statement about to run.
-    pub statement: &'a Stmt,
-    /// The 1-based line it starts on.
+    /// The 1-based line the statement starts on.
     pub line: usize,
     /// The 1-based column it starts at.
     pub column: usize,
@@ -141,12 +139,8 @@ pub struct Stop<'a> {
     pub frames: &'a [(String, Span)],
     /// The names in scope, innermost scope last.
     pub scopes: &'a [HashMap<String, Value>],
-    /// The task that is running, if the statement runs inside one.
-    pub task: Option<u64>,
-    /// The tasks the run knows.
+    /// The tasks the run knows, the running one among them.
     pub tasks: Tasks<'a>,
-    /// How many statements and loop turns have run.
-    pub steps: u64,
 }
 
 /// The tasks a run knows: how many it made, which task made each, and which have ended.
@@ -201,6 +195,38 @@ impl Drop for Restoring<'_, '_> {
     }
 }
 
+thread_local! {
+    /// Whether this thread is inside a debugger's stop right now.
+    ///
+    /// A stop is where a debugger reads a program, not where it runs one: a debugger that starts
+    /// another run from inside its own stop is refused here, on the thread, with a sentence that says
+    /// what happened. The guard clears the flag when the callback returns and when it unwinds, so a
+    /// stop that panicked does not leave the thread refusing every later stop.
+    static STOPPING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Says this thread is inside a stop, and says it is not when it drops.
+struct Stopping;
+
+impl Stopping {
+    /// Enter a stop, refusing a second one on this thread.
+    fn enter() -> Self {
+        let inside = STOPPING.with(|stopping| stopping.replace(true));
+        assert!(
+            !inside,
+            "a debugger's stop called back into the interpreter: a stop is where a debugger reads \
+             the program, not where it runs it"
+        );
+        Stopping
+    }
+}
+
+impl Drop for Stopping {
+    fn drop(&mut self) {
+        STOPPING.with(|stopping| stopping.set(false));
+    }
+}
+
 /// Run a checked program with a debugger watching it, in a directory of its own.
 ///
 /// `run_in` is the same run with no observer, and its signature does not change for this: six hundred
@@ -213,6 +239,14 @@ pub fn run_observed(
     out: &mut (dyn Write + Send),
     observer: &mut (dyn Observer + Send),
 ) -> Result<(), Diagnostic> {
+    // A stop is where a debugger reads a program, not where it runs one. The check is here, on the
+    // thread that asks for the run, because the run itself gets a thread of its own: a debugger
+    // calling back into the interpreter from its own stop is refused before that thread exists.
+    assert!(
+        !STOPPING.with(|stopping| stopping.get()),
+        "a debugger's stop called back into the interpreter: a stop is where a debugger reads the \
+         program, not where it runs it"
+    );
     on_a_run_stack(|| {
         let mut interpreter = Interpreter::new(program, checked, source, out);
         interpreter.base = base.to_path_buf();
@@ -2049,14 +2083,15 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// loop body, a deferred block and a drained task all call it, so a stop here cannot be bypassed
     /// by a construct that runs statements its own way.
     fn observe(&mut self, statement: &Stmt) {
+        let _stopping = Stopping::enter();
         let ready = match std::mem::replace(&mut self.observer, Slot::Inside) {
             Slot::Absent => {
                 self.observer = Slot::Absent;
                 return;
             }
-            Slot::Inside => panic!(
-                "a debugger's stop called back into the interpreter: a stop is where a debugger \
-                 reads the program, not where it runs it"
+            Slot::Inside => unreachable!(
+                "the slot is `Inside` only while this thread is inside a stop, and a second stop on \
+                 this thread is refused by `Stopping` before it gets here"
             ),
             Slot::Ready(observer) => observer,
         };
@@ -2066,12 +2101,10 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         };
         let (line, column) = self.source.line_col(statement.span().start);
         let stop = Stop {
-            statement,
             line,
             column,
             frames: &self.frames,
             scopes: &self.scopes,
-            task: self.current_task,
             tasks: Tasks {
                 next: self.next_task,
                 parents: &self.parents,
@@ -2079,7 +2112,6 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 cancelled: &self.cancelled,
                 current: self.current_task,
             },
-            steps: self.steps,
         };
         if let Some(observer) = restoring.observer.as_mut() {
             observer.statement(&stop);

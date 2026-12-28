@@ -117,6 +117,59 @@ fn main() -> ExitCode {
                 format_in_place(path)
             }
         }
+        Some("debug") => {
+            let mut path: Option<&str> = None;
+            let mut breaks: Vec<usize> = Vec::new();
+            let mut prints: Vec<String> = Vec::new();
+            let mut tasks = false;
+            let usage = "usage: yev debug <file> [--break <line>]... [--print <name>]... [--tasks]";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--break" => {
+                        position += 1;
+                        match args
+                            .get(position)
+                            .and_then(|value| value.parse::<usize>().ok())
+                        {
+                            Some(line) => breaks.push(line),
+                            None => {
+                                eprintln!("error: `--break` needs a line number");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--print" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(name) => prints.push(name.clone()),
+                            None => {
+                                eprintln!("error: `--print` needs a name");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--tasks" => tasks = true,
+                    other if path.is_none() => path = Some(other),
+                    other => {
+                        eprintln!("error: `{other}` is not an argument `yev debug` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                }
+                position += 1;
+            }
+            match path {
+                Some(path) => debug(path, breaks, prints, tasks),
+                None => {
+                    eprintln!("error: `yev debug` needs a file to work on");
+                    eprintln!("{usage}");
+                    ExitCode::from(EXIT_USAGE)
+                }
+            }
+        }
         Some("build") => {
             let mut path: Option<&str> = None;
             let mut output: Option<&str> = None;
@@ -568,10 +621,69 @@ fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {
     }
 }
 
+/// `yev debug <file>`: run the program with a debugger that stops where it is told to.
+///
+/// The trace goes to standard error and the program's own output is untouched, so a run under the
+/// debugger writes byte for byte what the same run writes without one. What each breakpoint answered
+/// is reported at the end, because a breakpoint that never stopped is the thing a person needs to be
+/// told and it is not an error in the program.
+fn debug(path: &str, breaks: Vec<usize>, prints: Vec<String>, tasks: bool) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match yev::compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let directory = std::env::temp_dir().join(format!("yev-debug-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    if let Err(error) = std::fs::create_dir_all(&directory) {
+        eprintln!("error: a directory for the run was not made: {error}");
+        return ExitCode::from(EXIT_ERROR);
+    }
+    let mut trace = std::io::stderr();
+    let mut debugger = yev::debugger::Debugger::new(breaks, prints, tasks, &mut trace);
+    let mut out = std::io::stdout();
+    let result = yev::run_observed(&source, &directory, &mut out, &mut debugger);
+    let _ = std::fs::remove_dir_all(&directory);
+    for (number, answer) in debugger
+        .report(compiled.program(), compiled.source())
+        .iter()
+        .enumerate()
+    {
+        match answer {
+            yev::debugger::Breakpoint::Fired(count) => {
+                eprintln!("breakpoint {number}: stopped {count} times")
+            }
+            yev::debugger::Breakpoint::NeverRan => eprintln!(
+                "breakpoint {number}: never ran; the line holds statements and none of them ran"
+            ),
+            yev::debugger::Breakpoint::NoStatement => {
+                eprintln!("breakpoint {number}: no statement on that line")
+            }
+        }
+    }
+    match result {
+        Ok(()) => ExitCode::from(EXIT_OK),
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
     eprintln!("       yev ydi <program|file.ydi>");
     eprintln!("       yev format (--check | --stdout) <file>");
+    eprintln!("       yev debug <file> [--break <line>]... [--print <name>]... [--tasks]");
     eprintln!("       yev --version");
     eprintln!("       yev --help");
 }
@@ -776,6 +888,9 @@ fn print_help() {
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");
     println!("    yev tokens <file>   print the tokens the lexer answers, one to a line");
+    println!(
+        "    yev debug <file>    run the program with a debugger, stopping on the lines given"
+    );
     println!("    yev format <file>   write the formatted file back over itself");
     println!("    yev format --check <file>  say whether the formatter would change the file");
     println!("    yev format --stdout <file> print the formatted file");
