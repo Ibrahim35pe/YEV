@@ -510,3 +510,49 @@ fn the_object_reader_agrees_with_readelf() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// The slots of a function cover its bytes with no gap and no overlap.
+///
+/// A slot's bytes run from its own label to the next, and the last one runs to the label the
+/// emitter writes after the epilogue, so the sum of the gaps is the function's code and nothing in
+/// it is undescribed. This is the coverage rule the debug file's `at` lines will be held to, checked
+/// first on the compiler's own placement.
+#[test]
+fn the_slots_cover_the_function_with_no_gap_and_no_overlap() {
+    let text = emitted(LOOPS);
+    let (_, labels) = placed(&text);
+    for function in ["yev_sign_of", "yev_classify", "yev_main"] {
+        let slots = placed_slots(&labels, function);
+        assert!(
+            slots.len() > 3,
+            "{function} has more than three slots, and {} were reported",
+            slots.len()
+        );
+        let end = labels
+            .iter()
+            .find(|(name, _, _)| name == &format!(".L{function}_end"))
+            .map(|(_, _, offset)| *offset)
+            .unwrap_or_else(|| panic!("{function} has an end label: {labels:?}"));
+        let first = slots[0].1;
+        let mut covered = 0;
+        for pair in slots.windows(2) {
+            assert!(
+                pair[1].1 >= pair[0].1,
+                "{function}: slot {} starts at {:#x} and slot {} at {:#x}",
+                pair[0].0,
+                pair[0].1,
+                pair[1].0,
+                pair[1].1
+            );
+            covered += pair[1].1 - pair[0].1;
+        }
+        covered += end - slots.last().expect("a slot").1;
+        assert_eq!(
+            covered,
+            end - first,
+            "{function}: the slots cover {covered:#x} bytes and the function is {:#x}",
+            end - first
+        );
+        assert!(end > first, "{function}: the end is past the first slot");
+    }
+}

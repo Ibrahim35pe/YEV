@@ -878,6 +878,10 @@ fn emit_function(
          mov %rbp, %rsp\n    pop %rbp\n    .cfi_def_cfa %rsp, 8\n    .cfi_restore %rbp\n    \
          ret\n    .cfi_endproc\n"
     ));
+    // The function's last byte, so a slot's bytes can be measured to the end of the code it belongs
+    // to: the epilogue is part of the last slot's instruction's work, and a slot map that stopped
+    // short of it would leave the tail of every function undescribed.
+    out.push_str(&format!(".L{name}_end:\n"));
     // The sentence of every trap in this function, where a stop would be reached (part 12 §12.8).
     for (index, reason) in trap_reasons(function).iter().enumerate() {
         let trap = trap_message(function, reason);
