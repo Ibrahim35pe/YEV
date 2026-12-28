@@ -21,7 +21,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 365;
+const COVERED: usize = 254;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -61,6 +61,11 @@ fn parser() -> String {
 fn header_lines(tree: &str) -> Vec<String> {
     tree.lines()
         .filter(|line| {
+            // A statement is part of what this increment parses, at whatever depth it was written:
+            // the parser prints one line for every statement it reaches, in the form's own words.
+            if line.trim_start().starts_with("Stmt::") {
+                return true;
+            }
             // Only the children of a top-level function: a lambda has a `Result` and `Param` line of
             // its own, four spaces in, and a header comparison that picked those up would be
             // comparing the parser against a tree it does not parse.
@@ -83,6 +88,8 @@ fn header_lines(tree: &str) -> Vec<String> {
 /// Whether Stage 0's tree holds something outside what the parser covers: an item that is not a
 /// function, or a type that is not a plain name.
 fn outside_the_grammar(tree: &str) -> Option<String> {
+    let mut last_at_depth: std::collections::HashMap<usize, String> =
+        std::collections::HashMap::new();
     for line in tree.lines() {
         // A line at the top of the tree is a top-level item. The form writes a statement written at
         // the top level as `Stmt::..`, because that is the node the parser answered with, and the
@@ -103,6 +110,33 @@ fn outside_the_grammar(tree: &str) -> Option<String> {
         }
         if line.starts_with("Item::Fn") && line.contains(" types ") {
             return Some("a generic function".to_string());
+        }
+        let depth = (line.len() - line.trim_start().len()) / 2;
+        if trimmed.starts_with("Stmt::") && depth > 1 {
+            if let Some(parent) = last_at_depth.get(&(depth - 1)) {
+                let parent = parent.trim_start();
+                if !parent.starts_with("Stmt::") && parent != "Then" && parent != "Else" {
+                    return Some("a statement written inside an expression".to_string());
+                }
+            }
+        }
+        last_at_depth.insert(depth, line.to_string());
+        // A binding whose written type is more than a plain name is the same boundary as a
+        // parameter's: the parser reads a name and stops at the `<`, the `&` or the tuple.
+        if trimmed.starts_with("Stmt::Let") {
+            if let Some(rest) = trimmed.split("type ").nth(1) {
+                if let Some(hex) = rest.split(' ').next() {
+                    if hex != "none" {
+                        if let Some(text) = from_hex(hex) {
+                            if !text.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                                return Some(
+                                    "a binding whose written type is not a plain name".to_string(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
         if trimmed.starts_with("Param ") || trimmed.starts_with("Result ") {
             let Some(rest) = trimmed.split("type ").nth(1) else {

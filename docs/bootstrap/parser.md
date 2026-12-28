@@ -58,16 +58,41 @@ A statement written at the top level is an item of the program that carries no h
 stepped over - to its `;` at the depth it began at, or to the `}` that closes the block it opened -
 and the functions written after it are still reached.
 
+## The statements
+
+After the header, the parser walks the body and prints one line for every statement it reaches, in
+the form's own words and at the form's own depth: `Stmt::Let` with its kind, its name and its written
+type or `none`, `Stmt::Assign` with the name it assigns, `Stmt::For` with its item, and
+`Stmt::Return`, `Stmt::Break`, `Stmt::Continue`, `Stmt::Expr`, `Stmt::Block`, `Stmt::If`,
+`Stmt::While`, `Stmt::Loop`, `Stmt::Guard` and `Stmt::Defer` with their spans. The spans are the
+form's: a `let`, an assignment, a `return`, a `break` and a `continue` end at their `;`, an `if` runs
+to the end of its last branch, a loop to the end of its block, and an expression statement carries
+the expression's own span and not the `;`.
+
+The depth is the part that is easy to get wrong, and it is where the form's `Then` and `Else` lines
+matter: a statement inside a `while`, a `for`, a `loop`, a `guard`, a `defer` or a bare block is one
+level in, and a statement inside an `if`'s branches is two, because the form writes a `Then` or an
+`Else` line between the branch and the statements in it. A `match` stops the parser, because its arms
+carry patterns and patterns are a later increment.
+
+A statement written at the top level is walked at depth zero and ends where the next item begins: a
+function written after one is not part of it, and reading on would take the function's body for the
+statement's expression.
+
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
-against the stream it was given, and the header lines against `yev ast`'s header lines for the same
-case. It covers 365 of the 545 cases, and the ones it does not cover are not skipped silently: the
-test requires that each of them stops at something it can see in Stage 0's tree - an item that is not
-a function (a `struct`, `enum`, `trait`, `extension`, `macro` or `import`), a type that is not a plain
-name, a `where` clause, a contract, or a generic function. A case its grammar covers that it stops on
-is a defect and the test says so.
+against the stream it was given, and the header and statement lines against `yev ast`'s lines for the
+same case. It covers 254 of the 545 cases, fewer than the header alone covered, because every case it
+covers now has to match its statements as well and a case with a lambda or a `spawn` in it does not.
+The ones it does not cover are not skipped silently: the test requires that each stops at something
+it can see in Stage 0's tree - an item that is not a function (a `struct`, `enum`, `trait`,
+`extension`, `macro` or `import`), a type that is not a plain name, a `where` clause, a contract, a
+generic function, a statement written inside an expression (a lambda's body, a `spawn`, a
+`with_timeout`), or a `match`. A case its grammar covers that it stops on is a defect and the test
+says so.
 
 ## What is not built
 
-The rest of the grammar: statements and expressions inside a body, the items that are not functions,
-patterns, and the types that are not a plain name. Each is the next piece, compared the same way:
+The rest of the grammar: expressions inside a statement, which is also what brings in the statements
+written inside a lambda or a `spawn`; `match` and its patterns; attributes on the items that are not
+functions; and the types that are not a plain name. Each is the next piece, compared the same way:
 against the form, over the cases it covers, with the uncovered ones named.
