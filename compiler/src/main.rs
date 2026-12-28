@@ -304,6 +304,9 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
+    // A debug build writes YDI beside the program, before the assembler runs: the file describes the
+    // module the back end is about to emit, and a build that failed at the assembler would still have
+    // written a file nobody can use, so it is written after the assembly succeeds and before `as`.
     let assembly = match yev::native::assembly_for(&module, debug_file) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
@@ -311,6 +314,13 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
+    if let Some(file) = debug_file {
+        let ydi_path = binary.with_extension("ydi");
+        if let Err(error) = std::fs::write(&ydi_path, yev::ydi::write(&module, file)) {
+            eprintln!("error: could not write {}: {error}", ydi_path.display());
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
     let assembly_path = binary.with_extension("s");
     let object_path = binary.with_extension("o");
     if let Err(error) = std::fs::write(&assembly_path, &assembly) {

@@ -43,6 +43,7 @@ pub mod span;
 pub mod token;
 pub mod types;
 pub mod value;
+pub mod ydi;
 pub mod yir;
 pub mod yir_eval;
 pub mod yma;
