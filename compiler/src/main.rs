@@ -365,10 +365,12 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    // A debug build writes YDI beside the program: the file describes the module the back end is
-    // about to emit, so it is written after the module lowers and after the assembly text is built,
-    // and before `as` runs. A build the assembler refuses therefore leaves a `.ydi` beside a
-    // program that was not made; the file is about the module, not about the object.
+    // A debug build writes YDI beside the program, after the assembler has run and before the
+    // linker does. The file says where each slot's bytes begin, and those numbers are the object's:
+    // the compiler's own assembler and `as` do not place a branch at the same offset, so counting
+    // them from the text would describe a placement nobody runs. An object exists only once `as`
+    // has written one, so a build the assembler refuses leaves no `.ydi` - there is nothing for it
+    // to describe.
     let assembly = match yev::native::assembly_with_frames(&module, debug_file) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
@@ -376,6 +378,39 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
+    let assembly_path = binary.with_extension("s");
+    let object_path = binary.with_extension("o");
+    if let Err(error) = std::fs::write(&assembly_path, &assembly.text) {
+        eprintln!(
+            "error: could not write {}: {error}",
+            assembly_path.display()
+        );
+        return ExitCode::from(EXIT_ERROR);
+    }
+    // `as` keeps the local labels with `-L`: the debug file's offsets are read back from the
+    // object's symbol table, and a label the assembler dropped is a place nothing can name.
+    let assembled = std::process::Command::new("as")
+        .args([
+            "-L",
+            "-o",
+            &object_path.display().to_string(),
+            &assembly_path.display().to_string(),
+        ])
+        .output();
+    match assembled {
+        Ok(finished) if finished.status.success() => {}
+        Ok(finished) => {
+            eprintln!(
+                "error: as refused the program: {}",
+                String::from_utf8_lossy(&finished.stderr).trim()
+            );
+            return ExitCode::from(EXIT_ERROR);
+        }
+        Err(error) => {
+            eprintln!("error: as could not run: {error}");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
     if let Some(file) = debug_file {
         let ydi_path = binary.with_extension("ydi");
         let text = match yev::ydi::write(&module, file, &assembly.frames) {
@@ -394,50 +429,25 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     }
-    let assembly_path = binary.with_extension("s");
-    let object_path = binary.with_extension("o");
-    if let Err(error) = std::fs::write(&assembly_path, &assembly.text) {
-        eprintln!(
-            "error: could not write {}: {error}",
-            assembly_path.display()
-        );
-        return ExitCode::from(EXIT_ERROR);
-    }
-    for (program, arguments) in [
-        (
-            "as",
-            vec![
-                "-o".to_string(),
-                object_path.display().to_string(),
-                assembly_path.display().to_string(),
-            ],
-        ),
-        (
-            "ld",
-            vec![
-                "-o".to_string(),
-                binary.display().to_string(),
-                object_path.display().to_string(),
-            ],
-        ),
-    ] {
-        match std::process::Command::new(program)
-            .args(&arguments)
-            .output()
-        {
-            Ok(finished) if finished.status.success() => {}
-            Ok(finished) => {
-                eprintln!(
-                    "error: {} refused the program: {}",
-                    program,
-                    String::from_utf8_lossy(&finished.stderr).trim()
-                );
-                return ExitCode::from(EXIT_ERROR);
-            }
-            Err(error) => {
-                eprintln!("error: {program} could not run: {error}");
-                return ExitCode::from(EXIT_ERROR);
-            }
+    let linked = std::process::Command::new("ld")
+        .args([
+            "-o",
+            &binary.display().to_string(),
+            &object_path.display().to_string(),
+        ])
+        .output();
+    match linked {
+        Ok(finished) if finished.status.success() => {}
+        Ok(finished) => {
+            eprintln!(
+                "error: ld refused the program: {}",
+                String::from_utf8_lossy(&finished.stderr).trim()
+            );
+            return ExitCode::from(EXIT_ERROR);
+        }
+        Err(error) => {
+            eprintln!("error: ld could not run: {error}");
+            return ExitCode::from(EXIT_ERROR);
         }
     }
     // The object stays beside the program: the compiler produces object files, and a build that
