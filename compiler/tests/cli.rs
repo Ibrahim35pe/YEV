@@ -888,13 +888,12 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
          {:#x} of code",
         text_size + runtime_size
     );
-    // The program's own code carries lines: a function that opens with a parameter copy still has
-    // its prologue attributed to the line the body opens on. `twice` takes a parameter, so the first
-    // instruction of its entry block is the copy of that parameter, which carries no line of its
-    // own. The row at the function's own address must name line 1, where the body is written: that
-    // is the row the emitter's choice of the first line the body carries puts there, and a table
-    // that named line 0 at that address prints no row at all, so this fails when the choice is
-    // reverted.
+    // The program's own code carries lines, and the frame carries none: a function's frame belongs
+    // to no line a person wrote, so the table has no row at the function's own address, and the
+    // first row after it names the line the body is written on. `twice` takes a parameter, so the
+    // copy of that parameter sits between the frame and the body and has no line either. A prologue
+    // attributed to the body's opening line puts a row at the function's own address naming line 1,
+    // which is what the assertion below refuses.
     let symbol_address = |wanted: &str| -> u64 {
         symbols_listing
             .lines()
@@ -907,15 +906,19 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
             .unwrap_or_else(|| panic!("the object defines `{wanted}`: {symbols_listing}"))
     };
     let twice_address = symbol_address("yev_twice");
-    let at_twice = rows
+    assert!(
+        !rows.iter().any(|(_, address)| *address == twice_address),
+        "the frame at {twice_address:#x} has no line, so no row names that address: {table}"
+    );
+    let first_after = rows
         .iter()
-        .find(|(_, address)| *address == twice_address)
-        .map(|(number, _)| *number);
+        .filter(|(_, address)| *address > twice_address)
+        .min_by_key(|(_, address)| *address);
     assert_eq!(
-        at_twice,
+        first_after.map(|(number, _)| *number),
         Some("1"),
-        "the function that opens with a parameter copy carries the line its body is written on at \
-         its own address {twice_address:#x}, not no row and not line 0: {table}"
+        "the first row after the frame at {twice_address:#x} names line 1, where the body is \
+         written: {table}"
     );
     assert!(
         listing.contains(".text.yev_runtime"),

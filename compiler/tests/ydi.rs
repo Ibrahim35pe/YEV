@@ -2,7 +2,8 @@
 //!
 //! The file a debug build writes is checked against the program a person wrote and not against the
 //! writer's idea of it: the file name, the function names, and the source lines the line table names
-//! are read out of the source itself.
+//! are read out of the source itself, for three shapes of program — a function declared above the
+//! statements, no function at all, and comments and blank lines between them.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,13 +29,62 @@ fn lines_with_code(source: &str) -> Vec<usize> {
         .collect()
 }
 
-const PROGRAM: &str = "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = add(2, 3);\nprint(x);\n";
+/// The functions the source declares, and the line each is declared on.
+fn declared_functions(source: &str) -> Vec<(String, usize)> {
+    source
+        .lines()
+        .enumerate()
+        .filter_map(|(index, text)| {
+            let rest = text.trim().strip_prefix("fn ")?;
+            let name = rest.split(['(', ' ']).next()?.to_string();
+            Some((name, index + 1))
+        })
+        .collect()
+}
 
-#[test]
-fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
-    let directory = workspace("program");
+/// The lines of code inside the body of a function declared on `declared_on`: everything after the
+/// declaration up to the brace that closes it.
+fn body_lines(source: &str, declared_on: usize) -> Vec<usize> {
+    let all: Vec<&str> = source.lines().collect();
+    let closes = all
+        .iter()
+        .enumerate()
+        .skip(declared_on)
+        .find(|(_, text)| text.trim() == "}")
+        .map(|(index, _)| index + 1)
+        .expect("the function's body is closed");
+    lines_with_code(source)
+        .into_iter()
+        .filter(|line| *line > declared_on && *line < closes)
+        .collect()
+}
+
+/// The lines of the file's own statements: the code that is not inside a function a `fn` declares.
+/// These are the lines `main` is lowered from, and `main` has no declaration of its own.
+fn statement_lines(source: &str) -> Vec<usize> {
+    let all: Vec<&str> = source.lines().collect();
+    let mut inside: Vec<usize> = Vec::new();
+    for (_, declared_on) in declared_functions(source) {
+        let closes = all
+            .iter()
+            .enumerate()
+            .skip(declared_on)
+            .find(|(_, text)| text.trim() == "}")
+            .map(|(index, _)| index + 1)
+            .expect("the function's body is closed");
+        inside.extend(declared_on..=closes);
+    }
+    lines_with_code(source)
+        .into_iter()
+        .filter(|line| !inside.contains(line))
+        .collect()
+}
+
+/// Build `program` with the debug profile and read the YDI back.
+fn build_and_read(name: &str, program: &str) -> (PathBuf, yev::ydi::Ydi) {
+    let directory = workspace(name);
     let source_path = directory.join("program.yev");
-    std::fs::write(&source_path, PROGRAM).expect("the program is written");
+    std::fs::write(&source_path, program).expect("the program is written");
     let binary = directory.join("program");
     let build = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -54,86 +104,114 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
     let text = std::fs::read_to_string(&ydi_path)
         .unwrap_or_else(|error| panic!("the build wrote {}: {error}", ydi_path.display()));
     let ydi = yev::ydi::parse(&text).expect("the file parses");
-
-    // The file the program was written in, as the compiler was given it.
     assert_eq!(
         ydi.file,
         source_path.display().to_string(),
         "the file YDI names is the one the compiler was given"
     );
+    (source_path, ydi)
+}
 
-    // The functions the source declares, in the order it declares them, and the line each is on.
-    let source = std::fs::read_to_string(&source_path).expect("the source is readable");
-    let code_lines = lines_with_code(&source);
-    let declared: Vec<(String, usize)> = source
-        .lines()
-        .enumerate()
-        .filter_map(|(index, text)| {
-            let text = text.trim();
-            let rest = text.strip_prefix("fn ")?;
-            let name = rest.split(['(', ' ']).next()?.to_string();
-            Some((name, index + 1))
-        })
-        .collect();
+/// A function's table, held to the shape the format gives it and to the lines its source has.
+fn hold_to_the_source(ydi: &yev::ydi::Ydi, name: &str, expected: &[usize]) {
+    let function = ydi
+        .functions
+        .iter()
+        .find(|function| function.name == name)
+        .unwrap_or_else(|| panic!("YDI names the function {name:?}"));
     assert!(
-        !declared.is_empty(),
-        "the test reads the functions out of the source"
+        function.instructions > 0,
+        "{name:?} has instruction slots in YDI"
     );
-    for (index, (name, line)) in declared.iter().enumerate() {
-        let function = ydi
-            .functions
-            .iter()
-            .find(|function| &function.name == name)
-            .unwrap_or_else(|| panic!("YDI names the function {name:?}"));
+    // The frame is slot 0 and it has no source line: a writer that gave it the line the function
+    // opens on fails here, whichever function it is.
+    let first = function
+        .lines
+        .first()
+        .copied()
+        .unwrap_or_else(|| panic!("{name:?} has a line table"));
+    assert_eq!(
+        first,
+        (0, 0),
+        "{name:?} opens with its frame at slot 0 on line 0, and the table opens with slot {} on line {}",
+        first.0,
+        first.1
+    );
+    let frame_entries = function.lines.iter().filter(|(_, line)| *line == 0).count();
+    assert_eq!(
+        frame_entries, 1,
+        "{name:?} has line 0 once, for the frame, and the table is {:?}",
+        function.lines
+    );
+    // Every other entry names a line of this function's own code, and every such line is named.
+    let named: Vec<usize> = function
+        .lines
+        .iter()
+        .map(|(_, line)| *line as usize)
+        .filter(|line| *line != 0)
+        .collect();
+    assert_eq!(
+        named, expected,
+        "{name:?} names the lines its source has: {expected:?}, and the table names {named:?}"
+    );
+    // Slots rise, and none is past the count the function line gave.
+    let mut previous = None;
+    for (slot, _) in &function.lines {
+        if let Some(previous) = previous {
+            assert!(
+                slot > &previous,
+                "{name:?}: the entries are in slot order: {slot} after {previous}"
+            );
+        }
+        previous = Some(*slot);
         assert!(
-            function.instructions > 0,
-            "{name:?} has instructions in YDI"
+            *slot < function.instructions,
+            "{name:?} has {} slots and an entry at slot {slot}",
+            function.instructions
         );
-        // The body runs from the line the function is declared on to the line before the next
-        // function, and every line the table names for it is one of the source's own lines in that
-        // range. The prologue's line is 0 and is not a line a person wrote.
-        let body_end = declared
-            .get(index + 1)
-            .map(|(_, next)| *next as u32)
-            .unwrap_or(u32::MAX);
-        let named: Vec<u32> = function
-            .lines
-            .iter()
-            .map(|(_, source)| *source)
-            .filter(|source| *source != 0)
-            .collect();
-        assert!(!named.is_empty(), "{name:?} names a source line");
-        for source_line in &named {
-            assert!(
-                *source_line >= *line as u32 && *source_line < body_end,
-                "{name:?} is declared on line {line} and its body ends before {body_end}, and the \
-                 table names line {source_line}"
-            );
-        }
     }
+}
 
-    // Every line the table names is a line of the source that has code on it, and every entry is in
-    // index order inside its function.
-    for function in &ydi.functions {
-        let mut previous = None;
-        for (at, source_line) in &function.lines {
-            if let Some(previous) = previous {
-                assert!(
-                    at > &previous,
-                    "{}: the entries are in index order",
-                    function.name
-                );
-            }
-            previous = Some(*at);
-            if *source_line == 0 {
-                continue;
-            }
-            assert!(
-                code_lines.contains(&(*source_line as usize)),
-                "{}: line {source_line} has no code in the source: {code_lines:?}",
-                function.name
-            );
+/// The program `docs/ydi.md` prints: a function declared above the statements.
+const WITH_A_FUNCTION: &str = "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = add(2, 3);\nprint(x);\n";
+
+/// A program with no function at all: `main` is the whole file, and no `fn` line exists to scan for.
+const WITHOUT_A_FUNCTION: &str = "let x: Int64 = 1;\nprint(x);\n";
+
+/// The shape the push route built: a comment first, a function above the statements, and comments and
+/// blank lines between the statements of `main`.
+const WITH_COMMENTS: &str = "// a program with a comment first\n\nfn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = 1;\n// a comment between the statements\n\nlet y: Int64 = add(x, 2);\nprint(int_text(y));\n";
+
+#[test]
+fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
+    for (name, program) in [
+        ("program", WITH_A_FUNCTION),
+        ("no-function", WITHOUT_A_FUNCTION),
+        ("comments", WITH_COMMENTS),
+    ] {
+        let (source_path, ydi) = build_and_read(name, program);
+        let source = std::fs::read_to_string(&source_path).expect("the source is readable");
+        let declared = declared_functions(&source);
+        assert!(
+            !declared.is_empty() || program == WITHOUT_A_FUNCTION,
+            "the test reads the functions out of the source"
+        );
+        // The functions the source declares, each held to the lines of its own body.
+        for (function, line) in &declared {
+            hold_to_the_source(&ydi, function, &body_lines(&source, *line));
         }
+        // `main` is the file's own statements, and it is in the table whether or not the source
+        // declares a function above it.
+        hold_to_the_source(&ydi, "main", &statement_lines(&source));
+        assert_eq!(
+            ydi.functions.len(),
+            declared.len() + 1,
+            "{name}: the table has the functions the source declares and main, and it has {:?}",
+            ydi.functions
+                .iter()
+                .map(|function| function.name.as_str())
+                .collect::<Vec<_>>()
+        );
     }
 }
 
@@ -142,7 +220,7 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
 fn the_ydi_command_prints_what_the_file_says() {
     let directory = workspace("command");
     let source_path = directory.join("program.yev");
-    std::fs::write(&source_path, PROGRAM).expect("the program is written");
+    std::fs::write(&source_path, WITH_A_FUNCTION).expect("the program is written");
     let binary = directory.join("program");
     let build = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -200,7 +278,7 @@ fn the_ydi_command_prints_what_the_file_says() {
 fn the_release_build_writes_no_ydi() {
     let directory = workspace("release");
     let source_path = directory.join("program.yev");
-    std::fs::write(&source_path, PROGRAM).expect("the program is written");
+    std::fs::write(&source_path, WITH_A_FUNCTION).expect("the program is written");
     let binary = directory.join("program");
     let build = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -224,14 +302,21 @@ fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
         "YDI 1\nfile a.yev\n",
         "YDI 1\nfile \"a.yev\"\nscope 0\n",
         "YDI 1\nfile \"a.yev\"\nline 0 1\n",
+        // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
+        // frame's.
+        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 1\n",
+        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 1 0\nline 2 0\n",
+        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 3\nline 0 0\nline 1 1\nline 2 0\n",
+        // A slot past the count the function line gave.
+        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 1\nline 0 0\nline 1 2\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 1\nline 1 2\n";
+    let ok = "YDI 1\nfile \"a.yev\"\nfunction \"f\" 3\nline 0 0\nline 1 1\nline 2 2\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
-    assert_eq!(parsed.functions[0].lines, vec![(0, 1), (1, 2)]);
+    assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);
 }

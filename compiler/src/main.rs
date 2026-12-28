@@ -362,9 +362,10 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    // A debug build writes YDI beside the program, before the assembler runs: the file describes the
-    // module the back end is about to emit, and a build that failed at the assembler would still have
-    // written a file nobody can use, so it is written after the assembly succeeds and before `as`.
+    // A debug build writes YDI beside the program: the file describes the module the back end is
+    // about to emit, so it is written after the module lowers and after the assembly text is built,
+    // and before `as` runs. A build the assembler refuses therefore leaves a `.ydi` beside a
+    // program that was not made; the file is about the module, not about the object.
     let assembly = match yev::native::assembly_for(&module, debug_file) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {

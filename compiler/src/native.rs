@@ -726,21 +726,14 @@ fn emit_function(
     // running program instead of guessing where the return address is: the assembler turns these
     // into the `.eh_frame` entries that are part 31 §31.2's unwind information.
     out.push_str(&format!("    .globl {name}\n{name}:\n    .cfi_startproc\n"));
-    // The prologue belongs to the line the function opens on, so a debugger maps the whole body
-    // from its first instruction (part 31 §31.2).
+    // The frame the back end writes belongs to no source line, and the line table says so: the
+    // first `.loc` is line 0, and the body's own line follows it (part 31 §31.2, `docs/ydi.md`).
+    // A prologue attributed to the line the function opens on would put the frame at a line a
+    // person wrote, and a debugger would show that line for a frame that is nobody's.
     let mut written_line: Option<u32> = None;
     if debug {
-        // The line the body opens on is the first instruction that carries one: a function with a
-        // parameter opens with the copy of the parameter, which has no line of its own, and a
-        // debugger stepping into the body should land on the body.
-        if let Some(line) = function
-            .blocks
-            .first()
-            .and_then(|block| block.lines.iter().copied().find(|line| *line != 0))
-        {
-            out.push_str(&format!("    .loc 1 {line} 0\n"));
-            written_line = Some(line);
-        }
+        out.push_str("    .loc 1 0 0\n");
+        written_line = Some(0);
     }
     // Each state change is written where it becomes true, not after the pair: the push is what
     // moves the canonical frame address and saves the caller's frame pointer, and the move is what
