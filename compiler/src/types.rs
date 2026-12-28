@@ -99,6 +99,12 @@ pub enum Type {
     /// `&File` or `&mut File`: a handle lent for one call, with the `bool` saying
     /// whether the borrow is exclusive (part 11 §11.5).
     Ref(Box<Type>, bool),
+    /// The type of an expression whose check failed. It is not a type a program can
+    /// write, and it never reaches the interpreter: a program with one is refused. What
+    /// it buys is that the failure is reported once, where it happened, and an
+    /// expression that uses the failed value answers `Error` in turn rather than
+    /// reporting the same mistake again at every use.
+    Error,
 }
 
 /// The range an integer type holds.
@@ -293,6 +299,7 @@ impl Type {
             Type::Float(width) => format!("Float{}", width.bits()),
             Type::String => "String".to_string(),
             Type::Unit => "Unit".to_string(),
+            Type::Error => "<error>".to_string(),
             Type::Option(inner) => format!("?{}", inner.render(qualified)),
             Type::Result(ok, err) => {
                 format!(

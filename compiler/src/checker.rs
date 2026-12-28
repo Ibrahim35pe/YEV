@@ -266,7 +266,19 @@ impl Warning {
 
 /// Check a resolved program.
 pub fn check(program: &Program) -> Result<Checked, Diagnostic> {
-    check_in(program, &std::collections::HashMap::new(), "")
+    let (checked, errors) = check_in(program, &std::collections::HashMap::new(), "");
+    first(checked, errors)
+}
+
+/// The first error a walk that collected them all found, for a caller that answers one.
+fn first(checked: Option<Checked>, errors: Vec<Diagnostic>) -> Result<Checked, Diagnostic> {
+    match checked {
+        Some(checked) => Ok(checked),
+        None => Err(errors
+            .into_iter()
+            .next()
+            .expect("a walk with nothing checked found an error")),
+    }
 }
 
 /// Check a program, knowing which module each declaration belongs to: a method of a
@@ -276,22 +288,30 @@ pub fn check_in(
     program: &Program,
     modules: &std::collections::HashMap<String, String>,
     entry: &str,
-) -> Result<Checked, Diagnostic> {
+) -> (Option<Checked>, Vec<Diagnostic>) {
     let mut checker = Checker::new();
     checker.modules = modules.clone();
     checker.entry = entry.to_string();
-    checker.check_program(program)?;
-    Ok(Checked {
-        arithmetic: checker.arithmetic,
-        warnings: checker.warnings,
-        case_patterns: checker.case_patterns,
-        literal_kinds: checker.literal_kinds,
-        method_calls: checker.method_calls,
-        dictionaries: checker.dictionaries,
-        canonical_types: checker.canonical_types,
-        may_suspend: checker.may_suspend,
-        suspending_lambdas: checker.suspending_lambdas,
-    })
+    if let Err(diagnostic) = checker.check_program(program) {
+        checker.errors.push(diagnostic);
+    }
+    if !checker.errors.is_empty() {
+        return (None, checker.errors);
+    }
+    (
+        Some(Checked {
+            arithmetic: checker.arithmetic,
+            warnings: checker.warnings,
+            case_patterns: checker.case_patterns,
+            literal_kinds: checker.literal_kinds,
+            method_calls: checker.method_calls,
+            dictionaries: checker.dictionaries,
+            canonical_types: checker.canonical_types,
+            may_suspend: checker.may_suspend,
+            suspending_lambdas: checker.suspending_lambdas,
+        }),
+        Vec::new(),
+    )
 }
 
 /// Where a type is written, which decides what may be written there (part 11 §11.5).
@@ -362,6 +382,9 @@ struct CaseInfo {
 }
 
 struct Checker {
+    /// Every error the walk found, in the order it found them. The walk does not stop at the
+    /// first: a person fixing a file wants all of them, not one per build.
+    errors: Vec<Diagnostic>,
     /// The functions the program declares, by name: an overload set has more than one,
     /// told apart by how many arguments it takes (part 08 §8.4).
     functions: HashMap<String, Vec<Signature>>,
@@ -470,6 +493,7 @@ fn module_of(name: &str) -> &str {
 impl Checker {
     fn new() -> Self {
         Self {
+            errors: Vec::new(),
             functions: HashMap::new(),
             enums: HashMap::new(),
             structs: HashMap::new(),
@@ -1028,7 +1052,7 @@ impl Checker {
 
         for statement in program.statements() {
             self.current_module = self.entry.clone();
-            self.check_stmt(statement)?;
+            self.step(statement);
         }
 
         for function in program.functions() {
@@ -1100,7 +1124,7 @@ impl Checker {
             }
             self.scopes.push(ensures_scope);
             for statement in &function.body {
-                self.check_stmt(statement)?;
+                self.step(statement);
             }
             if signature.result != Type::Unit
                 && !always_returns(&function.body, &self.matches_that_leave)
@@ -1159,7 +1183,7 @@ impl Checker {
             self.returns = Some(signature.result.clone());
             self.function = Some(format!("{type_name}.{}", method.name));
             for statement in &method.body {
-                self.check_stmt(statement)?;
+                self.step(statement);
             }
             if signature.result != Type::Unit
                 && !always_returns(&method.body, &self.matches_that_leave)
@@ -1192,7 +1216,16 @@ impl Checker {
                 ..
             } => {
                 let expected = match annotation {
-                    Some(syntax) => Some(self.resolve_binding_type(syntax)?),
+                    Some(syntax) => match self.resolve_binding_type(syntax) {
+                        Ok(written) => Some(written),
+                        Err(diagnostic) => {
+                            self.scopes
+                                .last_mut()
+                                .expect("there is always a scope")
+                                .insert(name.clone(), Type::Error);
+                            return Err(diagnostic);
+                        }
+                    },
                     None => None,
                 };
                 let outer = self.statement_call;
@@ -1201,7 +1234,27 @@ impl Checker {
                 }
                 let checked = self.check_expr(value, expected.as_ref());
                 self.statement_call = outer;
-                let found = checked?;
+                let found = match checked {
+                    Ok(found) => found,
+                    // The name is bound to what a failed check answers, so the statements
+                    // after this one read a name whose value failed rather than a name the
+                    // program never wrote: one error, not an undefined name as well.
+                    Err(diagnostic) => {
+                        self.scopes
+                            .last_mut()
+                            .expect("there is always a scope")
+                            .insert(name.clone(), Type::Error);
+                        return Err(diagnostic);
+                    }
+                };
+                // A type the user wrote is a claim about the value, and an expression whose
+                // check failed is not evidence for it: the annotation is reported through the
+                // same mismatch a wrong value is, because a code carries one condition.
+                if found == Type::Error {
+                    if let Some(written) = expected.as_ref() {
+                        return Err(mismatch(written, &Type::Error, value.span()));
+                    }
+                }
                 if let Type::Ref(_, _) = found {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -1288,7 +1341,7 @@ impl Checker {
                 let narrowings = self.narrowing(cond);
                 self.scopes.push(narrowings.then_branch);
                 for statement in then_branch {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.scopes.pop();
                 if let Some(branch) = else_branch {
@@ -1296,10 +1349,10 @@ impl Checker {
                     match branch {
                         ElseBranch::Block(statements) => {
                             for statement in statements {
-                                self.check_stmt(statement)?;
+                                self.step(statement);
                             }
                         }
-                        ElseBranch::If(nested) => self.check_stmt(nested)?,
+                        ElseBranch::If(nested) => self.step(nested),
                     }
                     self.scopes.pop();
                 }
@@ -1310,7 +1363,7 @@ impl Checker {
                 self.scopes.push(HashMap::new());
                 self.loop_depth += 1;
                 for statement in body {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.loop_depth -= 1;
                 self.scopes.pop();
@@ -1378,7 +1431,7 @@ impl Checker {
                                             .push([(item.clone(), element)].into_iter().collect());
                                         self.loop_depth += 1;
                                         for statement in body {
-                                            self.check_stmt(statement)?;
+                                            self.step(statement);
                                         }
                                         self.loop_depth -= 1;
                                         self.scopes.pop();
@@ -1400,7 +1453,7 @@ impl Checker {
                     .push([(item.clone(), element)].into_iter().collect());
                 self.loop_depth += 1;
                 for statement in body {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.loop_depth -= 1;
                 self.scopes.pop();
@@ -1417,7 +1470,7 @@ impl Checker {
                 // hold (part 10 §10.1).
                 self.scopes.push(HashMap::new());
                 for statement in otherwise {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.scopes.pop();
                 if !always_returns(otherwise, &self.matches_that_leave)
@@ -1438,7 +1491,7 @@ impl Checker {
             Stmt::Defer { body, .. } => {
                 self.scopes.push(HashMap::new());
                 for statement in body {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.scopes.pop();
                 Ok(())
@@ -1447,18 +1500,26 @@ impl Checker {
                 self.scopes.push(HashMap::new());
                 self.loop_depth += 1;
                 for statement in body {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.loop_depth -= 1;
                 self.scopes.pop();
                 Ok(())
             }
             Stmt::Break(_) | Stmt::Continue(_) => Ok(()),
-            Stmt::Match { value, arms, span } => self.check_match(value, arms, *span),
+            Stmt::Match { value, arms, span } => {
+                // A `match` that was refused is counted as leaving the function, so the return
+                // analysis does not report the same mistake again as a missing `return`.
+                let outcome = self.check_match(value, arms, *span);
+                if outcome.is_err() {
+                    self.matches_that_leave.insert(span.start, true);
+                }
+                outcome
+            }
             Stmt::Block { stmts, .. } => {
                 self.scopes.push(HashMap::new());
                 for statement in stmts {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 self.scopes.pop();
                 Ok(())
@@ -1591,7 +1652,7 @@ impl Checker {
                 self.check_expr(guard, Some(&Type::Bool))?;
             }
             for statement in &arm.body {
-                self.check_stmt(statement)?;
+                self.step(statement);
             }
             self.scopes.pop();
         }
@@ -1608,6 +1669,10 @@ impl Checker {
                     .filter(|case| !covered.contains(case))
                     .collect();
                 if !missing.is_empty() {
+                    // The function's return analysis reads a `match` that leaves no case out as
+                    // one that leaves the function; this one is already refused, so it is
+                    // counted as leaving rather than reported again as a missing `return`.
+                    self.matches_that_leave.insert(span.start, true);
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3039",
@@ -1818,7 +1883,7 @@ impl Checker {
                 self.body_suspends = false;
                 self.body_can_suspend = true;
                 for statement in &lambda.body {
-                    self.check_stmt(statement)?;
+                    self.step(statement);
                 }
                 let suspends = self.body_suspends;
                 self.body_suspends = saved_suspends;
@@ -1866,6 +1931,9 @@ impl Checker {
                     return self.float_literal(value, true, *span, expected);
                 }
                 let found = self.check_expr(operand, expected)?;
+                if found == Type::Error {
+                    return Ok(Type::Error);
+                }
                 if !found.is_numeric() || matches!(found, Type::UInt(_)) {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
@@ -2335,6 +2403,7 @@ impl Checker {
     /// its value must not change while it is a key (part 07 YEV-TYPE-15).
     fn key_allowed(&self, found: &Type) -> bool {
         match found {
+            Type::Error => true,
             Type::Bool | Type::Int(_) | Type::UInt(_) | Type::String | Type::Unit => true,
             Type::Option(inner) | Type::Set(inner) => self.key_allowed(inner),
             Type::Result(ok, error) => self.key_allowed(ok) && self.key_allowed(error),
@@ -2419,6 +2488,7 @@ impl Checker {
     /// and for a composite only when every part it compares has equality.
     fn equality_allowed(&self, found: &Type, seen: &mut Vec<String>) -> bool {
         match found {
+            Type::Error => true,
             Type::Function(_, _, _) | Type::File | Type::Ref(_, _) | Type::Task(_) => false,
             Type::Channel(_) | Type::Stream(_) | Type::TaskGroup => false,
             Type::Option(inner) | Type::List(inner) | Type::Set(inner) => {
@@ -2580,6 +2650,9 @@ impl Checker {
                 ..
             } => {
                 let owner = self.check_expr(value, None)?;
+                if owner == Type::Error {
+                    return Ok(Type::Error);
+                }
                 match &owner {
                     Type::Tuple(elements) => elements.get(*index).cloned().ok_or_else(|| {
                         Diagnostic::new(
@@ -2684,6 +2757,12 @@ impl Checker {
                 ..
             } => {
                 let owner = self.check_expr(value, None)?;
+                // A field read from a value whose check failed answers `Error`: there is no
+                // struct to look a field up in, and saying so would report the first mistake
+                // a second time.
+                if owner == Type::Error {
+                    return Ok(Type::Error);
+                }
                 let Type::Struct(type_name) = &owner else {
                     // A case's field is not reached by name: the case a value is has to be
                     // known first, and only `match` asks that. Say so rather than sending the
@@ -2787,6 +2866,13 @@ impl Checker {
                     return Ok(Type::Bool);
                 }
                 let left = self.check_expr(lhs, None)?;
+                // An operand whose check failed makes the whole expression `Error` and the
+                // operator is not reported: the mistake is already on the page, and an
+                // operator applied to `<error>` says nothing a reader does not know.
+                if left == Type::Error {
+                    self.check_expr(rhs, None)?;
+                    return Ok(Type::Error);
+                }
                 if !left.is_numeric() {
                     let right = self.check_expr(rhs, None)?;
                     return Err(binary_error(op, &left, &right, span));
@@ -2800,6 +2886,10 @@ impl Checker {
                     return Ok(found);
                 }
                 let left = self.check_expr(lhs, None)?;
+                if left == Type::Error {
+                    self.check_expr(rhs, None)?;
+                    return Ok(Type::Error);
+                }
                 if op == BinOp::Add && left == Type::String {
                     self.check_expr(rhs, Some(&Type::String))?;
                     self.record(span, Type::String);
@@ -3611,6 +3701,9 @@ impl Checker {
             }
             LEN => {
                 let found = self.check_expr(&args[0].value, None)?;
+                if found == Type::Error {
+                    return Ok(Type::Error);
+                }
                 if !matches!(
                     found,
                     Type::List(_) | Type::Array(_, _) | Type::Map(_, _) | Type::Set(_)
@@ -3970,9 +4063,24 @@ impl Checker {
                 span,
             ));
         }
+        // An expression whose check failed is `Error`, and `Error` is accepted wherever a
+        // type is expected: the mistake was reported where it happened, and repeating it at
+        // every use would turn one mistake into a page of them. The exception is a type the
+        // user wrote, which the `let` arm of `check_stmt` covers.
+        if found == Type::Error {
+            return Ok(found);
+        }
         match expected {
             Some(wanted) if *wanted != found => Err(mismatch(wanted, &found, span)),
             _ => Ok(found),
+        }
+    }
+
+    /// Check one statement, keeping what went wrong and carrying on with the next. The
+    /// statements after a mistake are still checked, so two independent mistakes report two.
+    fn step(&mut self, statement: &Stmt) {
+        if let Err(diagnostic) = self.check_stmt(statement) {
+            self.errors.push(diagnostic);
         }
     }
 
@@ -4475,6 +4583,8 @@ fn mentions(found: &Type, name: &str) -> bool {
 /// bound by its first sighting and has to agree with every later one.
 fn unify(pattern: &Type, found: &Type, bindings: &mut HashMap<String, Type>) -> bool {
     match (pattern, found) {
+        // A value whose check failed matches any pattern: the failure was reported already.
+        (_, Type::Error) | (Type::Error, _) => true,
         (Type::Param(name), found) => match bindings.get(name) {
             Some(bound) => bound == found,
             None => {
@@ -4731,7 +4841,7 @@ fn printable(found: &Type) -> bool {
     matches!(
         found,
         Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::String
-    )
+    ) || *found == Type::Error
 }
 
 fn mismatch(expected: &Type, found: &Type, span: Span) -> Diagnostic {

@@ -81,6 +81,14 @@ A program the compiler accepts is linted as well, and the linter's findings are 
 compiler's at severity 2 with their own codes and links: a lint is a hint about a program that builds, not a
 reason to refuse one.
 
+The compiler's own stages run in order and a later one only sees a program the earlier one accepted, so a
+document with a name that does not resolve is published with that one error and nothing else: the checker
+never runs on a program whose names are unresolved, which is why an unresolved name looks like the only
+squiggle in the file until it is fixed.
+
+Where a value failed to check, the name it was bound to stands for the failure rather than disappearing:
+`let x = broken();` and a later `x` is one error at the call, not an undefined name as well.
+
 The limit that follows from the compiler, not from the server: each phase reports one diagnostic and stops, so
 a report carries one squiggle at a time today. The next change makes the checker and the linter report
 everything they find in one pass, because both can keep going past a bad call or a lint finding; the parser

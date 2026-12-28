@@ -142,17 +142,29 @@ impl Compiled {
 
 /// Lex, parse and check a program without running it.
 pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
-    let tokens = lexer::tokenize(source)?;
-    let mut program = parser::parse(tokens)?;
+    compile_reporting(source).map_err(|errors| {
+        errors
+            .into_iter()
+            .next()
+            .expect("a compile that found nothing also found no error")
+    })
+}
+
+/// Compile a single file, answering every error the checker found rather than only the first.
+/// What `yev check` reports: a person fixing a file wants the whole list, not one per build.
+pub fn compile_reporting(source: &Source) -> Result<Compiled, Vec<Diagnostic>> {
+    let one = |diagnostic: Diagnostic| vec![diagnostic];
+    let tokens = lexer::tokenize(source).map_err(one)?;
+    let mut program = parser::parse(tokens).map_err(one)?;
     // A macro call is replaced by the macro's template before anything reads the program, and
     // `@derive(Eq)` is expanded into the function it names: from this point on the program is
     // the one that runs (part 14 §14.2, §14.4).
-    macros::expand(&mut program)?;
-    derive::expand(&mut program.items)?;
+    macros::expand(&mut program).map_err(one)?;
+    derive::expand(&mut program.items).map_err(one)?;
     // A file on its own has no other file to import: a name from another module arrives
     // in a project, where the build reads every module and resolves the import.
     if let Some(import) = program.imports().next() {
-        return Err(Diagnostic::new(
+        return Err(one(Diagnostic::new(
             Phase::Resolve,
             "YEV3125",
             format!(
@@ -160,10 +172,14 @@ pub fn compile(source: &Source) -> Result<Compiled, Diagnostic> {
                 import.module
             ),
             import.span,
-        ));
+        )));
     }
-    resolver::resolve(&program)?;
-    let checked = checker::check(&program)?;
+    resolver::resolve(&program).map_err(one)?;
+    let (checked, errors) = checker::check_in(&program, &std::collections::HashMap::new(), "");
+    let checked = match checked {
+        Some(checked) => checked,
+        None => return Err(errors),
+    };
     Ok(Compiled {
         program,
         checked,
@@ -215,7 +231,17 @@ pub fn compile_project(project: &project::Project) -> Result<Compiled, Diagnosti
     // linker gave each declaration its module, so nothing is expanded here.
     let program = project.program()?;
     resolver::resolve(&program)?;
-    let checked = checker::check_in(&program, project.modules_of_declarations(), &project.entry)?;
+    let (checked, errors) =
+        checker::check_in(&program, project.modules_of_declarations(), &project.entry);
+    let checked = match checked {
+        Some(checked) => checked,
+        None => {
+            return Err(errors
+                .into_iter()
+                .next()
+                .expect("a walk with nothing checked found an error"))
+        }
+    };
     Ok(Compiled {
         program,
         checked,

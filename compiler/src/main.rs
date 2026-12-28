@@ -19,8 +19,8 @@ use std::process::ExitCode;
 
 use yev::source::Source;
 use yev::{
-    compile, execute as run_compiled, Diagnostic, CHANNEL, COMPILER_VERSION, LANGUAGE_EDITION,
-    LANGUAGE_VERSION,
+    compile, compile_reporting, execute as run_compiled, Diagnostic, CHANNEL, COMPILER_VERSION,
+    LANGUAGE_EDITION, LANGUAGE_VERSION,
 };
 
 /// Exit code for a successful run.
@@ -547,13 +547,17 @@ fn execute(command: &str, path: &str) -> ExitCode {
     };
 
     if command == "check" {
-        return match compile(&source) {
+        // Every error the checker found, in the order it found them: fixing a file is one
+        // pass over the whole list, not one build per mistake.
+        return match compile_reporting(&source) {
             Ok(compiled) => {
                 report_warnings(compiled.warnings(), &source);
                 ExitCode::from(EXIT_OK)
             }
-            Err(diagnostic) => {
-                report(&diagnostic, &source);
+            Err(diagnostics) => {
+                for diagnostic in &diagnostics {
+                    report(diagnostic, &source);
+                }
                 ExitCode::from(EXIT_ERROR)
             }
         };
