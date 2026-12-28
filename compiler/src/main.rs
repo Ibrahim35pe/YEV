@@ -1602,11 +1602,26 @@ fn profile(path: &str, top: usize) -> ExitCode {
         &mut profiler,
     );
     let profile = profiler.finish();
-    if !profile.is_time_meaningful() {
+    if profile.too_few_statements() {
         eprintln!(
-            "note: the run took {:.3}ms against a clock that answers in {:.3}ms, so the times below are the clock's noise: the statement counts are the honest number",
+            "note: the run executed {} {}, fewer than the {} its shares need before they are the program's, so the times below are not attributable: the statement counts are the honest number",
+            profile.statements,
+            if profile.statements == 1 { "statement" } else { "statements" },
+            yev::profile::STATEMENT_FLOOR
+        );
+    } else if profile.clock_too_coarse() {
+        // The resolution is printed in the unit that does not round it to zero: this machine's clock
+        // answers in tens of nanoseconds, and `{:.3}ms` of that is `0.000ms`, which is a clock that
+        // cannot exist. A note that names the resolution it used has to name it truly.
+        let resolution = if profile.resolution < std::time::Duration::from_micros(1) {
+            format!("{}ns", profile.resolution.as_nanos())
+        } else {
+            format!("{:.3}ms", profile.resolution.as_secs_f64() * 1000.0)
+        };
+        eprintln!(
+            "note: the run took {:.3}ms against a clock that answers in {}, so the times below are the clock's noise: the statement counts are the honest number",
             profile.total.as_secs_f64() * 1000.0,
-            profile.resolution.as_secs_f64() * 1000.0
+            resolution
         );
     }
     let ranked = profile.ranked();

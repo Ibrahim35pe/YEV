@@ -166,6 +166,11 @@ impl Observer for Profiler {
     }
 }
 
+/// The fewest statements a run can execute and still have its times mean anything: below this the
+/// work is too small for the shares to be the program's rather than the scheduler's, whatever the
+/// clock answers. A count, not a duration, because a count is the same on every machine.
+pub const STATEMENT_FLOOR: u64 = 100;
+
 impl Profile {
     /// The functions by total time, the longest first, and by own time where two are equal.
     pub fn ranked(&self) -> Vec<(&String, &FunctionProfile)> {
@@ -181,17 +186,33 @@ impl Profile {
         ranked
     }
 
-    /// Whether the run lasted long enough for its times to mean anything.
+    /// Whether the run lasted long enough for its times to mean anything: it executed more than
+    /// [`STATEMENT_FLOOR`] statements and ran for at least a hundred clock resolutions.
+    pub fn is_time_meaningful(&self) -> bool {
+        !self.too_few_statements() && !self.clock_too_coarse()
+    }
+
+    /// Whether the run executed so few statements that its shares are not the program's, whatever the
+    /// clock answers. This is the floor that does not move with the machine.
+    pub fn too_few_statements(&self) -> bool {
+        self.statements < STATEMENT_FLOOR
+    }
+
+    /// Whether the run was shorter than the clock can attribute.
     ///
     /// A clock that answers in one-millisecond steps cannot attribute a three-millisecond run: the rows come
     /// out as a millisecond each and the shares are the clock's noise wearing a percentage sign. The floor is
     /// a hundred resolutions, which is a run long enough for the shares to be the program's.
-    pub fn is_time_meaningful(&self) -> bool {
+    pub fn clock_too_coarse(&self) -> bool {
         // A hundred resolutions is the arithmetic floor, and a millisecond is the floor a reader would
         // recognise: shares of a run shorter than that move by whole percent from one run to the next, and
         // the table looks exactly like one that means something.
+        //
+        // This floor moves with the machine, which is why it is not the only one: the same run can cross it
+        // on a loaded host and fall under it on an idle one. The statement count is the floor that does not
+        // move, and both are asked for.
         self.total
-            >= self
+            < self
                 .resolution
                 .saturating_mul(100)
                 .max(Duration::from_millis(1))
@@ -203,10 +224,14 @@ mod tests {
     use super::*;
 
     fn profile(total: Duration, resolution: Duration) -> Profile {
+        profile_of(total, resolution, STATEMENT_FLOOR)
+    }
+
+    fn profile_of(total: Duration, resolution: Duration, statements: u64) -> Profile {
         Profile {
             functions: HashMap::new(),
             total,
-            statements: 0,
+            statements,
             resolution,
         }
     }
@@ -223,6 +248,41 @@ mod tests {
     fn a_run_above_the_floor_is_attributable() {
         assert!(profile(Duration::from_millis(50), Duration::from_nanos(1)).is_time_meaningful());
         assert!(profile(Duration::from_millis(500), Duration::from_millis(1)).is_time_meaningful());
+    }
+
+    /// A run of too few statements is not attributable however long the clock says it took: that is the
+    /// floor that does not move with the machine, and the one that keeps the answer the same under load.
+    #[test]
+    fn a_run_of_too_few_statements_is_not_attributable_whatever_the_clock_says() {
+        assert!(!profile_of(
+            Duration::from_secs(5),
+            Duration::from_nanos(1),
+            STATEMENT_FLOOR - 1
+        )
+        .is_time_meaningful());
+        assert!(profile_of(
+            Duration::from_millis(50),
+            Duration::from_nanos(1),
+            STATEMENT_FLOOR
+        )
+        .is_time_meaningful());
+    }
+
+    /// The two floors are separable, and each on its own is enough to disqualify a run: the note above the
+    /// table names the one that failed, so the run has to be able to say which.
+    #[test]
+    fn a_run_can_be_too_short_in_statements_alone_or_in_time_alone() {
+        let counted_but_instant =
+            profile_of(Duration::from_micros(20), Duration::from_nanos(1), 1000);
+        assert!(counted_but_instant.clock_too_coarse());
+        assert!(!counted_but_instant.too_few_statements());
+
+        let slow_but_small = profile_of(Duration::from_secs(5), Duration::from_nanos(1), 1);
+        assert!(!slow_but_small.clock_too_coarse());
+        assert!(slow_but_small.too_few_statements());
+
+        let neither = profile_of(Duration::from_millis(50), Duration::from_nanos(1), 1000);
+        assert!(!neither.clock_too_coarse() && !neither.too_few_statements());
     }
 
     /// The tie-break is self time: two functions with the same total are ordered by which did the work.

@@ -59,6 +59,20 @@ note: the run took 0.020ms against a clock that answers in 0.001ms, so the times
 noise: the statement counts are the honest number
 ```
 
+A run is also too short to attribute when it executed fewer than a hundred statements. That floor is a
+count and not a duration, so it is the same on every machine: a run that small has too little work in it
+for the shares to be the program's, and on a loaded machine the same run can cross the time floor and be
+reported as if it meant something. Both floors are asked for, and the count is the one that keeps the
+answer the same whatever else is running.
+
+The note above the table names the floor that failed, and only that one, so it never states a cause the run
+does not have:
+
+```
+note: the run executed 3 statements, fewer than the 100 its shares need before they are the program's, so
+the times below are not attributable: the statement counts are the honest number
+```
+
 The table is not suppressed. Qualifying it is the point: a reader can still see what ran and how much of it.
 
 ## Exit codes and what is not built

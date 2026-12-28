@@ -55,21 +55,27 @@ fn the_function_that_did_the_work_is_the_first_row() {
     );
 }
 
-/// A run too short for the clock is still reported, with a line saying the times are the clock's noise and
-/// the statement counts are the honest number, and the resolution it used.
+/// A run of too few statements is still reported, with a line above the table saying how many statements it
+/// executed and the count its shares would need, and the statement counts are the honest number.
+///
+/// The program below executes a handful of statements, which is fixed by the program and not by how fast
+/// this machine is, so the note is not a race: that is the whole point of the count floor. The other note,
+/// the one about a clock too coarse to attribute the run, is checked in the library's own tests, where a
+/// profile can be built at a chosen duration and resolution; no program this machine can run is guaranteed
+/// to be both long enough in statements and short enough in time to produce it on demand.
 #[test]
 fn a_run_too_short_to_time_says_so_above_the_table() {
     let path = write_case("short", "print(1);\n");
     let (stdout, stderr, code) = profile(&path, &[]);
     assert_eq!(code, 0);
     assert!(
-        stderr.contains("the clock's noise")
+        stderr.contains("fewer than the 100 its shares need")
             && stderr.contains("statement counts are the honest number"),
         "a run too short to time was not qualified: {stderr}"
     );
     assert!(
-        stderr.contains("answers in"),
-        "the note does not name the resolution it used: {stderr}"
+        stderr.contains("the run executed 1 statement,"),
+        "the note does not name the count it measured: {stderr}"
     );
     assert!(
         stdout.contains("function"),
