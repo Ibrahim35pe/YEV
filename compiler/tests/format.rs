@@ -27,22 +27,22 @@ use yev::source::Source;
 
 /// The `.yev` files in the repository, pinned. A file that appears or disappears without this number
 /// moving is a change to what the formatter is held over, and it says so here.
-const FILES: usize = 561;
+const FILES: usize = 562;
 
 /// The files that carry at least one comment, pinned. This is the number that makes the comment
 /// assertion worth something: a formatter that erased every comment would still agree with itself
 /// over the files that have none.
-const FILES_WITH_COMMENTS: usize = 519;
+const FILES_WITH_COMMENTS: usize = 520;
 
 /// The comments in the repository, pinned.
-const COMMENTS: usize = 1355;
+const COMMENTS: usize = 1381;
 
 /// The files the lexer refuses, by name and code.
 ///
 /// Every one of them is a conformance case whose `.err` file names the same code, so all 23 are
 /// fixtures that refuse on purpose - a bad exponent, an unterminated string, a reserved word used as
 /// a name - and not a file this formatter cannot read. The list was measured across the whole
-/// repository rather than copied from the corpus: 23 of 561 files refuse, and all 23 are these.
+/// repository rather than copied from the corpus: 23 of 562 files refuse, and all 23 are these.
 const REFUSED: [(&str, &str); 23] = [
     (
         "a_concurrency_keyword_is_reserved_until_the_phase_that_builds_it.yev",

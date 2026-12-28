@@ -3322,16 +3322,11 @@ impl<'a> Body<'a> {
                 // refusal says that rather than calling the value not an optional - which it is.
                 let inner = match self.type_of(value) {
                     Some(Type::Optional(inner)) => inner,
-                    // A binding written without a type is `Unit` here: the checker infers an
-                    // optional for it and the lowering has nothing written to read, so it records
-                    // the place as one that holds no value. The refusal names that, because the
-                    // value is an optional and saying it is not one sends the reader to the type.
-                    Some(Type::Unit) => {
-                        return Err(not_lowered(
-                            "a `??` on a binding whose type the source does not write",
-                            *span,
-                        ));
-                    }
+                    // The arm that stood here named a `??` on a binding the lowering recorded as
+                    // `Unit` because the source wrote no type - which was `read_bytes` and nothing
+                    // else. The lowering types `read_bytes` now, so no program reaches it, and a
+                    // branch no program reaches is a claim waiting to become a lie: it is gone
+                    // rather than kept.
                     Some(_) => {
                         return Err(not_lowered(
                             "a `??` on something that is not an optional",
@@ -3551,6 +3546,22 @@ impl<'a> Body<'a> {
                 }
                 if callee == crate::checker::WRITE_TEXT {
                     return Some(Type::Unit);
+                }
+                // The builtins that answer a text: `int_text` and `float_text` write a number's
+                // digits, and `text_slice` cuts a text. Without them a `+` of two texts, which the
+                // subset allows, is a `+` on a value the lowering cannot type, and the compiler
+                // source could not be written in the subset it is held to.
+                if callee == crate::checker::TEXT_LENGTH || callee == crate::checker::TEXT_BYTE {
+                    return Some(Type::I64);
+                }
+                if callee == crate::checker::READ_BYTES {
+                    return Some(Type::Optional(Box::new(Type::List(Box::new(Type::I64)))));
+                }
+                if callee == crate::checker::INT_TEXT
+                    || callee == crate::checker::FLOAT_TEXT
+                    || callee == crate::checker::TEXT_SLICE
+                {
+                    return Some(Type::String);
                 }
                 // A name the block bound to a function value is called through the value it holds,
                 // and the call answers what that function answers.

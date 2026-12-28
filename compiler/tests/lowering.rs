@@ -579,26 +579,22 @@ fn a_defer_that_leaves_its_own_block_is_refused_rather_than_run_in_the_wrong_ord
 }
 
 #[test]
-fn a_fallback_on_a_binding_that_writes_no_type_says_the_type_is_not_written() {
-    // The checker infers `?List<Int64>` for this binding and refuses `len(b)` for holding an
-    // optional, so the value here is an optional. The lowering reads only the types the source
-    // writes, so the `??` stops there - and the refusal says that, where it used to say the value
-    // was not an optional, which sends the reader to the wrong thing.
+fn a_fallback_on_a_binding_the_lowering_types_now_lowers_and_runs() {
+    // This program used to stop at the lowering with `YEV5016`, and the refusal named the binding
+    // whose type the source does not write: `read_bytes` answers an optional, the source writes no
+    // type for it, and the lowering had no type to read. It types `read_bytes` now, so the program
+    // lowers - and the arm that named that refusal went with it, because no program reached it any
+    // more. The program prints the fallback's value, which is what the optional is not there for.
     let source = Source::new(
         "case.yev",
         "let b = read_bytes(\"/nowhere\");\nprint(len(b ?? [0]));",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
-    let error = yev::lower::lower(compiled.program(), compiled.source())
-        .expect_err("the lowering refuses it");
-    assert_eq!(error.code, "YEV5016");
-    assert!(
-        error
-            .message
-            .contains("a binding whose type the source does not write"),
-        "the refusal names the missing type: {}",
-        error.message
-    );
+    let module = yev::lower::lower(compiled.program(), compiled.source())
+        .expect("the lowering reaches a module");
+    let mut out: Vec<u8> = Vec::new();
+    yev::yir_eval::run(&module, "main", &[], None, &mut out).expect("the module runs");
+    assert_eq!(String::from_utf8_lossy(&out), "1\n");
 }
 
 #[test]
