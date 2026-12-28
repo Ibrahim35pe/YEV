@@ -2663,6 +2663,65 @@ fn check_block(target: BlockId, function: &Function, block: &Block) -> Result<()
 }
 
 #[cfg(test)]
+pub(crate) fn kind(inst: &Inst) -> &'static str {
+    match inst {
+        Inst::Const { .. } => "const",
+        Inst::Bin { .. } => "bin",
+        Inst::Param { .. } => "param",
+        Inst::Call { .. } => "call",
+        Inst::Spawn { .. } => "spawn",
+        Inst::Join { .. } => "join",
+        Inst::Print { .. } => "print",
+        Inst::Copy { .. } => "copy",
+        Inst::Build { .. } => "build",
+        Inst::Field { .. } => "field",
+        Inst::List { .. } => "list",
+        Inst::Length { .. } => "length",
+        Inst::TextLength { .. } => "text_length",
+        Inst::TextByte { .. } => "text_byte",
+        Inst::ReadBytes { .. } => "read_bytes",
+        Inst::IntText { .. } => "int_text",
+        Inst::FloatText { .. } => "float_text",
+        Inst::FloatParse { .. } => "float_parse",
+        Inst::TextSlice { .. } => "text_slice",
+        Inst::At { .. } => "at",
+        Inst::Subsequence { .. } => "subsequence",
+        Inst::Append { .. } => "append",
+        Inst::Set { .. } => "set",
+        Inst::Func { .. } => "func",
+        Inst::Closure { .. } => "closure",
+        Inst::CallValue { .. } => "call_value",
+        Inst::SetHas { .. } => "set_has",
+        Inst::SetValues { .. } => "set_values",
+        Inst::Map { .. } => "map",
+        Inst::MapGet { .. } => "map_get",
+        Inst::MapHas { .. } => "map_has",
+        Inst::MapKeys { .. } => "map_keys",
+        Inst::MapValues { .. } => "map_values",
+        Inst::Range { .. } => "range",
+        Inst::RangeFrom { .. } => "range_from",
+        Inst::RangeTo { .. } => "range_to",
+        Inst::Tuple { .. } => "tuple",
+        Inst::Element { .. } => "element",
+        Inst::Some { .. } => "some",
+        Inst::None { .. } => "none",
+        Inst::IsSome { .. } => "is_some",
+        Inst::Unwrap { .. } => "unwrap",
+        Inst::Convert { .. } => "convert",
+        Inst::Not { .. } => "not",
+        Inst::Case { .. } => "case",
+        Inst::IsCase { .. } => "is_case",
+        Inst::CaseField { .. } => "case_field",
+        Inst::Phi { .. } => "phi",
+        Inst::Jump { .. } => "jump",
+        Inst::Branch { .. } => "branch",
+        Inst::Trap { .. } => "trap",
+        Inst::Panic { .. } => "panic",
+        Inst::Return { .. } => "return",
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -4009,63 +4068,6 @@ mod tests {
     /// because a catch-all would make the list stop being a list.
     /// The name of an instruction kind, one arm per variant with no catch-all: a new variant does
     /// not compile until its arm is written here.
-    pub(crate) fn kind(inst: &Inst) -> &'static str {
-        match inst {
-            Inst::Const { .. } => "const",
-            Inst::Bin { .. } => "bin",
-            Inst::Param { .. } => "param",
-            Inst::Call { .. } => "call",
-            Inst::Spawn { .. } => "spawn",
-            Inst::Join { .. } => "join",
-            Inst::Print { .. } => "print",
-            Inst::Copy { .. } => "copy",
-            Inst::Build { .. } => "build",
-            Inst::Field { .. } => "field",
-            Inst::List { .. } => "list",
-            Inst::Length { .. } => "length",
-            Inst::TextLength { .. } => "text_length",
-            Inst::TextByte { .. } => "text_byte",
-            Inst::ReadBytes { .. } => "read_bytes",
-            Inst::IntText { .. } => "int_text",
-            Inst::FloatText { .. } => "float_text",
-            Inst::FloatParse { .. } => "float_parse",
-            Inst::TextSlice { .. } => "text_slice",
-            Inst::At { .. } => "at",
-            Inst::Subsequence { .. } => "subsequence",
-            Inst::Append { .. } => "append",
-            Inst::Set { .. } => "set",
-            Inst::Func { .. } => "func",
-            Inst::Closure { .. } => "closure",
-            Inst::CallValue { .. } => "call_value",
-            Inst::SetHas { .. } => "set_has",
-            Inst::SetValues { .. } => "set_values",
-            Inst::Map { .. } => "map",
-            Inst::MapGet { .. } => "map_get",
-            Inst::MapHas { .. } => "map_has",
-            Inst::MapKeys { .. } => "map_keys",
-            Inst::MapValues { .. } => "map_values",
-            Inst::Range { .. } => "range",
-            Inst::RangeFrom { .. } => "range_from",
-            Inst::RangeTo { .. } => "range_to",
-            Inst::Tuple { .. } => "tuple",
-            Inst::Element { .. } => "element",
-            Inst::Some { .. } => "some",
-            Inst::None { .. } => "none",
-            Inst::IsSome { .. } => "is_some",
-            Inst::Unwrap { .. } => "unwrap",
-            Inst::Convert { .. } => "convert",
-            Inst::Not { .. } => "not",
-            Inst::Case { .. } => "case",
-            Inst::IsCase { .. } => "is_case",
-            Inst::CaseField { .. } => "case_field",
-            Inst::Phi { .. } => "phi",
-            Inst::Jump { .. } => "jump",
-            Inst::Branch { .. } => "branch",
-            Inst::Trap { .. } => "trap",
-            Inst::Panic { .. } => "panic",
-            Inst::Return { .. } => "return",
-        }
-    }
 
     #[test]
     fn every_instruction_kind_is_named_in_the_list_the_passes_are_checked_against() {
@@ -4103,7 +4105,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod emission_coverage {
+pub(crate) mod emission_coverage {
     //! Every instruction kind reaches the back end, and every line it writes parses through the
     //! compiler's own encoder.
     //!
@@ -4119,7 +4121,7 @@ mod emission_coverage {
     /// the compiler does force is `kind`, whose match has no catch-all arm, so a new variant does
     /// not build until it is named there, and the person who names it is the one who finds this
     /// list short.
-    const ALL: [&str; 53] = [
+    pub(crate) const ALL: [&str; 53] = [
         "const",
         "bin",
         "param",
@@ -4233,7 +4235,7 @@ mod emission_coverage {
             for function in &module.functions {
                 for block in &function.blocks {
                     for inst in &block.insts {
-                        kinds.insert(super::tests::kind(inst));
+                        kinds.insert(super::kind(inst));
                     }
                 }
             }

@@ -5384,3 +5384,274 @@ yev_pf_done:
     out.replace("{dispatch}", &dispatch)
         .replace("{callers}", callers.trim_end())
 }
+
+#[cfg(test)]
+mod emission {
+    //! Every shape the emitter can write, emitted once, and every line it writes parsed by the
+    //! compiler's own encoder.
+    //!
+    //! The corpus walk in `yir::emission_coverage` holds that the lines real programs produce parse.
+    //! This holds the other half: that every shape the emitter can produce parses, whether or not a
+    //! program reaches it. `Inst::Not` writes `xor $1, %rax`, which no corpus program produced, and
+    //! the encoder refused it for a release.
+    //!
+    //! A sample carries the types its operands have, because the emitter reads them: `Bin` on a
+    //! `Float64` writes a different mnemonic from `Bin` on an `Int64`, and a set instruction reads
+    //! the type of the value it is given. One shared type list made thirteen samples refuse on the
+    //! first cut of this test, and the refusals were counted as coverage.
+    use super::*;
+    use crate::yir::{Block, BlockId, EnumDef, StructDef};
+
+    fn t(types: &[Type]) -> Vec<Type> {
+        types.to_vec()
+    }
+
+    /// One sample of every variant, with the types its operands have. The compiler forces the list
+    /// to be complete: the generated `match` has an arm per variant and no catch-all, and both the
+    /// samples and that match come from this one list, so a variant cannot be in one and not the
+    /// other.
+    macro_rules! every_variant {
+        ($($variant:ident => ($sample:expr, $types:expr)),* $(,)?) => {
+            fn samples() -> Vec<(Inst, Vec<Type>)> {
+                let mut samples: Vec<(Inst, Vec<Type>)> = vec![$(($sample, $types)),*];
+                samples.extend(shapes());
+                samples
+            }
+
+            fn every_variant_is_listed(inst: &Inst) {
+                match inst {
+                    $(Inst::$variant { .. } => {}),*
+                }
+            }
+        };
+    }
+
+    /// The shapes one variant takes: `Bin` picks its mnemonic from the operator and the type, so the
+    /// float spellings need their own samples with a `Float64` at the same slots.
+    fn shapes() -> Vec<(Inst, Vec<Type>)> {
+        let mut shapes = Vec::new();
+        for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
+            shapes.push((
+                Inst::Bin {
+                    dst: ValueId(0),
+                    op,
+                    lhs: ValueId(0),
+                    rhs: ValueId(1),
+                },
+                t(&[Type::F64, Type::F64]),
+            ));
+        }
+        for op in [Op::Eq, Op::Lt, Op::Le] {
+            shapes.push((
+                Inst::Bin {
+                    dst: ValueId(0),
+                    op,
+                    lhs: ValueId(0),
+                    rhs: ValueId(1),
+                },
+                t(&[Type::F64, Type::F64]),
+            ));
+        }
+        shapes
+    }
+
+    every_variant! {
+        Const => (Inst::Const { dst: ValueId(0), value: Constant::Int(5) }, t(&[Type::I64])),
+        Bin => (Inst::Bin { dst: ValueId(0), op: Op::Add, lhs: ValueId(0), rhs: ValueId(1) }, t(&[Type::I64, Type::I64])),
+        Param => (Inst::Param { dst: ValueId(0), index: 0 }, t(&[Type::I64])),
+        Call => (Inst::Call { dst: ValueId(0), function: "f".to_string(), args: vec![ValueId(1)], offset: 0, line: 1 }, t(&[Type::I64, Type::I64])),
+        Spawn => (Inst::Spawn { dst: ValueId(0), function: "f".to_string(), offset: 0, line: 1 }, t(&[Type::I64])),
+        Join => (Inst::Join { value: ValueId(0) }, t(&[Type::I64])),
+        Print => (Inst::Print { values: vec![ValueId(0)] }, t(&[Type::I64])),
+        Copy => (Inst::Copy { dst: ValueId(0), value: ValueId(1) }, t(&[Type::I64, Type::I64])),
+        Build => (Inst::Build { dst: ValueId(0), name: "S".to_string(), fields: vec![ValueId(1)] }, t(&[Type::Struct("S".to_string()), Type::I64])),
+        Field => (Inst::Field { dst: ValueId(0), value: ValueId(1), index: 0 }, t(&[Type::I64, Type::Struct("S".to_string())])),
+        List => (Inst::List { dst: ValueId(0), ty: Type::List(Box::new(Type::I64)), values: vec![ValueId(1)] }, t(&[Type::List(Box::new(Type::I64)), Type::I64])),
+        Length => (Inst::Length { dst: ValueId(0), value: ValueId(1) }, t(&[Type::I64, Type::List(Box::new(Type::I64))])),
+        TextLength => (Inst::TextLength { dst: ValueId(0), value: ValueId(1) }, t(&[Type::I64, Type::String])),
+        TextByte => (Inst::TextByte { dst: ValueId(0), text: ValueId(1), position: ValueId(2) }, t(&[Type::I64, Type::String, Type::I64])),
+        ReadBytes => (Inst::ReadBytes { dst: ValueId(0), path: ValueId(1) }, t(&[Type::I64, Type::String])),
+        IntText => (Inst::IntText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::I64])),
+        FloatText => (Inst::FloatText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::F64])),
+        FloatParse => (Inst::FloatParse { dst: ValueId(0), text: ValueId(1) }, t(&[Type::Optional(Box::new(Type::F64)), Type::String])),
+        TextSlice => (Inst::TextSlice { dst: ValueId(0), text: ValueId(1), from: ValueId(2), to: ValueId(3) }, t(&[Type::String, Type::String, Type::I64, Type::I64])),
+        At => (Inst::At { dst: ValueId(0), value: ValueId(1), index: ValueId(2) }, t(&[Type::I64, Type::List(Box::new(Type::I64)), Type::I64])),
+        Subsequence => (Inst::Subsequence { dst: ValueId(0), ty: Type::List(Box::new(Type::I64)), list: ValueId(1), from: ValueId(2), to: ValueId(3) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64, Type::I64])),
+        Append => (Inst::Append { dst: ValueId(0), value: ValueId(1), element: ValueId(2) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64])),
+        Set => (Inst::Set { dst: ValueId(0), ty: Type::Set(Box::new(Type::I64)), values: vec![ValueId(1)] }, t(&[Type::Set(Box::new(Type::I64)), Type::I64])),
+        Func => (Inst::Func { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), name: "f".to_string() }, t(&[Type::Function(Vec::new(), Box::new(Type::Unit))])),
+        Closure => (Inst::Closure { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), name: "f".to_string(), captures: vec![ValueId(1)] }, t(&[Type::Function(Vec::new(), Box::new(Type::Unit)), Type::I64])),
+        CallValue => (Inst::CallValue { dst: ValueId(0), ty: Type::Function(Vec::new(), Box::new(Type::Unit)), callee: ValueId(1), args: vec![ValueId(2)], offset: 0, line: 1 }, t(&[Type::I64, Type::Function(Vec::new(), Box::new(Type::Unit)), Type::I64])),
+        SetHas => (Inst::SetHas { dst: ValueId(0), set: ValueId(1), value: ValueId(2) }, t(&[Type::Bool, Type::Set(Box::new(Type::I64)), Type::I64])),
+        SetValues => (Inst::SetValues { dst: ValueId(0), set: ValueId(1) }, t(&[Type::List(Box::new(Type::I64)), Type::Set(Box::new(Type::I64))])),
+        Map => (Inst::Map { dst: ValueId(0), ty: Type::Map(Box::new(Type::String), Box::new(Type::I64)), keys: vec![ValueId(1)], values: vec![ValueId(2)] }, t(&[Type::Map(Box::new(Type::String), Box::new(Type::I64)), Type::String, Type::I64])),
+        MapGet => (Inst::MapGet { dst: ValueId(0), ty: Type::I64, map: ValueId(1), key: ValueId(2) }, t(&[Type::I64, Type::Map(Box::new(Type::String), Box::new(Type::I64)), Type::String])),
+        MapHas => (Inst::MapHas { dst: ValueId(0), map: ValueId(1), key: ValueId(2) }, t(&[Type::Bool, Type::Map(Box::new(Type::String), Box::new(Type::I64)), Type::String])),
+        MapKeys => (Inst::MapKeys { dst: ValueId(0), map: ValueId(1) }, t(&[Type::List(Box::new(Type::String)), Type::Map(Box::new(Type::String), Box::new(Type::I64))])),
+        MapValues => (Inst::MapValues { dst: ValueId(0), map: ValueId(1) }, t(&[Type::List(Box::new(Type::I64)), Type::Map(Box::new(Type::String), Box::new(Type::I64))])),
+        Range => (Inst::Range { dst: ValueId(0), from: ValueId(1), to: ValueId(2) }, t(&[Type::Range, Type::I64, Type::I64])),
+        RangeFrom => (Inst::RangeFrom { dst: ValueId(0), value: ValueId(1) }, t(&[Type::Range, Type::I64])),
+        RangeTo => (Inst::RangeTo { dst: ValueId(0), value: ValueId(1) }, t(&[Type::Range, Type::I64])),
+        Tuple => (Inst::Tuple { dst: ValueId(0), values: vec![ValueId(1)] }, t(&[Type::Tuple(vec![Type::I64]), Type::I64])),
+        Element => (Inst::Element { dst: ValueId(0), value: ValueId(1), index: 0 }, t(&[Type::I64, Type::Tuple(vec![Type::I64])])),
+        Some => (Inst::Some { dst: ValueId(0), value: ValueId(1) }, t(&[Type::Optional(Box::new(Type::I64)), Type::I64])),
+        None => (Inst::None { dst: ValueId(0), ty: Type::Optional(Box::new(Type::I64)) }, t(&[Type::Optional(Box::new(Type::I64))])),
+        IsSome => (Inst::IsSome { dst: ValueId(0), value: ValueId(1) }, t(&[Type::Bool, Type::Optional(Box::new(Type::I64))])),
+        Unwrap => (Inst::Unwrap { dst: ValueId(0), value: ValueId(1) }, t(&[Type::I64, Type::Optional(Box::new(Type::I64))])),
+        Convert => (Inst::Convert { dst: ValueId(0), value: ValueId(1), to: Type::F64 }, t(&[Type::F64, Type::I64])),
+        Not => (Inst::Not { dst: ValueId(0), value: ValueId(1) }, t(&[Type::Bool, Type::Bool])),
+        Case => (Inst::Case { dst: ValueId(0), enumeration: "E".to_string(), case: "A".to_string(), fields: vec![ValueId(1)] }, t(&[Type::Enum("E".to_string()), Type::I64])),
+        IsCase => (Inst::IsCase { dst: ValueId(0), value: ValueId(1), case: "A".to_string() }, t(&[Type::Bool, Type::Enum("E".to_string())])),
+        CaseField => (Inst::CaseField { dst: ValueId(0), value: ValueId(1), case: "A".to_string(), index: 0 }, t(&[Type::I64, Type::Enum("E".to_string())])),
+        Phi => (Inst::Phi { dst: ValueId(0), ty: Type::I64, incoming: vec![(BlockId(0), ValueId(1))] }, t(&[Type::I64, Type::I64])),
+        Jump => (Inst::Jump { target: BlockId(0) }, t(&[Type::I64])),
+        Branch => (Inst::Branch { cond: ValueId(0), then_block: BlockId(0), else_block: BlockId(0) }, t(&[Type::Bool])),
+        Trap => (Inst::Trap { reason: "trap".to_string() }, t(&[])),
+        Panic => (Inst::Panic { message: ValueId(0), offset: 0, assertion: false }, t(&[Type::String])),
+        Return => (Inst::Return { value: Some(ValueId(0)) }, t(&[Type::I64])),
+    }
+
+    /// A module declaring one struct and one enum, and a function `f` whose block holds one spawn of
+    /// itself: `build`, `field` and the case instructions read a declaration, and `spawnable`
+    /// answers the functions the module's instructions spawn.
+    fn fixture() -> (Module, Function) {
+        let callee = Function {
+            name: "f".to_string(),
+            params: Vec::new(),
+            result: Type::Unit,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![Inst::Spawn {
+                    dst: ValueId(0),
+                    function: "f".to_string(),
+                    offset: 0,
+                    line: 0,
+                }],
+                lines: vec![0],
+                scopes: vec![0],
+            }],
+            scopes: vec![None],
+            variables: Vec::new(),
+        };
+        let module = Module {
+            structs: vec![StructDef {
+                name: "S".to_string(),
+                fields: vec![("x".to_string(), Type::I64)],
+            }],
+            enums: vec![EnumDef {
+                name: "E".to_string(),
+                cases: vec![("A".to_string(), vec![Type::I64])],
+            }],
+            functions: vec![callee],
+        };
+        let function = Function {
+            name: "main".to_string(),
+            // One parameter, because `Inst::Param` reads the type of the parameter it names.
+            params: vec![Type::I64],
+            result: Type::Unit,
+            blocks: Vec::new(),
+            scopes: Vec::new(),
+            variables: Vec::new(),
+        };
+        (module, function)
+    }
+
+    /// The kinds the emitter refuses by name, with the code it refuses them with: the emitter saying
+    /// it does not write this shape yet, not a shape the encoder could not read. Asserted exactly,
+    /// so a new refusal is red rather than counted as coverage.
+    const REFUSED: [(&str, &str); 1] = [("map_get", "YEV5028")];
+
+    /// The kinds that write no line by design: a `phi` is not an instruction in the output, because
+    /// the value is moved into its slot by the `copy` the predecessor writes. Recorded so that a
+    /// shape which starts writing nothing is red.
+    const SILENT: [&str; 1] = ["phi"];
+
+    #[test]
+    fn every_shape_the_emitter_can_write_is_a_line_the_encoder_parses() {
+        let (module, function) = fixture();
+        let mut refusals = Vec::new();
+        let mut silent = Vec::new();
+        let mut lines = 0usize;
+        let mut written = 0usize;
+        for (inst, types) in samples() {
+            every_variant_is_listed(&inst);
+            let name = crate::yir::kind(&inst);
+            assert!(
+                crate::yir::emission_coverage::ALL.contains(&name),
+                "the sample for {name} is not a kind the record names"
+            );
+            let layout = Layout::of(&module, &types, std::collections::HashSet::new());
+            let mut out = String::new();
+            // A refusal is not coverage: it is collected and asserted empty below, so a type the
+            // fixture got wrong cannot be counted as a shape the encoder parsed.
+            if let Err(diagnostic) = emit_inst(
+                &mut out, &module, &function, &types, &layout, &inst, "main_end",
+            ) {
+                refusals.push(format!(
+                    "{name}: {}: {}",
+                    diagnostic.code, diagnostic.message
+                ));
+                continue;
+            }
+            let mut emitted = 0usize;
+            for line in out.lines() {
+                let line = line.trim();
+                if line.is_empty()
+                    || line.starts_with('#')
+                    || line.starts_with('.')
+                    || line.ends_with(':')
+                {
+                    continue;
+                }
+                emitted += 1;
+                lines += 1;
+                let converted = crate::dialect::to_yma(line);
+                let converted = converted.trim();
+                if converted.is_empty() {
+                    continue;
+                }
+                if let Err(diagnostic) = crate::yma::parse(converted) {
+                    refusals.push(format!(
+                        "{name}: {converted:?}: {}: {}",
+                        diagnostic.code, diagnostic.message
+                    ));
+                }
+            }
+            if emitted == 0 {
+                silent.push(name);
+            } else {
+                written += 1;
+            }
+        }
+        refusals.sort();
+        refusals.dedup();
+        silent.sort();
+        silent.dedup();
+        println!("{written} samples wrote {lines} lines");
+        // Every refusal is the emitter's own, of a shape it says it does not write yet, and the set
+        // is exactly the one recorded: a shape that starts being refused, or a line the encoder
+        // cannot read, is red here rather than counted as a shape covered.
+        let refused: Vec<&str> = refusals
+            .iter()
+            .map(|refusal| refusal.split(':').next().unwrap_or(refusal))
+            .collect();
+        let expected: Vec<&str> = REFUSED.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(
+            refused, expected,
+            "the shapes the emitter refuses are not the recorded ones: {refusals:?}"
+        );
+        for (kind, code) in REFUSED {
+            assert!(
+                refusals
+                    .iter()
+                    .any(|refusal| refusal.starts_with(kind) && refusal.contains(code)),
+                "the refusal of {kind} is not {code}: {refusals:?}"
+            );
+        }
+        assert_eq!(
+            silent, SILENT,
+            "the shapes that write no line are not the recorded ones: {silent:?}"
+        );
+        assert!(lines > 200, "the samples wrote {lines} lines");
+    }
+}

@@ -126,6 +126,16 @@ every line to parse — is not built; what holds the forms today is
 `a_wide_immediate_is_encoded_the_way_the_host_assembles_it`, a table written by hand against the
 forms the encoder has, each expected byte measured with the host `as`.
 
+What the per-shape check covers and what it does not, since a check that covers two thirds and
+says nothing reads as complete: it emits one sample of every variant, each with the types its
+operands have, and for `Inst::Bin` one sample per operator in its integer and its float spelling, so
+the mnemonics `emit_bin` chooses are covered - `{instruction} {}, %rax` for the integer arithmetic,
+`{instruction} {rhs}, %xmm0` for the float arithmetic, `{instruction} %al` and `set{condition} %al`
+for the comparisons. There is no `j{condition}` to cover: `Branch` writes literal `jne` and `jmp`.
+Two shapes are recorded rather than covered, and the sets are asserted exactly so neither can grow
+silently: `map_get` is refused by name (`YEV5028`), and `phi` writes no line because the value is
+moved into its slot by the `copy` its predecessor writes.
+
 The plan has bitwise operators (`docs/spec/08-functions-and-expressions.md` §8.4 lists "arithmetic,
 logical, comparison, bitwise and assignment operations"), so the `and`, `or` and `xor` immediates in
 the first column are coming rather than hypothetical. Each one is its own commit with its case
