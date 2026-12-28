@@ -861,3 +861,149 @@ fn every_slot_begins_at_an_instruction() {
         "{slots} slots in {programs} programs begin at an instruction and tile their function"
     );
 }
+
+/// How many slot labels the two assemblers place differently, held to the record's own sentence.
+///
+/// The record says why the file reads the object at all: `as` relaxes a branch it can reach and the
+/// compiler's own assembler does not, so a label's offset is not the same under the two. This
+/// measures that over the corpus the cross-check reaches and holds the record's numbers to the
+/// measurement, so the sentence cannot drift from the corpus it describes — the same discipline as
+/// the frame word's offset, applied to a count instead of a constant.
+#[test]
+fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently() {
+    let directory = directory("corpus");
+    let cases_directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases_directory)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+        .collect();
+    cases.sort();
+    let mut programs = 0usize;
+    let mut labels = 0usize;
+    let mut differing = 0usize;
+    for path in cases {
+        let name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let Ok(compiled) = yev::compile(&source) else {
+            continue;
+        };
+        let Ok(module) = yev::lower_optimised(&compiled) else {
+            continue;
+        };
+        let Ok(assembly) = yev::native::assembly(&module) else {
+            continue;
+        };
+        // Where the compiler's own assembler puts each label: a running sum of the lengths it
+        // computed for the forms the text uses, reset at each function's symbol. The text has to be
+        // in YMA's spelling for its reader, which is the same translation the round-trip test uses.
+        let yma = yev::dialect::to_yma(&assembly);
+        let parsed = match yev::yma::parse(&yma) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                println!("PARSE-FAIL {name}: {}: {}", error.code, error.message);
+                continue;
+            }
+        };
+        let mut mine: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        let mut offset = 0u64;
+        for item in &parsed.items {
+            match item {
+                yev::yma::Item::Label { name: label, .. } => {
+                    if label.starts_with(".L") {
+                        mine.insert(label.clone(), offset);
+                    } else {
+                        offset = 0;
+                    }
+                }
+                yev::yma::Item::Instruction(instruction) => offset += instruction.length as u64,
+                yev::yma::Item::Directive(_) => {}
+            }
+        }
+        let source_path = directory.join(format!("{name}.s"));
+        let object_path = directory.join(format!("{name}.o"));
+        std::fs::write(&source_path, &assembly).expect("the text is written");
+        let assembled = Command::new("as")
+            .arg("-L")
+            .arg("-o")
+            .arg(&object_path)
+            .arg(&source_path)
+            .output()
+            .expect("as runs");
+        if !assembled.status.success() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&object_path) else {
+            continue;
+        };
+        let Ok(symbols) = yev::elf::symbols(&bytes) else {
+            continue;
+        };
+        let value = |wanted: &str| {
+            symbols
+                .iter()
+                .find(|symbol| symbol.name == wanted)
+                .map(|symbol| symbol.value)
+        };
+        programs += 1;
+        let placed = match yev::ydi::places(&object_path, &module) {
+            Ok(placed) => placed,
+            Err(_) => continue,
+        };
+        for (function, ats) in &placed {
+            let label = yev::native::label(function);
+            // The offsets are compared from each function's first slot, so the prologue, which the
+            // two assemblers count from different labels, cancels.
+            let Some((_, their_first, _)) = ats.first() else {
+                continue;
+            };
+            let Some(mine_first) = mine.get(&format!(".L{label}_s1")) else {
+                continue;
+            };
+            for (slot, their, _) in ats {
+                let Some(my) = mine.get(&format!(".L{label}_s{slot}")) else {
+                    continue;
+                };
+                labels += 1;
+                if their - their_first != my - mine_first {
+                    differing += 1;
+                }
+            }
+        }
+    }
+    // The record's sentence is the expectation, so the numbers and the prose cannot drift apart: a
+    // corpus that grows, or an encoder that stops placing a branch where it did, changes one of the
+    // three and fails here rather than leaving a stale number in the record.
+    let record = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/ydi.md"),
+    )
+    .expect("the record is there");
+    let sentence = record
+        .lines()
+        .skip_while(|line| !line.starts_with("- Why the file reads the object at all"))
+        .take(4)
+        .collect::<Vec<&str>>()
+        .join(" ");
+    let stated: Vec<usize> = sentence
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|word| !word.is_empty())
+        .filter_map(|word| word.parse().ok())
+        .collect();
+    assert_eq!(
+        stated.first().copied(),
+        Some(labels),
+        "the record states the slot labels this run counts: {sentence}"
+    );
+    assert!(
+        stated.contains(&programs) && stated.contains(&differing),
+        "the record states the programs and the labels that differ: {sentence} counts {programs} \
+         programs, {labels} labels and {differing} that differ"
+    );
+}

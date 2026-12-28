@@ -292,49 +292,13 @@ at 3 62 18
   `objdump -d` where the instructions start, holds every slot's first address and its end to that
   list, and holds the spans to covering the function from the first slot to the end label. Moving one
   slot's offset by a single byte fails it with the address named.
-- Why the file reads the object at all, in one number that says what it counts: of the 1935 slot
-  labels in the 123 corpus programs the cross-check reaches, 1427 sit at a different offset under
-  `as` than under the compiler's own writer. The count is of slot labels — a name ending in `_s` and
-  a number — and not of every local label, so it is not comparable with a count of `.L` names.
-
-What it does not answer: the address of a value the allocator kept in a register, since a register is
-reused by the very next instruction and naming one would point at a value that may not be there; and
-the address of a module-level binding, because the lowering refuses one inside a function with
-`YEV5016` and the `-` binding a name gets is not reachable yet. A reader should not go looking for a
-case that cannot happen, and this sentence changes when the refusal does.
-
-## Which of YEV-IND-26's fields it carries
-
-| Field | This cut | Where it comes from |
-| --- | --- | --- |
-| File names | yes | the path the compiler was given |
-| Lines | yes | the line table the debug profile lowers with |
-| Symbols | yes | a function's source name, which the object writes as `yev_<name>` |
-| Instruction locations | yes | the slot of an instruction in its function, the frame's slot counted |
-| Scopes | yes | the lowering records the scope of every instruction as it emits, because the checker's own tables are gone by the time a module exists |
-| Variables | yes | the same recording: each binding's scope, name, type and the value it was bound to |
-| Types | for a local | each binding carries its type's text; nothing else in the module does |
-| Task information | a site, and the identity the frame holds | a `task` line per spawn site names the function a task starts, and the frame's first word is the identity the frame runs in |
-
-The one that was missing is in the module now, and it needed a lowering change rather than a line:
-`spawn` of a function that takes nothing and returns `Unit`, and `join`, which is a no-op because the
-task it names has already finished. The version is 5: version 1 had lines and names of functions,
-version 2 added the scopes and the names they bind, version 3 added the frame and the place of every
-value in it, version 4 added where each slot's bytes begin, and version 5 added the `task` line and
-the frame's first word as the identity the frame runs in. Each reader refuses the versions it does
-not write, so a reader of version 4 does not read a version 5 file as if no frame held a task.
-
-## What holds it
-
-`compiler/tests/ydi.rs` and `compiler/tests/slots.rs` hold it, test by test, and each test says
-what it holds.
-
-`the_debug_build_writes_ydi_and_it_names_the_source_it_describes` builds five programs with the debug
-profile — one with a function declared above `main`'s statements, one with no function at all, one
-with comments and blank lines between its statements, one whose body holds a block of its own, and one
-holding a brace inside a comment and inside a text literal — reads each file back with
-`yev::ydi::parse`, and holds it to the source it was built from:
-
+- Why the file reads the object at all, in one number that says what it counts: of the 1978 slot
+  labels in the 128 corpus programs the cross-check reaches, 891 sit at a different distance from
+  their function's first slot under `as` than under the compiler's own encoder. The count is of slot
+  labels — a name ending in `_s` and a number — in the programs that reach a module, and it grew from
+  1935 in 123 programs to 1978 in 128 because five cases stopped being skipped the day `spawn`
+  stopped being refused. A label's distance is counted from its function's first slot under both
+  assemblers, so the prologue, which each counts from a different label, cancels.
 - every function's table opens with slot 0 at line 0, and no other entry is at line 0, so a writer
   that attributed the frame to the line the function opens on fails;
 - every function the source declares is named, and its non-zero entries are exactly the lines of its
