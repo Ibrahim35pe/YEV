@@ -425,8 +425,15 @@ fn run_here(
         frames: Vec::new(),
         source,
         tasks: 0,
+        queue: Vec::new(),
+        finished: std::collections::HashSet::new(),
     };
-    call(module, function, args, out, &mut steps, 0, &mut context)
+    let answer = call(module, function, args, out, &mut steps, 0, &mut context);
+    // The tasks a program never joined run before it ends, and a run that stopped does not: a stop
+    // is the answer, and running the queue after it would print past the failure (part 13 13.4).
+    let answer = answer?;
+    drain(module, 0, out, &mut steps, 0, &mut context)?;
+    Ok(answer)
 }
 
 /// What a run carries beside its values: the calls in progress and the text they are written in.
@@ -439,6 +446,41 @@ struct Context<'a> {
     /// How many tasks the run has started: the identity a `spawn` answers is this counter plus one,
     /// so the program itself is 0 and no task is ever given it (`docs/ydi.md`).
     tasks: u64,
+    /// The tasks that have been spawned and have not finished, in the order they were spawned.
+    queue: Vec<(u64, String)>,
+    /// The tasks that have run to completion.
+    finished: std::collections::HashSet<u64>,
+}
+
+/// Run queued tasks until `target` has finished, or, with 0, until the queue is empty.
+///
+/// This is the language's rule as the corpus states it: `join` drains the queue in the order the
+/// tasks were spawned, and the run drains what is left before it ends (part 13 13.4).
+fn drain(
+    module: &Module,
+    target: u64,
+    out: &mut dyn Write,
+    steps: &mut usize,
+    depth: usize,
+    context: &mut Context,
+) -> Result<(), Fault> {
+    loop {
+        if target != 0 && context.finished.contains(&target) {
+            return Ok(());
+        }
+        if context.queue.is_empty() {
+            return Ok(());
+        }
+        let (identity, name) = context.queue.remove(0);
+        let callee = module
+            .functions
+            .iter()
+            .find(|other| other.name == name)
+            .expect("validated: a spawn names a function the module declares");
+        let answer = call(module, callee, &[], out, steps, depth + 1, context);
+        answer?;
+        context.finished.insert(identity);
+    }
 }
 
 fn call(
@@ -540,23 +582,20 @@ fn call(
                 Inst::Spawn {
                     dst,
                     function: callee,
-                    offset,
-                    line: _,
+                    ..
                 } => {
-                    let callee = module
-                        .functions
-                        .iter()
-                        .find(|other| other.name == *callee)
-                        .expect("validated: a spawn names a function the module declares");
+                    // A task is queued here, not run here: it runs when a `join` drains the queue or
+                    // when the run ends, in the order the tasks were spawned (part 13 13.4).
                     context.tasks += 1;
                     let identity = context.tasks;
-                    context
-                        .frames
-                        .push((crate::link::written_name(&callee.name).to_string(), *offset));
-                    let answer = call(module, callee, &[], out, steps, depth + 1, context);
-                    context.frames.pop();
-                    answer?;
+                    context.queue.push((identity, callee.clone()));
                     define(&mut values, *dst, Value::Task(identity));
+                }
+                Inst::Join { value } => {
+                    let Value::Task(target) = values[value.0 as usize] else {
+                        unreachable!("validated: a join takes a Task")
+                    };
+                    drain(module, target, out, steps, depth, context)?;
                 }
                 Inst::Phi { dst, incoming, .. } => {
                     let from = came_from

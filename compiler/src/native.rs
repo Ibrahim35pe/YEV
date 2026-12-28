@@ -66,6 +66,17 @@ pub const FILE_SIZE: &str =
 /// memory a run has: a list keeps one slot of eight bytes for each byte of the file, so the bytes a
 /// call reads and the bytes a run can hold are two different ceilings and a stop names the one it
 /// hit. The number after the sentence is the file's size in bytes.
+/// The words a report uses when a task fails: the interpreter's, so a stop on either path reads the
+/// same (part 13 13.4.6, YEV-CONC-05).
+pub const TASK_FAILED_HEAD: &str = " (in task ";
+pub const TASK_FAILED_PARENT: &str = ", spawned by task ";
+pub const TASK_FAILED_PROGRAM: &str = ", spawned by the program)";
+pub const TASK_FAILED_CLOSE: &str = ")";
+
+/// What a run says when a program queues more tasks than it holds at once.
+pub const TASK_ROOM: &str =
+    "error[YEV5040]: this run queued more tasks than it can hold waiting at once: ";
+
 pub const NO_ROOM: &str =
     "error[YEV5035]: this run read a file whose bytes do not fit in the memory it has as a list of values: ";
 
@@ -124,6 +135,11 @@ pub const FRAME_TAIL: &str = ")";
 const ANONYMOUS: &str = "an anonymous function";
 
 const FRAMES: usize = crate::interp::MAX_CALL_DEPTH + 2;
+
+/// How many tasks a run can have queued at once. A task is queued until a `join` drains it or the
+/// run ends, so this is the number of tasks a program can have waiting, not the number it can
+/// start: a run that queues past it stops with a message rather than losing a task.
+const TASKS: usize = 4096;
 
 /// Where the identity of the task a frame runs in sits in that frame: its first word, counted from
 /// the frame pointer.
@@ -685,7 +701,8 @@ fn types_of(
                 }
                 // An instruction that defines nothing says nothing about a value's type, and the
                 // ones this stage cannot emit are refused where they are emitted.
-                Inst::Print { .. }
+                Inst::Join { .. }
+                | Inst::Print { .. }
                 | Inst::Jump { .. }
                 | Inst::Branch { .. }
                 | Inst::Return { .. }
@@ -719,6 +736,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::Param { .. } => "a parameter in a native build".to_string(),
         Inst::Call { .. } => "a call in a native build".to_string(),
         Inst::Spawn { .. } => "a spawn in a native build".to_string(),
+        Inst::Join { .. } => "a join in a native build".to_string(),
         Inst::Print { .. } => "`print` in a native build".to_string(),
         Inst::Copy { .. } => "a copy in a native build".to_string(),
         Inst::Build { .. } => "a struct built in a native build".to_string(),
@@ -1031,7 +1049,11 @@ fn registers_for(
 fn reads_from_register(inst: &Inst) -> bool {
     matches!(
         inst,
-        Inst::Print { .. } | Inst::Bin { .. } | Inst::Not { .. } | Inst::Call { .. }
+        Inst::Print { .. }
+            | Inst::Bin { .. }
+            | Inst::Not { .. }
+            | Inst::Call { .. }
+            | Inst::Join { .. }
     )
 }
 
@@ -1233,40 +1255,36 @@ fn emit_inst(
             }
             out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
         }
-        // A task started from a function of the module: the child runs to completion here, so the
-        // run continues after this instruction with nothing left to wait for and nothing to switch
-        // to (`docs/ydi.md`). The identity comes from a counter, the child's frame reads it from
-        // `yev_task` in its own prologue, and the parent's identity is read back from the parent's
-        // own frame word, which is what tells two frames naming one spawn site apart at run time
-        // even where the file cannot tell them apart.
+        // A task queued here, not run here: `spawn` answers the identity it was given and the child
+        // waits until a `join` drains the queue or the run ends (part 13 §13.4). The queue holds the
+        // function's entry and a flag per task, so a task spawned in a loop is as many entries as it
+        // ran, in the order they were spawned.
         Inst::Spawn {
             dst,
             function: callee,
-            line,
             ..
         } => {
-            let callee = module
-                .functions
+            let sites = spawnable(module);
+            let site = sites
                 .iter()
-                .find(|other| &other.name == callee)
+                .position(|name| name == callee)
                 .expect("validated: a spawn names a function the module declares");
+            // The queue's tail is the number of tasks this run has started, so the identity a task
+            // is given is its position plus one: the program itself is 0 and no task is the root's.
+            // What the queue holds is the number of the function to run, so the drain calls it
+            // directly: the compiler's own assembler has no indirect call, and a table of addresses
+            // would need one.
             out.push_str(&format!(
-                "    mov yev_task_next(%rip), %rax\n    add $1, %rax\n    mov %rax, yev_task_next(%rip)\n    mov %rax, {}\n    mov %rax, yev_task(%rip)\n",
+                "    mov yev_task_tail(%rip), %rax\n    cmp ${TASKS}, %rax\n    jae yev_task_no_room\n    lea yev_task_site(%rip), %rcx\n    mov ${site}, %rdx\n    mov %rdx, (%rcx,%rax,8)\n    add $1, %rax\n    mov %rax, yev_task_tail(%rip)\n    lea yev_task_done(%rip), %rcx\n    xor %rdx, %rdx\n    mov %rdx, (%rcx,%rax,8)\n    lea yev_task_parent(%rip), %rcx\n    mov yev_task(%rip), %rdx\n    mov %rdx, (%rcx,%rax,8)\n    mov %rax, {}\n",
                 layout.slot(*dst)
             ));
-            // The frame a report names, as a call writes it: a panic inside the task names the
-            // function it was spawned from, on the line the spawn is written on.
-            let written = crate::link::written_name(&callee.name);
+        }
+        // A `join`: run the queue until the task this handle names has finished. With the handle in
+        // `%rdi`, 0 meaning "drain everything", which is what the run does before it ends.
+        Inst::Join { value } => {
             out.push_str(&format!(
-                "    mov yev_depth(%rip), %rax\n    imul $24, %rax\n    lea yev_frames(%rip), %rcx\n    add %rax, %rcx\n    lea yev_function_name_{}(%rip), %rax\n    mov %rax, (%rcx)\n    movq ${}, 8(%rcx)\n    movq ${}, 16(%rcx)\n",
-                label(&callee.name),
-                written.len(),
-                line
-            ));
-            out.push_str(&format!(
-                "    call {}\n    mov {}(%rbp), %rax\n    mov %rax, yev_task(%rip)\n",
-                label(&callee.name),
-                TASK_WORD
+                "    mov {}, %rdi\n    call yev_drain\n",
+                layout.read(*value)
             ));
         }
         // A function of the module as a value: one handle to a block the program owns, holding the
@@ -2956,6 +2974,29 @@ fn with_unwind(runtime: &str) -> String {
     out
 }
 
+/// The functions a task can start, in the order the module writes them, once each.
+///
+/// The drain calls them by number rather than by address: the compiler's own assembler has no
+/// indirect call, so the dispatch is a chain of compares and direct calls written from this list.
+fn spawnable(module: &Module) -> Vec<String> {
+    let mut sites: Vec<String> = Vec::new();
+    for function in &module.functions {
+        for block in &function.blocks {
+            for inst in &block.insts {
+                if let Inst::Spawn {
+                    function: started, ..
+                } = inst
+                {
+                    if !sites.iter().any(|name| name == started) {
+                        sites.push(started.clone());
+                    }
+                }
+            }
+        }
+    }
+    sites
+}
+
 fn runtime(module: &Module, code_section: &str) -> String {
     let mut out = String::from(
         r#"
@@ -2997,7 +3038,7 @@ yev_false:
     out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
     // The task a frame runs in, and the counter that names the next one: the program itself is 0,
     // the identity no spawn is ever given, and the first task a `spawn` starts is 1 (`docs/ydi.md`).
-    out.push_str("yev_task:\n    .quad 0\nyev_task_next:\n    .quad 0\n");
+    out.push_str("yev_task:\n    .quad 0\n");
     out.push_str(&format!(
         "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space {}\n",
         READ_SCRATCH
@@ -3006,10 +3047,25 @@ yev_false:
     // the three decimals it compares, the candidate and its increment, and the text it writes.
     out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\nyev_fp_digits:\n    .space 800\nyev_fp_point:\n    .quad 0\nyev_fp_count:\n    .quad 0\nyev_fp_sign:\n    .quad 0\nyev_fp_zero:\n    .quad 0\nyev_fp_sticky:\n    .quad 0\n");
     out.push_str(&format!("yev_frames:\n    .space {}\n", 24 * FRAMES));
+    // The queue of tasks a run has spawned and not finished: its head, its tail, the function to run
+    // for each, and whether each has finished. It lives in `.bss` with the rest of the run's
+    // storage, because a `.space` in `.data` is bytes in the file and the object writer carries
+    // storage only where a section says it is uninitialised (`docs/ydi.md`).
+    out.push_str(&format!(
+        "yev_task_head:\n    .quad 0\nyev_task_tail:\n    .quad 0\nyev_task_site:\n    .space {}\nyev_task_done:\n    .space {}\nyev_task_parent:\n    .space {}\n",
+        8 * (TASKS + 1),
+        8 * (TASKS + 1),
+        8 * (TASKS + 1)
+    ));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
     out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
     out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
     out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
+    out.push_str(&format!("yev_task_no_room_message:\n    .ascii {:?}\n", TASK_ROOM));
+    out.push_str(&format!(
+        "yev_task_failed_head:\n    .ascii {:?}\nyev_task_failed_parent:\n    .ascii {:?}\nyev_task_failed_program:\n    .ascii {:?}\nyev_task_failed_close:\n    .ascii {:?}\n",
+        TASK_FAILED_HEAD, TASK_FAILED_PARENT, TASK_FAILED_PROGRAM, TASK_FAILED_CLOSE
+    ));
     out.push_str(&format!(
         "yev_panic_head:\n    .ascii {:?}\n",
         panic_head(false)
@@ -3093,6 +3149,9 @@ yev_false:
 {code_section}    .globl _start
 _start:
     call yev_main
+    # The tasks a program never joined run before it ends (part 13 §13.4).
+    xor %rdi, %rdi
+    call yev_drain
     mov $60, %rax
     xor %rdi, %rdi
     syscall
@@ -3102,6 +3161,59 @@ yev_write:
     mov $1, %rax
     syscall
     ret
+# yev_drain: run the queued tasks in the order they were spawned, until the task whose identity is
+# in %rdi has finished. 0 means "until the queue is empty", which is what the run does before it
+# ends. A task runs on this stack, in the identity its queue entry gives it, and the identity the
+# caller was running in is restored after it: a task is not a thread, and the frames of the two are
+# one stack, so the frame word is what tells them apart (docs/ydi.md).
+yev_drain:
+    push %rbp
+    mov %rsp, %rbp
+    push %rbx
+    push %r12
+    push %r13
+    push %r14
+    mov %rdi, %rbx
+yev_drain_loop:
+    mov yev_task_head(%rip), %rax
+    cmp yev_task_tail(%rip), %rax
+    jae yev_drain_out
+    test %rbx, %rbx
+    jz yev_drain_take
+    lea yev_task_done(%rip), %rcx
+    cmpq $0, (%rcx,%rbx,8)
+    jne yev_drain_out
+yev_drain_take:
+    lea yev_task_site(%rip), %rcx
+    mov (%rcx,%rax,8), %r14
+    add $1, %rax
+    mov %rax, yev_task_head(%rip)
+    mov %rax, %r13
+    mov yev_task(%rip), %r12
+    mov %r13, yev_task(%rip)
+    {{dispatch}}
+    jmp yev_drain_after
+{{callers}}
+yev_drain_after:
+    mov %r12, yev_task(%rip)
+    lea yev_task_done(%rip), %rcx
+    mov $1, %rdx
+    mov %rdx, (%rcx,%r13,8)
+    jmp yev_drain_loop
+yev_drain_out:
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    pop %rbp
+    ret
+
+# yev_task_no_room: a program queued more tasks than the run holds.
+yev_task_no_room:
+    lea yev_task_no_room_message(%rip), %rsi
+    mov ${{TASK_ROOM_LEN}}, %rdx
+    jmp yev_fault
+
 
 # read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
 # opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
@@ -4049,6 +4161,40 @@ yev_panic:
     mov -8(%rsi), %rdx
     mov $2, %rdi
     call yev_write
+    # A failure inside a task names the task and the one that spawned it, and not the frames of the
+    # run: the interpreter's report reads the same way, and a task's frames are its own chain.
+    mov yev_task(%rip), %rbx
+    test %rbx, %rbx
+    jz 3f
+    lea yev_task_failed_head(%rip), %rsi
+    mov ${task_failed_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov %rbx, %rdi
+    call yev_print_i64_err
+    lea yev_task_parent(%rip), %rcx
+    mov (%rcx,%rbx,8), %rdi
+    test %rdi, %rdi
+    jz 4f
+    lea yev_task_failed_parent(%rip), %rsi
+    mov ${task_failed_parent}, %rdx
+    push %rdi
+    mov $2, %rdi
+    call yev_write
+    pop %rdi
+    call yev_print_i64_err
+    lea yev_task_failed_close(%rip), %rsi
+    mov ${task_failed_close}, %rdx
+    mov $2, %rdi
+    call yev_write
+    jmp 2f
+4:
+    lea yev_task_failed_program(%rip), %rsi
+    mov ${task_failed_program}, %rdx
+    mov $2, %rdi
+    call yev_write
+    jmp 2f
+3:
     mov yev_depth(%rip), %rbx
 1:
     cmp $1, %rbx
@@ -5167,7 +5313,29 @@ yev_pf_done:
         text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
         read_limit = READ_LIMIT,
         file_size = FILE_SIZE.len(),
-        no_room = NO_ROOM.len()
+        no_room = NO_ROOM.len(),
+        task_failed_head = TASK_FAILED_HEAD.len(),
+        task_failed_parent = TASK_FAILED_PARENT.len(),
+        task_failed_program = TASK_FAILED_PROGRAM.len(),
+        task_failed_close = TASK_FAILED_CLOSE.len()
     ));
-    out
+    // The length of the message a full queue stops with, resolved here because the routine is
+    // written as one string and a length is not a label the assembler could take from a name.
+    let out = out.replace("${TASK_ROOM_LEN}", &format!("${}", TASK_ROOM.len()));
+    // The drain's dispatch, one compare and one direct call per function a task can start: the
+    // compiler's own assembler has no indirect call, so the chain is written out rather than
+    // looked up in a table of addresses.
+    let mut dispatch = String::new();
+    let mut callers = String::new();
+    for (site, name) in spawnable(module).iter().enumerate() {
+        dispatch.push_str(&format!(
+            "    cmp ${site}, %r14\n    je yev_task_run_{site}\n"
+        ));
+        callers.push_str(&format!(
+            "yev_task_run_{site}:\n    call {}\n    jmp yev_drain_after\n",
+            label(name)
+        ));
+    }
+    out.replace("{dispatch}", &dispatch)
+        .replace("{callers}", &callers.trim_end())
 }

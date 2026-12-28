@@ -44,10 +44,14 @@ case a_range_is_a_value.yev
 case a_recursion_at_the_depth_the_language_allows_answers.yev
 case a_recursive_panic_names_every_frame_it_passed.yev
 case a_remainder_at_the_edge_of_the_range.yev
+case a_return_before_an_await_ends_the_body.yev
+case a_return_ends_a_task_body.yev
+case a_spawned_task_runs_before_the_run_ends.yev
 case a_statement_after_a_match_that_ends_never_runs.yev
 case a_statement_after_a_return_never_runs.yev
 case a_subsequence_of_structs_copies_every_slot.yev
 case a_sum_that_propagation_makes_overflow.yev
+case a_task_that_fails_names_itself_and_its_parent.yev
 case a_type_that_asks_for_its_description_runs.yev
 case a_zero_over_zero_stops.yev
 case an_anonymous_function_changes_its_own_names.yev
@@ -109,6 +113,7 @@ case recursion_before_declaration.yev
 case reserved_word_neighbours.yev
 case runaway_recursion.yev
 case set_literal_and_membership.yev
+case spawn_puts_a_task_on_the_queue_and_join_drains_it.yev
 case subsequence_backwards_range.yev
 case subsequence_out_of_range.yev
 case text_byte_past_the_end.yev
@@ -420,4 +425,4 @@ uncited var_reassignment.yev
 uncited vector_is_a_list.yev
 uncited whitespace_free.yev
 uncited wide_integer_suffix.yev
-unreached 11 13
+unreached 11

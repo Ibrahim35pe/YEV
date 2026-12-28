@@ -223,6 +223,12 @@ pub enum Inst {
         /// The line that offset falls on, so a report names the line the spawn is written on.
         line: usize,
     },
+    /// Wait for a task: run the queue until the task this value names has finished.
+    ///
+    /// A task does not run where it is spawned. It is queued there and runs when a `join` drains the
+    /// queue, or when the run ends, in the order the tasks were spawned (part 13 §13.4). This
+    /// instruction defines nothing: the join's own answer is a `Unit` the lowering writes beside it.
+    Join { value: ValueId },
     /// Write the values to the program's output, separated by a space, and end the line.
     Print { values: Vec<ValueId> },
     /// A value under another name, so a `phi` can name a value defined in the block it comes from.
@@ -508,6 +514,7 @@ impl Inst {
             | Inst::At { dst, .. }
             | Inst::Append { dst, .. } => Some(*dst),
             Inst::Print { .. }
+            | Inst::Join { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Trap { .. }
@@ -547,6 +554,7 @@ impl Inst {
                 renumber(dst, map);
                 renumber_all(args, map);
             }
+            Inst::Join { value } => renumber(value, map),
             // A spawn names a function of the module and reads no value of this one, so only the
             // identity it defines is renumbered.
             Inst::Spawn { dst, .. } => renumber(dst, map),
@@ -776,6 +784,7 @@ impl Inst {
             Inst::Spawn { .. } => Vec::new(),
             Inst::Bin { lhs, rhs, .. } => vec![*lhs, *rhs],
             Inst::Call { args, .. } => args.clone(),
+            Inst::Join { value } => vec![*value],
             Inst::Panic { message, .. } => vec![*message],
             Inst::Print { values } => values.clone(),
             Inst::Copy { value, .. } => vec![*value],
@@ -1298,6 +1307,20 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         function,
                         block,
                     )?;
+                }
+                Inst::Join { value } => {
+                    // A join waits for a task, so what it takes is a `Task` and nothing else. What
+                    // the join answers is a `Unit` the lowering writes beside it, so this
+                    // instruction defines no value.
+                    let found = types[value.0 as usize].clone();
+                    if !matches!(found, Type::Task(_)) {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", value.0, found.written()),
+                        ));
+                    }
                 }
                 Inst::Print { values: printed } => {
                     // The source `print` writes a number, a `Bool` or a `String` and nothing else,
@@ -3993,6 +4016,7 @@ mod tests {
                 Inst::Param { .. } => "param",
                 Inst::Call { .. } => "call",
                 Inst::Spawn { .. } => "spawn",
+                Inst::Join { .. } => "join",
                 Inst::Print { .. } => "print",
                 Inst::Copy { .. } => "copy",
                 Inst::Build { .. } => "build",

@@ -2117,10 +2117,12 @@ impl<'a> Body<'a> {
                             *span,
                         ));
                     }
-                    // The handle is read, so a task named by a variable is a value the frame still
-                    // holds at the join, and the join answers `Unit`: the task it names finished
-                    // inside the `spawn` that started it.
-                    self.lower_expression(&args[0].value)?;
+                    // The handle is read, and the join runs the queue until the task it names has
+                    // finished: a task does not run where it is spawned, it runs when a join drains
+                    // the queue or when the run ends (part 13 §13.4). The join itself answers
+                    // `Unit`, which is the value the source's `join` expression has.
+                    let handle = self.lower_expression(&args[0].value)?;
+                    self.emit(Inst::Join { value: handle });
                     let dst = self.value();
                     self.emit(Inst::Const {
                         dst,
