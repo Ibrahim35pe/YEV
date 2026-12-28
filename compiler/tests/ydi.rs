@@ -285,11 +285,20 @@ fn the_ydi_command_prints_what_the_file_says() {
         text.contains(&format!("file {}", source_path.display())),
         "the reader names the source: {text:?}"
     );
-    for name in ["add", "main"] {
+    // The counts the reader prints are the file's own, read back through the same parse.
+    let file = std::fs::read_to_string(binary.with_extension("ydi")).expect("the file is there");
+    let parsed = yev::ydi::parse(&file).expect("the file parses");
+    for function in &parsed.functions {
+        let printed = text
+            .lines()
+            .find(|line| line.starts_with(&format!("function {} ", function.name)))
+            .unwrap_or_else(|| panic!("the reader names {:?}: {text:?}", function.name));
         assert!(
-            text.lines()
-                .any(|line| line.starts_with(&format!("function {name} "))),
-            "the reader names the function {name:?}: {text:?}"
+            printed.contains(&format!("{} instructions", function.instructions))
+                && printed.contains(&format!("{} scopes", function.scopes.len()))
+                && printed.contains(&format!("{} names", function.variables.len())),
+            "the reader prints what the file says for {:?}: {printed}",
+            function.name
         );
     }
 

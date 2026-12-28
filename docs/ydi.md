@@ -26,7 +26,8 @@ stopgap that a later increment quietly redefines.
 ## Reading it
 
 `yev ydi <program>` reads the file beside a program and prints what it says: the source, and each
-function with its instruction count and the range of source lines its table covers. `yev ydi
+function with its instruction count, the range of source lines its table covers, how many scopes it
+has and how many names it binds. `yev ydi
 <file.ydi>` reads a file directly. The command makes the same parse a debugger would, so a file it
 prints is a file a reader can read, and a file it refuses is refused with the line's own reason.
 
@@ -135,10 +136,13 @@ version 2 must not read a version 1 file as if it had none.
 
 ## What holds it
 
-`compiler/tests/ydi.rs` builds three programs with the debug profile — one with a function declared
-above `main`'s statements, one with no function at all, and one with comments and blank lines between
-its statements — reads each file back with `yev::ydi::parse`, and holds it to the source it was built
-from:
+`compiler/tests/ydi.rs` holds it, test by test, and each test says what it holds.
+
+`the_debug_build_writes_ydi_and_it_names_the_source_it_describes` builds five programs with the debug
+profile — one with a function declared above `main`'s statements, one with no function at all, one
+with comments and blank lines between its statements, one whose body holds a block of its own, and one
+holding a brace inside a comment and inside a text literal — reads each file back with
+`yev::ydi::parse`, and holds it to the source it was built from:
 
 - every function's table opens with slot 0 at line 0, and no other entry is at line 0, so a writer
   that attributed the frame to the line the function opens on fails;
@@ -148,12 +152,30 @@ from:
   of the file's own statements — the check that a table naming a line nobody wrote cannot pass;
 - slots rise, and no slot is past the count the `function` line gave;
 - the writer refuses a module whose function has a lineless instruction after one that has a line,
-  and the refusal names the function and the slot. That one is held by a test that builds the module
-  and hands it to the writer, not by a hand-written file, because the writer is what has to hold it.
+  and the refusal names the function and the slot.
 
 A table that named a line the source does not have, put the frame on a line, or missed the line a
-function starts on, fails the test.
+function starts on, fails that test.
+
+`the_file_carries_the_scopes_and_the_names_they_bind` builds one program with a function that takes
+two parameters and computes a value, two bindings of the same constant in the file's own scope, and a
+binding inside a nested block whose value comes from a call, and holds the three cases a name can be:
+
+- a parameter names the slot of the copy the lowering emitted for it — slots 1 and 2 for `add`, which
+  is what `Inst::Param` puts there, so a writer that pointed a parameter at `-` fails;
+- two bindings of the same constant are two variables, each naming a slot the function has, and the
+  test does not require the slots to differ because the format does not promise it;
+- a binding inside a block names the slot of the instruction the lowering emitted for its value, and
+  the region at that slot is the block's scope while the first slot's is not — which is the shadowing
+  case the format exists for.
+
+`an_instruction_with_no_line_after_one_that_has_a_line_is_refused` builds the module and hands it to
+the writer, rather than writing a file by hand, because the writer is what has to hold that rule.
+`the_ydi_command_prints_what_the_file_says` builds a program, reads it with `yev ydi`, and refuses a
+file whose version the reader does not write.
 
 The parse is strict on purpose: an unknown line kind, a version the reader does not write, a `line`
-before the `function` it belongs to, or a table that does not open with the frame's slot at line 0 is
-an error rather than something guessed at.
+before the `function` it belongs to, a table that does not open with the frame's slot at line 0, a
+scope tree that does not start at the function's own, a region run that does not start at slot 0, or a
+scope a region or a variable names that the tree does not have is an error rather than something
+guessed at.
