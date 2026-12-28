@@ -45,15 +45,22 @@ print(x);
 ```
 
 ```
-YDI 1
+YDI 2
 file "program.yev"
 function "add" 5
 line 0 0
 line 3 2
+scope 0 -
+region 0 0
+variable 1 0 "a" "Int64"
+variable 2 0 "b" "Int64"
 function "main" 7
 line 0 0
 line 1 5
 line 4 6
+scope 0 -
+region 0 0
+variable 3 0 "x" "Int64"
 ```
 
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
@@ -75,6 +82,30 @@ line 4 6
 - A source line of `0` means exactly that and nothing else: it is the frame, or a copy of a
   parameter. No other slot has it. A reader that prints a location for such a slot says the
   program's own frame and not line 0.
+- `scope <id> <parent>` is the scope tree, one line per scope, in creation order: id 0 is the
+  function's own scope and says `-`, and every other scope names the scope it is written inside. A
+  scope is a region of the source — a function's body, a block, a loop's body — and it is the unit a
+  name is bound in.
+- `region <slot> <scope>` is a run over slots the way `line` is a run over lines: from that slot
+  until the next `region` line, the instruction belongs to that scope. Slot 0 is the frame, which is
+  the function's own code, so every function's first region is `0 0`. The runs cover every slot: a
+  slot in no block's scope does not exist, and a reader never has to decide whether a missing run
+  means the function's own scope or a hole.
+- `variable <slot> <scope> <name> "<type>"` is one binding: the scope it was bound in, the name, the
+  type as the source writes it, and the slot of the instruction that defines the value. A value this
+  function defines no instruction for is `-` in the slot, which is a stated absence and not a guess.
+
+## What a name resolves to
+
+At a stop on slot `s`, a name resolves to the binding of that name whose scope is the innermost one
+containing `s`, and, of two bindings in one scope, to the later. A name shadowed in an inner block
+wins inside that block and stops winning after it, which is the case a flat list of names cannot
+express and the reason the scopes are carried at all. The scope of a slot is the `region` run that
+covers it; a binding's slot is the instruction its value was defined by, so a debugger that has the
+stop's slot and the module's instructions has everything this file promises.
+
+What it does not promise is the frame slot a value lives in: the layout is decided after the module
+exists, and a reader that wants an address needs the layout table, which is the next increment.
 
 An instruction with no source line after one that has a line is not a case this format describes.
 Only the frame and a function's parameter copies have no line, and both come before the body, so a
@@ -92,17 +123,15 @@ same defect this file refuses for the frame.
 | Lines | yes | the line table the debug profile lowers with |
 | Symbols | yes | a function's source name, which the object writes as `yev_<name>` |
 | Instruction locations | yes | the slot of an instruction in its function, the frame's slot counted |
-| Scopes | not yet in this file; the module carries them | the lowering records the scope of every instruction as it emits, because the checker's own tables are gone by the time a module exists |
-| Variables | not yet in this file; the module carries them | the same recording: each binding's scope, name, type and value |
-| Types | not yet | a type is named in the module, but not for a local |
+| Scopes | yes | the lowering records the scope of every instruction as it emits, because the checker's own tables are gone by the time a module exists |
+| Variables | yes | the same recording: each binding's scope, name, type and the value it was bound to |
+| Types | for a local | each binding carries its type's text; nothing else in the module does |
 | Task information | not yet | a task is a value, and nothing records which task a frame belongs to |
 
-The four that are missing are missing from this file, not from the format: the lines above are the
-whole grammar, and a `scope`, `variable`, `type` or `task` line is a new line kind and a version of
-the form, not a change to the ones that are here. Scopes and variables are already in the module:
-`yir::Function` carries the scope tree, the names each scope binds, and the scope of every
-instruction, and `compiler/tests/lowering.rs` holds a shadowed name to it — so the next increment is
-the two line kinds and the version, not the recording.
+The one that is still missing is missing from the module, not from the format: a `task` line is a
+new line kind and a version of the form, not a change to the ones that are here. The version is 2
+because the file says more than version 1 did: a reader of version 1 has no scopes, and a reader of
+version 2 must not read a version 1 file as if it had none.
 
 ## What holds it
 

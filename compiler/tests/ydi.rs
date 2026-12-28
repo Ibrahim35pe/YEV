@@ -336,25 +336,127 @@ fn the_release_build_writes_no_ydi() {
 fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
     for text in [
         "",
-        "YDI 2\nfile \"a.yev\"\n",
+        "YDI 3\nfile \"a.yev\"\n",
         "YDI 1\nfile a.yev\n",
-        "YDI 1\nfile \"a.yev\"\nscope 0\n",
-        "YDI 1\nfile \"a.yev\"\nline 0 1\n",
+        "YDI 2\nfile \"a.yev\"\nscope 0\n",
+        "YDI 2\nfile \"a.yev\"\nline 0 1\n",
         // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
         // frame's.
-        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 1\n",
-        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 1 0\nline 2 0\n",
-        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 3\nline 0 0\nline 1 1\nline 2 0\n",
+        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\n",
+        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\n",
+        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\n",
         // A slot past the count the function line gave.
-        "YDI 1\nfile \"a.yev\"\nfunction \"f\" 1\nline 0 0\nline 1 2\n",
+        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 1\nfile \"a.yev\"\nfunction \"f\" 3\nline 0 0\nline 1 1\nline 2 2\n";
+    let ok = "YDI 2\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
     assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);
+}
+
+/// The scopes and the names a function binds: a parameter names the slot of its copy, two bindings
+/// of the same constant are two variables each naming a slot that exists, and a binding whose value
+/// the lowering computes inside a nested block names that instruction's slot and lives in that
+/// block's scope.
+#[test]
+fn the_file_carries_the_scopes_and_the_names_they_bind() {
+    let program = "fn add(a: Int64, b: Int64) -> Int64 {\n    let y: Int64 = a + b;\n    return y;\n}\n\nlet x: Int64 = 5;\nlet z: Int64 = 5;\nif (x > 0) {\n    let w: Int64 = add(x, z);\n    print(w);\n}\n";
+    let (_path, ydi) = build_and_read("scopes", program);
+    let function = |name: &str| {
+        ydi.functions
+            .iter()
+            .find(|function| function.name == name)
+            .unwrap_or_else(|| panic!("YDI names the function {name:?}"))
+    };
+    let named = |function: &yev::ydi::Function, name: &str| {
+        function
+            .variables
+            .iter()
+            .filter(|variable| variable.name == name)
+            .map(|variable| (variable.slot, variable.scope, variable.ty.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let add = function("add");
+    assert_eq!(
+        add.scopes.first(),
+        Some(&None),
+        "the first scope is the function's own"
+    );
+    assert!(
+        add.scopes.iter().skip(1).all(|parent| parent.is_some()),
+        "every other scope is inside one: {:?}",
+        add.scopes
+    );
+    assert_eq!(
+        named(add, "a"),
+        vec![(Some(1), 0, "Int64".to_string())],
+        "the parameter names the slot of its copy"
+    );
+    assert_eq!(
+        named(add, "b"),
+        vec![(Some(2), 0, "Int64".to_string())],
+        "the second parameter names the slot of its copy"
+    );
+    let y = named(add, "y");
+    assert_eq!(y.len(), 1, "y is bound once");
+    assert!(
+        y[0].0.is_some_and(|slot| slot > 2),
+        "y names the slot of the addition and not a parameter copy: {y:?}"
+    );
+
+    let main = function("main");
+    for name in ["x", "z"] {
+        let bindings = named(main, name);
+        assert_eq!(bindings.len(), 1, "{name} is bound once: {bindings:?}");
+        let (slot, scope, ty) = &bindings[0];
+        assert_eq!(*scope, 0, "{name} is bound in the file's own scope");
+        assert_eq!(ty, "Int64", "{name} is an Int64");
+        assert!(
+            slot.is_some_and(|slot| slot > 0 && slot < main.instructions),
+            "{name} names a slot the function has: {bindings:?}"
+        );
+    }
+    let w = named(main, "w");
+    assert_eq!(w.len(), 1, "w is bound once");
+    let (w_slot, w_scope, _) = &w[0];
+    assert_ne!(*w_scope, 0, "w is bound inside the block");
+    let scope_at = |slot: usize| -> u32 {
+        main.regions
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= slot)
+            .map(|(_, scope)| *scope)
+            .unwrap_or_else(|| panic!("slot {slot} is in a region"))
+    };
+    assert_eq!(
+        scope_at(w_slot.expect("w has a slot")),
+        *w_scope,
+        "the region at w's slot is the scope w was bound in"
+    );
+    assert_ne!(
+        scope_at(1),
+        *w_scope,
+        "the first slot is not in the block's scope"
+    );
+    assert_eq!(
+        main.regions.first(),
+        Some(&(0, 0)),
+        "the frame is in the function's own scope"
+    );
+    for (slot, scope) in &main.regions {
+        assert!(
+            *slot < main.instructions,
+            "a region starts inside the function: {slot}"
+        );
+        assert!(
+            (*scope as usize) < main.scopes.len(),
+            "a region names a scope the tree has"
+        );
+    }
 }

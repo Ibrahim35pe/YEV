@@ -31,7 +31,7 @@ use crate::yir::Module;
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 1;
+pub const YDI_VERSION: u32 = 2;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +42,27 @@ pub struct Function {
     pub instructions: usize,
     /// The source line of an instruction slot, in slot order, one entry per line that changes.
     pub lines: Vec<(usize, u32)>,
+    /// The scopes, in creation order: the scope each is written inside, `None` for the function's
+    /// own. A scope's index in this list is the number the other lines use for it.
+    pub scopes: Vec<Option<u32>>,
+    /// The scope of an instruction slot, in slot order, one entry per slot where it changes.
+    pub regions: Vec<(usize, u32)>,
+    /// The names the function binds, in the order it bound them.
+    pub variables: Vec<Variable>,
+}
+
+/// A name a function binds, as the file says it: the scope, the name, the type's text, and the slot
+/// of the instruction that defines the value, or `None` when this function defines none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variable {
+    /// The slot of the instruction that defines the value, or `None`.
+    pub slot: Option<usize>,
+    /// The scope the name was bound in.
+    pub scope: u32,
+    /// The name as the source wrote it.
+    pub name: String,
+    /// The type, as the source writes it: `Int64`, `?String`, `[Int64]`.
+    pub ty: String,
 }
 
 /// A YDI file, as read back.
@@ -70,10 +91,16 @@ pub fn write(module: &Module, file: &str) -> Result<String, String> {
         // first statement would put the frame on a line a person wrote, and a debugger would show
         // that line for a frame that is nobody's.
         let mut table: Vec<(usize, u32)> = vec![(0, 0)];
+        // The frame is the function's own code, so slot 0 is in the function's own scope. Every
+        // other slot takes the scope the lowering recorded for it, so a run covers every slot and
+        // there is no hole a reader has to interpret.
+        let mut regions: Vec<(usize, u32)> = vec![(0, 0)];
+        let mut slots_of_values: std::collections::HashMap<u32, usize> =
+            std::collections::HashMap::new();
         let mut index = 1usize;
         let mut a_line_has_been_written = false;
         for block in &function.blocks {
-            for line in &block.lines {
+            for (position, line) in block.lines.iter().enumerate() {
                 if *line == 0 {
                     // Only the frame and the copies of a function's parameters have no line, and a
                     // parameter's copy is emitted before the body, so every lineless instruction is
@@ -92,6 +119,21 @@ pub fn write(module: &Module, file: &str) -> Result<String, String> {
                 if table.last().map(|(_, previous)| previous) != Some(line) {
                     table.push((index, *line));
                 }
+                if let Some(value) = block.insts.get(position).and_then(|inst| inst.defined()) {
+                    slots_of_values.insert(value.0, index);
+                }
+                let scope = block.scopes.get(position).copied().unwrap_or(0);
+                if scope as usize >= function.scopes.len().max(1) {
+                    return Err(format!(
+                        "the function {} has an instruction at slot {index} in scope {scope}, \
+                         and the function has {} scopes",
+                        quote(&function.name),
+                        function.scopes.len()
+                    ));
+                }
+                if regions.last().map(|(_, previous)| *previous) != Some(scope) {
+                    regions.push((index, scope));
+                }
                 index += 1;
             }
         }
@@ -99,13 +141,44 @@ pub fn write(module: &Module, file: &str) -> Result<String, String> {
         for (at, line) in table {
             out.push_str(&format!("line {at} {line}\n"));
         }
+        // The scope tree, the scope of every slot, then the names: a reader that has the tree can
+        // answer which scope a slot is in, and one that has the names can answer which binding is
+        // live there.
+        let scopes: Vec<Option<u32>> = if function.scopes.is_empty() {
+            vec![None]
+        } else {
+            function.scopes.clone()
+        };
+        for (id, parent) in scopes.iter().enumerate() {
+            match parent {
+                Some(parent) => out.push_str(&format!("scope {id} {parent}\n")),
+                None => out.push_str(&format!("scope {id} -\n")),
+            }
+        }
+        for (slot, scope) in regions {
+            out.push_str(&format!("region {slot} {scope}\n"));
+        }
+        for variable in &function.variables {
+            let slot = match slots_of_values.get(&variable.value.0) {
+                Some(slot) => slot.to_string(),
+                // A value this function defines no instruction for has no slot here, and the line
+                // says so rather than naming one nobody emitted.
+                None => "-".to_string(),
+            };
+            out.push_str(&format!(
+                "variable {slot} {} {} {}\n",
+                variable.scope,
+                quote(&variable.name),
+                quote(&variable.ty.written())
+            ));
+        }
     }
     Ok(out)
 }
 
 /// Read a YDI file back.
 ///
-/// The parse is strict: a line that is not one of the three forms, a version this module does not
+/// The parse is strict: a line that is not one of the six forms, a version this module does not
 /// write, a `line` before the `function` it belongs to, or a table that does not open with the
 /// frame's slot at line 0 is an error, because a reader that guessed would be a reader that
 /// silently reads a different format.
@@ -147,6 +220,9 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     name: unquote(name)?,
                     instructions,
                     lines: Vec::new(),
+                    scopes: Vec::new(),
+                    regions: Vec::new(),
+                    variables: Vec::new(),
                 });
             }
             "line" => {
@@ -164,6 +240,83 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     .ok_or_else(|| format!("a line before any function: {line:?}"))?;
                 function.lines.push((at, source));
             }
+            "scope" => {
+                let (id, parent) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| format!("a scope line has no parent: {line:?}"))?;
+                let id: usize = id
+                    .parse()
+                    .map_err(|_| format!("the scope id is not a number: {id:?}"))?;
+                let parent = if parent == "-" {
+                    None
+                } else {
+                    Some(
+                        parent
+                            .parse::<u32>()
+                            .map_err(|_| format!("the parent is not a number: {parent:?}"))?,
+                    )
+                };
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a scope before any function: {line:?}"))?;
+                if id != function.scopes.len() {
+                    return Err(format!(
+                        "the scope {id} comes after {} scopes, and scopes are numbered in order",
+                        function.scopes.len()
+                    ));
+                }
+                function.scopes.push(parent);
+            }
+            "region" => {
+                let (slot, scope) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| format!("a region line has no scope: {line:?}"))?;
+                let slot: usize = slot
+                    .parse()
+                    .map_err(|_| format!("the slot is not a number: {slot:?}"))?;
+                let scope: u32 = scope
+                    .parse()
+                    .map_err(|_| format!("the scope is not a number: {scope:?}"))?;
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a region before any function: {line:?}"))?;
+                function.regions.push((slot, scope));
+            }
+            "variable" => {
+                let mut fields = rest.splitn(4, ' ');
+                let slot = fields
+                    .next()
+                    .ok_or_else(|| format!("a variable line has no slot: {line:?}"))?;
+                let scope = fields
+                    .next()
+                    .ok_or_else(|| format!("a variable line has no scope: {line:?}"))?;
+                let name = fields
+                    .next()
+                    .ok_or_else(|| format!("a variable line has no name: {line:?}"))?;
+                let ty = fields
+                    .next()
+                    .ok_or_else(|| format!("a variable line has no type: {line:?}"))?;
+                let slot = if slot == "-" {
+                    None
+                } else {
+                    Some(
+                        slot.parse::<usize>()
+                            .map_err(|_| format!("the slot is not a number: {slot:?}"))?,
+                    )
+                };
+                let scope: u32 = scope
+                    .parse()
+                    .map_err(|_| format!("the scope is not a number: {scope:?}"))?;
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a variable before any function: {line:?}"))?;
+                function.variables.push(Variable {
+                    slot,
+                    scope,
+                    name: unquote(name)?,
+                    ty: unquote(ty)?,
+                });
+            }
             other => return Err(format!("a kind this reader does not know: {other:?}")),
         }
     }
@@ -174,8 +327,10 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
     Ok(Ydi { file, functions })
 }
 
-/// Hold one function's table to the shape the format gives it: the frame's slot first and at line 0,
-/// no other line 0, slots in order, and no slot past the count the function line gave.
+/// Hold one function's entry to the shape the format gives it: the frame's slot first and at line 0,
+/// no other line 0, slots in order, no slot past the count the function line gave, a scope tree that
+/// starts at the function's own and only ever points inwards, a region run that starts at slot 0 and
+/// covers slots in order, and every scope named by a region or a variable one the tree has.
 fn hold_the_table(function: &Function) -> Result<(), String> {
     let Some(&(first, line)) = function.lines.first() else {
         return Err(format!(
@@ -212,6 +367,97 @@ fn hold_the_table(function: &Function) -> Result<(), String> {
                 "the function {:?} has {} instruction slots and an entry at slot {at}",
                 function.name, function.instructions
             ));
+        }
+    }
+    match function.scopes.first() {
+        None => {
+            return Err(format!(
+                "the function {:?} has no scope tree, and every function has its own scope",
+                function.name
+            ))
+        }
+        Some(Some(parent)) => {
+            return Err(format!(
+            "the function {:?} opens its scope tree with a scope inside {parent}, and the first \
+                 scope is the function's own",
+            function.name
+        ))
+        }
+        Some(None) => {}
+    }
+    for (id, parent) in function.scopes.iter().enumerate().skip(1) {
+        match parent {
+            Some(parent) if (*parent as usize) < id => {}
+            Some(parent) => {
+                return Err(format!(
+                    "the function {:?} has scope {id} inside scope {parent}, and a scope is inside \
+                     one that comes before it",
+                    function.name
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "the function {:?} has a second scope with no parent at {id}, and only the \
+                     function's own scope has none",
+                    function.name
+                ))
+            }
+        }
+    }
+    let Some(&(first, _)) = function.regions.first() else {
+        return Err(format!(
+            "the function {:?} has no region table, and every slot is in a scope",
+            function.name
+        ));
+    };
+    if first != 0 {
+        return Err(format!(
+            "the function {:?} starts its region table at slot {first}, and the frame's slot is 0",
+            function.name
+        ));
+    }
+    let mut previous: Option<usize> = None;
+    for (slot, scope) in &function.regions {
+        if let Some(previous) = previous {
+            if *slot <= previous {
+                return Err(format!(
+                    "the function {:?} has a region at slot {slot} after one at slot {previous}",
+                    function.name
+                ));
+            }
+        }
+        previous = Some(*slot);
+        if *slot >= function.instructions {
+            return Err(format!(
+                "the function {:?} has {} slots and a region at slot {slot}",
+                function.name, function.instructions
+            ));
+        }
+        if *scope as usize >= function.scopes.len() {
+            return Err(format!(
+                "the function {:?} has a region in scope {scope}, and its tree has {} scopes",
+                function.name,
+                function.scopes.len()
+            ));
+        }
+    }
+    for variable in &function.variables {
+        if variable.scope as usize >= function.scopes.len() {
+            return Err(format!(
+                "the function {:?} binds {:?} in scope {}, and its tree has {} scopes",
+                function.name,
+                variable.name,
+                variable.scope,
+                function.scopes.len()
+            ));
+        }
+        if let Some(slot) = variable.slot {
+            if slot >= function.instructions {
+                return Err(format!(
+                    "the function {:?} binds {:?} to slot {slot}, and it has {} slots",
+                    function.name, variable.name, function.instructions
+                ));
+            }
         }
     }
     Ok(())
@@ -346,12 +592,12 @@ mod tests {
     #[test]
     fn a_table_that_does_not_open_with_the_frame_is_refused() {
         for text in [
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\n",
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 5\n",
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 1 0\nline 2 0\n",
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 0\nline 0 1\n",
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 2\nline 0 0\nline 1 0\n",
-            "YDI 1\nfile \"a.yev\"\nfunction \"f\" 1\nline 0 0\nline 1 2\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 5\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 0 1\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 1 0\n",
+            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\n",
         ] {
             assert!(parse(text).is_err(), "this should not parse: {text:?}");
         }
