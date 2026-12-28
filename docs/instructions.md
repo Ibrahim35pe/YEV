@@ -89,12 +89,32 @@ write needs them either:
 - `xor` with an 8-bit register (`xor al` is a form of its own and is present; `xor` R8 as a register
   operand of the group form is not).
 - `sub` and `cmp` with an 8-bit register.
+- `cmpq` with a memory operand and an immediate wider than one byte: only the `0x83` short form is
+  in the table, where the host would write `48 81 3d ...` for a value that does not fit.
+- `xor` with a 64-bit register and an immediate wider than one byte: the form added for `Inst::Not`
+  is the `0x83` short one, and the host writes `48 81 f0 c8 00 00 00` for `xor rax, 200`.
+- three-operand `imul` with a wide immediate: the `0x69` form is in the table and the matcher
+  refuses it, where the host writes `48 69 db c8 00 00 00` for `imul rbx, rbx, 200`. The emitter
+  writes only the two-operand form, so nothing reaches it today.
+
+Each of those is a place the table would refuse a line the host assembles. None is reachable from
+the emitter today; the list is here so that the next line which needs one is a known absence rather
+than a discovery.
 
 Absent and needed — the emitter writes the line today, so the encoder refuses what the back end
 emits:
 
 - `xor` with a 64-bit register and an immediate: `Inst::Not` writes `xor $1, %rax`, and this commit
   adds the form with the host's bytes (`48 83 f0 01`) as its case.
+
+Which profile each check covers, because they do not cover the same one: the walk over the corpus
+and the snippets lowers with `crate::lower::lower`, the debug profile, and `tests/yma-lengths.txt`
+and the floor test lower with `lower_optimised`, which is what `yev build` uses by default. So the
+walk reaches lines the measured table cannot contain. `sub -120(%rbp), %rax` is one: the emitter
+writes it when it folds a difference of two values in the debug profile, no line in
+`tests/yma-lengths.txt` has a `sub` with a memory operand, and the walk is the only check that ever
+sees it. Its bytes are pinned in the wide-immediate table so the finding is held by more than a
+parse.
 
 Two facts that make the list load-bearing rather than decorative. `tests/yma-lengths.txt` is the
 measured length of every distinct instruction line the back end writes **over the conformance

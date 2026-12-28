@@ -4007,65 +4007,68 @@ mod tests {
     /// whether it ends a block, whether it can go when nothing reads it, and what each pass does
     /// with a kind it does not know. The arm is written for the whole enum and there is no `_ =>`,
     /// because a catch-all would make the list stop being a list.
+    /// The name of an instruction kind, one arm per variant with no catch-all: a new variant does
+    /// not compile until its arm is written here.
+    pub(crate) fn kind(inst: &Inst) -> &'static str {
+        match inst {
+            Inst::Const { .. } => "const",
+            Inst::Bin { .. } => "bin",
+            Inst::Param { .. } => "param",
+            Inst::Call { .. } => "call",
+            Inst::Spawn { .. } => "spawn",
+            Inst::Join { .. } => "join",
+            Inst::Print { .. } => "print",
+            Inst::Copy { .. } => "copy",
+            Inst::Build { .. } => "build",
+            Inst::Field { .. } => "field",
+            Inst::List { .. } => "list",
+            Inst::Length { .. } => "length",
+            Inst::TextLength { .. } => "text_length",
+            Inst::TextByte { .. } => "text_byte",
+            Inst::ReadBytes { .. } => "read_bytes",
+            Inst::IntText { .. } => "int_text",
+            Inst::FloatText { .. } => "float_text",
+            Inst::FloatParse { .. } => "float_parse",
+            Inst::TextSlice { .. } => "text_slice",
+            Inst::At { .. } => "at",
+            Inst::Subsequence { .. } => "subsequence",
+            Inst::Append { .. } => "append",
+            Inst::Set { .. } => "set",
+            Inst::Func { .. } => "func",
+            Inst::Closure { .. } => "closure",
+            Inst::CallValue { .. } => "call_value",
+            Inst::SetHas { .. } => "set_has",
+            Inst::SetValues { .. } => "set_values",
+            Inst::Map { .. } => "map",
+            Inst::MapGet { .. } => "map_get",
+            Inst::MapHas { .. } => "map_has",
+            Inst::MapKeys { .. } => "map_keys",
+            Inst::MapValues { .. } => "map_values",
+            Inst::Range { .. } => "range",
+            Inst::RangeFrom { .. } => "range_from",
+            Inst::RangeTo { .. } => "range_to",
+            Inst::Tuple { .. } => "tuple",
+            Inst::Element { .. } => "element",
+            Inst::Some { .. } => "some",
+            Inst::None { .. } => "none",
+            Inst::IsSome { .. } => "is_some",
+            Inst::Unwrap { .. } => "unwrap",
+            Inst::Convert { .. } => "convert",
+            Inst::Not { .. } => "not",
+            Inst::Case { .. } => "case",
+            Inst::IsCase { .. } => "is_case",
+            Inst::CaseField { .. } => "case_field",
+            Inst::Phi { .. } => "phi",
+            Inst::Jump { .. } => "jump",
+            Inst::Branch { .. } => "branch",
+            Inst::Trap { .. } => "trap",
+            Inst::Panic { .. } => "panic",
+            Inst::Return { .. } => "return",
+        }
+    }
+
     #[test]
     fn every_instruction_kind_is_named_in_the_list_the_passes_are_checked_against() {
-        fn kind(inst: &Inst) -> &'static str {
-            match inst {
-                Inst::Const { .. } => "const",
-                Inst::Bin { .. } => "bin",
-                Inst::Param { .. } => "param",
-                Inst::Call { .. } => "call",
-                Inst::Spawn { .. } => "spawn",
-                Inst::Join { .. } => "join",
-                Inst::Print { .. } => "print",
-                Inst::Copy { .. } => "copy",
-                Inst::Build { .. } => "build",
-                Inst::Field { .. } => "field",
-                Inst::List { .. } => "list",
-                Inst::Length { .. } => "length",
-                Inst::TextLength { .. } => "text_length",
-                Inst::TextByte { .. } => "text_byte",
-                Inst::ReadBytes { .. } => "read_bytes",
-                Inst::IntText { .. } => "int_text",
-                Inst::FloatText { .. } => "float_text",
-                Inst::FloatParse { .. } => "float_parse",
-                Inst::TextSlice { .. } => "text_slice",
-                Inst::At { .. } => "at",
-                Inst::Subsequence { .. } => "subsequence",
-                Inst::Append { .. } => "append",
-                Inst::Set { .. } => "set",
-                Inst::Func { .. } => "func",
-                Inst::Closure { .. } => "closure",
-                Inst::CallValue { .. } => "call_value",
-                Inst::SetHas { .. } => "set_has",
-                Inst::SetValues { .. } => "set_values",
-                Inst::Map { .. } => "map",
-                Inst::MapGet { .. } => "map_get",
-                Inst::MapHas { .. } => "map_has",
-                Inst::MapKeys { .. } => "map_keys",
-                Inst::MapValues { .. } => "map_values",
-                Inst::Range { .. } => "range",
-                Inst::RangeFrom { .. } => "range_from",
-                Inst::RangeTo { .. } => "range_to",
-                Inst::Tuple { .. } => "tuple",
-                Inst::Element { .. } => "element",
-                Inst::Some { .. } => "some",
-                Inst::None { .. } => "none",
-                Inst::IsSome { .. } => "is_some",
-                Inst::Unwrap { .. } => "unwrap",
-                Inst::Convert { .. } => "convert",
-                Inst::Not { .. } => "not",
-                Inst::Case { .. } => "case",
-                Inst::IsCase { .. } => "is_case",
-                Inst::CaseField { .. } => "case_field",
-                Inst::Phi { .. } => "phi",
-                Inst::Jump { .. } => "jump",
-                Inst::Branch { .. } => "branch",
-                Inst::Trap { .. } => "trap",
-                Inst::Panic { .. } => "panic",
-                Inst::Return { .. } => "return",
-            }
-        }
         assert_eq!(
             kind(&Inst::Phi {
                 dst: ValueId(0),
@@ -4095,6 +4098,203 @@ mod tests {
             }
             .names_a_function(),
             Some("work")
+        );
+    }
+}
+
+#[cfg(test)]
+mod emission_coverage {
+    //! Every instruction kind reaches the back end, and every line it writes parses through the
+    //! compiler's own encoder.
+    //!
+    //! The first check says the programs below reach all of `Inst`'s kinds; the second says the
+    //! lines those programs make the emitter write are lines the encoder can encode. `xor $1, %rax`
+    //! was written by `Inst::Not`, refused by the encoder, and green in `tests/yma-lengths.txt`,
+    //! because that file is the *corpus's* line set and no corpus program reaches a 64-bit `Not`.
+    use std::collections::BTreeSet;
+
+    /// Every kind `kind` can answer. Held to what the programs reach in both directions: a kind no
+    /// program reaches fails by name, and a name here that no program reaches fails the same way.
+    /// The list is written by hand, which is the one thing the compiler does not force here; what
+    /// the compiler does force is `kind`, whose match has no catch-all arm, so a new variant does
+    /// not build until it is named there, and the person who names it is the one who finds this
+    /// list short.
+    const ALL: [&str; 53] = [
+        "const",
+        "bin",
+        "param",
+        "call",
+        "spawn",
+        "join",
+        "print",
+        "copy",
+        "build",
+        "field",
+        "list",
+        "length",
+        "text_length",
+        "text_byte",
+        "read_bytes",
+        "int_text",
+        "float_text",
+        "float_parse",
+        "text_slice",
+        "at",
+        "subsequence",
+        "append",
+        "set",
+        "func",
+        "closure",
+        "call_value",
+        "set_has",
+        "set_values",
+        "map",
+        "map_get",
+        "map_has",
+        "map_keys",
+        "map_values",
+        "range",
+        "range_from",
+        "range_to",
+        "tuple",
+        "element",
+        "some",
+        "none",
+        "is_some",
+        "unwrap",
+        "convert",
+        "not",
+        "case",
+        "is_case",
+        "case_field",
+        "phi",
+        "jump",
+        "branch",
+        "trap",
+        "panic",
+        "return",
+    ];
+
+    /// Programs that between them reach every kind of instruction.
+    const PROGRAMS: &[&str] = &[
+        "let a = 1 + 2;\nprint(a);\n",
+        "fn twice(x: Int) -> Int {\n    return x * 2;\n}\nprint(twice(3));\n",
+        "let b: Bool = true;\nif (!b) {\n    print(1);\n}\nprint(2);\n",
+        "var i = 0;\nwhile (i < 3) {\n    print(i);\n    i = i + 1;\n}\n",
+        "struct Point { x: Int, y: Int }\nlet p = Point(1, 2);\nprint(p.x);\n",
+        "let xs = [1, 2, 3];\nprint(len(xs));\nprint(xs[0]);\n",
+        "let xs = [1, 2];\nlet ys = push(xs, 3);\nprint(len(ys));\n",
+        "let s = \"hello\";\nprint(text_length(s));\nprint(text_byte(s, 0));\nprint(text_slice(s, 1, 3));\n",
+        "print(int_text(5));\nprint(float_text(1.5));\n",
+        "let t = (1, 2);\nprint(t.0);\n",
+        "let o = some(1);\nprint(1);\n",
+        "fn work() {\n    print(1);\n}\nlet t = spawn(work);\njoin(t);\n",
+        "let f = float_parse(\"1.5\");\nprint(1);\n",
+        "panic(\"boom\");\n",
+    ];
+
+    /// The corpus's programs and the snippets above: the corpus reaches most kinds, and a snippet
+    /// is added for each kind it does not.
+    fn programs() -> Vec<String> {
+        let directory =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+        let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(&directory)
+            .expect("the corpus is there")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+            .collect();
+        paths.sort();
+        let mut programs: Vec<String> = paths
+            .iter()
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .collect();
+        programs.extend(PROGRAMS.iter().map(|program| program.to_string()));
+        programs
+    }
+
+    /// The kinds these programs reach, and every line the emitter writes for them.
+    fn reached() -> (BTreeSet<&'static str>, Vec<(String, String)>) {
+        let mut kinds = BTreeSet::new();
+        let mut lines = Vec::new();
+        for program in programs() {
+            let program = program.as_str();
+            let source =
+                crate::source::Source::new("coverage.yev".to_string(), program.to_string());
+            // A case that does not compile is a refusal, not a program: the corpus holds both, and
+            // this walks the programs. A kind no program reaches is named by the coverage check, so
+            // a program dropped here cannot shrink what this holds without saying so.
+            let Ok(compiled) = crate::compile(&source) else {
+                continue;
+            };
+            let Ok(module) = crate::lower::lower(compiled.program(), compiled.source()) else {
+                continue;
+            };
+            for function in &module.functions {
+                for block in &function.blocks {
+                    for inst in &block.insts {
+                        kinds.insert(super::tests::kind(inst));
+                    }
+                }
+            }
+            let Ok(assembly) = crate::native::assembly(&module) else {
+                continue;
+            };
+            for line in assembly.lines() {
+                let line = line.trim();
+                if line.is_empty()
+                    || line.starts_with('#')
+                    || line.starts_with('.')
+                    || line.ends_with(':')
+                {
+                    continue;
+                }
+                lines.push((program.to_string(), line.to_string()));
+            }
+        }
+        (kinds, lines)
+    }
+
+    #[test]
+    fn every_kind_of_instruction_is_reached_by_a_program_here() {
+        let (reached, _) = reached();
+        let missing: Vec<&str> = ALL
+            .iter()
+            .copied()
+            .filter(|name| !reached.contains(name))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{} kinds of instruction are reached by no program here: {:?}",
+            missing.len(),
+            missing
+        );
+    }
+
+    #[test]
+    fn every_line_the_emitter_writes_parses_through_the_encoder() {
+        let (_, lines) = reached();
+        let mut refusals = Vec::new();
+        for (program, line) in &lines {
+            let converted = crate::dialect::to_yma(line);
+            let converted = converted.trim();
+            if converted.is_empty() || converted.ends_with(':') || converted.starts_with('.') {
+                continue;
+            }
+            if let Err(diagnostic) = crate::yma::parse(converted) {
+                refusals.push(format!(
+                    "{converted:?} (written {line:?}) from {program:?}: {}: {}",
+                    diagnostic.code, diagnostic.message
+                ));
+            }
+        }
+        refusals.sort();
+        refusals.dedup();
+        assert!(
+            refusals.is_empty(),
+            "{} lines the emitter writes are refused by the encoder: {:?}",
+            refusals.len(),
+            refusals.iter().take(10).collect::<Vec<_>>()
         );
     }
 }

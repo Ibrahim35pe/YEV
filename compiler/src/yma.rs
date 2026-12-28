@@ -1462,7 +1462,7 @@ mod tests {
         // have missed the bug that started this - `cmp` taking the group form's opcode - and would
         // miss it again the day the emitter writes `or`. `al`'s immediate is one byte wide, which is
         // the width it has; the other twenty-four are four.
-        let cases: [(&str, &[u8]); 15] = [
+        let cases: [(&str, &[u8]); 18] = [
             // The accumulator path: `rax` and `eax` take the four-byte immediate, `al` the one byte
             // it has.
             ("add rax, 4096", &[0x48, 0x05, 0x00, 0x10, 0x00, 0x00]),
@@ -1483,6 +1483,17 @@ mod tests {
             // it would answer seven bytes where the host answers four.
             ("xor rax, 1", &[0x48, 0x83, 0xf0, 0x01]),
             ("shl rbx, 9", &[0x48, 0xc1, 0xe3, 0x09]),
+            // The memory-immediate form in both widths: a value that fits the short form takes it, a
+            // value that does not takes the four-byte one. Correct today; the case is here so it
+            // stays that way.
+            // The line the emitter writes when it folds a difference of two values, in the debug
+            // profile: `sub` with a memory operand had no form at all, and the corpus walk found it.
+            ("sub rax, [rbp-120]", &[0x48, 0x2b, 0x45, 0x88]),
+            ("cmpl [rbp-8], 1", &[0x83, 0x7d, 0xf8, 0x01]),
+            (
+                "cmpl [rbp-8], 4096",
+                &[0x81, 0x7d, 0xf8, 0x00, 0x10, 0x00, 0x00],
+            ),
         ];
         for (line, expected) in cases {
             let assembly = parse(line).unwrap_or_else(|error| {

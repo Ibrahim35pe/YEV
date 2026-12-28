@@ -119,6 +119,11 @@ const FORMS: &[Form] = &[
     Form { mnemonic: "stosq", kinds: &[], opcode: &[0xab], shape: Shape::Plain, wide: true, immediate: Immediate::None },
     Form { mnemonic: "sub", kinds: &[Kind::R64, Kind::Imm], opcode: &[0x81], shape: Shape::Group(5), wide: true, immediate: Immediate::I8OrI32Signed },
     Form { mnemonic: "sub", kinds: &[Kind::R32, Kind::Imm], opcode: &[0x81], shape: Shape::Group(5), wide: false, immediate: Immediate::I8OrI32 },
+    // The emitter subtracts a slot from a register when it folds a difference of two values
+    // (`sub -120(%rbp), %rax`), and the encoder had no such form: `add` and `cmp` take a memory
+    // operand and `sub` did not. Found by walking every line the emitter writes for the corpus and
+    // asking the encoder to parse it.
+    Form { mnemonic: "sub", kinds: &[Kind::R64, Kind::Mem64], opcode: &[0x2b], shape: Shape::Reg, wide: true, immediate: Immediate::None },
     Form { mnemonic: "sub", kinds: &[Kind::R32, Kind::R32], opcode: &[0x29], shape: Shape::Rm, wide: false, immediate: Immediate::None },
     Form { mnemonic: "sub", kinds: &[Kind::R64, Kind::R64], opcode: &[0x29], shape: Shape::Rm, wide: true, immediate: Immediate::None },
     Form { mnemonic: "subsd", kinds: &[Kind::Xmm, Kind::Mem64], opcode: &[0xf2, 0x0f, 0x5c], shape: Shape::Reg, wide: false, immediate: Immediate::None },
