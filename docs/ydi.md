@@ -207,6 +207,13 @@ binding inside a nested block whose value comes from a call, and holds the three
   the region at that slot is the block's scope while the first slot's is not — which is the shadowing
   case the format exists for.
 
+`the_file_says_where_a_value_lives` builds the docs' own program, lowers it, and holds the frame to
+the module: a slot whose instruction defines a value has exactly one place line and every other slot
+has none — the slots come from the module, not from the file — every offset keeps its value inside
+the frame, the places are in slot order, and the chain a debugger walks for a parameter is walked
+rather than assumed: the name names a slot, the slot has a place, and the place is in the frame
+because a parameter is copied there.
+
 `an_instruction_with_no_line_after_one_that_has_a_line_is_refused` builds the module and hands it to
 the writer, rather than writing a file by hand, because the writer is what has to hold that rule.
 `the_ydi_command_prints_what_the_file_says` builds a program, reads it with `yev ydi`, and refuses a

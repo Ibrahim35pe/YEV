@@ -469,3 +469,101 @@ fn the_file_carries_the_scopes_and_the_names_they_bind() {
         );
     }
 }
+
+/// Where a value lives, held to the frame the emitter reserved: every place inside the frame, the
+/// places in slot order, and the chain a debugger walks — a name, the slot of the instruction that
+/// defined it, and the place for that slot.
+#[test]
+fn the_file_says_where_a_value_lives() {
+    let program = "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = add(2, 3);\nprint(x);\n";
+    let (_path, ydi) = build_and_read("layout", program);
+    for function in &ydi.functions {
+        let (bytes, alignment) = function
+            .frame
+            .unwrap_or_else(|| panic!("{} has a frame", function.name));
+        assert!(
+            alignment > 0 && bytes % alignment == 0,
+            "{}: a {bytes}-byte frame is a whole number of its {alignment}-byte alignment",
+            function.name
+        );
+        let mut previous = None;
+        for (slot, place) in &function.places {
+            assert!(
+                *slot >= 1 && *slot < function.instructions,
+                "{}: slot {slot} is inside the function",
+                function.name
+            );
+            if let Some(previous) = previous {
+                assert!(
+                    slot > &previous,
+                    "{}: the places are in slot order: {slot} after {previous}",
+                    function.name
+                );
+            }
+            previous = Some(*slot);
+            if let yev::ydi::Place::Memory { offset, words } = place {
+                assert!(
+                    *offset < 0 && *words >= 1,
+                    "{}: a place in the frame is below the frame pointer and at least one word",
+                    function.name
+                );
+                assert!(
+                    (-*offset) as usize + (words - 1) * 8 <= bytes,
+                    "{}: {words} words at {offset} are inside a {bytes}-byte frame",
+                    function.name
+                );
+            }
+        }
+    }
+    // Every slot whose instruction defines a value has exactly one place, and every other slot has
+    // none: which slots those are is a fact of the module, so the test lowers it and asks.
+    let source = yev::source::Source::new("layout.yev", program);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the program lowers");
+    for function in &ydi.functions {
+        let lowered = module
+            .functions
+            .iter()
+            .find(|lowered| lowered.name == function.name)
+            .unwrap_or_else(|| panic!("the module has {:?}", function.name));
+        let mut defining: Vec<usize> = Vec::new();
+        let mut slot = 1usize;
+        for block in &lowered.blocks {
+            for inst in &block.insts {
+                if inst.defined().is_some() {
+                    defining.push(slot);
+                }
+                slot += 1;
+            }
+        }
+        let placed: Vec<usize> = function.places.iter().map(|(at, _)| *at).collect();
+        assert_eq!(
+            placed, defining,
+            "{}: a place line exists for a slot whose instruction defines a value and for no other",
+            function.name
+        );
+    }
+    // The chain a debugger walks for `add`'s parameter: the name names a slot, and that slot has a
+    // place, and the place is in the frame because a parameter is copied into it.
+    let add = ydi
+        .functions
+        .iter()
+        .find(|function| function.name == "add")
+        .expect("add is in the file");
+    let parameter = add
+        .variables
+        .iter()
+        .find(|variable| variable.name == "a")
+        .expect("a is bound");
+    let slot = parameter.slot.expect("a names a slot");
+    let place = add
+        .places
+        .iter()
+        .find(|(at, _)| *at == slot)
+        .unwrap_or_else(|| panic!("slot {slot} has a place"));
+    assert!(
+        matches!(place.1, yev::ydi::Place::Memory { .. }),
+        "a parameter lives in the frame: {place:?}"
+    );
+}
