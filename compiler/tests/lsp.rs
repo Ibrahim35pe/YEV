@@ -104,18 +104,69 @@ fn completion_answers_the_names_in_scope() {
 /// A name that is a function is resolved but bound by no scope, and the answer says so rather than
 /// pointing at the call.
 #[test]
-fn a_call_to_a_function_has_no_declaration_in_the_file() {
+fn a_call_answers_with_the_function_declared_below_it() {
     let path = write_case(
         "call",
-        "fn f(n: Int64) -> Int64 {\n    return n;\n}\n\nprint(f(1));\n",
+        "print(f(1));\n\nfn f(n: Int64) -> Int64 {\n    return n;\n}\n",
     );
     assert_eq!(
-        ask(&path, "5:7", "--definition"),
+        ask(&path, "1:7", "--definition"),
+        format!(
+            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":3,\"column\":4}}}}\n",
+            path.display()
+        ),
+        "a call does not answer with the declaration of the function it names"
+    );
+    assert_eq!(
+        ask(&path, "1:7", "--references"),
+        format!(
+            "{{\"path\":\"{}\",\"question\":\"references\",\"answer\":[{{\"line\":1,\"column\":7}},{{\"line\":3,\"column\":4}}]}}\n",
+            path.display()
+        ),
+        "the references of a function are not its one call and its declaration"
+    );
+}
+
+/// A builtin has no declaration in the file, and the answer says so rather than pointing at the use.
+#[test]
+fn a_builtin_has_no_declaration_in_the_file() {
+    let path = write_case(
+        "builtin",
+        "fn f() -> Int64 {\n    return 1;\n}\n\nprint(f());\n",
+    );
+    assert_eq!(
+        ask(&path, "5:1", "--definition"),
         format!(
             "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":null}}\n",
             path.display()
         ),
-        "a function's name answered with a declaration this file does not hold"
+        "a builtin's name answered with a declaration this file does not hold"
+    );
+}
+
+/// A type is an item too: its name is offered wherever the question is asked, and its declaration
+/// answers a question about it.
+#[test]
+fn a_type_is_offered_and_answers_with_its_declaration() {
+    let path = write_case(
+        "type",
+        "print(\"x\");\n\nstruct Point {\n    x: Int64,\n}\n",
+    );
+    assert_eq!(
+        ask(&path, "1:7", "--completion"),
+        format!(
+            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"Point\"]}}\n",
+            path.display()
+        ),
+        "completion does not offer a type declared below the position"
+    );
+    assert_eq!(
+        ask(&path, "3:8", "--definition"),
+        format!(
+            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":3,\"column\":8}}}}\n",
+            path.display()
+        ),
+        "a type's declaration does not answer with itself"
     );
 }
 
@@ -130,7 +181,7 @@ fn completion_does_not_offer_a_name_bound_later_in_the_block() {
     assert_eq!(
         ask(&path, "3:11", "--completion"),
         format!(
-            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\"]}}\n",
+            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\",\"f\"]}}\n",
             path.display()
         ),
         "completion offers a name bound after the position"
@@ -147,7 +198,7 @@ fn completion_offers_a_name_bound_above_the_position() {
     assert_eq!(
         ask(&path, "5:12", "--completion"),
         format!(
-            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\",\"b\"]}}\n",
+            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\",\"b\",\"f\"]}}\n",
             path.display()
         ),
         "completion does not offer a name bound above the position"

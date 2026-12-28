@@ -5,7 +5,7 @@
 //! reports one, so a caller that speaks another convention converts once, at its own edge.
 
 use crate::ast::Program;
-use crate::resolver::{Record, ScopeRecord};
+use crate::resolver::{ItemRecord, Record, ScopeRecord, UseRecord};
 use crate::source::Source;
 use crate::span::Span;
 
@@ -67,12 +67,58 @@ fn binding_at(record: &Record, offset: usize) -> Option<(String, usize, usize)> 
     None
 }
 
+/// The use written at `offset`, when the offset is inside one.
+fn use_at(record: &Record, offset: usize) -> Option<&UseRecord> {
+    record
+        .uses
+        .iter()
+        .find(|used| used.span.start <= offset && offset < used.span.end)
+}
+
+/// The item whose name is written at `offset`.
+fn item_at(record: &Record, offset: usize) -> Option<&ItemRecord> {
+    record
+        .items
+        .iter()
+        .find(|item| item.declaration.start <= offset && offset < item.declaration.end)
+}
+
+/// The item called `name`.
+fn item_named<'a>(record: &'a Record, name: &str) -> Option<&'a ItemRecord> {
+    record.items.iter().find(|item| item.name == name)
+}
+
+/// Every place an item's name is read, and where it is declared.
+///
+/// A use of a function or a type resolves with no binding, because no scope binds one: that is what
+/// tells the uses of an item apart from the uses of a name a scope binds.
+fn item_places(record: &Record, item: &ItemRecord) -> Vec<Span> {
+    let mut found = vec![item.declaration];
+    found.extend(
+        record
+            .uses
+            .iter()
+            .filter(|used| used.name == item.name && used.binding.is_none())
+            .map(|used| used.span),
+    );
+    found.sort_by_key(|span| span.start);
+    found
+}
+
 /// Where the name at `offset` is declared.
 ///
 /// A use answers with the declaration of the binding it resolved to; a declaration answers with
-/// itself. A name that is a function, a builtin or a case has no declaration in this file, and the
-/// answer says so rather than pointing at the use.
+/// itself. A use of a function or a type answers with the item's name, and a builtin or a case has no
+/// declaration in this file, so the answer says so rather than pointing at the use.
 pub fn definition(record: &Record, offset: usize) -> Option<Span> {
+    if let Some(item) = item_at(record, offset) {
+        return Some(item.declaration);
+    }
+    if let Some(used) = use_at(record, offset) {
+        if used.binding.is_none() {
+            return item_named(record, &used.name).map(|item| item.declaration);
+        }
+    }
     let (_, scope, binding) = binding_at(record, offset)?;
     record
         .scopes
@@ -83,6 +129,16 @@ pub fn definition(record: &Record, offset: usize) -> Option<Span> {
 
 /// Every place the name at `offset` is read, and where it is declared.
 pub fn references(record: &Record, offset: usize) -> Vec<Span> {
+    if let Some(item) = item_at(record, offset) {
+        return item_places(record, item);
+    }
+    if let Some(used) = use_at(record, offset) {
+        if used.binding.is_none() {
+            if let Some(item) = item_named(record, &used.name) {
+                return item_places(record, item);
+            }
+        }
+    }
     let Some((_, scope, binding)) = binding_at(record, offset) else {
         return Vec::new();
     };
@@ -124,6 +180,11 @@ pub fn completion(record: &Record, offset: usize) -> Vec<String> {
             }
             names.push(binding.name.clone());
         }
+    }
+    // A function or a type is visible through the whole file, above the line that declares it, so every
+    // item is offered wherever the question is asked.
+    for item in &record.items {
+        names.push(item.name.clone());
     }
     names.sort();
     names.dedup();

@@ -47,11 +47,27 @@ pub fn resolve_with_record(program: &Program) -> Result<Record, Diagnostic> {
 /// the compiler's own resolution and not a second opinion about it.
 #[derive(Clone, Debug, Default)]
 pub struct Record {
-    /// Every scope the pass opened inside the file, in the order it opened them. The file's own scope is
-    /// not one of them: a question about a name at the top of a file is a question about the file.
+    /// Every scope the pass opened, in the order it opened them. The file's own scope is the first: a
+    /// scope index means the same thing in the resolver's scopes and in the record.
     pub scopes: Vec<ScopeRecord>,
     /// Every place a name is read, in source order.
     pub uses: Vec<UseRecord>,
+    /// The items the file declares: its functions and its types, with the span of each name.
+    pub items: Vec<ItemRecord>,
+}
+
+/// One item a file declares, with where its name is written.
+///
+/// A function or a type is visible through the whole file and above its declaration, so it is not one of
+/// a scope's bindings: those are in force from the line that binds them.
+#[derive(Clone, Debug)]
+pub struct ItemRecord {
+    /// The name as written.
+    pub name: String,
+    /// Where the name is written.
+    pub declaration: Span,
+    /// Whether the declaration says `pub`, which is what another module may reach.
+    pub public: bool,
 }
 
 /// One scope: the source it covers and the names it binds.
@@ -345,6 +361,30 @@ impl Resolver {
                 range,
                 bindings: Vec::new(),
             });
+            for item in &program.items {
+                let named = match item {
+                    crate::ast::Item::Fn(declaration) => {
+                        Some((&declaration.name, declaration.name_span, declaration.public))
+                    }
+                    crate::ast::Item::Struct(declaration) => {
+                        Some((&declaration.name, declaration.name_span, declaration.public))
+                    }
+                    crate::ast::Item::Enum(declaration) => {
+                        Some((&declaration.name, declaration.name_span, declaration.public))
+                    }
+                    crate::ast::Item::Trait(declaration) => {
+                        Some((&declaration.name, declaration.name_span, declaration.public))
+                    }
+                    _ => None,
+                };
+                if let Some((name, declaration, public)) = named {
+                    record.items.push(ItemRecord {
+                        name: name.clone(),
+                        declaration,
+                        public,
+                    });
+                }
+            }
         }
         for function in program.functions() {
             self.reject_builtin(&function.name, function.name_span)?;
@@ -1210,6 +1250,10 @@ impl Resolver {
                         ));
                     }
                 }
+                // The name written at the call is a use of it, so a question about it finds the
+                // declaration: a function is not a binding any scope holds, and this is the record of
+                // the places its name is read.
+                self.use_name(callee, *callee_span);
                 for arg in args {
                     self.check_expr(&arg.value)?;
                 }

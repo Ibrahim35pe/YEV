@@ -26,21 +26,24 @@ query layer.
 ## What the answers come from
 
 All three questions are answered from the record `resolve` returns, and nothing else: the scopes,
-the ranges they cover, the bindings in each scope with the span of their declaration, and the uses
-with the scope and the binding each one resolved to. The record is `Option` on the resolver, so a
+the ranges they cover, the bindings in each scope with the span of their declaration, the uses with
+the scope and the binding each one resolved to, and the items the file declares - its functions and its
+types, each with the span of its name and whether it says `pub`. The record is `Option` on the resolver, so a
 build that does not ask for it pays nothing.
 
 * **definition** of a use is the declaration of the binding that use resolved to; of a declaration,
   the declaration itself. A name that is a function, a builtin or a case has no declaration in the
   file, and the answer is `null` rather than the use it was asked about.
-* **references** is every place the name is read plus where it is declared, in source order. The
+* **references** is every place the name is read plus where it is declared, in source order. For a
+  function or a type that is its declaration and every place its name is written, including the calls. The
   name is the one the position resolved to, so a shadowed name answers with its own binding's places
   and no others: a use before a later binding of the same name answers with the earlier one.
-* **completion** is the names the scopes covering the position bind, sorted and each once. A name is
-  offered only from the line that binds it: the resolver refuses a read above the `let` that binds a
-  global just as it refuses one above the `let` that binds a block's name, so a name bound after the
-  position is not offered, in any scope. Functions, types and builtins are not in the record's
-  bindings - a use of one resolves with no binding - so completion does not offer them yet.
+* **completion** is the names the scopes covering the position bind, plus every item the file declares,
+  sorted and each once. A name a scope binds is offered only from the line that binds it: the resolver
+  refuses a read above the `let` that binds a global just as it refuses one above the `let` that binds a
+  block's name, so a name bound after the position is not offered, in any scope. An item is offered
+  wherever the question is asked, because a function or a type is readable above the line that declares
+  it.
 
 ## Why a use before a later binding answers with the earlier one
 
@@ -48,6 +51,13 @@ The record is written as the pass walks, so when a use is reached the scope hold
 pass has already seen and not the ones below it. That order is what makes a use answer with the
 binding in force where it is written. It is held by a test that goes red when the uses are resolved
 after the pass, against all the bindings of a scope: the answer then points at the later binding.
+
+## Gaps, named
+
+A type's name written in a type position - `let p: Point` - is not a use in the record yet, so a
+question asked on it answers nothing. A builtin and a case have no declaration in the file and answer
+`null`; that is the answer, not a gap. A name that belongs to another module is not answered at all
+until the command reads a project rather than one file.
 
 ## Not built
 
