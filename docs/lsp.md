@@ -81,6 +81,34 @@ A program the compiler accepts is linted as well, and the linter's findings are 
 compiler's at severity 2 with their own codes and links: a lint is a hint about a program that builds, not a
 reason to refuse one.
 
+## Rename
+
+`renameProvider` with `prepareRename: true`. `textDocument/prepareRename` answers the range of the name under
+the cursor and that name as a placeholder, so the editor shows what it is about to change before anything is
+typed. `textDocument/rename` answers a `WorkspaceEdit` whose `documentChanges` holds one `TextDocumentEdit`:
+the document's URI, the version the edit was computed against, and one edit per place the name is written.
+The version is what keeps an editor that has moved on since the request from applying ranges that no longer
+mean what they did.
+
+A rename is the references of a name, so the two cannot disagree: the edit's ranges are exactly the ranges
+`textDocument/references` answers.
+
+What it refuses, and each refusal says which it is:
+
+- a position that names nothing, including a keyword, a literal and a comment: there is no name there to
+  rename
+- a new name that is not an identifier, or a word the language keeps for itself: the new name is checked
+  before any JSON is written, so a name carrying a quote or a newline never reaches the wire
+- a new name that is already live where the old one is used: renaming would change which binding a line
+  means, and a rename that silently changes a program is worse than any refusal
+- a document that does not check: the resolver runs before the checker, so a file with an unresolved name has
+  no record to rename from, and the message says to fix the errors and rename again. This is the case a
+  person hits most, because renaming is what one does while the code is half-broken
+
+What it does not do: rename a file, rename a name across modules, or undo part of an edit. A name declared in
+another module is answered from this document alone, and a cross-file rename needs the project's whole edit
+set, which the server does not build yet.
+
 The compiler's own stages run in order and a later one only sees a program the earlier one accepted, so a
 document with a name that does not resolve is published with that one error and nothing else: the checker
 never runs on a program whose names are unresolved, which is why an unresolved name looks like the only

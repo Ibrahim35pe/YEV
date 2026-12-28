@@ -297,6 +297,10 @@ pub fn quoted(text: &str) -> String {
 #[derive(Default)]
 pub struct Buffers {
     texts: HashMap<String, String>,
+    /// The version the client gave each text with, so an edit can say which version it was computed
+    /// against: an editor that has moved on refuses the edit instead of applying ranges that no longer
+    /// mean what they did.
+    versions: HashMap<String, i64>,
 }
 
 impl Buffers {
@@ -305,9 +309,22 @@ impl Buffers {
         self.texts.get(path)
     }
 
-    /// Record the text a client sent for a path.
-    pub fn put(&mut self, path: &str, text: String) {
+    /// Record the text a client sent for a path, with the version it sent it as.
+    pub fn put(&mut self, path: &str, text: String, version: Option<i64>) {
         self.texts.insert(path.to_string(), text);
+        match version {
+            Some(version) => {
+                self.versions.insert(path.to_string(), version);
+            }
+            None => {
+                self.versions.remove(path);
+            }
+        }
+    }
+
+    /// The version the client last sent for a path, if it sent one.
+    pub fn version_of(&self, path: &str) -> Option<i64> {
+        self.versions.get(path).copied()
     }
 
     /// The text the client gave for a path, comparing the path as the project walks it with the one the
@@ -504,7 +521,10 @@ fn handle(
                 )
             {
                 let path = path_of(&text.0);
-                buffers.put(&path, text.1.clone());
+                let version = field(params, "textDocument")
+                    .and_then(|document| field(document, "version"))
+                    .and_then(|raw| raw.trim().parse::<i64>().ok());
+                buffers.put(&path, text.1.clone(), version);
                 return Reply::Bodies(published(&path, Some(&text.1), buffers, root));
             }
             Reply::Nothing
@@ -517,8 +537,11 @@ fn handle(
             let text = field(params, "contentChanges")
                 .and_then(|changes| field(changes, "text"))
                 .and_then(string_value);
+            let version = field(params, "textDocument")
+                .and_then(|document| field(document, "version"))
+                .and_then(|raw| raw.trim().parse::<i64>().ok());
             if let (Some(path), Some(text)) = (path, text) {
-                buffers.put(&path, text.clone());
+                buffers.put(&path, text.clone(), version);
                 return Reply::Bodies(published(&path, Some(&text), buffers, root));
             }
             Reply::Nothing
@@ -534,6 +557,39 @@ fn handle(
                 return Reply::Bodies(vec![empty_publish(&path)]);
             }
             Reply::Nothing
+        }
+        "textDocument/prepareRename" | "textDocument/rename" => {
+            let Some(id) = id else { return Reply::Nothing };
+            let Some(path) = field(params, "textDocument")
+                .and_then(|document| field(document, "uri"))
+                .and_then(string_value)
+                .map(|uri| path_of(&uri))
+            else {
+                return Reply::Bodies(vec![error_response(
+                    &id,
+                    -32602,
+                    "the request names no document",
+                )]);
+            };
+            let line = field(params, "position")
+                .and_then(|position| field(position, "line"))
+                .and_then(|raw| raw.trim().parse::<usize>().ok());
+            let character = field(params, "position")
+                .and_then(|position| field(position, "character"))
+                .and_then(|raw| raw.trim().parse::<usize>().ok());
+            let (Some(line), Some(character)) = (line, character) else {
+                return Reply::Bodies(vec![error_response(
+                    &id,
+                    -32602,
+                    "the request names no position",
+                )]);
+            };
+            // A rename says what the new name is; a prepare does not have one yet.
+            let new_name = field(params, "newName").and_then(string_value);
+            match rename_answer(&method, &path, line, character, new_name, buffers, root) {
+                Ok(answer) => Reply::Bodies(vec![result_response(&id, &answer)]),
+                Err(message) => Reply::Bodies(vec![error_response(&id, -32803, &message)]),
+            }
         }
         "textDocument/definition" | "textDocument/references" | "textDocument/completion" => {
             let Some(id) = id else { return Reply::Nothing };
@@ -579,7 +635,7 @@ fn handle(
 
 /// What the server can do, as `initialize` answers it.
 fn capabilities() -> &'static str {
-    "{\"capabilities\":{\"definitionProvider\":true,\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"yev lsp\"}}"
+    "{\"capabilities\":{\"definitionProvider\":true,\"referencesProvider\":true,\"renameProvider\":{\"prepareRename\":true},\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"yev lsp\"}}"
 }
 
 /// Answer a question about a position, from the buffers the client gave and the files on disk.
@@ -635,6 +691,145 @@ fn answer(
         .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
     let record = lsp::record_for(compiled.program());
     Ok(render(method, &source, &record, offset, 0))
+}
+
+/// What a question about a position needed, and why it could not be answered.
+enum Looked {
+    /// The program the question is about did not check, with the message the compiler gave.
+    Unchecked(String),
+    /// The question itself does not fit the file: no such position, or no such module.
+    Asked(String),
+}
+
+/// Where a question about a position is asked: the source, the record, the offset in it, and where the
+/// region the question is about begins.
+type Place = (Source, crate::resolver::Record, usize, usize);
+
+/// The same lookup `answer` does, keeping why a program could not be checked apart from a question that
+/// does not fit the file: a rename refuses differently in each case, and a refusal that states the wrong
+/// cause is a defect.
+fn looked_at(
+    path: &str,
+    line: usize,
+    character: usize,
+    buffers: &Buffers,
+    root: &Option<PathBuf>,
+) -> Result<Place, Looked> {
+    if let Some(root) = root {
+        if root.join("yev.toml").is_file() {
+            let text_of = |file: &Path| buffers.text_for(file);
+            let project = crate::project::read_project_with_text(root, &text_of)
+                .map_err(|failure| Looked::Unchecked(failure.diagnostic.message))?;
+            let compiled = crate::compile_project(&project)
+                .map_err(|diagnostic| Looked::Unchecked(diagnostic.message))?;
+            let source = compiled.source().clone();
+            let from = source
+                .regions()
+                .iter()
+                .find(|region| Path::new(&region.name) == Path::new(path))
+                .map(|region| region.start)
+                .ok_or_else(|| {
+                    Looked::Asked(format!("`{path}` is not a module of {}", root.display()))
+                })?;
+            let offset = wire_offset(&source, from, line, character).ok_or_else(|| {
+                Looked::Asked(format!("`{path}` has no position {line}:{character}"))
+            })?;
+            let record = lsp::record_for(compiled.program());
+            return Ok((source, record, offset, from));
+        }
+    }
+    let source = match buffers.get(path) {
+        Some(text) => Source::new(path, text.clone()),
+        None => {
+            let text = std::fs::read_to_string(path).map_err(|error| {
+                Looked::Asked(format!(
+                    "`{path}` is not open in the client and was not read from disk: {error}"
+                ))
+            })?;
+            Source::new(path, text)
+        }
+    };
+    let compiled =
+        crate::compile(&source).map_err(|diagnostic| Looked::Unchecked(diagnostic.message))?;
+    let offset = wire_offset(&source, 0, line, character)
+        .ok_or_else(|| Looked::Asked(format!("`{path}` has no position {line}:{character}")))?;
+    let record = lsp::record_for(compiled.program());
+    Ok((source, record, offset, 0))
+}
+
+/// Answer a rename: the range of the name for `prepareRename`, and the edit for `rename`.
+fn rename_answer(
+    method: &str,
+    path: &str,
+    line: usize,
+    character: usize,
+    new_name: Option<String>,
+    buffers: &Buffers,
+    root: &Option<PathBuf>,
+) -> Result<String, String> {
+    let (source, record, offset, _) = looked_at(path, line, character, buffers, root).map_err(
+        |looked| match looked {
+            // The case a person hits while editing: they rename things precisely when the code is
+            // half-broken, so the refusal says what to do next rather than that rename is broken.
+            Looked::Unchecked(message) => format!(
+                "this file has errors, so there is nothing to rename until they are fixed: {message}"
+            ),
+            Looked::Asked(message) => message,
+        },
+    )?;
+    let renaming = match method {
+        "textDocument/prepareRename" => {
+            let span = lsp::name_span(&record, offset).ok_or_else(|| {
+                "there is no name here to rename: rename works on a name this file binds or declares"
+                    .to_string()
+            })?;
+            // The word under the cursor, which is what the editor shows as the placeholder.
+            let from = source.text[span.start..span.end].to_string();
+            return Ok(format!(
+                "{{\"range\":{},\"placeholder\":{}}}",
+                edit_range(&source, span),
+                quoted(&from)
+            ));
+        }
+        _ => {
+            let asked = new_name.clone().ok_or_else(|| {
+                "the rename names no new name: an editor sends `newName` with the request"
+                    .to_string()
+            })?;
+            lsp::rename(&record, offset, &asked)?
+        }
+    };
+    let new_name = new_name.expect("a rename without a new name was refused above");
+    let edits: Vec<String> = renaming
+        .places
+        .iter()
+        .map(|span| {
+            format!(
+                "{{\"range\":{},\"newText\":{}}}",
+                edit_range(&source, *span),
+                quoted(&new_name)
+            )
+        })
+        .collect();
+    let version = match buffers.version_of(path) {
+        Some(version) => version.to_string(),
+        None => "null".to_string(),
+    };
+    Ok(format!(
+        "{{\"documentChanges\":[{{\"textDocument\":{{\"uri\":{},\"version\":{}}},\"edits\":[{}]}}]}}",
+        quoted(&format!("file://{path}")),
+        version,
+        edits.join(",")
+    ))
+}
+
+/// The range of a span as the protocol writes it.
+fn edit_range(source: &Source, span: crate::span::Span) -> String {
+    let (start_line, start_character) = wire_position(source, span.start);
+    let (end_line, end_character) = wire_position(source, span.end);
+    format!(
+        "{{\"start\":{{\"line\":{start_line},\"character\":{start_character}}},\"end\":{{\"line\":{end_line},\"character\":{end_character}}}}}"
+    )
 }
 
 /// One answer as the protocol writes it: a location, a list of them, or a list of names.

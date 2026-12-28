@@ -542,3 +542,131 @@ fn a_lint_finding_is_published_as_a_warning() {
         "the lint finding does not carry its link: {published}"
     );
 }
+
+/// A `textDocument/rename` request, with the new name escaped the way the protocol needs it.
+fn rename_request(
+    id: &str,
+    path: &std::path::Path,
+    line: usize,
+    character: usize,
+    to: &str,
+) -> String {
+    frame(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"textDocument/rename\",\"params\":{{\"textDocument\":{{\"uri\":\"file://{}\"}},\"position\":{{\"line\":{line},\"character\":{character}}},\"newName\":\"{to}\"}}}}",
+        path.display()
+    ))
+}
+
+/// A `textDocument/prepareRename` request.
+fn prepare_rename(id: &str, path: &std::path::Path, line: usize, character: usize) -> String {
+    frame(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"textDocument/prepareRename\",\"params\":{{\"textDocument\":{{\"uri\":\"file://{}\"}},\"position\":{{\"line\":{line},\"character\":{character}}}}}}}",
+        path.display()
+    ))
+}
+
+#[test]
+fn a_rename_answers_an_edit_for_every_place_the_name_is_written() {
+    let directory = common::scratch("lsp-stdio-rename");
+    let path = directory.join("renamed.yev");
+    let text = "fn f() -> Int64 {\n    let a = 1;\n    return a;\n}\n\nprint(f());\n";
+    let mut chunks = vec![frame(&did_open(&path, text))];
+    chunks.push(rename_request("2", &path, 1, 8, "answer"));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let published = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("\"id\":2"))
+        .unwrap_or_else(|| panic!("the rename was not answered"));
+    assert!(
+        published.contains("documentChanges"),
+        "the answer is not a workspace edit: {published}"
+    );
+    assert!(
+        published.contains("\"version\":1"),
+        "the edit does not carry the version it was computed against: {published}"
+    );
+    assert_eq!(
+        published.matches("\"newText\":\"answer\"").count(),
+        2,
+        "the declaration and its use are the two places the name is written: {published}"
+    );
+}
+
+#[test]
+fn a_rename_that_would_capture_is_refused_with_its_reason() {
+    let directory = common::scratch("lsp-stdio-rename-capture");
+    let path = directory.join("capture.yev");
+    let text = "fn f() -> Int64 {\n    let a = 1;\n    let b = 2;\n    print(a);\n    return b;\n}\n\nprint(f());\n";
+    let mut chunks = vec![frame(&did_open(&path, text))];
+    chunks.push(rename_request("2", &path, 1, 8, "b"));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let answered = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("\"id\":2"))
+        .unwrap_or_else(|| panic!("the rename was not answered"));
+    assert!(
+        answered.contains("already names something"),
+        "a rename that would change what a line means was not refused: {answered}"
+    );
+    assert!(
+        !answered.contains("documentChanges"),
+        "a refused rename still answered an edit: {answered}"
+    );
+}
+
+#[test]
+fn a_rename_on_a_file_with_errors_says_what_to_do() {
+    let directory = common::scratch("lsp-stdio-rename-broken");
+    let path = directory.join("broken.yev");
+    let text = "fn f() -> Int64 {\n    let a = nosuchthing;\n    return a;\n}\n\nprint(f());\n";
+    let mut chunks = vec![frame(&did_open(&path, text))];
+    chunks.push(rename_request("2", &path, 1, 8, "answer"));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let answered = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("\"id\":2"))
+        .unwrap_or_else(|| panic!("the rename was not answered"));
+    assert!(
+        answered.contains("this file has errors"),
+        "the refusal does not say why there is nothing to rename: {answered}"
+    );
+}
+
+#[test]
+fn prepare_rename_answers_the_name_under_the_cursor_and_refuses_a_keyword() {
+    let directory = common::scratch("lsp-stdio-prepare-rename");
+    let path = directory.join("prepared.yev");
+    let text = "fn f() -> Int64 {\n    let a = 1;\n    return a;\n}\n\nprint(f());\n";
+    let mut chunks = vec![frame(&did_open(&path, text))];
+    chunks.push(prepare_rename("2", &path, 1, 8));
+    chunks.push(prepare_rename("3", &path, 0, 0));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let named = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("\"id\":2"))
+        .unwrap_or_else(|| panic!("the prepare was not answered"));
+    assert!(
+        named.contains("\"placeholder\":\"a\""),
+        "the prepare does not say which name it would rename: {named}"
+    );
+    assert!(
+        named.contains("\"range\""),
+        "the prepare has no range: {named}"
+    );
+    let keyword = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("\"id\":3"))
+        .unwrap_or_else(|| panic!("the prepare on a keyword was not answered"));
+    assert!(
+        !keyword.contains("\"range\""),
+        "a keyword was offered as a name to rename: {keyword}"
+    );
+    assert!(
+        keyword.contains("no name here"),
+        "the refusal on a keyword does not say what is wrong: {keyword}"
+    );
+}

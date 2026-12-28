@@ -167,6 +167,102 @@ pub fn references(record: &Record, offset: usize) -> Vec<Span> {
     found
 }
 
+/// A rename the record supports: the name as it is written, and every place it is written.
+#[derive(Debug)]
+pub struct Renaming {
+    /// The name as the program writes it now.
+    pub from: String,
+    /// The declaration and every use, in source order.
+    pub places: Vec<Span>,
+}
+
+/// Every place the name at `offset` would change if it were renamed to `to`, or why it will not be.
+///
+/// A rename is the references of a name plus the new name checked three ways: it has to be a name at
+/// all, it must not be a word the language keeps for itself, and it must not be a name that is
+/// already live where the old one is used. The third is the one that matters: a rename that quietly
+/// changes which binding a line means is worse than any refusal, because the edit looks successful.
+pub fn rename(record: &Record, offset: usize, to: &str) -> Result<Renaming, String> {
+    let Some(from) = name_at(record, offset) else {
+        return Err(
+            "there is no name here to rename: rename works on a name this file binds or declares"
+                .to_string(),
+        );
+    };
+    if !is_identifier(to) {
+        return Err(format!(
+            "`{to}` is not a name: a name starts with a letter or `_`, and continues with letters, digits or `_`"
+        ));
+    }
+    if crate::lexer::reserved_words().contains(&to) {
+        return Err(format!(
+            "`{to}` is a word the language keeps for itself, so it cannot be a name"
+        ));
+    }
+    let places = references(record, offset);
+    if places.is_empty() {
+        return Err(format!(
+            "`{from}` has no place in this file that a rename could change"
+        ));
+    }
+    if from == to {
+        return Err(format!("the name is already `{to}`"));
+    }
+    for place in &places {
+        for scope in &record.scopes {
+            if !covers(scope, place.start) {
+                continue;
+            }
+            for binding in &scope.bindings {
+                if binding.name == to && !places.contains(&binding.declaration) {
+                    return Err(format!(
+                        "`{to}` already names something where `{from}` is used, so renaming would change what this line means"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Renaming { from, places })
+}
+
+/// The span of the name written at `offset`, if the position is inside a name at all.
+///
+/// This is what `prepareRename` answers: an editor shows the range before the user types, and a position
+/// on a keyword, a literal or a comment has no name to show, so it is refused here rather than after the
+/// new name has been typed.
+pub fn name_span(record: &Record, offset: usize) -> Option<Span> {
+    references(record, offset)
+        .into_iter()
+        .find(|span| span.start <= offset && offset < span.end)
+}
+
+/// The name written at `offset`: a declaration of this file, a use, or a name a scope binds.
+fn name_at(record: &Record, offset: usize) -> Option<String> {
+    if let Some(item) = item_at(record, offset) {
+        return Some(item.written.clone());
+    }
+    if let Some(used) = use_at(record, offset) {
+        return Some(used.name.clone());
+    }
+    let (_, scope, binding) = binding_at(record, offset)?;
+    record
+        .scopes
+        .get(scope)?
+        .bindings
+        .get(binding)
+        .map(|binding| binding.name.clone())
+}
+
+/// Whether `text` is a name the language would read as one identifier.
+fn is_identifier(text: &str) -> bool {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) if first.is_alphabetic() || first == '_' => {}
+        _ => return false,
+    }
+    characters.all(|character| character.is_alphanumeric() || character == '_')
+}
+
 /// The names in scope at `offset`, sorted, each once.
 ///
 /// A name is in scope only from the line that binds it, in every scope including the file's own: the
