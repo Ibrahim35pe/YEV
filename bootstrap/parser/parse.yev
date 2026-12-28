@@ -1,0 +1,412 @@
+// The parser, as far as it goes: the token form read, and the item header parsed out of it
+// (docs/bootstrap/tokens.md, docs/bootstrap/ast.md, docs/bootstrap/parser.md).
+//
+// The parser's input is the token form Stage 0 writes: one line a token, the kind, its payload where
+// it has one, and the span. This file is the parser's front door and nothing more - it reads that
+// form and writes it back - and it is held to itself over the corpus, byte for byte, so that the
+// grammar that will ride on it is built on a reader that has been shown to keep every field.
+//
+// The form is printable ASCII by construction: a kind is letters, a payload is hex digits or a
+// decimal or a type name, and a span is digits and `..`. That is what lets this file work on bytes:
+// the subset has no way to build a text from a list of bytes, but a byte in 32..126 is one character
+// of the alphabet below, so a text is built one character at a time with `text_slice`.
+
+let ALPHABET: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+
+struct Token {
+    kind: String,
+    payload: String,
+    has_payload: Bool,
+    start: Int64,
+    end: Int64,
+}
+
+fn is_digit(b: Int64) -> Bool {
+    return b >= 48 && b <= 57;
+}
+
+fn digit_value(b: Int64) -> Int64 {
+    return b - 48;
+}
+
+fn at(bytes: List<Int64>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(bytes)) {
+        return -1;
+    }
+    return bytes[i];
+}
+
+// One byte of the form as a one-character text. Every byte of the form is printable ASCII, so this
+// is the whole conversion: a byte outside that range is a defect in the form rather than a character
+// to guess at.
+fn character(alphabet: String, b: Int64) -> String {
+    if (b < 32 || b > 126) {
+        panic("a byte of the token form is outside the printable ASCII the form is made of");
+    }
+    return text_slice(alphabet, b - 32, b - 31);
+}
+
+fn text_between(alphabet: String, bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    var text: String = "";
+    var i: Int64 = start;
+    while (i < end) {
+        text = text + character(alphabet, bytes[i]);
+        i = i + 1;
+    }
+    return text;
+}
+
+// The number a run of digits is worth. A run with no digits is a defect in the form, and the form has
+// no such run: a span is always two numbers.
+fn number_between(bytes: List<Int64>, start: Int64, end: Int64) -> Int64 {
+    if (start >= end) {
+        panic("a span of the token form is a number and nothing else");
+    }
+    var value: Int64 = 0;
+    var i: Int64 = start;
+    while (i < end) {
+        if (is_digit(bytes[i]) == false) {
+            panic("a span of the token form is digits and `..`");
+        }
+        value = value * 10 + digit_value(bytes[i]);
+        i = i + 1;
+    }
+    return value;
+}
+
+fn span_text(start: Int64, end: Int64) -> String {
+    return int_text(start) + ".." + int_text(end);
+}
+
+// One line of the form, from its first byte to the byte before its newline, as a token.
+//
+// The kind is the first run of bytes up to a space, the span is the last run after a space, and the
+// payload is everything between them, which is empty for a kind that carries none and two fields for
+// `IntTyped 42 i32`. Keeping the payload as the run between the first and the last space is what
+// makes this reader indifferent to how many fields a payload has.
+fn append_token(alphabet: String, bytes: List<Int64>, start: Int64, end: Int64, tokens: List<Token>) -> List<Token> {
+    var first_space: Int64 = -1;
+    var last_space: Int64 = -1;
+    var dots: Int64 = -1;
+    var i: Int64 = start;
+    while (i < end) {
+        if (bytes[i] == 32) {
+            if (first_space < 0) {
+                first_space = i;
+            }
+            last_space = i;
+        }
+        if (bytes[i] == 46 && dots < 0 && at(bytes, i + 1) == 46) {
+            dots = i;
+        }
+        i = i + 1;
+    }
+    if (first_space < 0 || last_space < 0 || dots < 0) {
+        panic("a line of the token form is a kind, a span and a payload between them");
+    }
+    let kind: String = text_between(alphabet, bytes, start, first_space);
+    var payload: String = "";
+    if (last_space > first_space) {
+        payload = text_between(alphabet, bytes, first_space + 1, last_space);
+    }
+    let token_start: Int64 = number_between(bytes, last_space + 1, dots);
+    let token_end: Int64 = number_between(bytes, dots + 2, end);
+    // A kind that carries a payload carries it even when the payload is empty: an empty text
+    // literal is `Str` and two spaces, and a reader that dropped the second space would lose the
+    // difference between a token with an empty payload and a token with none.
+    let carries: Bool = last_space > first_space;
+    return push(tokens, Token(kind, payload, carries, token_start, token_end));
+}
+
+fn tokens_of(alphabet: String, bytes: List<Int64>) -> List<Token> {
+    var tokens: List<Token> = [];
+    var start: Int64 = 0;
+    var i: Int64 = 0;
+    while (i <= len(bytes)) {
+        if (i == len(bytes) || bytes[i] == 10) {
+            if (i > start) {
+                tokens = append_token(alphabet, bytes, start, i, tokens);
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return tokens;
+}
+
+// The token as the form writes it: the kind, the payload where there is one, and the span.
+fn written(token: Token) -> String {
+    if (token.has_payload == false) {
+        return token.kind + " " + span_text(token.start, token.end);
+    }
+    return token.kind + " " + token.payload + " " + span_text(token.start, token.end);
+}
+
+
+// The kind of the token at a position, and "" past the end: a parser walks a stream it may run out
+// of, and asking about the end is a question with an answer rather than a crash.
+fn kind_at(tokens: List<Token>, i: Int64) -> String {
+    if (i < 0 || i >= len(tokens)) {
+        return "";
+    }
+    return tokens[i].kind;
+}
+
+fn payload_at(tokens: List<Token>, i: Int64) -> String {
+    if (i < 0 || i >= len(tokens)) {
+        return "";
+    }
+    return tokens[i].payload;
+}
+
+fn start_at(tokens: List<Token>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(tokens)) {
+        return -1;
+    }
+    return tokens[i].start;
+}
+
+fn end_at(tokens: List<Token>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(tokens)) {
+        return -1;
+    }
+    return tokens[i].end;
+}
+
+fn attribute_line(name: String, has_argument: Bool, argument: String, start: Int64, end: Int64) -> String {
+    if (has_argument) {
+        return "  Attribute name " + name + " " + argument + " " + span_text(start, end);
+    }
+    return "  Attribute name " + name + " " + span_text(start, end);
+}
+
+// The index past the item that starts at `start`, with its header printed: the item's line, then the
+// attributes written in front of it, then its parameters, then its result.
+//
+// Only a function is reached. An item of any other kind stops here rather than being printed as
+// something it is not, which is what makes the cases this parser covers the ones it names.
+fn item_at(tokens: List<Token>, start: Int64) -> Int64 {
+    var i: Int64 = start;
+    var attributes: List<String> = [];
+    var item_start: Int64 = -1;
+    while (kind_at(tokens, i) == "At") {
+        if (item_start < 0) {
+            item_start = start_at(tokens, i);
+        }
+        let name: String = payload_at(tokens, i + 1);
+        var has_argument: Bool = false;
+        var argument: String = "";
+        var attribute_end: Int64 = end_at(tokens, i + 1);
+        var next: Int64 = i + 2;
+        if (kind_at(tokens, next) == "LParen") {
+            let held: String = kind_at(tokens, next + 1);
+            if (held == "Str") {
+                argument = "text " + payload_at(tokens, next + 1);
+            } else {
+                argument = "argument " + payload_at(tokens, next + 1);
+            }
+            has_argument = true;
+            attribute_end = end_at(tokens, next + 2);
+            next = next + 3;
+        }
+        attributes = push(attributes, attribute_line(name, has_argument, argument, start_at(tokens, i), attribute_end));
+        i = next;
+    }
+    // A hint is written as a word in front of the function and carries no keyword of its own, so it
+    // is an identifier whose next token begins the function: `inline fn`, `tailrec fn`.
+    var hints: List<String> = [];
+    while (kind_at(tokens, i) == "Ident" && begins_a_function(kind_at(tokens, i + 1))) {
+        hints = push(hints, payload_at(tokens, i));
+        i = i + 1;
+    }
+    // `pub` and `async` are part of the header and not of the span: an item's span begins at its
+    // first attribute or at its `fn`, which is where Stage 0's parser begins it.
+    var public: Bool = false;
+    if (kind_at(tokens, i) == "Pub") {
+        public = true;
+        i = i + 1;
+    }
+    var asynchronous: Bool = false;
+    if (kind_at(tokens, i) == "Async") {
+        asynchronous = true;
+        i = i + 1;
+    }
+    if (kind_at(tokens, i) != "Fn") {
+        if (is_item_start(kind_at(tokens, i))) {
+            panic("an item that is not a function is not covered yet");
+        }
+        // A statement written at the top level is an item of the program, and it carries no header
+        // to print: it is stepped over so that the functions written after it are reached.
+        return skip_statement(tokens, i);
+    }
+    if (item_start < 0) {
+        item_start = start_at(tokens, i);
+    }
+    let name: String = payload_at(tokens, i + 1);
+    let name_span: String = span_text(start_at(tokens, i + 1), end_at(tokens, i + 1));
+    i = i + 2;
+    if (kind_at(tokens, i) != "LParen") {
+        panic("a function without its `(` is not covered yet");
+    }
+    i = i + 1;
+    var params: List<String> = [];
+    while (kind_at(tokens, i) != "RParen") {
+        if (kind_at(tokens, i) != "Ident") {
+            panic("a parameter whose name is not a plain identifier is not covered yet");
+        }
+        let param_name: String = payload_at(tokens, i);
+        let param_span: String = span_text(start_at(tokens, i), end_at(tokens, i));
+        i = i + 1;
+        if (kind_at(tokens, i) != "Colon") {
+            panic("a parameter without its `:` is not covered yet");
+        }
+        i = i + 1;
+        if (kind_at(tokens, i) != "Ident") {
+            panic("a parameter whose type is not a plain name is not covered yet");
+        }
+        let param_type: String = payload_at(tokens, i);
+        i = i + 1;
+        params = push(params, "  Param name " + param_name + " type " + param_type + " " + param_span);
+        if (kind_at(tokens, i) == "Comma") {
+            i = i + 1;
+        }
+    }
+    i = i + 1;
+    var result: String = "";
+    if (kind_at(tokens, i) == "Arrow") {
+        i = i + 1;
+        if (kind_at(tokens, i) != "Ident") {
+            panic("a result whose type is not a plain name is not covered yet");
+        }
+        result = "  Result type " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i));
+        i = i + 1;
+    } else {
+        result = "  Result type none " + name_span;
+    }
+    if (kind_at(tokens, i) != "LBrace") {
+        panic("a function body that does not begin with `{` is not covered yet");
+    }
+    // The item ends at the body's closing brace, which is found by counting rather than by parsing:
+    // the header is this increment's work, and the span of the item is the span of everything it
+    // was written as.
+    var depth: Int64 = 0;
+    var item_end: Int64 = end_at(tokens, i);
+    while (i < len(tokens)) {
+        if (kind_at(tokens, i) == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind_at(tokens, i) == "RBrace") {
+            depth = depth - 1;
+            if (depth == 0) {
+                item_end = end_at(tokens, i);
+                i = i + 1;
+                break;
+            }
+        }
+        i = i + 1;
+    }
+    var header: String = "Item::Fn name " + name + " public " + bool_text(public) + " async " + bool_text(asynchronous);
+    if (len(hints) > 0) {
+        var listed: String = "";
+        var h: Int64 = 0;
+        while (h < len(hints)) {
+            if (h > 0) {
+                listed = listed + ",";
+            }
+            listed = listed + hints[h];
+            h = h + 1;
+        }
+        header = header + " hints " + listed;
+    }
+    print(header + " " + span_text(item_start, item_end));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    var p: Int64 = 0;
+    while (p < len(params)) {
+        print(params[p]);
+        p = p + 1;
+    }
+    print(result);
+    return i;
+}
+
+// Whether a token begins the function a hint is written in front of.
+fn begins_a_function(kind: String) -> Bool {
+    if (kind == "Fn" || kind == "Pub" || kind == "Async") {
+        return true;
+    }
+    return kind == "Ident";
+}
+
+// Whether a token begins an item that is not a function: the kinds whose header this parser would
+// have to answer, and therefore the ones it stops on rather than stepping over.
+fn is_item_start(kind: String) -> Bool {
+    if (kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Extension") {
+        return true;
+    }
+    if (kind == "Macro" || kind == "Import") {
+        return true;
+    }
+    return false;
+}
+
+// The index past the statement that starts at `start`: its `;` at the depth it began at, or the `}`
+// that closes the block it opened.
+fn skip_statement(tokens: List<Token>, start: Int64) -> Int64 {
+    var depth: Int64 = 0;
+    var i: Int64 = start;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LBrace" || kind == "LParen" || kind == "LBracket") {
+            depth = depth + 1;
+        }
+        if (kind == "RBrace" || kind == "RParen" || kind == "RBracket") {
+            depth = depth - 1;
+            if (depth <= 0) {
+                return i + 1;
+            }
+        }
+        if (depth == 0 && kind == "Semi") {
+            return i + 1;
+        }
+        if (kind == "Eof") {
+            return i;
+        }
+        i = i + 1;
+    }
+    return i;
+}
+
+fn bool_text(value: Bool) -> String {
+    if (value) {
+        return "true";
+    }
+    return "false";
+}
+
+let path: String = "/yev/parser/tokens.txt";
+let read: ?List<Int64> = read_bytes(path);
+var empty: List<Int64> = [];
+let bytes: List<Int64> = read ?? empty;
+if (len(bytes) == 0) {
+    panic("the token form is empty: there is no file where the parser looks for one");
+}
+let tokens: List<Token> = tokens_of(ALPHABET, bytes);
+var index: Int64 = 0;
+while (index < len(tokens)) {
+    print(written(tokens[index]));
+    index = index + 1;
+}
+
+// The stream above is the reader's own answer, and it is printed so that a test can hold it to the
+// stream Stage 0 wrote: a tree parsed from a stream that was read wrongly would be a tree of the
+// wrong program, and the separator is where one answer ends and the other begins.
+print("-- tree --");
+
+var cursor: Int64 = 0;
+while (cursor < len(tokens) && kind_at(tokens, cursor) != "Eof") {
+    cursor = item_at(tokens, cursor);
+}

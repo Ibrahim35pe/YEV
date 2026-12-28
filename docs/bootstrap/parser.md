@@ -40,9 +40,34 @@ Three constructs the subset's table already lists - `int_text`, `text_slice` and
 type, because the lowering did not know what they answer. `docs/bootstrap/subset.md` promised them
 and the lowering could not type them; it can now, and the reader uses all of them.
 
+## The item header
+
+`bootstrap/parser/parse.yev` prints two answers, in order: the token stream it read, and then, after
+a line `-- tree --`, the header of every function it reached. The first half is the reader's guard,
+because a tree parsed from a stream that was read wrongly is a tree of the wrong program; the second
+half is the parser's.
+
+The header it reads is: the attributes in front of the item, the hints (`inline`, `tailrec`), `pub`,
+`async`, the name, the parameters with a type each, and the result - each printed as the tree form
+writes it, with the spans the form gives. The item's span begins at its first attribute or at its
+`fn` and ends at the body's closing brace, which is found by counting braces rather than by parsing
+the body: the header is this increment's work and the span is the span of everything the item was
+written as.
+
+A statement written at the top level is an item of the program that carries no header, so it is
+stepped over - to its `;` at the depth it began at, or to the `}` that closes the block it opened -
+and the functions written after it are still reached.
+
+`compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
+against the stream it was given, and the header lines against `yev ast`'s header lines for the same
+case. It covers 365 of the 545 cases, and the ones it does not cover are not skipped silently: the
+test requires that each of them stops at something it can see in Stage 0's tree - an item that is not
+a function (a `struct`, `enum`, `trait`, `extension`, `macro` or `import`), a type that is not a plain
+name, a `where` clause, a contract, or a generic function. A case its grammar covers that it stops on
+is a defect and the test says so.
+
 ## What is not built
 
-The grammar. The reader answers a `List<Token>` and nothing reads one yet: no item, no statement, no
-expression. The next pieces are the item header (`fn`, its parameters and its result), then
-statements, then expressions, then patterns and attributes, each compared with the tree form over the
-cases it covers, with the cases it does not cover named rather than counted.
+The rest of the grammar: statements and expressions inside a body, the items that are not functions,
+patterns, and the types that are not a plain name. Each is the next piece, compared the same way:
+against the form, over the cases it covers, with the uncovered ones named.

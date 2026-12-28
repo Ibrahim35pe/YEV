@@ -1,23 +1,27 @@
-//! The parser's front door: the token form read back, over the whole corpus (`docs/bootstrap/tokens.md`).
+//! The parser in YEV, held to Stage 0 over the corpus: the token stream it read, and the item header
+//! it parsed out of it (`docs/bootstrap/parser.md`).
 //!
-//! The parser written in YEV takes the token stream Stage 0 writes as its input, so the first thing
-//! that has to be true is that it can read that stream and keep every field of every line: the kind,
-//! the payload where there is one, and the span. `bootstrap/parser/tokens.yev` reads it and writes it
-//! back, and this test holds the two streams to each other byte for byte over every case Stage 0
-//! lexes.
+//! `bootstrap/parser/parse.yev` prints two answers, in order: the token stream it read, and then,
+//! after `-- tree --`, the header of every item it reached. The first half is the reader's guard -
+//! a tree parsed from a stream that was read wrongly would be a tree of the wrong program - and the
+//! second half is the parser's, compared line for line with the header lines of `yev ast` for the
+//! same case.
+//!
+//! A case the parser does not cover is not skipped silently: it is named, and the test requires that
+//! the reason it is not covered is one it can see in Stage 0's tree - an item that is not a function,
+//! or a type that is not a plain name - rather than a construct it happened to fail on.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod common;
 
-/// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
-/// number moving is a change to what the reader is held to, and it says so here.
+/// The cases in `tests/conformance/cases`, pinned.
 const CASES: usize = 545;
 
-/// The cases whose stream the reader is held to, pinned for the same reason. Every case Stage 0 lexes
-/// is one of them: the reader has no reason to skip a stream it can read.
-const COVERED: usize = 522;
+/// The cases whose header the parser answers, pinned: a case that starts or stops being covered
+/// without this number moving is a change to what the parser is held to.
+const COVERED: usize = 365;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -32,10 +36,10 @@ fn cases() -> Vec<PathBuf> {
     paths
 }
 
-/// What `yev tokens` writes for a case, or nothing when Stage 0 refuses it.
-fn tokens_of(path: &Path) -> Option<String> {
+/// What `yev <command>` writes for a case, or nothing when it refuses it.
+fn run(compiler: &str, path: &Path) -> Option<String> {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("tokens")
+        .arg(compiler)
         .arg(path)
         .output()
         .expect("the compiler runs");
@@ -45,25 +49,112 @@ fn tokens_of(path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-fn reader() -> String {
+fn parser() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/parser/tokens.yev"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/parser/parse.yev"),
     )
-    .expect("the reader is there")
+    .expect("the parser is there")
+}
+
+/// The header lines of a tree: the item's line for a function, and the attributes, parameters and
+/// result written under it. That is exactly the part of the form this increment parses.
+fn header_lines(tree: &str) -> Vec<String> {
+    tree.lines()
+        .filter(|line| {
+            // Only the children of a top-level function: a lambda has a `Result` and `Param` line of
+            // its own, four spaces in, and a header comparison that picked those up would be
+            // comparing the parser against a tree it does not parse.
+            if line.starts_with("Item::Fn") {
+                return true;
+            }
+            let at_the_header = line.starts_with("  ") && !line.starts_with("    ");
+            if !at_the_header {
+                return false;
+            }
+            let trimmed = line.trim_start();
+            trimmed.starts_with("Param ")
+                || trimmed.starts_with("Result ")
+                || trimmed.starts_with("Attribute ")
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether Stage 0's tree holds something outside what the parser covers: an item that is not a
+/// function, or a type that is not a plain name.
+fn outside_the_grammar(tree: &str) -> Option<String> {
+    for line in tree.lines() {
+        // A line at the top of the tree is a top-level item. The form writes a statement written at
+        // the top level as `Stmt::..`, because that is the node the parser answered with, and the
+        // parser steps over those - they carry no header. Any other item is outside the grammar,
+        // and that is the reason a case it does not cover has to give.
+        if !line.starts_with(' ') && line.starts_with("Item::") && !line.starts_with("Item::Fn") {
+            return Some(line.split(' ').next().unwrap_or_default().to_string());
+        }
+        let trimmed = line.trim_start();
+        // A `where` clause is part of the header and not of the grammar yet: the parser reads a
+        // function whose header is its attributes, `pub`, `async`, its name, its parameters and its
+        // result, and a clause after the result stops it.
+        if trimmed.starts_with("Where ") {
+            return Some("a `where` clause".to_string());
+        }
+        if trimmed.starts_with("Requires ") || trimmed.starts_with("Ensures ") {
+            return Some("a contract".to_string());
+        }
+        if line.starts_with("Item::Fn") && line.contains(" types ") {
+            return Some("a generic function".to_string());
+        }
+        if trimmed.starts_with("Param ") || trimmed.starts_with("Result ") {
+            let Some(rest) = trimmed.split("type ").nth(1) else {
+                continue;
+            };
+            let Some(hex) = rest.split(' ').next() else {
+                continue;
+            };
+            if hex == "none" {
+                continue;
+            }
+            let Some(text) = from_hex(hex) else {
+                return Some("a type that is not hex".to_string());
+            };
+            if !text
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_alphabetic() || first == '_')
+                || !text.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+            {
+                return Some(format!("the type `{text}`"));
+            }
+        }
+    }
+    None
+}
+
+fn from_hex(hex: &str) -> Option<String> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let mut index = 0;
+    while index < hex.len() {
+        let byte = u8::from_str_radix(&hex[index..index + 2], 16).ok()?;
+        bytes.push(byte);
+        index += 2;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 #[test]
-fn the_reader_keeps_every_field_of_every_stream_it_reads() {
-    let directory = common::scratch("bootstrap-parser");
+fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers() {
+    let directory = common::scratch("bootstrap-parse");
     let stream = directory.join("tokens.txt");
-    // The reader reads one path, so it is built once and every case's stream is written there.
-    let program = directory.join("tokens.yev");
+    let program = directory.join("parse.yev");
     std::fs::write(
         &program,
-        reader().replace("/yev/parser/tokens.txt", &stream.display().to_string()),
+        parser().replace("/yev/parser/tokens.txt", &stream.display().to_string()),
     )
-    .expect("the reader is written");
-    let binary = directory.join("tokens");
+    .expect("the parser is written");
+    let binary = directory.join("parse");
     let build = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
         .arg(&program)
@@ -73,68 +164,88 @@ fn the_reader_keeps_every_field_of_every_stream_it_reads() {
         .expect("the compiler runs");
     assert!(
         build.status.success(),
-        "the reader builds: {}",
+        "the parser builds: {}",
         String::from_utf8_lossy(&build.stderr)
     );
 
-    assert_eq!(
-        cases().len(),
-        CASES,
-        "the corpus is not the size the reader was measured over"
-    );
-    let mut covered: Vec<String> = Vec::new();
+    let mut covered = 0usize;
+    let mut uncovered: Vec<String> = Vec::new();
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
-        let Some(expected) = tokens_of(&path) else {
+        let Some(tokens) = run("tokens", &path) else {
             continue;
         };
-        std::fs::write(&stream, &expected).expect("the stream is written");
-        let run = common::output(&binary, None).expect("the reader runs");
-        let written = String::from_utf8_lossy(&run.stdout).to_string();
+        let Some(tree) = run("ast", &path) else {
+            continue;
+        };
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if !run.status.success() {
+        std::fs::write(&stream, &tokens).expect("the stream is written");
+        let answered = common::output(&binary, None).expect("the parser runs");
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        if !answered.status.success() {
+            // Not covered, and the reason has to be one the test can see in Stage 0's tree.
+            match outside_the_grammar(&tree) {
+                Some(reason) => uncovered.push(format!("{name}: {reason}")),
+                None => defects.push(format!(
+                    "{name}: the parser stopped on a case its grammar covers: {}",
+                    String::from_utf8_lossy(&answered.stderr)
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                )),
+            }
+            continue;
+        }
+        let Some((read, parsed)) = written.split_once("-- tree --\n") else {
+            defects.push(format!("{name}: the parser wrote no tree at all"));
+            continue;
+        };
+        if read != tokens {
             defects.push(format!(
-                "{name}: the reader stopped: {}",
-                String::from_utf8_lossy(&run.stderr)
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
+                "{name}: the stream the parser read is not the stream it was given"
             ));
             continue;
         }
-        if written != expected {
+        let expected = header_lines(&tree).join("\n");
+        if parsed.trim_end_matches('\n') != expected {
             let first = expected
                 .lines()
-                .zip(written.lines())
+                .zip(parsed.lines())
                 .position(|(want, got)| want != got);
             match first {
                 Some(index) => defects.push(format!(
-                    "{name}: line {} reads {:?} where the stream says {:?}",
+                    "{name}: header line {} is {:?} where Stage 0 says {:?}",
                     index + 1,
-                    written.lines().nth(index).unwrap_or_default(),
+                    parsed.lines().nth(index).unwrap_or_default(),
                     expected.lines().nth(index).unwrap_or_default()
                 )),
                 None => defects.push(format!(
-                    "{name}: the reader wrote {} lines where the stream has {}",
-                    written.lines().count(),
+                    "{name}: the parser wrote {} header lines where Stage 0 has {}",
+                    parsed.lines().count(),
                     expected.lines().count()
                 )),
             }
             continue;
         }
-        covered.push(name);
+        covered += 1;
     }
     assert!(
         defects.is_empty(),
-        "the reader does not keep the streams it reads:\n{}",
+        "the parser does not answer what Stage 0 answers:\n{}",
         defects.join("\n")
     );
     assert_eq!(
-        covered.len(),
+        cases().len(),
+        CASES,
+        "the corpus is not the size the parser was measured over"
+    );
+    assert_eq!(
+        covered,
         COVERED,
-        "the streams the reader keeps are not the number the corpus holds"
+        "the cases the parser covers are {covered}, and this test pins a different number; it does not cover: {}",
+        uncovered.join(", ")
     );
 }
