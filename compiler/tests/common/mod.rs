@@ -172,8 +172,91 @@ pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
 
 /// A scratch path for one test, unique to this process, without creating anything: a name a test
 /// writes a file to rather than a directory it works in.
+/// How long a `yev` this harness spawns may run before the test fails instead of waiting: a test that hangs
+/// costs a whole cycle and looks exactly like a dead worker, so every command gets a ceiling that names
+/// itself when it is hit.
+///
+/// Where the ceiling applies: to a command that walks the whole repository, which is the one whose duration
+/// is set by the machine rather than by what the test wrote. `compiler/tests/doc.rs` is that binary today:
+/// its commands run `yev doc` over every `.yev` file in the repository. The other spawn sites in this suite
+/// run `yev` over a file or a small directory in the test's own scratch space, and they are left as they
+/// are, because a mechanical sweep of fifty more call sites is more risk than the hang it would guard. A
+/// binary whose command grows into a repository walk should take the ceiling the way `doc.rs` does.
+pub const COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Run a command to completion, failing the test if it outlives [`COMMAND_TIMEOUT`].
+///
+/// The child's output goes to files rather than pipes on purpose: a child that writes more than a pipe
+/// buffer holds would block on its own output while this loop waits for it to exit, which is the hang the
+/// timeout exists to catch, reached by a different road.
+pub fn output_within(command: &mut std::process::Command) -> std::process::Output {
+    output_within_for(command, COMMAND_TIMEOUT)
+}
+
+/// [`output_within`] with the deadline given, so the guard on the deadline can be watched firing in a test
+/// that does not have to wait two minutes for it.
+pub fn output_within_for(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> std::process::Output {
+    use std::process::{Output, Stdio};
+    use std::time::Instant;
+
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let name = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = scratch(&format!("command-{name}"));
+    let out_path = directory.join("stdout");
+    let err_path = directory.join("stderr");
+    let out = std::fs::File::create(&out_path).expect("a file for the command's stdout");
+    let err = std::fs::File::create(&err_path).expect("a file for the command's stderr");
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .spawn()
+        .expect("the command starts");
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait().expect("the command is waited for") {
+            Some(status) => {
+                return Output {
+                    status,
+                    stdout: std::fs::read(&out_path).unwrap_or_default(),
+                    stderr: std::fs::read(&err_path).unwrap_or_default(),
+                }
+            }
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "the command did not finish within {limit:?}: {command:?} (what it wrote is in {})",
+                    directory.display()
+                );
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    }
+}
+
 pub fn scratch_path(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("yev-{name}-{}", std::process::id()))
+}
+
+/// The lock a test takes before it spawns the compiler.
+///
+/// The tests in one binary run in parallel, and a test that spawns `yev` is not one thread's work: it is a
+/// process that parses, compiles and runs a program, and several at once finish in whatever order the
+/// machine's cores allow. Measured on this suite, the doc binary takes 0.77s with one thread, 10.1s with
+/// nine, and once took more than a hundred seconds, which is the same defect as a test that reads the clock:
+/// it measures the box. Taking this lock makes the order the tests' own.
+///
+/// It is one lock per binary, which is what the contention is: `cargo test` runs the binaries one after the
+/// other, so two of them never race each other here.
+pub fn compiler_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // A test that panicked while holding the lock leaves it poisoned, and the next test is not the one at
+    // fault: take it back rather than turn one failure into a binary where every test fails.
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// A scratch directory for one test, unique to this process.

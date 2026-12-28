@@ -128,13 +128,13 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
     let source = directory.join("point.yev");
     std::fs::write(&source, PROGRAM).expect("a file");
     let out = directory.join("pages");
-    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&source)
-        .arg("--out")
-        .arg(&out)
-        .output()
-        .expect("yev doc runs");
+    let run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&source)
+            .arg("--out")
+            .arg(&out),
+    );
     assert_eq!(
         run.status.code(),
         Some(0),
@@ -158,14 +158,14 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
     );
 
     // A second run finds nothing to change, and says so with 0.
-    let clean = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&source)
-        .arg("--out")
-        .arg(&out)
-        .arg("--check")
-        .output()
-        .expect("yev doc runs");
+    let clean = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&source)
+            .arg("--out")
+            .arg(&out)
+            .arg("--check"),
+    );
     assert_eq!(
         clean.status.code(),
         Some(0),
@@ -175,14 +175,14 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 
     // A page that differs is reported with 3, and the file is not touched.
     std::fs::write(&page_file, "not the page").expect("a file");
-    let stale = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&source)
-        .arg("--out")
-        .arg(&out)
-        .arg("--check")
-        .output()
-        .expect("yev doc runs");
+    let stale = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&source)
+            .arg("--out")
+            .arg(&out)
+            .arg("--check"),
+    );
     assert_eq!(
         stale.status.code(),
         Some(3),
@@ -204,13 +204,13 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
     let broken = directory.join("broken.yev");
     std::fs::write(&broken, "fn (\n").expect("a file");
     let refused_out = directory.join("refused");
-    let refused = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&broken)
-        .arg("--out")
-        .arg(&refused_out)
-        .output()
-        .expect("yev doc runs");
+    let refused = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&broken)
+            .arg("--out")
+            .arg(&refused_out),
+    );
     assert_eq!(
         refused.status.code(),
         Some(1),
@@ -239,13 +239,13 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     let second = directory.join("second");
     let mut runs = Vec::new();
     for out in [&first, &second] {
-        let run = Command::new(env!("CARGO_BIN_EXE_yev"))
-            .arg("doc")
-            .arg(root())
-            .arg("--out")
-            .arg(out)
-            .output()
-            .expect("yev doc runs");
+        let run = common::output_within(
+            Command::new(env!("CARGO_BIN_EXE_yev"))
+                .arg("doc")
+                .arg(root())
+                .arg("--out")
+                .arg(out),
+        );
         runs.push(run);
     }
     let written: Vec<String> = String::from_utf8_lossy(&runs[0].stdout)
@@ -316,15 +316,15 @@ fn the_command_writes_the_index_in_its_stated_order() {
     .expect("a file");
 
     let out = directory.join("pages");
-    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&first)
-        .arg(&second)
-        .arg(&nested)
-        .arg("--out")
-        .arg(&out)
-        .output()
-        .expect("yev doc runs");
+    let run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&first)
+            .arg(&second)
+            .arg(&nested)
+            .arg("--out")
+            .arg(&out),
+    );
     assert_eq!(
         run.status.code(),
         Some(0),
@@ -422,13 +422,13 @@ fn a_function_type_prints_as_the_source_writes_it_in_both_tools() {
     .expect("a file");
     let out = directory.join("pages");
 
-    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&program)
-        .arg("--out")
-        .arg(&out)
-        .output()
-        .expect("yev doc runs");
+    let run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&program)
+            .arg("--out")
+            .arg(&out),
+    );
     assert!(
         run.status.success(),
         "`yev doc` failed: {}",
@@ -444,11 +444,11 @@ fn a_function_type_prints_as_the_source_writes_it_in_both_tools() {
         .nth(3)
         .expect("the field's type is in a code span");
 
-    let metadata = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("metadata")
-        .arg(&program)
-        .output()
-        .expect("yev metadata runs");
+    let metadata = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("metadata")
+            .arg(&program),
+    );
     assert!(
         metadata.status.success(),
         "`yev metadata` failed: {}",
@@ -547,13 +547,13 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
     .expect("a file");
 
     let out = directory.join("pages");
-    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&directory)
-        .arg("--out")
-        .arg(&out)
-        .output()
-        .expect("yev doc runs");
+    let run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&directory)
+            .arg("--out")
+            .arg(&out),
+    );
     assert!(
         run.status.success(),
         "`yev doc` failed: {}",
@@ -573,13 +573,13 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
     );
 
     let named_out = directory.join("named-pages");
-    let named_run = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("doc")
-        .arg(&cache)
-        .arg("--out")
-        .arg(&named_out)
-        .output()
-        .expect("yev doc runs");
+    let named_run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(&cache)
+            .arg("--out")
+            .arg(&named_out),
+    );
     assert!(
         named_run.status.success(),
         "`yev doc <cache>` failed: {}",
@@ -589,5 +589,41 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
     assert!(
         named_written.contains(&"copy.md".to_string()),
         "a root named on the command line was skipped because it holds a cache tag: {named_written:?}"
+    );
+}
+
+/// The ceiling fires. A command that outlives its deadline is killed and the failure names it, so a hang
+/// arrives as a failed test that says which command, not as a run that never comes back.
+///
+/// The marker file is the part that matters: the child sleeps and then writes it, so if the kill did not
+/// happen the file appears and this test fails too, rather than the test passing on the panic alone.
+#[test]
+fn a_command_that_outlives_its_ceiling_is_killed_and_named() {
+    let marker = common::scratch("ceiling-marker").join("the child ran to the end");
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("sleep 2; touch '{}'", marker.display()));
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        common::output_within_for(&mut command, std::time::Duration::from_millis(200))
+    }));
+    let payload = caught.expect_err("a command that outlived its ceiling was not stopped");
+    let message = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string()))
+        .unwrap_or_default();
+    assert!(
+        message.contains("did not finish within 200ms"),
+        "the failure does not say how long the command was given: {message}"
+    );
+    assert!(
+        message.contains("sh"),
+        "the failure does not name the command: {message}"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    assert!(
+        !marker.exists(),
+        "the command was left running after its ceiling: the marker it would have written exists"
     );
 }
