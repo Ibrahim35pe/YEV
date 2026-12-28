@@ -309,3 +309,28 @@ fn a_column_counts_characters_and_not_bytes() {
         "the column was counted in bytes rather than characters"
     );
 }
+
+/// A buffer that does not parse still answers a completion, from a scan of its text, and the answer says
+/// it is partial: a file being typed is not a file that compiles.
+#[test]
+fn a_buffer_that_does_not_parse_answers_a_partial_completion() {
+    let path = write_case("broken", "fn f() -> Int64 {\n    return 1;\n}\n");
+    let directory = path
+        .parent()
+        .expect("the case has a directory")
+        .to_path_buf();
+    let buffer = directory.join("broken-buffer.yev");
+    std::fs::write(
+        &buffer,
+        "fn f() -> Int64 {\n    let alpha = 1;\n    print(\n",
+    )
+    .expect("the buffer is written");
+    assert_eq!(
+        ask_with_buffer(&path, &buffer, "3:11", "--completion"),
+        format!(
+            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"Int64\",\"alpha\",\"f\",\"print\"],\"partial\":true}}\n",
+            path.display()
+        ),
+        "a buffer that does not parse did not answer a partial completion"
+    );
+}

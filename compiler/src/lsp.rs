@@ -215,6 +215,74 @@ pub fn position(source: &Source, span: Span) -> (usize, usize) {
     source.line_col(span.start)
 }
 
+/// The names written in a buffer that does not parse, for a completion that says it is partial.
+///
+/// A file that does not parse has no scopes to ask, so the names come from the text: every identifier
+/// written before the position, and every name the buffer binds with `let`, `var`, `const` or `fn`,
+/// wherever it is written, because a name bound below the position is one the writer is typing toward.
+/// Keywords are not names and are not offered.
+pub fn scanned_names(text: &str, offset: usize) -> Vec<String> {
+    const KEYWORDS: [&str; 24] = [
+        "let",
+        "var",
+        "const",
+        "fn",
+        "return",
+        "if",
+        "else",
+        "while",
+        "for",
+        "in",
+        "break",
+        "continue",
+        "struct",
+        "enum",
+        "trait",
+        "extension",
+        "import",
+        "pub",
+        "async",
+        "match",
+        "case",
+        "true",
+        "false",
+        "none",
+    ];
+    let mut words: Vec<(String, usize)> = Vec::new();
+    let mut current: Option<(String, usize)> = None;
+    for (index, character) in text.char_indices() {
+        let part = character.is_alphanumeric() || character == '_';
+        match (&mut current, part) {
+            (Some((word, _)), true) => word.push(character),
+            (Some((word, start)), false) => {
+                let start = *start;
+                let word = std::mem::take(word);
+                words.push((word, start));
+                current = None;
+            }
+            (None, true) => current = Some((character.to_string(), index)),
+            (None, false) => {}
+        }
+    }
+    if let Some((word, start)) = current {
+        words.push((word, start));
+    }
+    let binds = |word: &str| matches!(word, "let" | "var" | "const" | "fn");
+    let mut names: Vec<String> = Vec::new();
+    for (index, (word, start)) in words.iter().enumerate() {
+        if KEYWORDS.contains(&word.as_str()) || word.starts_with(|c: char| c.is_numeric()) {
+            continue;
+        }
+        let bound = index > 0 && binds(&words[index - 1].0);
+        if bound || *start < offset {
+            names.push(word.clone());
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// The record for a program, or an empty one when the program did not resolve.
 pub fn record_for(program: &Program) -> Record {
     crate::resolver::resolve_with_record(program).unwrap_or_default()

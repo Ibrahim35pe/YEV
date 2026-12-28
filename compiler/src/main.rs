@@ -1255,6 +1255,25 @@ fn lsp(
             match yev::compile(&source) {
                 Ok(compiled) => compiled,
                 Err(diagnostic) => {
+                    // A buffer that does not parse still answers a completion, from a scan of its own
+                    // text and marked partial: a file being typed is not a file that compiles, and the
+                    // answer says so rather than refusing to answer.
+                    if question == "completion" && text.is_some() {
+                        let Some(offset) = yev::lsp::offset_at(&source, at.0, at.1) else {
+                            eprintln!("error: {path} has no position {}:{}", at.0, at.1);
+                            return ExitCode::from(EXIT_USAGE);
+                        };
+                        let names: Vec<String> = yev::lsp::scanned_names(&source.text, offset)
+                            .into_iter()
+                            .map(|name| quoted(&name))
+                            .collect();
+                        println!(
+                            "{{\"path\":{},\"question\":\"completion\",\"answer\":[{}],\"partial\":true}}",
+                            quoted(path),
+                            names.join(",")
+                        );
+                        return ExitCode::SUCCESS;
+                    }
                     eprint!("{}", diagnostic.render(&source));
                     return ExitCode::from(EXIT_ERROR);
                 }

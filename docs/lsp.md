@@ -58,6 +58,15 @@ pass has already seen and not the ones below it. That order is what makes a use 
 binding in force where it is written. It is held by a test that goes red when the uses are resolved
 after the pass, against all the bindings of a scope: the answer then points at the later binding.
 
+## A buffer that does not parse
+
+A buffer handed over with `--text` that does not compile still answers a completion: the names come from a
+scan of the text, every identifier written before the position and every name the buffer binds with `let`,
+`var`, `const` or `fn` wherever it is written, and the answer carries `"partial":true`. A file being typed
+is not a file that compiles, and an editor asking for a completion there should be told what the scan
+found rather than refused. Definition and references have no such answer: they need the record, so a
+buffer that does not parse is refused for them.
+
 ## Gaps, named
 
 A type's name written in a type position - `let p: Point` - is not a use in the record yet, so a
