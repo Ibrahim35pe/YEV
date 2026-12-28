@@ -42,6 +42,7 @@ pub mod modules;
 pub mod native;
 pub mod optimise;
 pub mod parser;
+pub mod profile;
 pub mod project;
 pub mod reflect;
 pub mod resolver;

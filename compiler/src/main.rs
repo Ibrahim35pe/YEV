@@ -221,6 +221,43 @@ fn main() -> ExitCode {
             };
             lsp(path, file, text, at, question)
         }
+        Some("profile") => {
+            let mut path: Option<&str> = None;
+            let mut top: usize = 20;
+            let usage = "usage: yev profile <file> [--top <n>]";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--top" => {
+                        position += 1;
+                        match args
+                            .get(position)
+                            .and_then(|value| value.parse::<usize>().ok())
+                        {
+                            Some(value) => top = value,
+                            None => {
+                                eprintln!("error: `--top` needs a number of functions");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other if other.starts_with("--") => {
+                        eprintln!("error: `{other}` is not an argument `yev profile` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                    other => path = Some(other),
+                }
+                position += 1;
+            }
+            let Some(path) = path else {
+                eprintln!("error: `yev profile` needs a file to run");
+                eprintln!("{usage}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            profile(path, top)
+        }
         Some("test") => {
             let mut paths: Vec<&str> = Vec::new();
             let mut only: Option<&str> = None;
@@ -1406,6 +1443,86 @@ fn lsp(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// `yev profile <file> [--top <n>]`: run the program and report what its functions cost.
+///
+/// The numbers are the interpreter's, not the machine's: time is read at the statement boundary, so what is
+/// measured is what the interpreter spends. A run too short for the clock to attribute is still reported, with
+/// the statement counts standing in for the times and a line above the table saying so.
+fn profile(path: &str, top: usize) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match yev::compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            eprint!("{}", diagnostic.render(&source));
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let mut profiler = yev::profile::Profiler::new();
+    let mut out = std::io::stdout();
+    let stopped = yev::interp::run_observed(
+        compiled.program(),
+        compiled.checked(),
+        &source,
+        Path::new("."),
+        &mut out,
+        &mut profiler,
+    );
+    let profile = profiler.finish();
+    if !profile.is_time_meaningful() {
+        eprintln!(
+            "note: the run took {:.3}ms against a clock that answers in {:.3}ms, so the times below are the clock's noise: the statement counts are the honest number",
+            profile.total.as_secs_f64() * 1000.0,
+            profile.resolution.as_secs_f64() * 1000.0
+        );
+    }
+    let ranked = profile.ranked();
+    println!(
+        "{:<24} {:>7} {:>9} {:>9} {:>8} {:>10}",
+        "function", "calls", "total", "self", "share", "statements"
+    );
+    for (name, entry) in ranked.iter().take(top) {
+        let share = if profile.total.is_zero() {
+            0.0
+        } else {
+            entry.total.as_secs_f64() / profile.total.as_secs_f64() * 100.0
+        };
+        println!(
+            "{:<24} {:>7} {:>9} {:>9} {:>7.1}% {:>10}",
+            name,
+            entry.calls,
+            format!("{:.3}s", entry.total.as_secs_f64()),
+            format!("{:.3}s", entry.own.as_secs_f64()),
+            share,
+            entry.statements
+        );
+    }
+    if ranked.len() > top {
+        eprintln!(
+            "{} more function(s) not shown; `--top` raises the count",
+            ranked.len() - top
+        );
+    }
+    println!(
+        "{:.3}s and {} statements in {} function(s)",
+        profile.total.as_secs_f64(),
+        profile.statements,
+        ranked.len()
+    );
+    match stopped {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(diagnostic) => {
+            eprint!("{}", diagnostic.render(&source));
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
 }
 
 /// `yev test <file|dir>... [--test <name>] [--filter <text>]`: find the tests under the paths and run them.
