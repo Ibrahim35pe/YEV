@@ -8,10 +8,15 @@ engines are designed for YEV, not borrowed from another language.
 
 ---
 
-## Status: phases 0 to 11 are built, and phase 12 is closing: the assembler, its object file and the linker are on main, and every case the back end emits runs linked by YEV's own linker
+## Status
 
-The compiler really runs programs, and each phase that is finished says so in the
-roadmap with the specification parts it implements and the tests that prove it:
+Phases 0 to 12 are done and phase 13B is closed; phase 13 is partly built, and phase 14 is in
+progress. The one place that says where each phase stands is [`ROADMAP.md`](ROADMAP.md), with the
+specification parts each implements and the tests that prove it. Why the first compiler is written
+in Rust rather than in YEV is a build step and not a definition of the language: that argument is in
+[`docs/bootstrap.md`](docs/bootstrap.md).
+
+### What each phase delivered
 
 - phases 0 to 7 are done;
 - phase 8, the standard library core, was accepted at `73f0e98`;
@@ -31,6 +36,20 @@ roadmap with the specification parts it implements and the tests that prove it:
   slots. The allocator's next increment is more registers, the callee-saved ones,
   and a path that does not reserve a slot for a value it keeps in a register; the
   three profiles that are not built stay refused by name;
+- phase 12, the assembler, the object file and the linker, is done: YMA's text, its parser and its
+  length table over the distinct instruction lines the back end emits, an ELF64 relocatable object
+  with `.eh_frame` that the host's `ld` links, and YEV's own linker, which reads an object, resolves
+  names across objects and places the sections by permission. What the close names as not in it:
+  `yev build` still shells out to the host's `as` and then `ld`, so the linker is reached from the
+  library and the acceptance test rather than from the command a user runs;
+- phase 13, the reproducible bootstrap, is partly built: the subset the compiler source may use and
+  the lexer written in YEV are in `bootstrap/`, and the checker, the lowering, the fixed point and
+  the clean rebuild are not;
+- phase 13B, the Unicode tables the bootstrap lexer needs, is closed at `aa2dcf3` / tree `b408261d`;
+- phase 14, the debugger and the developer tools, is in progress: a debug build writes YDI and
+  `yev ydi` reads it, carrying the line of every instruction, the scopes and the names they bind,
+  where a value lives, and where each slot's bytes begin; the debugger itself and the other tools
+  are not started;
 - each phase's record is in [`docs/reviews/`](docs/reviews/) where one has been written — phase
   11's is [`phase-11.md`](docs/reviews/phase-11.md), which says what the phase built, what moved out
   of it and what its acceptance rests on, and does not give a verdict, because that is the
