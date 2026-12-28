@@ -261,8 +261,10 @@ A loop of three passes that changes the value three times stops four times: once
 writes `0`, and once for each change. A loop that assigns the same value on every pass stops twice, the first
 store and the first `5`, and then nothing.
 
-A value the allocator keeps in a register has no slot to check, so a name whose only binding is one of those
-is not watched. That is stated here rather than left to be discovered.
+A value the allocator keeps in a register has no slot to check, so a name whose every binding is one of those
+is refused at build time, by name, rather than built and left to never fire: a watchpoint that quietly stops
+nowhere is worse than no watchpoint. Where some bindings reach the frame and some do not, the ones in the frame
+are watched and the register ones are not.
 
 ## Stepping
 

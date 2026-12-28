@@ -299,3 +299,21 @@ fn a_build_with_no_watch_writes_the_object_it_wrote_before() {
         "a build with no watch is not the object it was"
     );
 }
+
+/// A watchpoint on a name with no slot to check would build and never fire, which is worse than a
+/// refusal: the person would wait for a stop that cannot come.
+#[test]
+fn a_watchpoint_on_a_name_that_never_reaches_the_frame_is_refused() {
+    let path = write_case("watch-register", "let a = 1;\nprint(a + 2);\n");
+    let output = path.with_extension("watch-register");
+    let (code, error) = build(&path, &output, &["--watch", "a"]);
+    assert_ne!(code, 0, "a watchpoint that could never fire was accepted");
+    assert!(
+        error.contains("`a` has no slot to watch"),
+        "the refusal does not name the name: {error}"
+    );
+    assert!(
+        error.contains("never reaches the frame"),
+        "the refusal does not say why: {error}"
+    );
+}

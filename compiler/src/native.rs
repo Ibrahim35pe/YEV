@@ -337,6 +337,21 @@ fn emit_with_watches(
             &mut stops,
         )?;
     }
+    // A watchpoint on a name with no slot to check would build and never fire, and a debugger that
+    // quietly stops nowhere is worse than one that refuses: a name the record could not place in a frame
+    // is refused here, by name, rather than left to be discovered after an hour of waiting.
+    for name in watches {
+        if !stops.worded.contains(name) {
+            return Err(crate::diagnostic::Diagnostic::new(
+                crate::diagnostic::Phase::Lower,
+                NOT_COMPILED,
+                format!(
+                    "`{name}` has no slot to watch: every binding of it is kept in a register from its definition to its use, so the value never reaches the frame and a watchpoint on it could never fire"
+                ),
+                crate::span::Span { start: 0, end: 0 },
+            ));
+        }
+    }
     // The name a frame of a report prints, once per function: the program's name, not the label the
     // machine calls it by, so a report reads what the interpreter's reads (part 12 §12.8).
     out.push_str("    .section .rodata\n");
