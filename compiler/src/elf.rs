@@ -284,6 +284,15 @@ impl Builder {
         // reported rather than forgotten. Nothing can name it in a relocation - a local label that
         // is referenced would need a symbol - so dropping it here cannot break a fixup.
         if name.starts_with(".L") {
+            if self.labels.iter().any(|(existing, _, _)| existing == name) {
+                return Err(fault(
+                    DUPLICATE_LABEL,
+                    format!(
+                        "`{name}` is a local label written twice, and a label names one place (line {line})"
+                    ),
+                    name.len() + 1,
+                ));
+            }
             self.labels.push((name.to_string(), section, value));
             return Ok(());
         }
