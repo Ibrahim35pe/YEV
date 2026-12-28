@@ -101,7 +101,24 @@ pub struct Diagnostic {
     pub noted: bool,
 }
 
+/// Where the document that explains a code lives.
+///
+/// The target is built from the code, not written out for each one: every row of
+/// `docs/diagnostics.md` carries an `<a id="yevnnnn"></a>` at the start of its cell, so the anchor is the
+/// code in lower case. The scheme is a published surface - changing it breaks every link a reader has
+/// already seen in a terminal - so it changes only together with the rows it points at.
+const DOCUMENTED_AT: &str = "https://github.com/Ibrahim35pe/YEV/blob/main/docs/diagnostics.md";
+
 impl Diagnostic {
+    /// The link target a reader follows to look this code up.
+    ///
+    /// A reader who sees `error[YEV3057]` in a terminal has one place to go for what it means and why
+    /// the rule is the rule: the row of the table that carries the code. The renderer prints this after
+    /// the source line, so the place is in the report and not in a document the reader has to find.
+    pub fn link(&self) -> String {
+        format!("{DOCUMENTED_AT}#{}", self.code.to_lowercase())
+    }
+
     /// Build a diagnostic.
     pub fn new(phase: Phase, code: &'static str, message: impl Into<String>, span: Span) -> Self {
         Self {
@@ -170,6 +187,13 @@ impl Diagnostic {
             "",
             " ".repeat(column.saturating_sub(1)),
             "^".repeat(caret_count),
+            width = gutter_width
+        );
+        let _ = writeln!(
+            out,
+            "{:width$} = see {}",
+            "",
+            self.link(),
             width = gutter_width
         );
         out

@@ -600,3 +600,185 @@ fn a_retired_code_says_so_and_is_not_raised() {
         "YEV3156 was retired and its row says so"
     );
 }
+
+/// The directory the compiler's own source is in.
+fn source_directory() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+/// Every code a source file raises outside its tests, and the file it is in.
+///
+/// A file's own `#[cfg(test)]` region is cut before the codes are read: a test that builds a diagnostic
+/// to render it names a code that nothing raises, and `diagnostic.rs` has one. Reading the directory
+/// rather than a list is the point - a list of files is how two codes came to be checked in neither
+/// direction.
+fn raised_codes() -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut found: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let entries = std::fs::read_dir(source_directory()).expect("the source directory is readable");
+    for entry in entries {
+        let path = entry.expect("an entry").path();
+        if path.extension().map_or(true, |extension| extension != "rs") {
+            continue;
+        }
+        let mut text = std::fs::read_to_string(&path).expect("a source file is readable");
+        if let Some(cut) = text.find("#[cfg(test)]") {
+            text.truncate(cut);
+        }
+        let name = path
+            .file_name()
+            .expect("a file name")
+            .to_string_lossy()
+            .into_owned();
+        let mut codes: Vec<String> = Vec::new();
+        let bytes = text.as_bytes();
+        let mut at = 0;
+        while let Some(offset) = text[at..].find("YEV") {
+            let start = at + offset;
+            if start + 7 <= bytes.len() {
+                let code = &text[start..start + 7];
+                if code[3..].bytes().all(|byte| byte.is_ascii_digit()) {
+                    codes.push(code.to_string());
+                }
+            }
+            at = start + 3;
+        }
+        if !codes.is_empty() {
+            found.insert(name, codes);
+        }
+    }
+    found
+}
+
+/// A code a reader sees in a terminal has a row to look it up in, and a row exists only for a code the
+/// compiler raises or a code retired on purpose.
+#[test]
+fn every_code_the_compiler_raises_has_a_row_to_look_it_up_in() {
+    let doc = DOC;
+    let raised = raised_codes();
+    let mut missing = Vec::new();
+    for (file, codes) in &raised {
+        for code in codes {
+            let anchor = format!("<a id=\"{}\"></a>", code.to_lowercase());
+            if !doc.contains(&anchor) {
+                missing.push(format!("{code} ({file})"));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "these codes are raised and no row carries their anchor: {missing:?}"
+    );
+
+    // The other direction: a row nothing can reach is a promise the compiler does not keep, unless the
+    // row says the code is retired - the document's own rule that a retired code stays listed.
+    let mut unreachable = Vec::new();
+    for line in doc.lines() {
+        let Some(start) = line.find("<a id=\"yev") else {
+            continue;
+        };
+        let rest = &line[start + "<a id=\"".len()..];
+        let Some(end) = rest.find('"') else {
+            continue;
+        };
+        let code = rest[..end].to_uppercase();
+        let is_raised = raised.values().flatten().any(|raised| *raised == code);
+        let is_retired = line.contains("is retired");
+        if !is_raised && !is_retired {
+            unreachable.push(code);
+        }
+    }
+    assert!(
+        unreachable.is_empty(),
+        "these rows name codes the compiler does not raise and do not say they are retired: {unreachable:?}"
+    );
+}
+
+/// Whether a text writes a code of its own, `YEV` and four digits, rather than passing one through.
+fn names_a_code(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(offset) = text[at..].find("YEV") {
+        let start = at + offset;
+        if start + 7 <= bytes.len() && bytes[start + 3..start + 7].iter().all(u8::is_ascii_digit) {
+            return true;
+        }
+        at = start + 3;
+    }
+    false
+}
+
+/// A source file that raises a diagnostic is a file this test reads: the list cannot fall behind
+/// silently.
+///
+/// The test asks for a file that both builds a diagnostic and names a code, not for the text of a code
+/// alone: three files name codes in prose - `diagnostic.rs` in the renderer's own doc comment,
+/// `format.rs` and `token.rs` where a comment says which code refuses a file - and none of them raises
+/// one; and `main.rs` builds the linter's diagnostics from codes `lint.rs` owns.
+#[test]
+fn every_source_file_that_raises_a_diagnostic_is_one_this_test_reads() {
+    let listed: BTreeSet<String> = SOURCES
+        .iter()
+        .map(|(name, _)| (*name).to_string())
+        .chain(std::iter::once("native.rs".to_string()))
+        .collect();
+    let entries = std::fs::read_dir(source_directory()).expect("the source directory is readable");
+    let mut unlisted = Vec::new();
+    for entry in entries {
+        let path = entry.expect("an entry").path();
+        if path.extension().map_or(true, |extension| extension != "rs") {
+            continue;
+        }
+        let mut text = std::fs::read_to_string(&path).expect("a source file is readable");
+        if let Some(cut) = text.find("#[cfg(test)]") {
+            text.truncate(cut);
+        }
+        // A file that builds a diagnostic from a code it did not write is not a file with codes of its
+        // own: `main.rs` builds the linter's diagnostics, and the linter's codes are `lint.rs`'s.
+        if !text.contains("Diagnostic::new(") || !names_a_code(&text) {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .expect("a file name")
+            .to_string_lossy()
+            .into_owned();
+        if !listed.contains(&name) {
+            unlisted.push(name);
+        }
+    }
+    assert!(
+        unlisted.is_empty(),
+        "these files raise a diagnostic and are on no list this test reads: {unlisted:?}"
+    );
+}
+
+/// A rendered report names the row that explains it.
+#[test]
+fn a_rendered_report_names_the_row_that_explains_it() {
+    use yev::diagnostic::{Diagnostic, Phase};
+    use yev::source::Source;
+    use yev::span::Span;
+
+    let source = Source::new("bad.yev", "let x = ;\n");
+    let diagnostic = Diagnostic::new(
+        Phase::Parse,
+        "YEV2001",
+        "expected expression",
+        Span::new(8, 9),
+    );
+    let rendered = diagnostic.render(&source);
+    let link = diagnostic.link();
+    assert!(
+        rendered.contains(&link),
+        "the report does not carry the link: {rendered}"
+    );
+    assert!(
+        link.ends_with("#yev2001"),
+        "the anchor is not the code in lower case: {link}"
+    );
+    assert!(
+        DOC.contains("<a id=\"yev2001\"></a>"),
+        "the link points at an anchor the document does not carry"
+    );
+}
