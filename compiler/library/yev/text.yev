@@ -145,7 +145,7 @@ pub fn split(text: String, separator: String) -> List<String> {
 /// first or after the last. Cost: one copy of every part, and one of the separators.
 ///
 /// An empty list joins to the empty text, and a list of one part joins to that part.
-pub fn join(parts: List<String>, separator: String) -> String {
+pub fn joinWith(parts: List<String>, separator: String) -> String {
     var joined = "";
     var first = true;
     for (part in parts) {
