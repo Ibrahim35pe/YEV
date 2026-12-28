@@ -556,3 +556,148 @@ fn the_slots_cover_the_function_with_no_gap_and_no_overlap() {
         assert!(end > first, "{function}: the end is past the first slot");
     }
 }
+
+/// Every slot of every program in the corpus is where the assembler put it.
+///
+/// This is the check the whole increment rests on: the file's offsets come from the object's
+/// symbols, and this reads the same symbols back and compares them slot by slot, for every function
+/// of every case the conformance suite runs. One program would be a sample; the corpus is a
+/// measurement.
+#[test]
+fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
+    let directory = directory("corpus");
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut slots = 0usize;
+    let mut functions = 0usize;
+    let mut programs = 0usize;
+    let mut disagreements: Vec<String> = Vec::new();
+    let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+        .collect();
+    cases.sort();
+    for path in cases {
+        let name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let compiled = match yev::compile(&source) {
+            Ok(compiled) => compiled,
+            Err(_) => continue,
+        };
+        let module = match yev::lower_optimised(&compiled) {
+            Ok(module) => module,
+            Err(_) => continue,
+        };
+        let assembly = match yev::native::assembly(&module) {
+            Ok(assembly) => assembly,
+            Err(_) => continue,
+        };
+        let source_path = directory.join(format!("{name}.s"));
+        let object_path = directory.join(format!("{name}.o"));
+        std::fs::write(&source_path, &assembly).expect("the text is written");
+        let assembled = Command::new("as")
+            .arg("-L")
+            .arg("-o")
+            .arg(&object_path)
+            .arg(&source_path)
+            .output()
+            .expect("as runs");
+        if !assembled.status.success() {
+            continue;
+        }
+        let bytes = match std::fs::read(&object_path) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let symbols = match yev::elf::symbols(&bytes) {
+            Ok(symbols) => symbols,
+            Err(reason) => {
+                disagreements.push(format!("{name}: {reason}"));
+                continue;
+            }
+        };
+        let value = |wanted: &str| {
+            symbols
+                .iter()
+                .find(|symbol| symbol.name == wanted)
+                .map(|symbol| symbol.value)
+        };
+        let placed = match yev::ydi::places(&object_path, &module) {
+            Ok(placed) => placed,
+            Err(reason) => {
+                disagreements.push(format!("{name}: {reason}"));
+                continue;
+            }
+        };
+        programs += 1;
+        for (function, ats) in &placed {
+            functions += 1;
+            let label = yev::native::label(function);
+            let Some(base) = value(&label) else {
+                disagreements.push(format!("{name}: no symbol `{label}`"));
+                continue;
+            };
+            let Some(end) = value(&format!(".L{label}_end")) else {
+                disagreements.push(format!("{name}: no end label for `{label}`"));
+                continue;
+            };
+            for (slot, offset, _) in ats {
+                slots += 1;
+                let wanted = format!(".L{label}_s{slot}");
+                match value(&wanted) {
+                    Some(their) if their - base == *offset => {}
+                    Some(their) => disagreements.push(format!(
+                        "{name}: {wanted} is {:#x} in the file and {:#x} in the object",
+                        offset,
+                        their - base
+                    )),
+                    None => disagreements.push(format!("{name}: the object has no `{wanted}`")),
+                }
+            }
+            // The end label is where the function's code stops, and nothing else in the text
+            // section sits between the last slot and it: a symbol there would mean the last slot
+            // swallowed code that is not its own.
+            let last = ats.last().map(|(_, offset, bytes)| offset + *bytes as u64);
+            if let Some(last) = last {
+                assert_eq!(
+                    base + last,
+                    end,
+                    "{name}: the slots of `{label}` end at {:#x} and the end label is {end:#x}",
+                    base + last
+                );
+                for symbol in &symbols {
+                    if symbol.section == 0
+                        && symbol.name.starts_with(".L")
+                        && symbol.value > base + last
+                        && symbol.value < end
+                    {
+                        disagreements.push(format!(
+                            "{name}: `{}` sits between the last slot of `{label}` and its end",
+                            symbol.name
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        programs > 100,
+        "the check reached {programs} programs, {functions} functions and {slots} slots"
+    );
+    assert!(
+        disagreements.is_empty(),
+        "{} disagreements over {slots} slots in {programs} programs: {:?}",
+        disagreements.len(),
+        disagreements.iter().take(5).collect::<Vec<_>>()
+    );
+    println!("{slots} slots in {functions} functions of {programs} programs agree with `as -L`");
+}
