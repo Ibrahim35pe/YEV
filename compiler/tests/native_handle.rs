@@ -102,3 +102,29 @@ fn a_handle_a_return_leaves_is_closed() {
         "the run did not reach the end of the loop: {out} {err}"
     );
 }
+
+/// A handle opened in a loop body is released when `break` or `continue` leaves the iteration, not
+/// only when the body falls through. The observation is the same one the return path uses, because a
+/// descriptor is not visible from inside the language: three thousand iterations against a limit of a
+/// thousand, so a release written only on the fall-through path stops the run at the thousandth open.
+#[test]
+fn a_handle_a_break_or_a_continue_leaves_is_closed() {
+    let directory = common::scratch("native-handle-jump-file");
+    let file = directory.join("opened-and-left.txt");
+    std::fs::write(&file, "a line\n").expect("the file is there to open");
+    let text = format!(
+        "var kept = 0;\nwhile (kept < 3000) {{\n    kept = kept + 1;\n    loop {{\n        let inside = open(\"{}\");\n        break;\n    }}\n}}\n\nvar passed = 0;\nwhile (passed < 3000) {{\n    let body = open(\"{}\");\n    passed = passed + 1;\n    continue;\n}}\nprint(\"done\");\n",
+        file.display(),
+        file.display()
+    );
+    let path = write_case("jump", &text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, status) = run_binary(&binary);
+    assert_eq!(status, 0, "the run stopped before the loops ended: {err}");
+    assert_eq!(
+        out, "done\n",
+        "the run did not reach the end of the loops: {out} {err}"
+    );
+}
