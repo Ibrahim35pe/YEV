@@ -58,6 +58,14 @@ fn a_passing_test_and_a_failing_one_are_reported() {
         "the failure does not carry the code and the message the program gave: {stderr}"
     );
     assert!(
+        stderr.contains("<appended>"),
+        "the call the runner appends was not marked as appended: {stderr}"
+    );
+    assert!(
+        !stderr.contains(", line 10)") && !stderr.contains(", line 11)"),
+        "a line the file does not have was printed as a line number: {stderr}"
+    );
+    assert!(
         stderr.contains("1 passed, 1 failed"),
         "the summary does not count the run: {stderr}"
     );

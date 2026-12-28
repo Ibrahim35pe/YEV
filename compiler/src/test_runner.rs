@@ -139,8 +139,8 @@ pub fn run_one(test: &Test) -> Result<(), String> {
             // past the end of the file names that call and not something the author wrote. Saying so is
             // cheaper than a reader deciding the line number is wrong.
             let rendered = format!(
-                "note: the runner calls the test from a line it appends after the file's own text, so a frame line past the end of the file names that call\n{}",
-                diagnostic.render(&source)
+                "note: the runner calls the test from a line it appends after the file's own text, so a frame naming that call is marked `<appended>`\n{}",
+                appended_lines_marked(&diagnostic.render(&source), text.lines().count())
             );
             if printed.is_empty() {
                 Err(rendered)
@@ -205,4 +205,30 @@ pub fn run_before_the_tests(path: &Path) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(diagnostic) => Err(diagnostic.render(&source)),
     }
+}
+
+/// The report with a line past the end of the file named `<appended>` instead of by a number.
+///
+/// The runner calls a test from a line it appends, so a frame can name a line the file does not have. A
+/// reader scanning a list of failures should not have to remember a footnote to know whether a line is real,
+/// so the number is replaced where it stands and the note only says why.
+pub fn appended_lines_marked(rendered: &str, lines: usize) -> String {
+    let mut out = String::with_capacity(rendered.len());
+    let mut rest = rendered;
+    while let Some(at) = rest.find(", line ") {
+        let (before, after) = rest.split_at(at + ", line ".len());
+        out.push_str(before);
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        match digits.parse::<usize>() {
+            Ok(number) if number > lines => {
+                out.push_str("<appended>");
+                rest = &after[digits.len()..];
+            }
+            _ => {
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }

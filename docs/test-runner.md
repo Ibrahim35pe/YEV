@@ -46,11 +46,13 @@ and the abort is the operating system's. In this interpreter the commonest such 
 recursion is stopped with `YEV4005` rather than by exhausting the stack.
 
 A failure then prints the note that the runner calls the test from an appended line, and the diagnostic the
-program produced - its code, its message and the caret under the statement:
+program produced - its code, its message and the caret under the statement. A frame naming that call says
+`<appended>` where a line number would go, because a number the file does not have is worse than a word that
+says so:
 
 ```
-note: the runner calls the test from a line it appends after the file's own text, so a frame line past the end of the file names that call
-error[YEV4044]: an assertion failed: one and one is three (at `failing`, line 11)
+note: the runner calls the test from a line it appends after the file's own text, so a frame naming that call is marked `<appended>`
+error[YEV4044]: an assertion failed: one and one is three (at `failing`, line <appended>)
   --> tests/math.yev:8:5
   |
 8 |     assert(1 + 1 == 3, "one and one is three");
