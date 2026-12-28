@@ -108,7 +108,9 @@ frame whose `Content-Length` is missing or is not a number cannot be skipped - t
 to - so the server answers `-32700` with a null id, says why on standard error, and stops reading.
 
 A document's text is what the client sent with `didOpen` and `didChange`, and questions about it are
-answered from that text, not from the file on disk: a file deleted under the editor is still answered. A
+answered from that text, not from the file on disk: a file deleted under the editor is still answered. In a
+project the same holds - the project is built from the client's text for every module it has open and from
+disk for the rest, so an unsaved edit in one module is what an answer across modules is about. A
 `didChange` that carries a `range` is taken as the whole text anyway, because this server declares full
 sync and has no incremental edit model to apply a partial one with. A document the client never opened is
 read from disk, and a file that is neither open nor readable is answered `-32803` naming the path and the
@@ -121,7 +123,4 @@ written before the position it asks about.
 
 ## Not built
 
-A buffer open in the client inside a project: a question about a module of a project is answered from the
-project on disk, so an unsaved edit in that module is not what the answer is about. A single file, open or
-not, is answered from its buffer. Making a project's answer use a buffer means building the project's
-source from the buffer and the other modules' files, which is its own change.
+Nothing is left out of the server's answers that the query layer can answer.

@@ -267,6 +267,20 @@ impl Buffers {
         self.texts.insert(path.to_string(), text);
     }
 
+    /// The text the client gave for a path, comparing the path as the project walks it with the one the
+    /// client sent.
+    pub fn text_for(&self, path: &Path) -> Option<String> {
+        let name = path.display().to_string();
+        if let Some(text) = self.texts.get(&name) {
+            return Some(text.clone());
+        }
+        let wanted = std::fs::canonicalize(path).ok()?;
+        self.texts
+            .iter()
+            .find(|(held, _)| std::fs::canonicalize(held).ok().as_ref() == Some(&wanted))
+            .map(|(_, text)| text.clone())
+    }
+
     /// Forget a path the client closed.
     pub fn remove(&mut self, path: &str) {
         self.texts.remove(path);
@@ -513,7 +527,11 @@ fn capabilities() -> &'static str {
     "{\"capabilities\":{\"definitionProvider\":true,\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"yev lsp\"}}"
 }
 
-/// Answer a question about a position, from the buffer the client gave or the file on disk.
+/// Answer a question about a position, from the buffers the client gave and the files on disk.
+///
+/// A document inside a project is answered from the project, with the client's text for every module it
+/// has open: a project's answer depends on the modules together, and the text a module has in the editor
+/// is the text the question is about.
 fn answer(
     method: &str,
     path: &str,
@@ -522,6 +540,32 @@ fn answer(
     buffers: &Buffers,
     root: &Option<PathBuf>,
 ) -> Result<String, String> {
+    if let Some(root) = root {
+        if root.join("yev.toml").is_file() {
+            let text_of = |file: &Path| buffers.text_for(file);
+            let project =
+                crate::project::read_project_with_text(root, &text_of).map_err(|failure| {
+                    format!(
+                        "the project at {} was not read: {}",
+                        root.display(),
+                        failure.diagnostic.message
+                    )
+                })?;
+            let compiled = crate::compile_project(&project)
+                .map_err(|diagnostic| diagnostic.message.clone())?;
+            let source = compiled.source().clone();
+            let from = source
+                .regions()
+                .iter()
+                .find(|region| Path::new(&region.name) == Path::new(path))
+                .map(|region| region.start)
+                .ok_or_else(|| format!("`{path}` is not a module of {}", root.display()))?;
+            let offset = wire_offset(&source, from, line, character)
+                .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
+            let record = lsp::record_for(compiled.program());
+            return Ok(render(method, &source, &record, offset, from));
+        }
+    }
     let source = match buffers.get(path) {
         Some(text) => Source::new(path, text.clone()),
         None => {
@@ -531,31 +575,7 @@ fn answer(
             Source::new(path, text)
         }
     };
-    let compiled = match root {
-        Some(root) if root.join("yev.toml").is_file() && buffers.get(path).is_none() => {
-            let project = crate::project::read_project(root).map_err(|failure| {
-                format!(
-                    "the project at {} was not read: {}",
-                    root.display(),
-                    failure.diagnostic.message
-                )
-            })?;
-            let compiled = crate::compile_project(&project)
-                .map_err(|diagnostic| diagnostic.message.clone())?;
-            let project_source = compiled.source().clone();
-            let from = project_source
-                .regions()
-                .iter()
-                .find(|region| Path::new(&region.name) == Path::new(path))
-                .map(|region| region.start)
-                .ok_or_else(|| format!("`{path}` is not a module of {}", root.display()))?;
-            let offset = wire_offset(&project_source, from, line, character)
-                .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
-            let record = lsp::record_for(compiled.program());
-            return Ok(render(method, &project_source, &record, offset, from));
-        }
-        _ => crate::compile(&source).map_err(|diagnostic| diagnostic.message.clone())?,
-    };
+    let compiled = crate::compile(&source).map_err(|diagnostic| diagnostic.message.clone())?;
     let offset = wire_offset(&source, 0, line, character)
         .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
     let record = lsp::record_for(compiled.program());

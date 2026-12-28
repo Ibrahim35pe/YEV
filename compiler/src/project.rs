@@ -437,6 +437,25 @@ pub fn read_project_with(
     directory: &Path,
     library: &dyn Fn(&str) -> Option<&'static str>,
 ) -> Result<Project, ProjectError> {
+    read_project_reading(directory, library, &|_| None)
+}
+
+/// Read a project with some of its modules' text given rather than read from disk.
+///
+/// This is what a language server needs: the text of a module the client has open is the text the client
+/// sent, and the rest of the project is read as it is on disk.
+pub fn read_project_with_text(
+    directory: &Path,
+    text_of: &dyn Fn(&Path) -> Option<String>,
+) -> Result<Project, ProjectError> {
+    read_project_reading(directory, &crate::library_module, text_of)
+}
+
+fn read_project_reading(
+    directory: &Path,
+    library: &dyn Fn(&str) -> Option<&'static str>,
+    text_of: &dyn Fn(&Path) -> Option<String>,
+) -> Result<Project, ProjectError> {
     let manifest = read_manifest(directory).map_err(ProjectError::without_source)?;
     let root = directory.join(SOURCE_ROOT);
     let files = modules(&root).map_err(ProjectError::without_source)?;
@@ -482,17 +501,20 @@ pub fn read_project_with(
         for file in &all {
             let text = match from_library(&file.name) {
                 Some(text) => text.to_string(),
-                None => std::fs::read_to_string(&file.path).map_err(|error| {
-                    ProjectError::without_source(Diagnostic::new(
-                        Phase::Parse,
-                        "YEV2047",
-                        format!(
-                            "the module `{}` could not be read: {error}",
-                            file.path.display()
-                        ),
-                        Span::new(0, 0),
-                    ))
-                })?,
+                None => text_of(&file.path)
+                    .map(Ok)
+                    .unwrap_or_else(|| std::fs::read_to_string(&file.path))
+                    .map_err(|error| {
+                        ProjectError::without_source(Diagnostic::new(
+                            Phase::Parse,
+                            "YEV2047",
+                            format!(
+                                "the module `{}` could not be read: {error}",
+                                file.path.display()
+                            ),
+                            Span::new(0, 0),
+                        ))
+                    })?,
             };
             sources.push(Source::new(
                 if from_library(&file.name).is_some() {

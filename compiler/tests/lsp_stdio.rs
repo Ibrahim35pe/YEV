@@ -38,6 +38,34 @@ fn run(chunks: &[String]) -> (String, i32) {
     )
 }
 
+/// Run the server over a project, with the given chunks of input, in order.
+fn run_in(root: &std::path::Path, chunks: &[String]) -> (String, i32) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("lsp")
+        .arg("--stdio")
+        .arg(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    {
+        let stdin = child.stdin.as_mut().expect("the server reads stdin");
+        for chunk in chunks {
+            stdin
+                .write_all(chunk.as_bytes())
+                .expect("the frame is written");
+            stdin.flush().expect("the frame is flushed");
+        }
+    }
+    drop(child.stdin.take());
+    let output = child.wait_with_output().expect("the server finishes");
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
 /// The bodies of the frames in some output, in order.
 fn bodies(output: &str) -> Vec<String> {
     let mut found = Vec::new();
@@ -244,6 +272,44 @@ fn a_buffer_with_escapes_is_answered_at_the_right_position() {
     assert!(
         bodies[0].contains("\"line\":0") && bodies[0].contains("\"character\":4"),
         "the read of `total` did not answer with its declaration, so the buffer is not the text sent: {}",
+        bodies[0]
+    );
+}
+
+/// A buffer open for a module inside a project is what the answer is about, with the rest of the project
+/// read from disk: the case an editor hits on the first unsaved keystroke inside a project.
+#[test]
+fn a_project_answers_from_the_buffer_of_the_module_in_the_editor() {
+    let root = common::scratch("lsp-stdio-project");
+    std::fs::write(
+        root.join("yev.toml"),
+        "name = \"app\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("the manifest is written");
+    std::fs::create_dir_all(root.join("src")).expect("the source directory is made");
+    let main = root.join("src/main.yev");
+    let util = root.join("src/util.yev");
+    std::fs::write(&main, "print(1);\n").expect("the entry on disk is written");
+    std::fs::write(
+        &util,
+        "pub fn greet(name: String) -> String {\n    return name;\n}\n",
+    )
+    .expect("the module is written");
+    let buffer = "import util.{greet};\n\nprint(greet(\"x\"));\n";
+    let mut chunks = vec![frame(&did_open(&main, buffer))];
+    chunks.push(frame(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{{\"textDocument\":{{\"uri\":\"file://{}\"}},\"position\":{{\"line\":2,\"character\":6}}}}}}",
+        main.display()
+    )));
+    chunks.extend(shutdown_and_exit());
+    let (output, code) = run_in(&root, &chunks);
+    assert_eq!(code, 0);
+    let bodies = bodies(&output);
+    assert!(
+        bodies[0].contains(&format!("file://{}", util.display()))
+            && bodies[0].contains("\"line\":0")
+            && bodies[0].contains("\"character\":7"),
+        "the call in the buffer did not answer with the module's declaration, so the answer came from the disk text: {}",
         bodies[0]
     );
 }
