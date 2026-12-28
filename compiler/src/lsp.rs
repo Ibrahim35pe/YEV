@@ -197,7 +197,7 @@ pub fn completion(record: &Record, offset: usize, region: (usize, usize)) -> Vec
         if !here && !item.public {
             continue;
         }
-        names.push(item.name.clone());
+        names.push(item.written.clone());
     }
     names.sort();
     names.dedup();

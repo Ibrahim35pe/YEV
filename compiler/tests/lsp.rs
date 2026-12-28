@@ -269,8 +269,8 @@ fn a_project_answers_across_its_modules() {
     );
     assert_eq!(
         ask_in_project(&root, "src/main.yev", "3:7", "--completion"),
-        expected(&main, "completion", "[\"util::greet\"]"),
-        "completion does not offer the public function of another module, under the name the linker gave it, and nothing private"
+        expected(&main, "completion", "[\"greet\"]"),
+        "completion does not offer the public function of another module under the name its own file writes, and nothing private"
     );
 }
 

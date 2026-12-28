@@ -71,9 +71,9 @@ buffer that does not parse is refused for them.
 
 A builtin and a case have no declaration in the file and answer `null`; that is the answer, not a gap.
 A type name written in an annotation is a use, in a parameter, a result, a `let` and the types nested
-inside them, so a question on it answers with the declaration and a question on the declaration finds it. A function of another module is offered by completion under the
-name the linker gave it - `util::greet` - and not under the name written in the importing file, which is
-`greet`; the record holds the linked name.
+inside them, so a question on it answers with the declaration and a question on the declaration finds it.
+A function of another module is offered by completion under the name its own file writes - `greet` - and
+not the name the linker gave it, `util::greet`, because `greet` is what a person types.
 
 ## A project
 

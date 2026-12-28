@@ -62,8 +62,11 @@ pub struct Record {
 /// a scope's bindings: those are in force from the line that binds them.
 #[derive(Clone, Debug)]
 pub struct ItemRecord {
-    /// The name as written.
+    /// The name the item is known by inside the program: a function of another module is qualified, as
+    /// the linker names it.
     pub name: String,
+    /// The name as the file that declares it writes it, without the module the linker put in front.
+    pub written: String,
     /// Where the name is written.
     pub declaration: Span,
     /// Whether the declaration says `pub`, which is what another module may reach.
@@ -426,6 +429,7 @@ impl Resolver {
                 if let Some((name, declaration, public)) = named {
                     record.items.push(ItemRecord {
                         name: name.clone(),
+                        written: crate::link::written_name(name).to_string(),
                         declaration,
                         public,
                     });
