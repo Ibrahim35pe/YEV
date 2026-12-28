@@ -44,6 +44,7 @@ pub const OVERFLOW: &str =
 /// table because this back end makes its syscalls itself and has no libc to ask, and each entry is
 /// the text the interpreter prints for the same number, which is the C library's.
 pub const CANNOT_OPEN_HEAD: &str = "error[YEV4034]: cannot open `";
+pub const CANNOT_WRITE_HEAD: &str = "error[YEV4035]: cannot write to `";
 pub const OPEN_CAUSE: &str = "`: ";
 pub const ERRNO_HEAD: &str = " (os error ";
 pub const ERRNO_TAIL: &str = ")";
@@ -3580,9 +3581,16 @@ yev_false:
     ));
     out.push_str(&format!("yev_frame_tail:\n    .ascii {:?}\n", FRAME_TAIL));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
+    out.push_str(
+        "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\n    .section .rodata\n",
+    );
     out.push_str(&format!(
         "yev_cannot_open:\n    .ascii {:?}\n",
         CANNOT_OPEN_HEAD
+    ));
+    out.push_str(&format!(
+        "yev_cannot_write_head:\n    .ascii {:?}\n",
+        CANNOT_WRITE_HEAD
     ));
     out.push_str(&format!("yev_open_cause:\n    .ascii {:?}\n", OPEN_CAUSE));
     out.push_str(&format!("yev_errno_head:\n    .ascii {:?}\n", ERRNO_HEAD));
@@ -3788,6 +3796,14 @@ yev_open_call:
     syscall
     test %rax, %rax
     js yev_open_failed
+    # The descriptor is the handle, and a write that fails later has only the descriptor: the path is
+    # kept beside it so the message can name the file, as the interpreter's does (part 11 §11.5).
+    mov -32(%rbp), %rcx
+    lea yev_open_paths(%rip), %rdx
+    mov %rcx, (%rdx,%rax,8)
+    mov -16(%rbp), %rcx
+    lea yev_open_lengths(%rip), %rdx
+    mov %rcx, (%rdx,%rax,8)
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -3798,7 +3814,7 @@ yev_open_failed:
     # interpreter's shape, code and all, because a run that says what went wrong is the same run on
     # either back end (part 11 §11.5).
     neg %rax
-    mov %rax, -40(%rbp)
+    mov %rax, %r12
     lea yev_cannot_open(%rip), %rsi
     mov ${cannot_open_head}, %rdx
     mov $2, %rdi
@@ -3811,14 +3827,14 @@ yev_open_failed:
     mov ${open_cause}, %rdx
     mov $2, %rdi
     call yev_write
-    mov -40(%rbp), %r12
+yev_errno_dispatch:
 {cause_dispatch}
 yev_open_unknown_errno:
     lea yev_unknown_errno(%rip), %rsi
     mov ${unknown_errno}, %rdx
     mov $2, %rdi
     call yev_write
-    mov -40(%rbp), %rdi
+    mov %r12, %rdi
     call yev_print_i64_err
     jmp yev_open_errno_number
 yev_open_errno_cause:
@@ -3829,7 +3845,7 @@ yev_open_errno_number:
     mov ${errno_head}, %rdx
     mov $2, %rdi
     call yev_write
-    mov -40(%rbp), %rdi
+    mov %r12, %rdi
     call yev_print_i64_err
     lea yev_errno_tail(%rip), %rsi
     mov ${errno_tail}, %rdx
@@ -3944,17 +3960,27 @@ yev_write_handle_done:
     pop %rbp
     ret
 yev_write_handle_failed:
-    lea yev_cannot_write(%rip), %rsi
-    mov $27, %rdx
+    # A write the file does not take says what the interpreter says: the code, the file, and the
+    # system's word for the error. The descriptor is at -8(%rbp) and its path was kept when it was
+    # opened, because this routine is handed the descriptor and nothing else.
+    neg %rax
+    mov %rax, %r12
+    lea yev_cannot_write_head(%rip), %rsi
+    mov ${cannot_write_head}, %rdx
     mov $2, %rdi
     call yev_write
-    lea yev_newline(%rip), %rsi
-    mov $1, %rdx
+    mov -8(%rbp), %rcx
+    lea yev_open_paths(%rip), %rax
+    mov (%rax,%rcx,8), %rsi
+    lea yev_open_lengths(%rip), %rax
+    mov (%rax,%rcx,8), %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
-    mov $1, %rdi
-    syscall
+    lea yev_open_cause(%rip), %rsi
+    mov ${open_cause}, %rdx
+    mov $2, %rdi
+    call yev_write
+    jmp yev_errno_dispatch
 
 # read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
 # opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
@@ -6060,6 +6086,7 @@ yev_pf_done:
         task_failed_program = TASK_FAILED_PROGRAM.len(),
         task_failed_close = TASK_FAILED_CLOSE.len(),
         cannot_open_head = CANNOT_OPEN_HEAD.len(),
+        cannot_write_head = CANNOT_WRITE_HEAD.len(),
         open_cause = OPEN_CAUSE.len(),
         unknown_errno = UNKNOWN_ERRNO_HEAD.len(),
         errno_head = ERRNO_HEAD.len(),

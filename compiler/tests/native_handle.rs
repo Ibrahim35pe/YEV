@@ -69,9 +69,13 @@ fn a_write_the_file_refuses_stops_the_run_and_says_so() {
         status, 1,
         "a program whose write failed did not stop: {status}, {err}"
     );
+    // The line is the interpreter's, word for word: the code, the file and the system's word for the
+    // error, because a stop on either path has to read the same (part 11 §11.5).
     assert!(
-        err.contains("cannot write through a file\n"),
-        "the run stopped without naming the write it could not do: {err}"
+        err.contains(
+            "error[YEV4035]: cannot write to `/dev/full`: No space left on device (os error 28)\n"
+        ),
+        "the run stopped without naming the write it could not do, in the interpreter's words: {err}"
     );
 }
 

@@ -197,6 +197,7 @@
 3	mov %r9, (%rax)
 3	mov %r9d, %edx
 3	mov %rax, %r11
+3	mov %rax, %r12
 3	mov %rax, %r13
 3	mov %rax, %r14
 3	mov %rax, %r8
@@ -495,6 +496,7 @@
 4	mov %rax, 8(%r11)
 4	mov %rax, 8(%rcx)
 4	mov %rcx, (%r12)
+4	mov %rcx, (%rdx,%rax,8)
 4	mov %rcx, -104(%rbp)
 4	mov %rcx, -128(%rbp)
 4	mov %rcx, -16(%rbp)
@@ -532,6 +534,8 @@
 4	mov (%r14,%r8,4), %edx
 4	mov (%r9,%r8), %dl
 4	mov (%r9,%rcx,8), %rdx
+4	mov (%rax,%rcx,8), %rdx
+4	mov (%rax,%rcx,8), %rsi
 4	mov (%rcx,%rax,8), %r14
 4	mov (%rcx,%rbx,8), %rdi
 4	mov (%rdi,%r8), %al
@@ -572,7 +576,6 @@
 4	mov -32(%rbp), %rdi
 4	mov -32(%rbp), %rsi
 4	mov -40(%rbp), %r10
-4	mov -40(%rbp), %r12
 4	mov -40(%rbp), %r9
 4	mov -40(%rbp), %rax
 4	mov -40(%rbp), %rcx
@@ -607,6 +610,7 @@
 4	mov -8(%rax), %rcx
 4	mov -8(%rax), %rdx
 4	mov -8(%rbp), %r8
+4	mov -8(%rbp), %rcx
 4	mov -8(%rbp), %rdi
 4	mov -8(%rbp), %rsi
 4	mov -8(%rdi), %r12
@@ -818,6 +822,7 @@
 5	jmp yev_drain_after
 5	jmp yev_drain_loop
 5	jmp yev_early_done
+5	jmp yev_errno_dispatch
 5	jmp yev_f_done
 5	jmp yev_fault
 5	jmp yev_fib_b2
@@ -1385,7 +1390,7 @@
 7	lea yev_boom(%rip), %rcx
 7	lea yev_cannot_hold(%rip), %rsi
 7	lea yev_cannot_open(%rip), %rsi
-7	lea yev_cannot_write(%rip), %rsi
+7	lea yev_cannot_write_head(%rip), %rsi
 7	lea yev_convert_tail(%rip), %rsi
 7	lea yev_depth_message_yev__lambda0(%rip), %rsi
 7	lea yev_depth_message_yev__lambda1(%rip), %rsi
@@ -1525,6 +1530,10 @@
 7	lea yev_newline(%rip), %rsi
 7	lea yev_no_room(%rip), %rsi
 7	lea yev_open_cause(%rip), %rsi
+7	lea yev_open_lengths(%rip), %rax
+7	lea yev_open_lengths(%rip), %rdx
+7	lea yev_open_paths(%rip), %rax
+7	lea yev_open_paths(%rip), %rdx
 7	lea yev_overflow(%rip), %rsi
 7	lea yev_panic_head(%rip), %rsi
 7	lea yev_read_scratch(%rip), %rax
