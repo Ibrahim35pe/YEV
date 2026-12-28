@@ -140,5 +140,6 @@ case text_slice_that_ends_before_it_starts.yev exit=1 out="" err="error[YEV4050]
 case the_body_between_reads_nothing_the_inner_one_reads.yev exit=0 out="11\n" err=""
 case tuple_literal_and_elements.yev exit=0 out="1\ntwo\n7\nseven\n2\n5\n4\n" err=""
 case two_positions_in_a_row.yev exit=0 out="2\n3\n" err=""
+case two_shared_borrows_are_allowed.yev exit=0 out="shared\n" err=""
 case var_reassignment.yev exit=0 out="11\n" err=""
 case whitespace_free.yev exit=0 out="three\n" err=""

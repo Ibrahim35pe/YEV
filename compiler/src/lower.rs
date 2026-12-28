@@ -3541,6 +3541,17 @@ impl<'a> Body<'a> {
                 if callee == "print" {
                     return Some(Type::Unit);
                 }
+                // What the handle builtins answer, so a binding of one carries its type: the record's
+                // variable line names it, and the stop prints the state a handle has (part 11 §11.5).
+                if callee == crate::checker::OPEN || callee == crate::checker::CREATE {
+                    return Some(Type::File);
+                }
+                if callee == crate::checker::READ_TEXT {
+                    return Some(Type::String);
+                }
+                if callee == crate::checker::WRITE_TEXT {
+                    return Some(Type::Unit);
+                }
                 // A name the block bound to a function value is called through the value it holds,
                 // and the call answers what that function answers.
                 if let Some(binding) = self.lookup(callee) {

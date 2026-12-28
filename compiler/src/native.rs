@@ -581,6 +581,17 @@ fn stop_hook(
                     "    mov {offset}(%rbp), %rsi\n    mov -8(%rsi), %rdx\n    mov $2, %rdi\n    call yev_write\n    lea {newline}(%rip), %rsi\n    mov $2, %rdi\n    mov ${newline_len}, %rdx\n    call yev_write\n"
                 ));
             }
+            Type::File => {
+                // A handle is the descriptor in its slot, and a name that no longer holds the file
+                // is the -1 the release writes, so the stop reads one word rather than keeping a
+                // second bookkeeping of the same fact (part 11 §11.5). A released handle is never in
+                // scope at a stop - its scope has ended - so the only -1 a stop can see is a move.
+                let (owned, owned_len) = text("File (owned)\n");
+                let (moved, moved_len) = text("File (moved)\n");
+                stops.hooks.push_str(&format!(
+                    "    mov {offset}(%rbp), %rdi\n    test %rdi, %rdi\n    js {moved}_pick\n    lea {owned}(%rip), %rsi\n    mov ${owned_len}, %rdx\n    jmp {owned}_write\n{moved}_pick:\n    lea {moved}(%rip), %rsi\n    mov ${moved_len}, %rdx\n{owned}_write:\n    mov $2, %rdi\n    call yev_write\n"
+                ));
+            }
             other => {
                 let (sentence, length) = text(&format!("<{}>\n", other.written()));
                 stops.hooks.push_str(&format!(

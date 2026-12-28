@@ -721,7 +721,9 @@
 5	call yev_spin
 5	call yev_sum_is
 5	call yev_text_equal
+5	call yev_text_join
 5	call yev_total
+5	call yev_twice
 5	call yev_waiter
 5	call yev_weight
 5	call yev_width
@@ -915,6 +917,7 @@
 5	jmp yev_text_join_second_loop
 5	jmp yev_total_done
 5	jmp yev_triple_done
+5	jmp yev_twice_done
 5	jmp yev_waiter_done
 5	jmp yev_weight_b1
 5	jmp yev_weight_b2
@@ -1053,6 +1056,7 @@
 6	jae yev_depth_yev_sum_is
 6	jae yev_depth_yev_total
 6	jae yev_depth_yev_triple
+6	jae yev_depth_yev_twice
 6	jae yev_depth_yev_waiter
 6	jae yev_depth_yev_weight
 6	jae yev_depth_yev_width
@@ -1246,9 +1250,12 @@
 6	jp 5f
 6	js 3f
 6	js release_yev_main_1
+6	js release_yev_main_2
 6	js release_yev_main_3
 6	js release_yev_main_4
+6	js release_yev_main_5
 6	js release_yev_main_6
+6	js release_yev_main_7
 6	js release_yev_work_2
 6	js release_yev_write_it_1
 6	js slice_fault_yev_main_11
@@ -1404,6 +1411,7 @@
 7	lea yev_depth_message_yev_sum_is(%rip), %rsi
 7	lea yev_depth_message_yev_total(%rip), %rsi
 7	lea yev_depth_message_yev_triple(%rip), %rsi
+7	lea yev_depth_message_yev_twice(%rip), %rsi
 7	lea yev_depth_message_yev_waiter(%rip), %rsi
 7	lea yev_depth_message_yev_weight(%rip), %rsi
 7	lea yev_depth_message_yev_width(%rip), %rsi
@@ -1473,6 +1481,7 @@
 7	lea yev_function_name_yev_sum_is(%rip), %rax
 7	lea yev_function_name_yev_total(%rip), %rax
 7	lea yev_function_name_yev_triple(%rip), %rcx
+7	lea yev_function_name_yev_twice(%rip), %rax
 7	lea yev_function_name_yev_weight(%rip), %rax
 7	lea yev_function_name_yev_width(%rip), %rax
 7	lea yev_function_name_yev_work(%rip), %rax
@@ -1858,7 +1867,9 @@
 8	movq $-1, -32(%rbp)
 8	movq $-1, -40(%rbp)
 8	movq $-1, -48(%rbp)
+8	movq $-1, -56(%rbp)
 8	movq $-1, -64(%rbp)
+8	movq $-1, -72(%rbp)
 8	movq $0, -104(%rbp)
 8	movq $0, -112(%rbp)
 8	movq $0, -32(%rbp)

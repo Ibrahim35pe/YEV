@@ -342,3 +342,44 @@ fn a_name_bound_by_a_copy_is_not_yet_bound_above_its_own_let() {
         "a name bound above the stop was not printed: {err}"
     );
 }
+
+/// A stop prints a handle as the state the machine holds: the descriptor in its slot is ownership,
+/// and the -1 the release writes is a name that no longer holds the file. There is no third state to
+/// print, because a released handle is never in scope at a stop - its scope has ended.
+#[test]
+fn a_stop_prints_a_handle_as_owned() {
+    let text = "let out = create(\"/tmp/yev-stop-handle.txt\");\nwrite_text(out, \"written\");\nprint(\"after\");\n";
+    let path = write_case("handle-owned", text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary, &["--break", "3"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, status) = run_binary(&binary);
+    assert_eq!(status, 0, "the run did not finish: {err}");
+    assert!(
+        err.contains("    out = File (owned)\n"),
+        "a handle a stop can see was not printed as owned: {err}"
+    );
+    assert!(out.contains("after"), "the program did not finish: {out}");
+}
+
+/// A name that moved its handle no longer holds it, and the stop says so: the name it went to owns
+/// the file. Both names are in scope at a stop inside the block, which is the only place the two
+/// states are visible together.
+#[test]
+fn a_stop_prints_a_handle_that_moved_as_moved() {
+    let text = "let out = create(\"/tmp/yev-stop-moved.txt\");\n{\n    let inner = out;\n    print(\"inside\");\n}\nprint(\"after\");\n";
+    let path = write_case("handle-moved", text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary, &["--break", "4"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (_, err, status) = run_binary(&binary);
+    assert_eq!(status, 0, "the run did not finish: {err}");
+    assert!(
+        err.contains("    out = File (moved)\n"),
+        "the name a handle moved out of was not printed as moved: {err}"
+    );
+    assert!(
+        err.contains("    inner = File (owned)\n"),
+        "the name a handle moved to was not printed as owned: {err}"
+    );
+}

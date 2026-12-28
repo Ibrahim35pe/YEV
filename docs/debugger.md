@@ -308,12 +308,20 @@ record carries the source line the binding is written on, and the stop reads tha
 value the name was given, which was made on an earlier line. A stop above prints `after = not yet bound at this
 line`, and a stop below prints its value.
 
-The back end compiles a handle now: `open`, `create`, `read_text` and `write_text` reach a file the way the
-interpreter does, the scope that opened a handle closes it when the scope ends, and a handle that moves into a
-nested block is written as no longer held by the name it came from. What is not built is the display: a stop
-still prints a handle as `<File>`, because the stop's line for a value reads it as a number or a text and a
-handle is neither. The next increment is that display, and the record is ready for it — a `variable` line
-carries the type beside the value, and the state a stop needs is the word the release writes, -1 for a name that
-no longer holds the file.
+Ownership display is built, and it is one word rather than a second bookkeeping. The back end compiles a handle:
+`open`, `create`, `read_text` and `write_text` reach a file the way the interpreter does, the scope that opened a
+handle closes it when the scope ends, and a name whose handle moved is written as no longer holding it. A stop
+reads that word and prints `File (owned)` for a descriptor and `File (moved)` for the -1 a move writes, as in
+this program stopped inside the block:
+
+```
+stop at line 4 in main
+    out = File (moved)
+    inner = File (owned)
+```
+
+There is no `released` to print, and that is a fact about stops rather than a gap: a released handle belongs to a
+scope that has ended, so no name for it is in scope at any stop. The stop's own line is the answer, which is why
+the record needs nothing more than the word the release already writes.
 
 Its one honest limit: breakpoints are chosen at build time, so there is no attaching to a running process.

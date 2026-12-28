@@ -140,6 +140,7 @@ case text_slice_that_ends_before_it_starts.yev
 case the_body_between_reads_nothing_the_inner_one_reads.yev
 case tuple_literal_and_elements.yev
 case two_positions_in_a_row.yev
+case two_shared_borrows_are_allowed.yev
 case var_reassignment.yev
 case whitespace_free.yev
 uncited a_block_that_returns_leaves_the_function.yev
