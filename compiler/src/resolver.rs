@@ -26,7 +26,63 @@ fn builtin_arity(name: &str) -> Option<Option<usize>> {
 
 /// Check a parsed program.
 pub fn resolve(program: &Program) -> Result<(), Diagnostic> {
-    Resolver::new().check_program(program)
+    Resolver::new(false).check_program(program)
+}
+
+/// Check a parsed program and answer what the pass found about names.
+///
+/// The record is the pass's answer rather than a side effect of it, and the pass takes a flag so a
+/// build that asks no questions pays nothing for the answers.
+pub fn resolve_with_record(program: &Program) -> Result<Record, Diagnostic> {
+    let mut resolver = Resolver::new(true);
+    resolver.check_program(program)?;
+    Ok(resolver.record.take().unwrap_or_default())
+}
+
+/// What a resolve pass found about names: the scopes it opened, what each one binds, and where each
+/// name is used.
+///
+/// A tool that answers questions about a program - where a name is declared, what a rename would touch,
+/// what is in scope at a position - reads this rather than walking the tree again, so the answers are
+/// the compiler's own resolution and not a second opinion about it.
+#[derive(Clone, Debug, Default)]
+pub struct Record {
+    /// Every scope the pass opened inside the file, in the order it opened them. The file's own scope is
+    /// not one of them: a question about a name at the top of a file is a question about the file.
+    pub scopes: Vec<ScopeRecord>,
+    /// Every place a name is read, in source order.
+    pub uses: Vec<UseRecord>,
+}
+
+/// One scope: the source it covers and the names it binds.
+#[derive(Clone, Debug)]
+pub struct ScopeRecord {
+    /// The source range the scope covers: a function, a block, an arm, a lambda.
+    pub range: Span,
+    /// The names the scope binds, in the order they were bound.
+    pub bindings: Vec<BindingRecord>,
+}
+
+/// One name a scope binds.
+#[derive(Clone, Debug)]
+pub struct BindingRecord {
+    /// The name.
+    pub name: String,
+    /// Where it is declared.
+    pub declaration: Span,
+}
+
+/// One place a name is read, and the binding the pass resolved it to.
+#[derive(Clone, Debug)]
+pub struct UseRecord {
+    /// The name as written.
+    pub name: String,
+    /// Where it is written.
+    pub span: Span,
+    /// The index in `Record::scopes` of the scope the name was found in.
+    pub scope: usize,
+    /// The index in that scope's bindings of the binding it resolved to.
+    pub binding: usize,
 }
 
 /// How a name was bound, which decides whether it can be assigned to later.
@@ -144,12 +200,20 @@ struct Resolver {
     /// Each scope maps a name to how it was bound, which is what decides whether
     /// a later assignment to it is allowed.
     scopes: Vec<HashMap<String, Binding>>,
+    /// What the pass found about names, when something asked: the scopes it opened, what they bind,
+    /// and where each name is read.
+    record: Option<Record>,
     in_function: bool,
 }
 
 impl Resolver {
-    fn new() -> Self {
+    fn new(recording: bool) -> Self {
         Self {
+            record: if recording {
+                Some(Record::default())
+            } else {
+                None
+            },
             functions: HashMap::new(),
             types: HashSet::new(),
             constructors: HashSet::new(),
@@ -164,6 +228,35 @@ impl Resolver {
             scopes: vec![HashMap::new()],
             in_function: false,
         }
+    }
+
+    /// Open a scope covering `range`, with the names it starts out binding.
+    ///
+    /// Every scope the pass opens goes through here, so the record and the resolver's own scopes are
+    /// pushed and popped together and cannot drift apart.
+    fn open_scope(
+        &mut self,
+        range: Span,
+        bindings: impl IntoIterator<Item = (String, Binding, Span)>,
+    ) {
+        let mut scope = HashMap::new();
+        let mut recorded = Vec::new();
+        for (name, binding, declaration) in bindings {
+            scope.insert(name.clone(), binding);
+            recorded.push(BindingRecord { name, declaration });
+        }
+        self.scopes.push(scope);
+        if let Some(record) = self.record.as_mut() {
+            record.scopes.push(ScopeRecord {
+                range,
+                bindings: recorded,
+            });
+        }
+    }
+
+    /// Close the scope the pass opened last.
+    fn close_scope(&mut self) {
+        self.scopes.pop();
     }
 
     /// A builtin's name is taken: a function, a type or a case with that name would
@@ -635,31 +728,31 @@ impl Resolver {
 
         self.in_function = true;
         for function in program.functions() {
-            self.scopes.push(
+            // A parameter is bound once by the call.
+            self.open_scope(
+                function.span,
                 function
                     .params
                     .iter()
-                    // A parameter is bound once by the call.
-                    .map(|param| (param.name.clone(), Binding::Param))
-                    .collect(),
+                    .map(|param| (param.name.clone(), Binding::Param, param.span)),
             );
             for statement in &function.body {
                 self.check_stmt(statement)?;
             }
-            self.scopes.pop();
+            self.close_scope();
         }
         for (_, _, method) in program.methods() {
-            self.scopes.push(
+            self.open_scope(
+                method.span,
                 method
                     .params
                     .iter()
-                    .map(|param| (param.name.clone(), Binding::Param))
-                    .collect(),
+                    .map(|param| (param.name.clone(), Binding::Param, param.span)),
             );
             for statement in &method.body {
                 self.check_stmt(statement)?;
             }
-            self.scopes.pop();
+            self.close_scope();
         }
         self.in_function = false;
         Ok(())
@@ -1358,5 +1451,35 @@ mod tests {
     #[test]
     fn shadowing_an_outer_variable_is_allowed() {
         check("let x = 1; { let x = 2; print(x); } print(x);").expect("should pass");
+    }
+
+    /// The record holds a scope per function, with the range of the function and the names it binds
+    /// where the source writes them - which is what a tool answering "where is this declared" needs.
+    #[test]
+    fn the_record_holds_a_scope_per_function_with_its_parameters() {
+        let text = "fn first(n: Int64, m: Int64) -> Int64 {\n    return n;\n}\n\nfn second() -> Int64 {\n    return 1;\n}\n";
+        let source = crate::source::Source::new("a.yev", text);
+        let compiled = crate::compile(&source).expect("it compiles");
+        let record = super::resolve_with_record(compiled.program()).expect("it resolves");
+        assert_eq!(
+            record.scopes.len(),
+            2,
+            "a scope per function, and nothing else: {:?}",
+            record.scopes
+        );
+        let first = &record.scopes[0];
+        let names: Vec<&str> = first
+            .bindings
+            .iter()
+            .map(|binding| binding.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["n", "m"], "the parameters, in order");
+        for binding in &first.bindings {
+            assert_eq!(
+                &text[binding.declaration.start..binding.declaration.end],
+                binding.name.as_str(),
+                "a binding's declaration is where the source writes the name"
+            );
+        }
     }
 }
