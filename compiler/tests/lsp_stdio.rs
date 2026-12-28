@@ -313,3 +313,70 @@ fn a_project_answers_from_the_buffer_of_the_module_in_the_editor() {
         bodies[0]
     );
 }
+
+/// A stated length larger than any number the process can reserve is refused before a byte is read, the
+/// client is told why, and the server stays up and answering: a bad byte count from an editor must not be
+/// able to take it down.
+#[test]
+fn a_length_that_would_overflow_the_process_is_refused_and_the_server_lives() {
+    let mut chunks = vec!["Content-Length: 18446744073709551615\r\n\r\n".to_string()];
+    chunks.push(initialize("8"));
+    chunks.extend(shutdown_and_exit());
+    let (output, code) = run(&chunks);
+    assert_eq!(
+        code, 0,
+        "the server did not stay up after an impossible length"
+    );
+    let bodies = bodies(&output);
+    assert!(
+        bodies[0].contains("\"code\":-32700")
+            && bodies[0].contains("18446744073709551615")
+            && bodies[0].contains(&yev::lsp_stdio::MAX_FRAME.to_string()),
+        "an impossible length was not refused with the length and the maximum named: {}",
+        bodies[0]
+    );
+    assert!(
+        bodies[1].contains("\"capabilities\""),
+        "the server did not answer the request after an impossible length: {}",
+        bodies[1]
+    );
+}
+
+/// One byte over the maximum is refused the same way.
+#[test]
+fn a_length_one_over_the_maximum_is_refused() {
+    let over = yev::lsp_stdio::MAX_FRAME + 1;
+    let mut chunks = vec![format!("Content-Length: {over}\r\n\r\n")];
+    chunks.push(initialize("9"));
+    chunks.extend(shutdown_and_exit());
+    let (output, code) = run(&chunks);
+    assert_eq!(code, 0);
+    let bodies = bodies(&output);
+    assert!(
+        bodies[0].contains("\"code\":-32700") && bodies[0].contains(&over.to_string()),
+        "one byte over the maximum was not refused: {}",
+        bodies[0]
+    );
+}
+
+/// A length exactly at the maximum is not refused: the frame is read, and what fails is the body that never
+/// arrives. This is what stops the limit from being quietly too small for a real file.
+#[test]
+fn a_length_exactly_at_the_maximum_is_read() {
+    let chunks = vec![format!(
+        "Content-Length: {}\r\n\r\nshort",
+        yev::lsp_stdio::MAX_FRAME
+    )];
+    let (output, _) = run(&chunks);
+    let bodies = bodies(&output);
+    assert!(
+        bodies[0].contains("\"code\":-32700") && !bodies[0].contains("the most this server reads"),
+        "a length at the maximum was refused as too large: {}",
+        bodies[0]
+    );
+    assert!(
+        bodies[0].contains("the body was not read"),
+        "a body shorter than its length was not reported as one: {}",
+        bodies[0]
+    );
+}

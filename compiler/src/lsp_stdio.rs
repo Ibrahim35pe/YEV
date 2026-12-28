@@ -12,15 +12,30 @@ use std::path::{Path, PathBuf};
 use crate::lsp;
 use crate::source::Source;
 
+/// The most bytes one frame may state.
+///
+/// A client sends a whole file's text with `didOpen`, so this cannot be small: a source file that a person
+/// wrote is the size it is. It still has to be a number a client cannot use to hurt the process, because
+/// the length arrives before any of the bytes do and is trusted for the allocation. Sixty-four mebibytes
+/// holds a source file far larger than any a person types, and it is a number a hostile header cannot turn
+/// into an allocation that takes the server down.
+pub const MAX_FRAME: usize = 64 * 1024 * 1024;
+
 /// What one read of the wire produced.
 pub enum Frame {
     /// A complete body.
     Body(String),
     /// The stream ended cleanly between frames.
     End,
-    /// The stream cannot be read further: the reason is for the log, and the client is told the request
-    /// could not be parsed.
-    Broken(String),
+    /// A frame that cannot be read. `resynchronised` says whether the bytes after it can still be read as
+    /// the next frame: a frame whose length is known but refused leaves the stream in step, and one whose
+    /// length is unknown does not.
+    Broken {
+        /// What was wrong, for the log and for the answer the client gets.
+        why: String,
+        /// Whether reading can go on.
+        resynchronised: bool,
+    },
 }
 
 /// Read one frame: its headers, then exactly the body its `Content-Length` promises.
@@ -31,7 +46,12 @@ pub fn read_frame(reader: &mut impl BufRead) -> Frame {
         match reader.read_line(&mut line) {
             Ok(0) => return Frame::End,
             Ok(_) => {}
-            Err(error) => return Frame::Broken(format!("the header was not read: {error}")),
+            Err(error) => {
+                return Frame::Broken {
+                    why: format!("the header was not read: {error}"),
+                    resynchronised: false,
+                }
+            }
         }
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {
@@ -42,25 +62,48 @@ pub fn read_frame(reader: &mut impl BufRead) -> Frame {
                 match value.trim().parse::<usize>() {
                     Ok(parsed) => length = Some(parsed),
                     Err(_) => {
-                        return Frame::Broken(format!(
-                            "`Content-Length: {}` is not a number of bytes",
-                            value.trim()
-                        ))
+                        return Frame::Broken {
+                            why: format!(
+                                "`Content-Length: {}` is not a number of bytes",
+                                value.trim()
+                            ),
+                            resynchronised: false,
+                        }
                     }
                 }
             }
         }
     }
     let Some(length) = length else {
-        return Frame::Broken("the frame has no `Content-Length`".to_string());
+        return Frame::Broken {
+            why: "the frame has no `Content-Length`".to_string(),
+            resynchronised: false,
+        };
     };
+    if length > MAX_FRAME {
+        // The length is refused before a byte of the body is read or reserved. Nothing is skipped: the
+        // stated length is the thing that cannot be trusted, so the bytes after it are read as the next
+        // frame rather than a claim of a billion of them being believed twice.
+        return Frame::Broken {
+            why: format!(
+                "the frame states {length} bytes and the most this server reads is {MAX_FRAME}"
+            ),
+            resynchronised: true,
+        };
+    }
     let mut body = vec![0u8; length];
     if let Err(error) = reader.read_exact(&mut body) {
-        return Frame::Broken(format!("the body was not read: {error}"));
+        return Frame::Broken {
+            why: format!("the body was not read: {error}"),
+            resynchronised: false,
+        };
     }
     match String::from_utf8(body) {
         Ok(text) => Frame::Body(text),
-        Err(_) => Frame::Broken("the body is not UTF-8".to_string()),
+        Err(_) => Frame::Broken {
+            why: "the body is not UTF-8".to_string(),
+            resynchronised: false,
+        },
     }
 }
 
@@ -395,10 +438,17 @@ pub fn serve(
         let body = match read_frame(&mut input) {
             Frame::Body(body) => body,
             Frame::End => return Ok(if shutting_down { 0 } else { 1 }),
-            Frame::Broken(why) => {
-                // A frame whose length is unknown cannot be skipped, so the stream is done; the client is
-                // told so rather than left waiting.
+            Frame::Broken {
+                why,
+                resynchronised,
+            } => {
+                // The client is told the frame could not be read either way; whether reading goes on
+                // depends on whether the frame's boundary is known.
                 write_frame(&mut output, &parse_error(&why))?;
+                if resynchronised {
+                    eprintln!("yev lsp: {why}");
+                    continue;
+                }
                 eprintln!("yev lsp: {why}; the stream cannot be read further");
                 return Ok(1);
             }

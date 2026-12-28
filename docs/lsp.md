@@ -94,6 +94,16 @@ from the project, and the command line wins over anything `initialize` says.
 Framing is `Content-Length` and a blank line, then exactly that many bytes. A header split across writes
 is still one frame; two frames in one write are two.
 
+The stated length is refused before the body is read or reserved. A frame stating more than `MAX_FRAME`
+bytes - 64 MiB, which holds a source file far larger than a person types and is still a number a hostile
+header cannot turn into an allocation - is answered `-32700` naming the length and the maximum, and reading
+goes on, because nothing was read that has to be skipped. A frame stating exactly the maximum is read.
+
+An escape that cannot be decoded makes the field it is in read as absent rather than as a guessed
+character: a `\u` followed by anything but four hexadecimal digits - a truncated escape, or one whose
+digits run into the closing quote - leaves that field unread, and a request whose `method` was in that field
+is answered as one with no `method`. A lone surrogate becomes the replacement character.
+
 The methods are `initialize`, `initialized`, `shutdown`, `exit`, `textDocument/definition`,
 `textDocument/references`, `textDocument/completion`, `textDocument/didOpen`, `textDocument/didChange` and
 `textDocument/didClose`. An unknown request is answered `-32601`; an unknown notification is ignored.
