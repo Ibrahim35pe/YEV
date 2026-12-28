@@ -454,3 +454,59 @@ fn the_linked_program_places_every_slot_where_the_object_did() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// The compiler's own reader and `readelf` agree on the object `as` writes.
+///
+/// The reader exists so the compiler does not depend on the tool it is replacing. Two readers of one
+/// file must agree name for name and value for value, and `readelf` is the one that was written by
+/// somebody else.
+#[test]
+fn the_object_reader_agrees_with_readelf() {
+    let text = emitted(LOOPS);
+    let directory = directory("reader");
+    let source = directory.join("program.s");
+    std::fs::write(&source, &text).expect("the text is written");
+    let object = directory.join("program.o");
+    let assembled = Command::new("as")
+        .arg("-L")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as accepted the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+
+    let bytes = std::fs::read(&object).expect("the object is read");
+    let ours = yev::elf::symbols(&bytes).expect("the reader reads it");
+    let theirs = symbols_of(&object);
+    let mut checked = 0;
+    for symbol in &ours {
+        if symbol.name.is_empty() {
+            continue;
+        }
+        let Some(value) = theirs.get(&symbol.name) else {
+            continue;
+        };
+        checked += 1;
+        assert_eq!(
+            symbol.value, *value,
+            "{} names {value:#x} for readelf and {:#x} for the compiler",
+            symbol.name, symbol.value
+        );
+    }
+    assert!(
+        checked > 50,
+        "the two readers agree on {checked} symbols, and the object carries more"
+    );
+
+    let refused = yev::elf::symbols(b"not an object").expect_err("a text is not an object");
+    assert!(
+        refused.contains("ELF"),
+        "the refusal says what is wrong: {refused}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}

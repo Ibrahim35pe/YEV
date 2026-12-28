@@ -69,6 +69,99 @@ pub fn object(assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
     Ok(builder.finish())
 }
 
+/// One symbol read back out of an object: the name it carries, the section it is defined in, and
+/// the value it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadSymbol {
+    /// The name, from the string table the symbol table names.
+    pub name: String,
+    /// The section the symbol is defined in, as the table's index.
+    pub section: u16,
+    /// The value: an offset in that section for a defined symbol.
+    pub value: u64,
+}
+
+/// The symbols an ELF64 object carries, read back from its bytes.
+///
+/// The writer above puts the table in the file, and this reads it, so a caller that needs to know
+/// where a label landed asks the object rather than the text that produced it. The format is the
+/// platform's and the fields are read at the offsets the ABI gives them; a file that is not an
+/// ELF64 little-endian object with a symbol table is refused with the reason rather than read as
+/// though it were.
+pub fn symbols(bytes: &[u8]) -> Result<Vec<ReadSymbol>, String> {
+    const HEADER: usize = 64;
+    const SECTION: usize = 64;
+    const SYMBOL: usize = 24;
+    if bytes.len() < HEADER || &bytes[..4] != b"\x7fELF" {
+        return Err("the file is not an ELF object".to_string());
+    }
+    if bytes[4] != 2 || bytes[5] != 1 {
+        return Err("the object is not ELF64 little-endian".to_string());
+    }
+    let word = |at: usize| -> Result<u64, String> {
+        let field = bytes
+            .get(at..at + 8)
+            .ok_or_else(|| format!("the object ends before the field at {at:#x}"))?;
+        Ok(u64::from_le_bytes(field.try_into().expect("eight bytes")))
+    };
+    let half = |at: usize| -> Result<u16, String> {
+        let field = bytes
+            .get(at..at + 2)
+            .ok_or_else(|| format!("the object ends before the field at {at:#x}"))?;
+        Ok(u16::from_le_bytes(field.try_into().expect("two bytes")))
+    };
+    let quarter = |at: usize| -> Result<u32, String> {
+        let field = bytes
+            .get(at..at + 4)
+            .ok_or_else(|| format!("the object ends before the field at {at:#x}"))?;
+        Ok(u32::from_le_bytes(field.try_into().expect("four bytes")))
+    };
+    let sections_at = word(0x28)? as usize;
+    let section_size = half(0x3a)? as usize;
+    let section_count = half(0x3c)? as usize;
+    if section_size != SECTION {
+        return Err(format!(
+            "a section header is {section_size} bytes, and the ABI's is {SECTION}"
+        ));
+    }
+    let section = |index: usize| -> Result<usize, String> { Ok(sections_at + index * SECTION) };
+    let mut table = None;
+    for index in 0..section_count {
+        let at = section(index)?;
+        if quarter(at + 4)? == 2 {
+            table = Some(at);
+            break;
+        }
+    }
+    let table = table.ok_or_else(|| "the object carries no symbol table".to_string())?;
+    let entries_at = word(table + 0x18)? as usize;
+    let entries = word(table + 0x20)? as usize;
+    let strings_at = section(quarter(table + 0x28)? as usize)?;
+    let strings_begin = word(strings_at + 0x18)? as usize;
+    let strings_end = strings_begin + word(strings_at + 0x20)? as usize;
+    let strings = bytes
+        .get(strings_begin..strings_end)
+        .ok_or_else(|| "the object ends before its string table".to_string())?;
+    let mut symbols = Vec::new();
+    for entry in 0..entries / SYMBOL {
+        let at = entries_at + entry * SYMBOL;
+        let name_at = quarter(at)? as usize;
+        let name = match strings.get(name_at..) {
+            Some(rest) => match rest.iter().position(|byte| *byte == 0) {
+                Some(end) => String::from_utf8_lossy(&rest[..end]).to_string(),
+                None => String::new(),
+            },
+            None => String::new(),
+        };
+        symbols.push(ReadSymbol {
+            name,
+            section: half(at + 6)?,
+            value: word(at + 8)?,
+        });
+    }
+    Ok(symbols)
+}
+
 /// Where a `.L` label landed: its name, the section it is in, and its offset in that section.
 pub type PlacedLabel = (String, usize, u64);
 
