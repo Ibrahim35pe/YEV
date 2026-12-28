@@ -153,6 +153,44 @@ fn main() -> ExitCode {
             }
             doc(&paths, out, check)
         }
+        Some("lsp") => {
+            let mut path: Option<&str> = None;
+            let mut at: Option<(usize, usize)> = None;
+            let mut question: Option<&str> = None;
+            let usage = "usage: yev lsp <file> --at <line:column> (--definition | --references | --completion)";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--at" => {
+                        position += 1;
+                        match args.get(position).and_then(|value| parse_position(value)) {
+                            Some(place) => at = Some(place),
+                            None => {
+                                eprintln!("error: `--at` needs a position as `line:column`");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--definition" => question = Some("definition"),
+                    "--references" => question = Some("references"),
+                    "--completion" => question = Some("completion"),
+                    other if other.starts_with("--") => {
+                        eprintln!("error: `{other}` is not an argument `yev lsp` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                    other => path = Some(other),
+                }
+                position += 1;
+            }
+            let (Some(path), Some(at), Some(question)) = (path, at, question) else {
+                eprintln!("error: `yev lsp` needs a file, a position and a question");
+                eprintln!("{usage}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            lsp(path, at, question)
+        }
         Some("lint") => {
             let mut allow: Vec<String> = Vec::new();
             let mut deny: Vec<String> = Vec::new();
@@ -1115,6 +1153,94 @@ fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `yev lsp <file> --at <line:column> (--definition | --references | --completion)`: answer a question
+/// about a program from the resolve pass's own record.
+///
+/// The answer is one JSON object on standard output. A position is 1-based in both parts, the way the
+/// compiler reports one, and a caller that speaks another convention converts at its own edge.
+fn lsp(path: &str, at: (usize, usize), question: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match yev::compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            eprint!("{}", diagnostic.render(&source));
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let record = yev::lsp::record_for(compiled.program());
+    let Some(offset) = yev::lsp::offset_at(&source, at.0, at.1) else {
+        eprintln!("error: {path} has no position {}:{}", at.0, at.1);
+        return ExitCode::from(EXIT_USAGE);
+    };
+    match question {
+        "definition" => match yev::lsp::definition(&record, offset) {
+            Some(span) => {
+                let (line, column) = yev::lsp::position(&source, span);
+                println!(
+                    "{{\"path\":{},\"question\":\"definition\",\"answer\":{{\"line\":{line},\"column\":{column}}}}}",
+                    quoted(path)
+                );
+            }
+            None => println!(
+                "{{\"path\":{},\"question\":\"definition\",\"answer\":null}}",
+                quoted(path)
+            ),
+        },
+        "references" => {
+            let places: Vec<String> = yev::lsp::references(&record, offset)
+                .into_iter()
+                .map(|span| {
+                    let (line, column) = yev::lsp::position(&source, span);
+                    format!("{{\"line\":{line},\"column\":{column}}}")
+                })
+                .collect();
+            println!(
+                "{{\"path\":{},\"question\":\"references\",\"answer\":[{}]}}",
+                quoted(path),
+                places.join(",")
+            );
+        }
+        _ => {
+            let names: Vec<String> = yev::lsp::completion(&record, offset)
+                .into_iter()
+                .map(|name| quoted(&name))
+                .collect();
+            println!(
+                "{{\"path\":{},\"question\":\"completion\",\"answer\":[{}]}}",
+                quoted(path),
+                names.join(",")
+            );
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// A string as a JSON string: quotes and backslashes escaped, and nothing else interpreted.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A position written `line:column`, both 1-based.
+fn parse_position(text: &str) -> Option<(usize, usize)> {
+    let (line, column) = text.split_once(':')?;
+    Some((line.parse().ok()?, column.parse().ok()?))
 }
 
 fn print_usage() {

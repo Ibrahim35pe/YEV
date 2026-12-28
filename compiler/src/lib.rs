@@ -35,6 +35,7 @@ pub mod link;
 pub mod linker;
 pub mod lint;
 pub mod lower;
+pub mod lsp;
 pub mod macros;
 pub mod modules;
 pub mod native;

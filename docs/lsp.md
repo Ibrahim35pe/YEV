@@ -1,0 +1,47 @@
+# The language server's query layer
+
+`yev lsp <file> --at <line:column> (--definition | --references | --completion)` answers one question
+about one position in one file, and prints the answer as one line of JSON.
+
+```
+$ yev lsp src/main.yev --at 12:9 --definition
+{"path":"src/main.yev","question":"definition","answer":{"line":4,"column":6}}
+$ yev lsp src/main.yev --at 12:9 --references
+{"path":"src/main.yev","question":"references","answer":[{"line":4,"column":6},{"line":12,"column":9}]}
+$ yev lsp src/main.yev --at 12:9 --completion
+{"path":"src/main.yev","question":"completion","answer":["n","total"]}
+```
+
+A question with no answer prints `{"answer":null}`, and a position past the end of the file is an
+error with exit code 1.
+
+## The position
+
+`--at` takes a 1-based line and a 1-based **character** column, the convention the compiler's own
+diagnostics print, so a position copied from a diagnostic is the position this command takes. The
+column counts characters and not bytes: a line with an emoji before the position lands where a person
+would point. A protocol that counts differently converts in one place, at the edge, and not in the
+query layer.
+
+## What the answers come from
+
+All three questions are answered from the record `resolve` returns, and nothing else: the scopes,
+the ranges they cover, the bindings in each scope with the span of their declaration, and the uses
+with the scope and the binding each one resolved to. The record is `Option` on the resolver, so a
+build that does not ask for it pays nothing.
+
+* **definition** of a use is the declaration of the binding that use resolved to; of a declaration,
+  the declaration itself. A name that is a function, a builtin or a case has no declaration in the
+  file, and the answer is `null` rather than the use it was asked about.
+* **references** is every place the name is read plus where it is declared, in source order. The
+  name is the one the position resolved to, so a shadowed name answers with its own binding's places
+  and no others: a use before a later binding of the same name answers with the earlier one.
+* **completion** is the names the scopes covering the position bind, sorted and each once. It is not
+  filtered by the position inside a scope, so a name bound later in the same scope is included; the
+  protocol layer does the filtering against the prefix being typed.
+
+## Not built
+
+The server itself: nothing speaks the protocol over standard input yet, so nothing here handles a
+frame, a request id, a shutdown or an exit. The command answers one question per run, which is what
+the tests hold and what a person can check by hand.
