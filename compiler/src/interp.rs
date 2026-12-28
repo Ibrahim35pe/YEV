@@ -3233,14 +3233,20 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                         span,
                     ));
                 };
-                writer.write_all(text.as_bytes()).map_err(|error| {
-                    Diagnostic::new(
-                        Phase::Runtime,
-                        "YEV4035",
-                        format!("cannot write to `{path}`: {error}"),
-                        span,
-                    )
-                })?;
+                // The write is flushed before the call returns, so a filesystem that refuses it
+                // stops the run here and not at the scope's release: a write that failed and a
+                // program that carried on would lose the bytes and say nothing (part 11 §11.5).
+                writer
+                    .write_all(text.as_bytes())
+                    .and_then(|()| writer.flush())
+                    .map_err(|error| {
+                        Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4035",
+                            format!("cannot write to `{path}`: {error}"),
+                            span,
+                        )
+                    })?;
                 return Ok(Value::Unit);
             }
             PUSH => {

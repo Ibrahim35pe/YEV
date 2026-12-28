@@ -2,9 +2,10 @@
 //! write the file refuses, and a scope left by `return` with a handle open.
 //!
 //! The corpus compares the interpreter with the compiled binary, so it can only hold programs the
-//! interpreter runs to the same end. Neither of these is one: the interpreter words a failed write
-//! with its own code and sentence, and a descriptor closed on a return is not observable from
-//! inside the language. These are the tests for those two paths, and they say what they measure.
+//! interpreter runs to the same end. One of these is not: a descriptor closed on a return is not
+//! observable from inside the language. The other is a failed write, which both paths stop on and
+//! word the same way, and it stays here because `/dev/full` is a device the corpus cannot rely on a
+//! runner having. These are the tests for those two paths, and they say what they measure.
 
 mod common;
 
@@ -49,10 +50,10 @@ fn run_binary(path: &Path) -> (String, String, i32) {
 /// accepts and every write to it fails with "no space left on device", which is the one way to make
 /// `write_text` fail that a program can arrange by itself.
 ///
-/// The sentence names the failure and not the file: the back end keeps a descriptor, not the path it
-/// came from, so it cannot print the path the way `open` does. The interpreter stops on the same
-/// condition with `YEV4035` and does name the path, because it keeps it; the two paths word one
-/// condition differently, which is why this is a test here and not a conformance case.
+/// Both paths print the interpreter's line - the code, the path and the system's word for the
+/// error - and both stop before the statement after the write, which is the rule part 11 §11.5
+/// states. The interpreter keeps the path with the handle and the back end keeps it beside the
+/// descriptor, so neither has to guess at the name.
 #[test]
 fn a_write_the_file_refuses_stops_the_run_and_says_so() {
     let text = "let out = create(\"/dev/full\");\nwrite_text(out, \"written where there is no room\");\nprint(\"after\");\n";
@@ -76,6 +77,34 @@ fn a_write_the_file_refuses_stops_the_run_and_says_so() {
             "error[YEV4035]: cannot write to `/dev/full`: No space left on device (os error 28)\n"
         ),
         "the run stopped without naming the write it could not do, in the interpreter's words: {err}"
+    );
+}
+
+/// The interpreter's half of the same rule: the write is the filesystem's before the call returns,
+/// so the statement after it does not run and the diagnostic names the file. A failure held until
+/// the scope's release would print `after` first, which is what this test would catch.
+#[test]
+fn a_write_the_interpreter_cannot_do_stops_the_run_at_the_call() {
+    let text = "let out = create(\"/dev/full\");\nwrite_text(out, \"written where there is no room\");\nprint(\"after\");\n";
+    let path = write_case("interpreter-full", text);
+    let source = yev::Source::new(path.to_string_lossy().to_string(), text.to_string());
+    let directory = common::scratch("native-handle-interpreter-full");
+    let mut out = Vec::new();
+    let stopped = yev::run_in(&source, &directory, &mut out).expect_err("the run stops");
+    assert_eq!(
+        String::from_utf8(out).expect("UTF-8"),
+        "",
+        "the run printed something after a write it could not do"
+    );
+    assert_eq!(
+        stopped.code, "YEV4035",
+        "the run stopped with {}",
+        stopped.code
+    );
+    assert!(
+        stopped.message.contains("cannot write to `/dev/full`"),
+        "the stop does not name the file: {}",
+        stopped.message
     );
 }
 

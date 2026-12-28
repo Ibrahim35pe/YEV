@@ -100,6 +100,16 @@ exactly once (YEV-MEM-05). A file opened for writing is flushed at release, and 
 what makes the release observable: a program that writes and then leaves the scope that
 opened the file has written, and one that writes and never leaves it has not.
 
+**A write is the filesystem's before the call returns.** `write_text` flushes what it
+wrote, so a write the filesystem refuses - no space, a full device, a descriptor that
+cannot take it - stops the run at the call, prints its diagnostic there, and reaches
+nothing after it. The rule is stated because the alternative is a program that loses the
+bytes and says nothing: a failure held until the scope's release is a failure the program
+has already run past, and a program that prints "saved" before the flush has told the
+user something untrue. The same rule holds on both paths a program can run on, so a run
+that meets a write it cannot do stops at the same statement with the same sentence and
+the same output behind it, whichever path ran it.
+
 **A resource does not leave the scope that opened it, in this increment.** Carrying it
 out is the move rule (YEV-MEM-02). A handle that escaped before that rule existed would
 be a handle released while a name still held it, which is a use after release no check
