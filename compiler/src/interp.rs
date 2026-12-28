@@ -117,6 +117,110 @@ pub fn run_in(
     })
 }
 
+/// What a running program tells a debugger, at the boundary of every statement.
+///
+/// The callback is called before the statement runs and the program carries on when it returns: a
+/// debugger inspects at the stop, it does not suspend the run. A `step()` that answered between
+/// statements would need `exec_stmt`'s recursion through blocks and loops to be suspendable, which is
+/// a coroutine or the interpreter rewritten as a state machine; the callback gives the same
+/// observable behaviour for a debugger whose commands are decided at the stop (`docs/debugger.md`).
+pub trait Observer {
+    /// Where the program stands, before `stop.statement` runs.
+    fn statement(&mut self, stop: &Stop<'_>);
+}
+
+/// Where a program stands, as a debugger sees it: read-only views of the interpreter's own state.
+pub struct Stop<'a> {
+    /// The statement about to run.
+    pub statement: &'a Stmt,
+    /// The 1-based line it starts on.
+    pub line: usize,
+    /// The 1-based column it starts at.
+    pub column: usize,
+    /// The calls in progress, innermost last: each function's name and where its call is written.
+    pub frames: &'a [(String, Span)],
+    /// The names in scope, innermost scope last.
+    pub scopes: &'a [HashMap<String, Value>],
+    /// The task that is running, if the statement runs inside one.
+    pub task: Option<u64>,
+    /// The tasks the run knows.
+    pub tasks: Tasks<'a>,
+    /// How many statements and loop turns have run.
+    pub steps: u64,
+}
+
+/// The tasks a run knows: how many it made, which task made each, and which have ended.
+pub struct Tasks<'a> {
+    /// How many tasks have been created; their ids are `0..next`.
+    pub next: u64,
+    /// By task id: the task that made it, or `None` for the first.
+    pub parents: &'a [Option<u64>],
+    /// The tasks that ran to their end.
+    pub finished: &'a [u64],
+    /// The tasks a program asked to stop.
+    pub cancelled: &'a [u64],
+    /// The task that is running.
+    pub current: Option<u64>,
+}
+
+impl Tasks<'_> {
+    /// Whether task `id` has ended, by finishing or by being asked to stop.
+    pub fn ended(&self, id: u64) -> bool {
+        self.finished.contains(&id) || self.cancelled.contains(&id)
+    }
+}
+
+/// Where the observer is while a stop is being handled.
+///
+/// The observer cannot stay in the field while its own callback runs - `&mut self.observer` and
+/// `&self.scopes` cannot both borrow `self` - so it is taken out and put back by [`Restoring`], which
+/// runs when the callback returns and when it unwinds. `Inside` is what the field holds in between,
+/// and seeing it again means a debugger called back into the interpreter from its own stop: a stop is
+/// where a debugger reads a program, not where it runs one, and a panic says so rather than the next
+/// stop being skipped in silence.
+enum Slot<'o> {
+    /// No debugger: the run is not observed.
+    Absent,
+    /// The observer, waiting to be called.
+    Ready(&'o mut (dyn Observer + Send)),
+    /// The observer is inside its own callback.
+    Inside,
+}
+
+/// Puts the observer back when the stop's callback returns, or when it unwinds.
+struct Restoring<'s, 'o> {
+    slot: &'s mut Slot<'o>,
+    observer: Option<&'o mut (dyn Observer + Send)>,
+}
+
+impl Drop for Restoring<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(observer) = self.observer.take() {
+            *self.slot = Slot::Ready(observer);
+        }
+    }
+}
+
+/// Run a checked program with a debugger watching it, in a directory of its own.
+///
+/// `run_in` is the same run with no observer, and its signature does not change for this: six hundred
+/// tests ask for a run, not for a debugger.
+pub fn run_observed(
+    program: &Program,
+    checked: &Checked,
+    source: &Source,
+    base: &std::path::Path,
+    out: &mut (dyn Write + Send),
+    observer: &mut (dyn Observer + Send),
+) -> Result<(), Diagnostic> {
+    on_a_run_stack(|| {
+        let mut interpreter = Interpreter::new(program, checked, source, out);
+        interpreter.base = base.to_path_buf();
+        interpreter.observer = Slot::Ready(observer);
+        interpreter.run_program(program)
+    })
+}
+
 /// Run a checked program and answer how many files it left open. A scope that ends
 /// releases what it opened (part 11 §11.5), so a program that opens a file in a scope
 /// answers zero; the count is the runtime's own, and `compiler/tests/resources.rs`
@@ -180,6 +284,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             owned: vec![Vec::new()],
             release_error: None,
             steps: 0,
+            observer: Slot::Absent,
             source,
             frames: Vec::new(),
             early: None,
@@ -525,6 +630,8 @@ struct Interpreter<'p, 'o, 'c, 's> {
     early: Option<Value>,
     out: &'o mut dyn Write,
     depth: usize,
+    /// The debugger watching this run, if one is.
+    observer: Slot<'o>,
     /// The structs and enum cases the program declares, so a construction can build
     /// one without the checker's types.
     structs: HashMap<&'p str, Vec<&'p str>>,
@@ -1936,7 +2043,53 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         Ok(())
     }
 
+    /// Tell the observer where the program stands, before the statement runs.
+    ///
+    /// Every statement a program runs passes through `exec_stmt`: the program's body, a block, a
+    /// loop body, a deferred block and a drained task all call it, so a stop here cannot be bypassed
+    /// by a construct that runs statements its own way.
+    fn observe(&mut self, statement: &Stmt) {
+        let ready = match std::mem::replace(&mut self.observer, Slot::Inside) {
+            Slot::Absent => {
+                self.observer = Slot::Absent;
+                return;
+            }
+            Slot::Inside => panic!(
+                "a debugger's stop called back into the interpreter: a stop is where a debugger \
+                 reads the program, not where it runs it"
+            ),
+            Slot::Ready(observer) => observer,
+        };
+        let mut restoring = Restoring {
+            slot: &mut self.observer,
+            observer: Some(ready),
+        };
+        let (line, column) = self.source.line_col(statement.span().start);
+        let stop = Stop {
+            statement,
+            line,
+            column,
+            frames: &self.frames,
+            scopes: &self.scopes,
+            task: self.current_task,
+            tasks: Tasks {
+                next: self.next_task,
+                parents: &self.parents,
+                finished: &self.finished,
+                cancelled: &self.cancelled,
+                current: self.current_task,
+            },
+            steps: self.steps,
+        };
+        if let Some(observer) = restoring.observer.as_mut() {
+            observer.statement(&stop);
+        }
+    }
+
     fn exec_stmt(&mut self, statement: &Stmt) -> Result<Flow, Diagnostic> {
+        if !matches!(&self.observer, Slot::Absent) {
+            self.observe(statement);
+        }
         // Which statement is running, innermost first: a wait is a statement of the frame it
         // is written in, and this is how the interpreter tells that statement from one a
         // bigger statement holds (part 13 §13.5.2, §13.5.7).

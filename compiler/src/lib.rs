@@ -20,6 +20,7 @@
 
 pub mod ast;
 pub mod checker;
+pub mod debugger;
 pub mod derive;
 pub mod diagnostic;
 pub mod dialect;
@@ -240,6 +241,29 @@ where
 /// Run a program with a working directory of its own: a relative path it writes is resolved
 /// against `base` rather than the process's own, so several runs in one process each have a
 /// directory nothing else writes to (part 11 §11.5).
+/// Run a program with a debugger watching it, in a directory of its own.
+///
+/// `run_in` is the same run with nothing watching, and its signature does not change for this.
+pub fn run_observed<W>(
+    source: &Source,
+    base: &std::path::Path,
+    out: &mut W,
+    observer: &mut (dyn interp::Observer + Send),
+) -> Result<(), Diagnostic>
+where
+    W: Write + Send,
+{
+    let compiled = compile(source)?;
+    interp::run_observed(
+        &compiled.program,
+        &compiled.checked,
+        &compiled.source,
+        base,
+        out,
+        observer,
+    )
+}
+
 pub fn run_in<W>(source: &Source, base: &std::path::Path, out: &mut W) -> Result<(), Diagnostic>
 where
     W: Write + Send,
