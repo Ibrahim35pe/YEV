@@ -33,8 +33,31 @@ fn placed(text: &str) -> (Vec<u8>, Vec<yev::elf::PlacedLabel>) {
     yev::elf::object_with_labels(&assembly).expect("the object is written")
 }
 
-/// A program with a loop, a branch and a call, so the text holds jumps in both directions.
+/// A program with a loop, a branch, a `match` and a call, so the text holds jumps in both
+/// directions and a dispatch on a case.
 const LOOPS: &str = r#"
+enum Sign {
+    Negative,
+    Zero,
+    Positive,
+}
+
+fn sign_of(n: Int64) -> Int64 {
+    var s: Sign = Zero;
+    if (n > 0) {
+        s = Positive;
+    } else {
+        if (n < 0) {
+            s = Negative;
+        }
+    }
+    match s {
+        when Negative { return -1; }
+        when Zero { return 0; }
+        when Positive { return 1; }
+    }
+}
+
 fn classify(n: Int64) -> Int64 {
     var total: Int64 = 0;
     var i: Int64 = 0;
@@ -49,7 +72,7 @@ fn classify(n: Int64) -> Int64 {
     return total;
 }
 
-print(int_text(classify(10)));
+print(int_text(sign_of(classify(10))));
 "#;
 
 /// Every slot label's offset, in the order the object placed them.
@@ -161,5 +184,60 @@ fn a_local_label_written_twice_is_refused() {
         refused.message.contains(".Ltwice"),
         "the refusal names the label: {}",
         refused.message
+    );
+}
+
+/// A function that does the same work with `n` statements and the same control flow, so two
+/// programs can differ in instruction count and not in block count.
+fn straight(name: &str, statements: usize) -> String {
+    let mut body = String::new();
+    for step in 0..statements {
+        body.push_str(&format!("    total = total + n + {step};\n"));
+    }
+    format!(
+        "fn {name}(n: Int64) -> Int64 {{\n    var total: Int64 = 0;\n{body}    return total;\n}}\n\nprint(int_text({name}(1)));\n"
+    )
+}
+
+/// The claim that a local label stays out of the symbol table is worth something only if the
+/// symbol table does not grow with the number of slots. A program with more branches grows its
+/// symbol count through the basic-block labels, which are symbols by convention, so the two
+/// programs here have the same block structure and differ only in how many instructions one block
+/// holds: the slots climb and the symbols do not.
+#[test]
+fn the_symbol_count_does_not_grow_with_the_slots() {
+    let mut counts = Vec::new();
+    for statements in [20usize, 40] {
+        let text = emitted(&straight("count", statements));
+        let (bytes, labels) = placed(&text);
+        let slots = labels
+            .iter()
+            .filter(|(name, _, _)| name.starts_with(".Lyev_count_s"))
+            .count();
+        let directory = directory(&format!("count-{statements}"));
+        let object = directory.join("program.o");
+        std::fs::write(&object, &bytes).expect("the object is written");
+        let symbols = Command::new("readelf")
+            .arg("--syms")
+            .arg(&object)
+            .output()
+            .expect("readelf runs");
+        let symbols = String::from_utf8_lossy(&symbols.stdout);
+        let symbols = symbols
+            .lines()
+            .filter(|line| line.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+            .count();
+        let _ = std::fs::remove_dir_all(&directory);
+        counts.push((statements, slots, symbols));
+    }
+    let (first_statements, first_slots, first_symbols) = counts[0];
+    let (second_statements, second_slots, second_symbols) = counts[1];
+    assert!(
+        second_slots > first_slots,
+        "{second_statements} statements have more slots than {first_statements}: {second_slots} against {first_slots}"
+    );
+    assert_eq!(
+        second_symbols, first_symbols,
+        "the symbol table is the same for {first_statements} and {second_statements} statements"
     );
 }
