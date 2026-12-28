@@ -80,6 +80,36 @@ fn a_write_the_file_refuses_stops_the_run_and_says_so() {
     );
 }
 
+/// A text this back end cannot hold stops the run and names the ceiling it hit. The interpreter has
+/// no such ceiling and reads the same file to its end, so this is not a conformance case; the
+/// difference is stated under `YEV5037` in `docs/diagnostics.md`, and this is the guard on the side
+/// that has the limit.
+#[test]
+fn a_text_larger_than_a_run_holds_stops_the_run_and_names_the_ceiling() {
+    let directory = common::scratch("native-handle-big-read");
+    let file = directory.join("big.txt");
+    std::fs::write(&file, vec![b'a'; 1_300_000]).expect("the file is written");
+    let text = format!(
+        "let input = open(\"{}\");\nlet text = read_text(input);\nprint(text_length(text));\n",
+        file.display()
+    );
+    // A name of its own: `common::scratch` empties the directory it is given, and the file this
+    // test reads lives in `native-handle-big-read`.
+    let path = write_case("big-read-case", &text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, status) = run_binary(&binary);
+    assert_eq!(out, "", "a run that could not hold the text printed {out}");
+    assert_eq!(status, 1, "the run did not stop: {status}, {err}");
+    assert!(
+        err.contains(
+            "error[YEV5037]: this run read a text larger than the bytes a run holds for one: 1048576"
+        ),
+        "the stop does not name the ceiling: {err}"
+    );
+}
+
 /// The interpreter's half of the same rule: the write is the filesystem's before the call returns,
 /// so the statement after it does not run and the diagnostic names the file. A failure held until
 /// the scope's release would print `after` first, which is what this test would catch.

@@ -106,6 +106,12 @@ pub const TASK_ROOM: &str =
 pub const TASK_ROOM_SPAWN: &str = ", and this spawn is ";
 pub const TASK_ROOM_CLOSE: &str = "\n";
 
+/// What a run says when a text it reads is larger than the bytes this back end holds for one. The
+/// interpreter has no such ceiling, because it reads from the host; this is a stated property of this
+/// back end, the way the arena is, and the number after the sentence is the ceiling it hit.
+pub const HOLD: &str =
+    "error[YEV5037]: this run read a text larger than the bytes a run holds for one: ";
+
 pub const NO_ROOM: &str =
     "error[YEV5035]: this run read a file whose bytes do not fit in the memory it has as a list of values: ";
 
@@ -3603,7 +3609,7 @@ yev_false:
         out.push_str(&format!("yev_errno_{number}:\n    .ascii {cause:?}\n"));
     }
     out.push_str("yev_cannot_write:\n    .ascii \"cannot write through a file\"\n");
-    out.push_str("yev_cannot_hold:\n    .ascii \"a file is larger than a run can hold\"\n");
+    out.push_str(&format!("yev_cannot_hold:\n    .ascii {:?}\n", HOLD));
     out.push_str(&format!(
         "yev_subsequence_head:\n    .ascii {:?}\n",
         SUBSEQUENCE_HEAD
@@ -3893,9 +3899,11 @@ yev_read_handle_full:
     test %rax, %rax
     jle yev_read_handle_done
     lea yev_cannot_hold(%rip), %rsi
-    mov $36, %rdx
+    mov ${hold}, %rdx
     mov $2, %rdi
     call yev_write
+    mov ${read_limit}, %rdi
+    call yev_print_i64_err
     lea yev_newline(%rip), %rsi
     mov $1, %rdx
     mov $2, %rdi
@@ -6087,6 +6095,7 @@ yev_pf_done:
         task_failed_close = TASK_FAILED_CLOSE.len(),
         cannot_open_head = CANNOT_OPEN_HEAD.len(),
         cannot_write_head = CANNOT_WRITE_HEAD.len(),
+        hold = HOLD.len(),
         open_cause = OPEN_CAUSE.len(),
         unknown_errno = UNKNOWN_ERRNO_HEAD.len(),
         errno_head = ERRNO_HEAD.len(),
