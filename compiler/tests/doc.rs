@@ -354,3 +354,108 @@ fn prose_is_read_the_way_it_is_written() {
         page.text
     );
 }
+
+/// Every page under a directory, as paths relative to it, sorted.
+fn pages_under(directory: &std::path::Path) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for entry in std::fs::read_dir(&current).expect("the pages are written") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if let Ok(relative) = path.strip_prefix(directory) {
+                found.push(relative.to_string_lossy().into_owned());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The walk does not descend into a cache, and a folder named `target` that is not a cache is
+/// documented: the rule is the marker, not the name.
+#[test]
+fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
+    use std::process::Command;
+
+    let directory = common::scratch("doc-cache-tag");
+    let source = directory.join("src");
+    std::fs::create_dir_all(&source).expect("a directory");
+    std::fs::write(
+        source.join("a.yev"),
+        "/// A.\npub fn a() -> Int64 {\n    return 1;\n}\n",
+    )
+    .expect("a file");
+    std::fs::write(
+        source.join("b.yev"),
+        "/// B.\npub fn b() -> Int64 {\n    return 2;\n}\n",
+    )
+    .expect("a file");
+
+    let cache = directory.join("target");
+    std::fs::create_dir_all(&cache).expect("a directory");
+    std::fs::write(
+        cache.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    )
+    .expect("a tag");
+    std::fs::write(
+        cache.join("copy.yev"),
+        "/// Copied.\npub fn copied() -> Int64 {\n    return 3;\n}\n",
+    )
+    .expect("a file");
+
+    let named = directory.join("vendor").join("target");
+    std::fs::create_dir_all(&named).expect("a directory");
+    std::fs::write(
+        named.join("c.yev"),
+        "/// C.\npub fn c() -> Int64 {\n    return 4;\n}\n",
+    )
+    .expect("a file");
+
+    let out = directory.join("pages");
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&directory)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("yev doc runs");
+    assert!(
+        run.status.success(),
+        "`yev doc` failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let written = pages_under(&out);
+    assert_eq!(
+        written,
+        vec![
+            "index.md".to_string(),
+            "src/a.md".to_string(),
+            "src/b.md".to_string(),
+            "vendor/target/c.md".to_string()
+        ],
+        "the pages are the source files and not the cache: a file inside a marked cache was \
+         documented, or a folder named `target` that is not a cache was skipped"
+    );
+
+    let named_out = directory.join("named-pages");
+    let named_run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&cache)
+        .arg("--out")
+        .arg(&named_out)
+        .output()
+        .expect("yev doc runs");
+    assert!(
+        named_run.status.success(),
+        "`yev doc <cache>` failed: {}",
+        String::from_utf8_lossy(&named_run.stderr)
+    );
+    let named_written = pages_under(&named_out);
+    assert!(
+        named_written.contains(&"copy.md".to_string()),
+        "a root named on the command line was skipped because it holds a cache tag: {named_written:?}"
+    );
+}

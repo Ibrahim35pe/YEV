@@ -14,6 +14,14 @@ heading, a line saying what it is, and then its declarations grouped by kind - s
 functions, in that order - each with the line it is written on, the prose written above it, and its
 fields or parameters.
 
+**The walk stops at a cache.** A directory below a root the command was given is not walked when it
+holds `CACHEDIR.TAG`, the marker the cache convention defines and the one cargo writes into its build
+output. The rule is the marker and not the name: a person may have a source folder called `target`, and
+skipping it by name would silently drop their code. A root named on the command line is always walked,
+marker or not, so `yev doc target` documents what is in the folder someone pointed it at - and `yev doc
+.` at the root of a project with a build in it documents the project rather than the build. `yev lint`
+reads directories through the same function, so there is one rule rather than two.
+
 **A page describes what is written.** Every type on it is the type the source writes, printed by the
 same function the derive tool uses, not the type the checker inferred, and a type the source does not
 write is not printed at all: a parameter with no annotation is a name and no type, and a function with

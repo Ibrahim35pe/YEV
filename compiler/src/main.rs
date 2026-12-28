@@ -784,33 +784,7 @@ fn doc(paths: &[&str], out: Option<&str>, check: bool) -> ExitCode {
     for path in paths {
         let given = std::path::Path::new(path);
         if given.is_dir() {
-            let mut found: Vec<std::path::PathBuf> = Vec::new();
-            let mut pending = vec![given.to_path_buf()];
-            while let Some(directory) = pending.pop() {
-                match std::fs::read_dir(&directory) {
-                    Ok(entries) => {
-                        for entry in entries {
-                            let path = match entry {
-                                Ok(entry) => entry.path(),
-                                Err(error) => {
-                                    eprintln!("error: {directory:?} was not read: {error}");
-                                    return ExitCode::from(EXIT_ERROR);
-                                }
-                            };
-                            if path.is_dir() {
-                                pending.push(path);
-                            } else if path.extension().is_some_and(|extension| extension == "yev") {
-                                found.push(path);
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        eprintln!("error: {directory:?} was not read: {error}");
-                        return ExitCode::from(EXIT_ERROR);
-                    }
-                }
-            }
-            found.sort();
+            let found = source_files(given);
             for file in found {
                 files.push((file, given.to_path_buf()));
             }
@@ -962,6 +936,49 @@ fn refused_exit(refused: &[String]) -> ExitCode {
         eprintln!("error: {name} was not documented");
     }
     ExitCode::from(EXIT_ERROR)
+}
+
+/// Every `.yev` file under a directory, in sorted path order, without descending into a cache.
+///
+/// A directory below the root that holds `CACHEDIR.TAG` is skipped: that file is the marker the cache
+/// convention defines, cargo writes one into its build output, and a build output is not a person's
+/// source. The rule is the marker and not the name, because a person may have a source folder called
+/// `target`; and the root itself is always walked, tag or not, so `yev doc target` on a folder someone
+/// named that still documents what is in it.
+///
+/// The walk is one function so there is one rule: `yev doc` and `yev lint` both read directories
+/// through it.
+fn source_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<std::path::PathBuf> = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                eprintln!("error: {directory:?} was not read: {error}");
+                continue;
+            }
+        };
+        for entry in entries {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(error) => {
+                    eprintln!("error: {directory:?} was not read: {error}");
+                    continue;
+                }
+            };
+            if path.is_dir() {
+                if path != root && path.join("CACHEDIR.TAG").is_file() {
+                    continue;
+                }
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "yev") {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 fn print_usage() {
