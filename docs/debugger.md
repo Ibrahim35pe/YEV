@@ -46,9 +46,57 @@ person:
 - **no statement on that line** — a blank line, a comment, a closing brace: nothing can run there;
 - **fired zero times** — the line holds statements and none of them ran.
 
+## A watchpoint, and stepping
+
+A watchpoint names a **variable**, and stops the run at the first statement boundary where the value
+bound to that name differs from the value it last held. It is a watch on the name the program would
+read, so a shadowed name is watched where it is in scope. A watchpoint is therefore not "the line that
+assigns it": a loop that runs three times without touching the watched name stops nothing, and the one
+assignment to it stops once, at the boundary after the assignment has run.
+
+Two cases look like misses and neither is:
+
+- **A name that leaves scope is not a change, and the value it last held is kept.** A parameter of
+  `f(1)` and then `f(2)` is one name with two values, so the watch stops at the second call: forgetting
+  the value when the scope closed would report `never changed` for a value that did change.
+- **A watch on a collection watches the value bound to the name.** `push` answers a new list and leaves
+  the old one untouched, because a list is a value (part 07 §7.2). So `xs = push(xs, 2)` is a change and
+  stops, and a bare `push(xs, 2)` is not a change at all - it changes nothing, and a watch that stays
+  silent there agrees with the program rather than missing something.
+
+Stepping is `--step <count>`, and it means two things depending on what else was asked for:
+
+- **With no breakpoint and no watchpoint, the run steps from its first statement.** `--step 99` on a
+  two-statement program stops twice and ends, which is what a person means by asking to step through
+  it. A count that runs past the end of the run stops at the end and the run ends normally: no message,
+  because nothing went wrong.
+- **With a breakpoint or a watchpoint, stepping begins after the first stop they make**, because a step
+  from the start of the run would be a stop nobody asked for.
+
+Any stop that is not a step - a breakpoint or a watchpoint - sets the count again and does not consume
+one of them: a breakpoint on line 3 with `--step 2` gives stops at 3, then 4, then 5. Every statement
+the run reaches is a boundary already, so a step needs no mechanism of its own.
+
+## The stack at a stop
+
+The stack is a list of frames, outermost first: the top level, then each call in progress, and each
+frame shows the names bound in it and no other frame's. The interpreter keeps one stack of scopes, so
+what makes a frame a frame is the boundary the call recorded when it began — the scopes from that
+boundary up to the next frame's are the call's own. A stack that showed every name in every frame would
+be the names in scope, not the names in a frame, and the test that separates the two is what holds the
+boundary.
+
+Every way a call can begin is a frame of its own, and each has a test, because a stack that is right
+for ordinary calls and wrong for the others is the failure that hides: a **closure** gets a frame named
+`an anonymous function` whose first scope is the one its parameters are bound in, and **each task whose
+statements are running** gets a frame of its own, holding the task's own names. A task spawned inside a
+task drains the queue while the outer task is still running, so both are frames: the program, then
+`outer` with its names, then `inner` with its. The frames of whatever drained the queue to reach the
+task are not the task's calls, so they are set aside while it runs.
+
 ## What holds it
 
-`compiler/tests/debugger.rs`. Four rules, and each is a way a debugger lies:
+`compiler/tests/debugger.rs`. Seven rules, and each is a way a debugger lies:
 
 1. **A stop's read agrees with the program's own output.** The program prints the same name on the
    line the breakpoint is on, and the debugger's read has to be that line. The debugger cannot satisfy
@@ -62,16 +110,37 @@ person:
 4. **A stopped statement runs exactly once**, and a breakpoint on a line **in a loop's body** stops on
    every turn of the loop. A breakpoint on a loop's header stops once: the header is a statement
    entered once, and the turns are the body's statements.
+5. **A frame shows its own names and no other frame's**, for every way a call begins: an ordinary
+   nested call, a closure and a task. The program calls `inner` from `outer`, each binds a name of its
+   own, and the stop inside `inner` shows `a` in `inner`'s frame and `c` in `outer`'s; the closure's
+   parameter is in the closure's frame and not the caller's; the task's local is in the task's frame
+   and not the top level's.
+6. **A watchpoint stops on a change and not on a line that ran.** The watched name is untouched by a
+   loop that runs three times and assigned once: one stop, on the boundary after the assignment. A name
+   that leaves scope and comes back with another value is a change, and a collection whose value is
+   replaced is one too.
+7. **A step stops once per statement and then stops stepping.** The count is exhausted: a run that
+   stepped two statements from a breakpoint stops on the two that follow and not on the third, and a
+   step count with nothing else to stop it stops from the first statement of the run.
 
 Watched failing, each alone: deciding the stop on the statement's *end* line is red on two tests; reading
 names from the outermost scope first is red on the shadowing test alone; skipping the stopped statement
 is red on all four, because the output differs; reporting a line with no statement as one that never ran
 is red on the test that asks for both; and taking the observer out and never putting it back is red on
-all four, because no stop happens at all.
+all four, because no stop happens at all. On the increment that added the stack, watchpoints and
+stepping, each of the three new rules was watched failing on its own: giving every frame every scope is
+red on the frame test alone; a watchpoint that stops at every boundary where the name is in scope is red
+on the watchpoint test alone; and a step that never exhausts its count is red on the stepping test
+alone. Four more, each alone, on the round that fixed the two push sites and the watchpoint's memory:
+putting the closure's base after its parameter scope is red on the closure frame test; dropping the
+task's frame from the stack is red on the task frame test; forgetting a name's value when it leaves
+scope is red on the re-entered-parameter test; and a step count that begins inert is red on the
+step-alone test.
 
 ## The command, and what state this is
 
-`yev debug <file> [--break <line>]... [--print <name>]... [--tasks]` runs the program and prints the
+`yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... [--step <count>]
+[--tasks]` runs the program and prints the
 stops to standard error; the program's own output goes to standard output and is byte for byte what
 the same program writes without a debugger. At the end it reports what each breakpoint answered, in the
 order they were given, and exits 0 when the run completed — a breakpoint that never stopped is
@@ -111,6 +180,9 @@ re-entrant, with no test to say so.
 
 ## What it does not do yet
 
-Stepping and watchpoints; a scripted command loop; and the native debugger (row 14B). The task tree shown at a
+A scripted command loop; and the native debugger (row 14B). Ownership and resource display is row 14B
+too, and not because it is unbuilt: ownership and resources are properties of the machine YDI
+describes — slots, regions, the task table — so a display built on the interpreter would be a display
+of something the program does not have. The task tree shown at a
 stop is the run's own table — which task made which, and which have ended — not YDI's `task` lines,
 which name spawn sites and carry no parent because a site is not an instance.

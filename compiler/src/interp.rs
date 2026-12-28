@@ -135,12 +135,35 @@ pub struct Stop<'a> {
     pub line: usize,
     /// The 1-based column it starts at.
     pub column: usize,
-    /// The calls in progress, innermost last: each function's name and where its call is written.
-    pub frames: &'a [(String, Span)],
+    /// The calls in progress, innermost last.
+    pub frames: &'a [Call],
+    /// The frames of the tasks whose statements are running, outermost first: a task's own frame is
+    /// not a call the run made, so it is not on `frames`, and a debugger that shows the stack has to
+    /// put each of them where that task's scopes begin. A task spawned inside a task leaves both
+    /// frames here, because the outer task is still running while the queue drains the inner one.
+    pub task_frames: &'a [Call],
     /// The names in scope, innermost scope last.
     pub scopes: &'a [HashMap<String, Value>],
     /// The tasks the run knows, the running one among them.
     pub tasks: Tasks<'a>,
+}
+
+/// One call in progress: the function, where its call is written, and how many scopes were open when
+/// it was entered.
+///
+/// The scope count is what makes one frame's names separable from its caller's. The names above `base`
+/// belong to this frame and to the frames inside it, so frame `i` owns
+/// `scopes[frames[i].base..frames[i + 1].base]` and the innermost frame owns everything above its own
+/// `base`. Without it the interpreter has one flat stack of scopes and a debugger could only show the
+/// names of the stop, not of the calls that led to it.
+#[derive(Clone, Debug)]
+pub struct Call {
+    /// The function's name.
+    pub function: String,
+    /// Where its call is written.
+    pub call: Span,
+    /// How many scopes were open when it was entered.
+    pub base: usize,
 }
 
 /// The tasks a run knows: how many it made, which task made each, and which have ended.
@@ -321,6 +344,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             observer: Slot::Absent,
             source,
             frames: Vec::new(),
+            task_frames: Vec::new(),
             early: None,
             out,
             depth: 0,
@@ -658,7 +682,9 @@ struct Interpreter<'p, 'o, 'c, 's> {
     source: &'s Source,
     /// The calls in progress, innermost last: the function's name and where its call is
     /// written.
-    frames: Vec<(String, Span)>,
+    frames: Vec<Call>,
+    /// The frames of the tasks whose statements are running, outermost first.
+    task_frames: Vec<Call>,
     /// The error a `?` is returning, which leaves the function at the end of the
     /// statement that wrote it (part 12 §12.8).
     early: Option<Value>,
@@ -1016,6 +1042,28 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         let mut ended = false;
         let mut current = task.frames.pop().expect("a frame");
         self.restore_frame(&mut current);
+        // The task's own frame is a frame while its statements run, so a stop inside a task shows
+        // the task's frame and the names it owns rather than the names of whatever drained the queue
+        // to reach it. It is not a call this run made, so it is kept apart from `frames` - which is
+        // the stack of calls, and which a diagnostic reads - and handed to the observer with the
+        // frames of the tasks it is inside. A task spawned inside a task drains the queue while the
+        // outer task is still running, so the frames nest, and the stack is cut back to its depth on
+        // every way out of this loop.
+        let task_depth = self.task_frames.len();
+        self.task_frames.push(Call {
+            function: match current.declaration {
+                Some(declaration) => declaration.name.clone(),
+                None => crate::diagnostic::ANONYMOUS.to_string(),
+            },
+            call: current
+                .declaration
+                .map(|declaration| declaration.name_span)
+                .or_else(|| next_statement(&current).map(|statement| statement.span()))
+                .unwrap_or_default(),
+            // `restore_frame` set this to the length of the stack before the frame's scopes were
+            // put back, so the frame owns exactly the scopes it brought.
+            base: current.base_scopes,
+        });
         loop {
             // A task that suspended on `await` runs its next statement only once the task
             // it waits for has finished; until then it goes back on the queue (part 13 §13.4).
@@ -1026,7 +1074,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 if self.finished.contains(&awaited) {
                     task.blocked_on = None;
                 } else {
-                    return self.leave_task(task, current, outer, outer_statement, outer_frames);
+                    return self.leave_task(
+                        task,
+                        current,
+                        outer,
+                        outer_statement,
+                        outer_frames,
+                        task_depth,
+                    );
                 }
             }
             // A task asked to stop stops here, between two of its statements: a statement
@@ -1141,7 +1196,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 let mut frame = Frame::starting(declaration, statements, scope);
                 frame.sink = sink;
                 self.restore_frame(&mut frame);
-                self.frames.push((name, call_span));
+                self.frames.push(Call {
+                    function: name,
+                    call: call_span,
+                    // The callee's own scopes begin where `restore_frame` found the stack.
+                    base: frame.base_scopes,
+                });
                 current = frame;
                 // `requires` is checked when the function is called, with its parameters
                 // bound and before its body runs (part 12 §12.8).
@@ -1238,7 +1298,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if let Some(block) = self.channel_block.take() {
                 rewind(&mut current);
                 task.channel_block = Some(block);
-                return self.leave_task(task, current, outer, outer_statement, outer_frames);
+                return self.leave_task(
+                    task,
+                    current,
+                    outer,
+                    outer_statement,
+                    outer_frames,
+                    task_depth,
+                );
             }
             // A `with_timeout` that could not answer yet comes back to its own statement, the way
             // a channel wait does, so the statement finds the task it started rather than
@@ -1253,6 +1320,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 self.task_scope_base = None;
                 self.task_statement = outer_statement;
                 self.frames = outer_frames;
+                self.task_frames.truncate(task_depth);
                 self.timeout_waiters.push((task, child, deadline));
                 return Ok(());
             }
@@ -1260,7 +1328,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             // it is due, and the queue carries on (part 13 §13.5.6).
             if let Some(deadline) = self.sleeping.take() {
                 task.wake_at = Some(deadline);
-                return self.leave_task(task, current, outer, outer_statement, outer_frames);
+                return self.leave_task(
+                    task,
+                    current,
+                    outer,
+                    outer_statement,
+                    outer_frames,
+                    task_depth,
+                );
             }
             // `await` asked the queue to carry on while another task has not finished: the
             // frames and the scopes they run in go back on the queue, and this task resumes
@@ -1268,7 +1343,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             if let Some(awaited) = self.awaiting.take() {
                 if !self.finished.contains(&awaited) {
                     task.blocked_on = Some(awaited);
-                    return self.leave_task(task, current, outer, outer_statement, outer_frames);
+                    return self.leave_task(
+                        task,
+                        current,
+                        outer,
+                        outer_statement,
+                        outer_frames,
+                        task_depth,
+                    );
                 }
             }
         }
@@ -1286,6 +1368,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         self.task_scope_base = None;
         self.task_statement = outer_statement;
         self.frames = outer_frames;
+        self.task_frames.truncate(task_depth);
         if let Err(error) = result {
             // The task that failed is the one that names itself first: an error that already
             // carries a task is the inner task's, and the outer ones add nothing.
@@ -1354,7 +1437,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         mut current: Frame<'p>,
         outer: Option<u64>,
         outer_statement: Option<Span>,
-        outer_frames: Vec<(String, Span)>,
+        outer_frames: Vec<Call>,
+        task_depth: usize,
     ) -> Result<(), Diagnostic> {
         self.keep_frame(&mut current);
         task.frames.push(current);
@@ -1362,6 +1446,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
         self.task_scope_base = None;
         self.task_statement = outer_statement;
         self.frames = outer_frames;
+        self.task_frames.truncate(task_depth);
         self.tasks.push_back(task);
         Ok(())
     }
@@ -1904,14 +1989,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             .frames
             .iter()
             .rev()
-            .map(|(name, call_span)| {
-                let (line, _) = self.source.line_col(call_span.start);
+            .map(|call| {
+                let (line, _) = self.source.line_col(call.call.start);
                 // A line number without a file cannot be followed in a project, so the file is
                 // named when the program is made of more than one.
                 crate::diagnostic::Frame {
-                    function: crate::link::written_name(name).to_string(),
+                    function: crate::link::written_name(&call.function).to_string(),
                     line: Some(line),
-                    file: many_files.then(|| self.source.name_at(call_span.start).to_string()),
+                    file: many_files.then(|| self.source.name_at(call.call.start).to_string()),
                 }
             })
             .collect();
@@ -2104,6 +2189,7 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
             line,
             column,
             frames: &self.frames,
+            task_frames: &self.task_frames,
             scopes: &self.scopes,
             tasks: Tasks {
                 next: self.next_task,
@@ -2794,8 +2880,14 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 span,
             ));
         }
-        self.frames
-            .push((crate::diagnostic::ANONYMOUS.to_string(), span));
+        self.frames.push(Call {
+            function: crate::diagnostic::ANONYMOUS.to_string(),
+            call: span,
+            // The parameter scope entered just above is this frame's first, the same rule the
+            // ordinary call path states: the frame begins at the scope the call's parameters
+            // are bound in, not after it.
+            base: self.scopes.len() - 1,
+        });
         let outcome = self.exec_block(&body.body);
         self.frames.pop();
         self.depth -= 1;
@@ -3523,7 +3615,8 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 // (part 13 §13.5.2).
                 let called = self.frames.last().cloned();
                 if self.task_statement != Some(span) {
-                    if let Some((called, call_span)) = called.clone() {
+                    if let Some(call) = called.clone() {
+                        let (called, call_span) = (call.function, call.call);
                         if self.checked.may_suspend.contains(&called) {
                             return Err(Diagnostic::new(
                             Phase::Runtime,
@@ -3791,7 +3884,12 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 .zip(args)
                 .collect(),
         );
-        self.frames.push((name.to_string(), span));
+        self.frames.push(Call {
+            function: name.to_string(),
+            call: span,
+            // The parameter scope entered just above is this frame's first.
+            base: self.scopes.len() - 1,
+        });
         // `requires` is checked when the function is called, with its parameters bound
         // and before its body runs (part 12 §12.8).
         self.check_clauses(

@@ -121,8 +121,11 @@ fn main() -> ExitCode {
             let mut path: Option<&str> = None;
             let mut breaks: Vec<usize> = Vec::new();
             let mut prints: Vec<String> = Vec::new();
+            let mut watches: Vec<String> = Vec::new();
+            let mut step: usize = 0;
             let mut tasks = false;
-            let usage = "usage: yev debug <file> [--break <line>]... [--print <name>]... [--tasks]";
+            let usage = "usage: yev debug <file> [--break <line>]... [--print <name>]... \
+                         [--watch <name>]... [--step <count>] [--tasks]";
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -151,6 +154,38 @@ fn main() -> ExitCode {
                             }
                         }
                     }
+                    "--watch" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(name) => watches.push(name.clone()),
+                            None => {
+                                eprintln!("error: `--watch` needs a name");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--step" => {
+                        position += 1;
+                        match args
+                            .get(position)
+                            .and_then(|value| value.parse::<usize>().ok())
+                        {
+                            Some(count) if count > 0 => step = count,
+                            Some(_) => {
+                                eprintln!(
+                                    "error: `--step` needs a count of at least one statement"
+                                );
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                            None => {
+                                eprintln!("error: `--step` needs a count of statements");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
                     "--tasks" => tasks = true,
                     other if path.is_none() => path = Some(other),
                     other => {
@@ -162,7 +197,7 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => debug(path, breaks, prints, tasks),
+                Some(path) => debug(path, breaks, watches, prints, step, tasks),
                 None => {
                     eprintln!("error: `yev debug` needs a file to work on");
                     eprintln!("{usage}");
@@ -627,7 +662,14 @@ fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {
 /// debugger writes byte for byte what the same run writes without one. What each breakpoint answered
 /// is reported at the end, because a breakpoint that never stopped is the thing a person needs to be
 /// told and it is not an error in the program.
-fn debug(path: &str, breaks: Vec<usize>, prints: Vec<String>, tasks: bool) -> ExitCode {
+fn debug(
+    path: &str,
+    breaks: Vec<usize>,
+    watches: Vec<String>,
+    prints: Vec<String>,
+    step: usize,
+    tasks: bool,
+) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
         Err(diagnostic) => {
@@ -649,7 +691,8 @@ fn debug(path: &str, breaks: Vec<usize>, prints: Vec<String>, tasks: bool) -> Ex
         return ExitCode::from(EXIT_ERROR);
     }
     let mut trace = std::io::stderr();
-    let mut debugger = yev::debugger::Debugger::new(breaks, prints, tasks, &mut trace);
+    let mut debugger =
+        yev::debugger::Debugger::new(breaks, watches, prints, step, tasks, &mut trace);
     let mut out = std::io::stdout();
     let result = yev::run_observed(&source, &directory, &mut out, &mut debugger);
     let _ = std::fs::remove_dir_all(&directory);
@@ -670,6 +713,17 @@ fn debug(path: &str, breaks: Vec<usize>, prints: Vec<String>, tasks: bool) -> Ex
             }
         }
     }
+    for (number, answer) in debugger.watched().iter().enumerate() {
+        match answer {
+            yev::debugger::Watchpoint::Changed(count) => {
+                eprintln!("watchpoint {number}: changed {count} times")
+            }
+            yev::debugger::Watchpoint::NeverChanged => eprintln!(
+                "watchpoint {number}: never changed; the name was bound and its value never differed \
+                 at a statement boundary"
+            ),
+        }
+    }
     match result {
         Ok(()) => ExitCode::from(EXIT_OK),
         Err(diagnostic) => {
@@ -683,7 +737,10 @@ fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
     eprintln!("       yev ydi <program|file.ydi>");
     eprintln!("       yev format (--check | --stdout) <file>");
-    eprintln!("       yev debug <file> [--break <line>]... [--print <name>]... [--tasks]");
+    eprintln!(
+        "       yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... \
+         [--step <count>] [--tasks]"
+    );
     eprintln!("       yev --version");
     eprintln!("       yev --help");
 }
