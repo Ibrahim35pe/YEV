@@ -221,6 +221,52 @@ fn main() -> ExitCode {
             };
             lsp(path, file, text, at, question)
         }
+        Some("test") => {
+            let mut paths: Vec<&str> = Vec::new();
+            let mut only: Option<&str> = None;
+            let mut filter: Option<&str> = None;
+            let usage = "usage: yev test <file|dir>... [--test <name>] [--filter <text>]";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--test" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) => only = Some(value),
+                            None => {
+                                eprintln!("error: `--test` needs the name of a test");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--filter" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) => filter = Some(value),
+                            None => {
+                                eprintln!("error: `--filter` needs some text to match");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other if other.starts_with("--") => {
+                        eprintln!("error: `{other}` is not an argument `yev test` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                    other => paths.push(other),
+                }
+                position += 1;
+            }
+            if paths.is_empty() {
+                eprintln!("error: `yev test` needs a file or a directory to look in");
+                eprintln!("{usage}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            tests(&paths, only, filter)
+        }
         Some("lint") => {
             let mut allow: Vec<String> = Vec::new();
             let mut deny: Vec<String> = Vec::new();
@@ -1360,6 +1406,112 @@ fn lsp(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// `yev test <file|dir>... [--test <name>] [--filter <text>]`: find the tests under the paths and run them.
+///
+/// A suite that finds nothing is a usage error rather than a pass, because a path with a typo in it and a
+/// suite that passes look the same from an exit code.
+fn tests(paths: &[&str], only: Option<&str>, filter: Option<&str>) -> ExitCode {
+    let (found, files) = match yev::test_runner::discover(paths) {
+        Ok(found) => found,
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let selected: Vec<yev::test_runner::Test> = match (only, filter) {
+        (Some(name), _) => {
+            let matching: Vec<&yev::test_runner::Test> =
+                found.iter().filter(|test| test.name == name).collect();
+            if matching.is_empty() {
+                eprintln!("error: no test is called `{name}`; {files} file(s) were read");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            if matching.len() > 1 {
+                eprintln!(
+                    "error: `{name}` is the name of {} tests, and one name has to be one test:",
+                    matching.len()
+                );
+                for test in &matching {
+                    eprintln!("  {}:{}", test.path.display(), test.line);
+                }
+                return ExitCode::from(EXIT_USAGE);
+            }
+            vec![yev::test_runner::Test {
+                path: matching[0].path.clone(),
+                name: matching[0].name.clone(),
+                line: matching[0].line,
+            }]
+        }
+        (None, Some(text)) => {
+            let matching: Vec<yev::test_runner::Test> = found
+                .iter()
+                .filter(|test| test.name.contains(text))
+                .map(|test| yev::test_runner::Test {
+                    path: test.path.clone(),
+                    name: test.name.clone(),
+                    line: test.line,
+                })
+                .collect();
+            eprintln!("{} of {} tests match `{text}`", matching.len(), found.len());
+            if matching.is_empty() {
+                eprintln!(
+                    "error: nothing matched, and a filter that matches nothing is not a pass"
+                );
+                return ExitCode::from(EXIT_USAGE);
+            }
+            matching
+        }
+        (None, None) => found
+            .iter()
+            .map(|test| yev::test_runner::Test {
+                path: test.path.clone(),
+                name: test.name.clone(),
+                line: test.line,
+            })
+            .collect(),
+    };
+    if selected.is_empty() {
+        eprintln!(
+            "error: {files} file(s) were read and none of them carries a `@test` function, so there is nothing to run"
+        );
+        return ExitCode::from(EXIT_USAGE);
+    }
+    // The program's own statements run before any test does, and a program whose statements stop has
+    // stopped before the suite: reporting that as every test's failure would bury the one cause.
+    let mut checked: Vec<&std::path::Path> = Vec::new();
+    for test in &selected {
+        if checked.contains(&test.path.as_path()) {
+            continue;
+        }
+        checked.push(&test.path);
+        if let Err(report) = yev::test_runner::run_before_the_tests(&test.path) {
+            eprintln!(
+                "error: the suite could not run: `{}` stops before any test does",
+                test.path.display()
+            );
+            eprintln!("{report}");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
+    let mut out = std::io::stderr();
+    let outcome = match yev::test_runner::run(&selected, files, &mut out) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            eprintln!("error: the report could not be written: {error}");
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    eprintln!(
+        "{} passed, {} failed in {} file(s)",
+        outcome.passed, outcome.failed, outcome.files
+    );
+    if outcome.failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(EXIT_ERROR)
+    }
 }
 
 /// `yev lsp --stdio [<project-dir>]`: speak the protocol on standard input and output until the client

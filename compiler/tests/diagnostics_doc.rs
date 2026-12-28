@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 19] = [
+const SOURCES: [(&str, &str); 20] = [
     ("source.rs", include_str!("../src/source.rs")),
     ("elf.rs", include_str!("../src/elf.rs")),
     ("linker.rs", include_str!("../src/linker.rs")),
@@ -28,6 +28,7 @@ const SOURCES: [(&str, &str); 19] = [
     ("lint.rs", include_str!("../src/lint.rs")),
     ("yma.rs", include_str!("../src/yma.rs")),
     ("lib.rs", include_str!("../src/lib.rs")),
+    ("test_runner.rs", include_str!("../src/test_runner.rs")),
 ];
 
 /// The back end's own source. It raises `YEV5029` for a run that exhausts its arena, and that code is
@@ -445,7 +446,7 @@ fn one_condition_gets_one_code() {
 fn every_code_carries_its_phase_prefix() {
     for (file, source) in SOURCES {
         let expected = match file {
-            "source.rs" | "lexer.rs" => '1',
+            "source.rs" | "lexer.rs" | "test_runner.rs" => '1',
             "parser.rs" | "project.rs" | "modules.rs" => '2',
             "resolver.rs" | "checker.rs" | "derive.rs" | "macros.rs" | "link.rs" | "lib.rs" => '3',
             "interp.rs" => '4',

@@ -115,6 +115,7 @@ as an undocumented code.
 | <a id="yev1023"></a>`YEV1023` | an exponent needs at least one digit, as in `1e10` or `1e-3` | `1e` on its own. |
 | <a id="yev1021"></a>`YEV1021` | the value `<value>` is larger than this compiler can hold: integer literals go up to 128 bits | A literal with more digits than a signed 128-bit integer holds. |
 | <a id="yev1024"></a>`YEV1024` | `$` is written before a macro's parameter, and here no name follows it | Part 14 §14.2: a parameter is `$` and a name, so a `$` with no name after it writes no parameter. |
+| <a id="yev1026"></a>`YEV1026` | the test file `<path>` could not be read | Part 23 §23.6: the test runner reads every `.yev` file under the paths it is given, and a file it cannot read is named rather than skipped, because a suite that quietly drops a file reports a pass it did not earn. |
 | <a id="yev1018"></a>`YEV1018` | unterminated multi-line text: this `"""` is never closed with `"""` | Part 06 YEV-LEX-06. |
 | <a id="yev1019"></a>`YEV1019` | a literal suffix needs a numeric type name after `#` | `1#` with nothing after it. |
 

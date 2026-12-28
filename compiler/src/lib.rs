@@ -47,6 +47,7 @@ pub mod reflect;
 pub mod resolver;
 pub mod source;
 pub mod span;
+pub mod test_runner;
 pub mod token;
 pub mod types;
 pub mod value;
