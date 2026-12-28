@@ -79,8 +79,18 @@ constraints, platform adapters and compatibility reports, as part
 
 ## 22.5 The implemented subset
 
-The bootstrap compiler provides `yev run`, `yev check`, `yev --version` and
-`yev --help`. It has no project model, no formatter, no linter, no language server,
-no debugger and no package commands. The formatter, language server and debugger
-are Phase 14 in [../ROADMAP.md](../../ROADMAP.md); the project and package commands
-are Phase 7.
+The bootstrap compiler provides `yev run`, `yev check`, `yev build`, `yev ydi`,
+`yev format`, `yev debug`, `yev --version` and `yev --help`, and three inspection
+commands that show what the front end made of a file: `yev tokens`, `yev metadata`
+and `yev derive`. `yev build` reads a directory as a project and writes one program
+from its modules. It has no linter, no language server and no package commands.
+
+Two of the tools this part names are built and are Phase 14 in
+[../ROADMAP.md](../../ROADMAP.md): the formatter, whose behaviour is
+[format.md](../format.md), and the debugger, which debugs the interpreter and whose
+behaviour is [debugger.md](../debugger.md).
+
+Everything else this part names is not built: the linter, the language server, the
+profiler, the memory inspector, the documentation engine, the test runner and YEV
+Studio, none of which the tool answers to; and the package commands, which are
+Phase 7.
