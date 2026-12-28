@@ -37,7 +37,7 @@ use crate::yir::{Inst, Module};
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 5;
+pub const YDI_VERSION: u32 = 6;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -349,22 +349,22 @@ fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
         // A version this reader does not write: it knows 5.
         "YDI 4\nfile \"a.yev\"\n",
         "YDI 1\nfile a.yev\n",
-        "YDI 5\nfile \"a.yev\"\nscope 0\n",
-        "YDI 5\nfile \"a.yev\"\nline 0 1\n",
+        "YDI 6\nfile \"a.yev\"\nscope 0\n",
+        "YDI 6\nfile \"a.yev\"\nline 0 1\n",
         // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
         // frame's.
-        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
         // A slot past the count the function line gave.
-        "YDI 5\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 5\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
+    let ok = "YDI 6\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
     assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);
@@ -766,7 +766,7 @@ fn the_file_names_every_spawn_site_and_the_function_it_starts() {
 /// named a function it does not describe would send a debugger to a table that is not there.
 #[test]
 fn a_task_line_that_names_nothing_the_file_describes_is_refused() {
-    let header = "YDI 5\nfile \"program.yev\"\nfunction \"work\" 5\nline 0 0\nscope 0 -\nregion 0 0\nframe 16 16\n";
+    let header = "YDI 6\nfile \"program.yev\"\nfunction \"work\" 5\nline 0 0\nscope 0 -\nregion 0 0\nframe 16 16\n";
     let refused = |body: &str| {
         let text = format!("{header}{body}");
         yev::ydi::parse(&text).expect_err("the reader refuses this")
@@ -946,5 +946,34 @@ fn a_run_that_queues_more_tasks_than_it_holds_is_refused_by_name() {
         )),
         "the sentence names the room and the spawn it refused: {}",
         run.stopped
+    );
+}
+
+/// A name assigned more than once is one entry per binding, not one entry for the first: a name a loop
+/// reassigns holds a different value on every pass, and a reader that knows only the first binding
+/// cannot say where the name lives after that pass.
+#[test]
+fn a_name_assigned_more_than_once_has_one_entry_per_binding() {
+    let program = "var n = 0;\nwhile (n < 3) {\n    n = n + 1;\n}\nprint(n);\n";
+    let (_, ydi) = build_and_read("bindings", program);
+    let entries: Vec<&yev::ydi::Variable> = ydi
+        .functions
+        .iter()
+        .flat_map(|function| function.variables.iter())
+        .filter(|variable| variable.name == "n")
+        .collect();
+    assert!(
+        entries.len() >= 2,
+        "the record kept one binding of a name assigned twice: {entries:?}"
+    );
+    let mut slots: Vec<usize> = entries
+        .iter()
+        .filter_map(|variable| variable.slot)
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    assert!(
+        slots.len() >= 2,
+        "every entry of the name names the same slot: {entries:?}"
     );
 }

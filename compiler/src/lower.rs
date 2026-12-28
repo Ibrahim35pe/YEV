@@ -540,14 +540,36 @@ impl<'a> Body<'a> {
     }
 
     /// Bind a name where it is already bound, and in the innermost scope otherwise.
+    ///
+    /// Every binding is recorded, not only the first: a name assigned in a loop holds a different value
+    /// on every pass, and a reader that knows only the first binding cannot say which slot the name is
+    /// in after the loop's first pass (`docs/ydi.md`). The record carries one entry per store, so a
+    /// watchpoint can follow the name and a debugger can print the value it has at a stop.
     fn set(&mut self, name: &str, value: ValueId, ty: Type, mutable: bool) {
-        for scope in self.locals.iter_mut().rev() {
-            if let Some(binding) = scope.get_mut(name) {
-                *binding = Binding { value, ty, mutable };
-                return;
+        match self
+            .locals
+            .iter()
+            .rposition(|scope| scope.contains_key(name))
+        {
+            Some(index) => {
+                let scope = self.stack[index];
+                let binding = self.locals[index]
+                    .get_mut(name)
+                    .expect("the name was found in this scope");
+                *binding = Binding {
+                    value,
+                    ty: ty.clone(),
+                    mutable,
+                };
+                self.variables.push(crate::yir::Variable {
+                    scope,
+                    name: name.to_string(),
+                    ty,
+                    value,
+                });
             }
+            None => self.bind(name.to_string(), value, ty, mutable),
         }
-        self.bind(name.to_string(), value, ty, mutable);
     }
 
     /// What a name is bound to, innermost binding first.

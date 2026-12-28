@@ -92,7 +92,10 @@ at 6 159 27
 ```
 
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
-  line changes, and not when the compiler's version does.
+  line changes, and not when the compiler's version does. This is version 6: version 5 carried one
+  `variable` line per name and version 6 carries one per binding, so a reader that knows version 5
+  refuses a version 6 file rather than reading its extra lines as something else. A reader refuses any
+  version it does not write, and says which it knows and which the file claims.
 - `file "<path>"` names the source the program was written in, as the compiler was given it. A path
   holding a quote, a backslash, a tab or a newline is written escaped (`\"`, `\\`, `\t`, `\n`) so it
   reads back as the path it was.
@@ -124,7 +127,10 @@ at 6 159 27
   slot in no block's scope does not exist, and a reader never has to decide whether a missing run
   means the function's own scope or a hole.
 - `variable <slot> <scope> <name> "<type>"` is one binding: the scope it was bound in, the name, the
-  type as the source writes it, and the slot of the instruction that defines the value. A value this
+  type as the source writes it, and the slot of the instruction that defines the value. A name assigned
+  more than once has one line per binding, in the order the program binds them, because a name a loop
+  reassigns holds a different value on every pass: `var n = 0;` and `n = n + 1;` inside a loop is two
+  lines naming two slots, and a reader that kept only the first would lose the name after one pass. A value this
   function defines no instruction for is `-` in the slot, which is a stated absence and not a guess.
   Today the shape that produces `-` is a module-level binding read inside a function, and the
   lowering refuses that with `YEV5016` rather than compiling it, so the language cannot make the
