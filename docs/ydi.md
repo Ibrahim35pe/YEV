@@ -13,6 +13,13 @@ writes `program.ydi`. The release profile writes none, because it carries no lin
 §16.4). The file describes the module the back end emitted, so it is written after the module lowers
 and before the assembler runs.
 
+## Reading it
+
+`yev ydi <program>` reads the file beside a program and prints what it says: the source, and each
+function with its instruction count and the range of source lines its table covers. `yev ydi
+<file.ydi>` reads a file directly. The command makes the same parse a debugger would, so a file it
+prints is a file a reader can read, and a file it refuses is refused with the line's own reason.
+
 ## What it says
 
 One fact per line, text, so a debugger, a profiler and a crash reader can all read it and a person

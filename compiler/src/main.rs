@@ -137,6 +137,14 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("ydi") => match args.get(1) {
+            Some(path) => read_ydi(path),
+            None => {
+                eprintln!("error: `yev ydi` needs a program or a YDI file to work on");
+                eprintln!("usage: yev ydi <program|file.ydi>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some(command @ ("run" | "check")) => match args.get(1) {
             Some(path) => execute(command, path),
             None => {
@@ -283,6 +291,56 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
         Profile::Release => None,
     };
     emit(&compiled, &source, debug_file, profile, &binary)
+}
+
+/// Print what a program's YDI says (part 31 §31.7, `docs/ydi.md`).
+///
+/// The argument is a program or a `.ydi` file: a program is read as the file beside it, which is
+/// where a debug build writes it. The parse is the one a debugger would make, so a file this command
+/// prints is a file a reader can read, and a file it refuses is refused with the line's own reason.
+fn read_ydi(path: &str) -> ExitCode {
+    let given = Path::new(path);
+    let ydi_path = if given
+        .extension()
+        .is_some_and(|extension| extension == "ydi")
+    {
+        given.to_path_buf()
+    } else {
+        given.with_extension("ydi")
+    };
+    let text = match std::fs::read_to_string(&ydi_path) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("error: could not read {}: {error}", ydi_path.display());
+            eprintln!(
+                "note: YDI is written by a debug build, `yev build <file> --profile debug -o <program>`"
+            );
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let ydi = match yev::ydi::parse(&text) {
+        Ok(ydi) => ydi,
+        Err(reason) => {
+            eprintln!("error: {} is not a YDI file: {reason}", ydi_path.display());
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    println!("file {}", ydi.file);
+    for function in &ydi.functions {
+        let lines: Vec<u32> = function
+            .lines
+            .iter()
+            .map(|(_, line)| *line)
+            .filter(|line| *line != 0)
+            .collect();
+        let first = lines.first().copied().unwrap_or(0);
+        let last = lines.last().copied().unwrap_or(0);
+        println!(
+            "function {} {} instructions, lines {first}..{last}",
+            function.name, function.instructions
+        );
+    }
+    ExitCode::from(EXIT_OK)
 }
 
 /// Lower a compiled program and write the executable: the part a file and a project share.
@@ -435,6 +493,7 @@ fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {
 
 fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
+    eprintln!("       yev ydi <program|file.ydi>");
     eprintln!("       yev --version");
     eprintln!("       yev --help");
 }

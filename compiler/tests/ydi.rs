@@ -137,6 +137,65 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
     }
 }
 
+/// `yev ydi <program>` prints what the file says, and refuses a file it cannot read.
+#[test]
+fn the_ydi_command_prints_what_the_file_says() {
+    let directory = workspace("command");
+    let source_path = directory.join("program.yev");
+    std::fs::write(&source_path, PROGRAM).expect("the program is written");
+    let binary = directory.join("program");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source_path)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--profile")
+        .arg("debug")
+        .output()
+        .expect("the compiler runs");
+    assert!(build.status.success(), "the program builds");
+    let printed = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("ydi")
+        .arg(&binary)
+        .output()
+        .expect("the reader runs");
+    assert!(
+        printed.status.success(),
+        "the reader accepts the file the build wrote: {}",
+        String::from_utf8_lossy(&printed.stderr)
+    );
+    let text = String::from_utf8_lossy(&printed.stdout).to_string();
+    assert!(
+        text.contains(&format!("file {}", source_path.display())),
+        "the reader names the source: {text:?}"
+    );
+    for name in ["add", "main"] {
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with(&format!("function {name} "))),
+            "the reader names the function {name:?}: {text:?}"
+        );
+    }
+
+    // A file this reader does not know is refused with the reason, not printed as if it were YDI.
+    let broken = directory.join("broken.ydi");
+    std::fs::write(&broken, "YDI 9\nfile \"a.yev\"\n").expect("the file is written");
+    let refused = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("ydi")
+        .arg(&broken)
+        .output()
+        .expect("the reader runs");
+    assert!(
+        !refused.status.success(),
+        "a version this reader does not write is refused"
+    );
+    let stderr = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(
+        stderr.contains("this reader knows version"),
+        "the refusal names the reason: {stderr:?}"
+    );
+}
+
 #[test]
 fn the_release_build_writes_no_ydi() {
     let directory = workspace("release");
