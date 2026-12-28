@@ -148,6 +148,7 @@ fn round_trip(name: &str, assembly: &str) -> Result<Answer, String> {
 /// Every case the back end emits, built through YEV's own object and run, against the interpreter.
 #[test]
 fn every_case_the_back_end_emits_round_trips_through_the_yev_assembler() {
+    let _executing = common::executing_programs();
     let mut checked = 0;
     let mut unexpected: Vec<String> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
@@ -177,13 +178,20 @@ fn every_case_the_back_end_emits_round_trips_through_the_yev_assembler() {
             Ok(assembly) => assembly,
             Err(_) => continue,
         };
+        let written = common::files_a_case_writes(&source.text);
+        common::clear_case_files(&written);
         match round_trip(&name, &assembly) {
             Ok(answer) => {
                 checked += 1;
+                let after_round_trip = common::file_states(&written);
+                common::clear_case_files(&written);
                 let expected = interpreted(&source, &name);
                 if answer != expected {
                     unexpected.push(format!(
-                        "{name}: expected {expected:?}, the round trip answered {answer:?}"
+                        "{name}: expected {expected:?}, the round trip answered {answer:?}, the \
+                         files it writes held {after_round_trip} after the round trip and {} after \
+                         the interpreter's",
+                        common::file_states(&written)
                     ));
                 }
             }
@@ -487,6 +495,7 @@ const EMITTED: usize = 139;
 /// linked by this linker, and run, answering what the interpreter answers.
 #[test]
 fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
+    let _executing = common::executing_programs();
     let mut emitted = 0;
     let mut checked = 0;
     let mut unexpected: Vec<String> = Vec::new();
@@ -531,13 +540,20 @@ fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
             }
         };
         emitted += 1;
+        let written = common::files_a_case_writes(&source.text);
+        common::clear_case_files(&written);
         match linked_by_yev(&name, &assembly) {
             Ok(answer) => {
                 checked += 1;
+                let after_linked = common::file_states(&written);
+                common::clear_case_files(&written);
                 let expected = interpreted(&source, &name);
                 if answer != expected {
                     unexpected.push(format!(
-                        "{name}: expected {expected:?}, the linked program answered {answer:?}"
+                        "{name}: expected {expected:?}, the linked program answered {answer:?}, the \
+                         files it writes held {after_linked} after the linked run and {} after the \
+                         interpreter's",
+                        common::file_states(&written)
                     ));
                 }
             }

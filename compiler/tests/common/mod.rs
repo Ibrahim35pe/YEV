@@ -188,3 +188,66 @@ pub fn scratch(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&path).expect("a scratch directory of its own");
     path
 }
+
+/// The lock a test holds while it runs programs from the corpus.
+///
+/// A case writes files at paths fixed in its own source, and the harness runs each case twice - once
+/// interpreted, once linked - inside one process, with the tests of a binary running in threads. Two
+/// runs that hold the same host path see each other's writes, and `create` truncates, so the answer
+/// becomes whatever the file held at the instant of the read rather than what the program does: the
+/// same tree then answers differently on a slower machine or under a different thread count. Holding
+/// this for the whole of a test that runs programs is what makes the answers independent of the
+/// harness's threads and of the order it picks.
+static EXECUTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn executing_programs() -> std::sync::MutexGuard<'static, ()> {
+    EXECUTING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The absolute paths a case names in its source: the files it writes and reads back.
+///
+/// A case that works with a file names it in the source, so reading the names out of the text is the
+/// whole of what the harness needs - it is not a parser and does not try to be one.
+pub fn files_a_case_writes(text: &str) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("\"/") {
+        let after = &rest[open + 1..];
+        match after.find('"') {
+            Some(close) => {
+                let path = &after[..close];
+                if !paths.iter().any(|seen| seen == path) {
+                    paths.push(path.to_string());
+                }
+                rest = &after[close + 1..];
+            }
+            None => break,
+        }
+    }
+    paths
+}
+
+/// Removes the files a case writes, so that a run starts from a filesystem that has none of them.
+///
+/// The interpreter's answer is the reference only when both runs start from the same state, so the
+/// harness clears these before each of the two runs rather than trusting what the last one left.
+pub fn clear_case_files(paths: &[String]) {
+    for path in paths {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// What each of those files held, and whether it was there at all: the state a run left behind,
+/// printed in the record of a disagreement so the machine that disagreed says what it saw.
+pub fn file_states(paths: &[String]) -> String {
+    let mut states = Vec::new();
+    for path in paths {
+        match std::fs::read(path) {
+            Ok(bytes) => states.push(format!("{path}: {} bytes {:?}", bytes.len(), bytes)),
+            Err(error) => states.push(format!("{path}: not read ({error})")),
+        }
+    }
+    format!("[{}]", states.join("; "))
+}

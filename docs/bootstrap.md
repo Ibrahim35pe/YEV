@@ -85,6 +85,31 @@ language's most demanding program in a language that cannot express it.
 - **The fixed point is a test.** Stage 2 is done when the compiler built by itself
   builds itself again to the same result, and that check runs in CI.
 
+## What the harness guarantees about host state
+
+A case in `tests/conformance/cases/` that works with a file names the path in its
+source, and a test that runs cases runs each one twice: once interpreted, once
+compiled and linked. The two answers are compared, and the interpreter's is the
+reference. That comparison means something only when both runs start from the same
+filesystem and neither is disturbed while it runs, so the harness holds two
+guarantees and both are load-bearing:
+
+- **The same starting state.** Before each of the two runs, the harness removes
+  every absolute path the case names, so a run begins with none of them present.
+  A leftover file from an earlier run, from another case, or from anything else on
+  the host is not part of the program's answer.
+- **One case at a time.** The tests of a binary that run programs hold one lock for
+  the whole of the test, so two cases cannot hold the same host path at once. The
+  cases were written before the harness had this, and a case that writes a fixed
+  path makes the answer depend on who else is running otherwise: `create` truncates,
+  so a read can see what another run left a moment ago, and the same tree then
+  answers differently under a different thread count or on a slower machine.
+
+A disagreement prints the state the case's files held after each run, so a failure
+carries the evidence rather than only the two answers. A new case that writes a file
+inherits both guarantees and needs to do nothing; a harness that stops providing them
+turns every case that touches a file into one whose answer depends on the machine.
+
 ## Timeline
 
 Bootstrap is Phase 5 in [../ROADMAP.md](../ROADMAP.md). Nothing in Phase 0 tries to
