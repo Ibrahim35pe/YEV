@@ -72,7 +72,8 @@ fn a_breakpoint_stops_at_the_line_and_the_program_answers_the_same() {
     );
     assert_eq!(plain_err, "", "the plain build wrote to standard error");
     assert_eq!(
-        trapped_err, "stop at line 2\n",
+        trapped_err,
+        "stop at line 2 in add\n    a = 2\n    b = 3\n    total = not yet bound at this line\n",
         "the stop is not the one the line asked for"
     );
 }
@@ -137,9 +138,85 @@ fn a_breakpoint_inside_a_spawned_task_stops() {
     assert_eq!(built, 0, "the build failed: {error}");
     let (out, err, code) = run_binary(&output);
     assert_eq!(out, "42\n", "the task's own output changed: {out}");
-    assert_eq!(
-        err, "stop at line 2\n",
+    assert!(
+        err.starts_with("stop at line 2 in work\n"),
         "the stop is not the one asked for: {err}"
     );
+    assert!(
+        err.contains("    doubled = not yet bound at this line\n"),
+        "the task's own name is not in its stop: {err}"
+    );
     assert_eq!(code, 0);
+}
+
+/// A stop prints a name with its value when the frame holds one, the type when the value is of a kind
+/// the hook cannot render, and the state when there is no value yet. The three are told apart on
+/// purpose: a name left out and a name with a wrong value would look the same to a reader.
+#[test]
+fn a_stop_prints_the_names_in_scope_with_their_values() {
+    let text = "struct Point { x: Int64, y: Int64 }\n\nlet at = Point(1, 2);\nlet flag = true;\nlet label = \"here\";\nlet after = at;\nprint(after.x);\n";
+    let path = write_case("values", text);
+    let output = path.with_extension("values");
+    let (built, error) = build(&path, &output, &["--break", "5", "--break", "7"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, code) = run_binary(&output);
+    assert_eq!(code, 0);
+    assert_eq!(out, "1\n", "the program's own output changed: {out}");
+    assert!(
+        err.starts_with("stop at line 5 in main\n"),
+        "the stop does not name the function: {err}"
+    );
+    assert!(
+        err.contains("    flag = true\n"),
+        "a Bool was not printed: {err}"
+    );
+    assert!(
+        err.contains("    label = here\n"),
+        "a String was not printed: {err}"
+    );
+    assert!(
+        err.contains("    at = <Point>\n"),
+        "a struct was not printed as its type: {err}"
+    );
+    assert!(
+        err.contains("    at = <Point>\n"),
+        "a struct was not printed as its type: {err}"
+    );
+    assert!(
+        err.contains("    label = not yet bound at this line\n"),
+        "a name bound below the stop was printed as a value: {err}"
+    );
+    // The second stop is after every binding, so the same program shows a name with a value and a
+    // name without one.
+    assert!(
+        err.contains("stop at line 7 in main\n"),
+        "the second stop is missing: {err}"
+    );
+    assert!(
+        err.contains("    label = here\n"),
+        "the second stop did not print the String bound above it: {err}"
+    );
+    assert!(
+        err.matches("    label = ").count() == 2,
+        "the name is printed once per stop: {err}"
+    );
+}
+
+/// The allocator keeps a constant in `%r11` from its definition to its one use, so a constant bound on
+/// one line and read on the next is in no word of the frame when the trap on that next line fires. This
+/// is the branch a stop would otherwise only claim to have: the value is out of the frame, so the stop
+/// says so instead of reading a word that belongs to something else.
+#[test]
+fn a_value_the_allocator_kept_out_of_the_frame_is_printed_as_that() {
+    let path = write_case("register", "let a = 1;\nprint(a + 2);\n");
+    let output = path.with_extension("register");
+    let (built, error) = build(&path, &output, &["--break", "2"]);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, code) = run_binary(&output);
+    assert_eq!(out, "3\n", "the program's own output changed: {out}");
+    assert_eq!(code, 0);
+    assert!(
+        err.contains("    a = kept in a register, not in the frame\n"),
+        "a value kept out of the frame was not printed as that: {err}"
+    );
 }

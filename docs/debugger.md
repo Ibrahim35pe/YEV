@@ -247,6 +247,35 @@ refused too.
 A breakpoint inside a spawned task stops in that task's frame: a task is a frame on the same stack, and the
 trap is a call, so nothing has to know which task it is in.
 
-Its one honest limit: breakpoints are chosen at build time, so there is no attaching to a running process. What
-the stop prints is the line; the names in scope with their values, and ownership and resource display, are the
-increments that follow.
+## What a stop prints
+
+The line and the function, then every name in scope with its value:
+
+```
+stop at line 2 in add
+    a = 2
+    b = 3
+    total = not yet bound at this line
+```
+
+A value is rendered for an integer, a boolean and a string. A type the hook cannot render is printed as its type,
+`<Point>`, because a guess at a value is worse than the type. Two states are printed as themselves, so that a
+name missing from the list can never be mistaken for a name with a wrong value:
+
+- `not yet bound at this line` - the name is in a scope that covers the stop, and the instruction that defines
+  its value has not run. A name declared below the stop is printed rather than left out.
+- `kept in a register, not in the frame` - the allocator kept the value out of the frame, so there is no word to
+  read. The record says so; the hook does not read a word that belongs to something else. It happens for a
+  constant bound on one line and read on the next, because the emitter keeps a constant in `%r11` from its
+  definition to its one use: `let a = 1;` and then `print(a + 2);` with a stop on the second line prints
+  `a = kept in a register, not in the frame`.
+
+One case is the machine's answer rather than the source's, and it is worth knowing: a name bound by copying a
+value that already exists (`let after = at;`) is printed with that value at a stop above its own `let`, because
+the machine holds one value and the second name is another name for it. The record carries the value a name was
+bound to, not the instruction that bound it, so the stop cannot tell the copy from the original.
+
+Ownership and resource display is the increment after this one: it needs the record to carry what a moved
+handle's slot holds, and until it does, printing a state for it would be the guess this document keeps refusing.
+
+Its one honest limit: breakpoints are chosen at build time, so there is no attaching to a running process.

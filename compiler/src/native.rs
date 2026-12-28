@@ -297,6 +297,10 @@ fn emit(
     }
     out.push_str("    .text\n");
     let mut frames: Vec<Frame> = Vec::with_capacity(module.functions.len());
+    // What a stop prints, one hook per trap, and the sentences those hooks write. A stop that named
+    // only its line would tell a reader nothing they could not read in the source, so each one names
+    // the values the frame holds at that line (part 31 §31.7).
+    let mut stops = Stops::default();
     for function in &module.functions {
         emit_function(
             &mut out,
@@ -305,6 +309,7 @@ fn emit(
             debug_file.is_some(),
             breaks,
             &mut frames,
+            &mut stops,
         )?;
     }
     // The name a frame of a report prints, once per function: the program's name, not the label the
@@ -328,8 +333,138 @@ fn emit(
     } else {
         "    .text\n"
     };
-    out.push_str(&with_unwind(&runtime(module, runtime_section, breaks)));
+    out.push_str(&with_unwind(&runtime(
+        module,
+        runtime_section,
+        &stops.hooks,
+        &stops.texts,
+    )));
     Ok(Assembly { text: out, frames })
+}
+
+/// The stops one build writes: the hook bodies, and the sentences those hooks write. They travel
+/// together because a hook is a call and a set of labels, and a label with no sentence would be a stop
+/// that prints nothing.
+#[derive(Default)]
+struct Stops {
+    hooks: String,
+    texts: String,
+}
+
+/// What a stop prints, and the machine it has to leave as it found it.
+///
+/// A trap is a call inserted into code that did not expect one, so three things have to survive it:
+/// the flags, through `lahf` before the first push and `sahf` after the last pop, because the
+/// instruction after a trap may be a conditional jump reading flags set before it; every register the
+/// hook touches, because the emitter keeps values in registers as well as in the frame; and the
+/// stack's alignment, because at a trap point `%rsp` is 16-byte aligned and inside the hook it is off
+/// by the return address the call pushed, so the nine pushes below are an odd count that leaves it
+/// aligned again at every call the hook makes. Nine is what that arithmetic gives.
+///
+/// A name is printed with its value when the frame holds one, and with its state when it does not:
+/// `not yet bound at this line` for a name whose value has no slot yet, and `kept in a register, not
+/// in the frame` for one the allocator kept out of the frame. A type the hook cannot render is
+/// printed as its type, because a guess at a value is worse than the type.
+#[allow(clippy::too_many_arguments)]
+fn stop_hook(
+    function: &Function,
+    line: u32,
+    slot: usize,
+    scope: u32,
+    layout: &Layout,
+    types: &[Type],
+    value_slot: &std::collections::HashMap<u32, usize>,
+    label: &str,
+    text_label: &str,
+    stops: &mut Stops,
+) {
+    let mut next_text = 0usize;
+    let mut text = |bytes: &str| -> (String, usize) {
+        let name = format!("{text_label}_{next_text}");
+        next_text += 1;
+        stops
+            .texts
+            .push_str(&format!("{name}:\n    .ascii {bytes:?}\n"));
+        (name, bytes.len())
+    };
+    stops.hooks.push_str(&format!(
+        "{label}:\n    lahf\n    push %rax\n    push %rcx\n    push %rdx\n    push %rsi\n    push %rdi\n    push %r8\n    push %r9\n    push %r10\n    push %r11\n"
+    ));
+    let (head, head_len) = text(&format!(
+        "stop at line {line} in {}\n",
+        crate::link::written_name(&function.name)
+    ));
+    stops.hooks.push_str(&format!(
+        "    lea {head}(%rip), %rsi\n    mov $2, %rdi\n    mov ${head_len}, %rdx\n    call yev_write\n"
+    ));
+    let mut visible: Vec<u32> = vec![scope];
+    let mut walking = scope;
+    while let Some(parent) = function.scopes.get(walking as usize).copied().flatten() {
+        if visible.contains(&parent) {
+            break;
+        }
+        visible.push(parent);
+        walking = parent;
+    }
+    for variable in &function.variables {
+        if !visible.contains(&variable.scope) {
+            continue;
+        }
+        let bound = value_slot
+            .get(&variable.value.0)
+            .is_some_and(|defined| *defined < slot);
+        if !bound {
+            let (sentence, length) = text(&format!(
+                "    {} = not yet bound at this line\n",
+                variable.name
+            ));
+            stops.hooks.push_str(&format!(
+                "    lea {sentence}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n"
+            ));
+            continue;
+        }
+        let (prefix, prefix_len) = text(&format!("    {} = ", variable.name));
+        stops.hooks.push_str(&format!(
+            "    lea {prefix}(%rip), %rsi\n    mov $2, %rdi\n    mov ${prefix_len}, %rdx\n    call yev_write\n"
+        ));
+        let value = variable.value.0 as usize;
+        if layout.registers.contains(&variable.value.0) {
+            let (sentence, length) = text("kept in a register, not in the frame\n");
+            stops.hooks.push_str(&format!(
+                "    lea {sentence}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n"
+            ));
+            continue;
+        }
+        let offset = layout.offsets.get(value).copied().unwrap_or(0);
+        match &types[value] {
+            Type::I64 => {
+                let (newline, newline_len) = text("\n");
+                stops.hooks.push_str(&format!(
+                    "    mov {offset}(%rbp), %rdi\n    call yev_print_i64_err\n    lea {newline}(%rip), %rsi\n    mov $2, %rdi\n    mov ${newline_len}, %rdx\n    call yev_write\n"
+                ));
+            }
+            Type::Bool => {
+                let (yes, yes_len) = text("true\n");
+                let (no, no_len) = text("false\n");
+                stops.hooks.push_str(&format!(
+                    "    cmpq $0, {offset}(%rbp)\n    je {no}_pick\n    lea {yes}(%rip), %rsi\n    mov ${yes_len}, %rdx\n    jmp {yes}_write\n{no}_pick:\n    lea {no}(%rip), %rsi\n    mov ${no_len}, %rdx\n{yes}_write:\n    mov $2, %rdi\n    call yev_write\n"
+                ));
+            }
+            Type::String => {
+                let (newline, newline_len) = text("\n");
+                stops.hooks.push_str(&format!(
+                    "    mov {offset}(%rbp), %rsi\n    mov -8(%rsi), %rdx\n    mov $2, %rdi\n    call yev_write\n    lea {newline}(%rip), %rsi\n    mov $2, %rdi\n    mov ${newline_len}, %rdx\n    call yev_write\n"
+                ));
+            }
+            other => {
+                let (sentence, length) = text(&format!("<{}>\n", other.written()));
+                stops.hooks.push_str(&format!(
+                    "    lea {sentence}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n"
+                ));
+            }
+        }
+    }
+    stops.hooks.push_str("    pop %r11\n    pop %r10\n    pop %r9\n    pop %r8\n    pop %rdi\n    pop %rsi\n    pop %rdx\n    pop %rcx\n    pop %rax\n    sahf\n    ret\n");
 }
 
 /// The label a function is emitted under: the program's names are not the machine's, and a
@@ -841,6 +976,7 @@ fn emit_function(
     debug: bool,
     breaks: &[u32],
     frames: &mut Vec<Frame>,
+    stops: &mut Stops,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
     let layout = Layout::of(module, &types, registers_for(function, &types, module));
@@ -925,6 +1061,22 @@ fn emit_function(
     // numbering is the debug file's: slot 0 is the frame, and every instruction in the function
     // takes the next number in block order, the instructions a `phi` emits nothing for included.
     let mut slot = 1usize;
+    // Where each value is defined, by slot: a name whose value has no slot yet at a stop is a name
+    // the program has not bound at that line, and saying so is the difference between a missing name
+    // and a wrong value.
+    let mut value_slot: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    {
+        let mut counting = 1usize;
+        for block in &function.blocks {
+            for inst in &block.insts {
+                if let Some(value) = inst.defined() {
+                    value_slot.entry(value.0).or_insert(counting);
+                }
+                counting += 1;
+            }
+        }
+    }
+    let mut trap_count = 0usize;
     for block in &function.blocks {
         out.push_str(&format!("{}_b{}:\n", name, block.id.0));
         let last = block.insts.len().saturating_sub(1);
@@ -940,7 +1092,22 @@ fn emit_function(
                     // is where a line begins, so a line of three instructions is one stop (part 31
                     // §31.7).
                     if breaks.contains(&line) {
-                        out.push_str(&format!("    call yev_break_{line}\n"));
+                        trap_count += 1;
+                        let label = format!("yev_break_{name}_{trap_count}");
+                        out.push_str(&format!("    call {label}\n"));
+                        let scope = block.scopes.get(position).copied().unwrap_or(0);
+                        stop_hook(
+                            function,
+                            line,
+                            slot - 1,
+                            scope,
+                            &layout,
+                            &types,
+                            &value_slot,
+                            &label,
+                            &format!("yev_stop_{name}_{trap_count}"),
+                            stops,
+                        );
                     }
                 }
             }
@@ -3031,7 +3198,7 @@ fn spawnable(module: &Module) -> Vec<String> {
     sites
 }
 
-fn runtime(module: &Module, code_section: &str, breaks: &[u32]) -> String {
+fn runtime(module: &Module, code_section: &str, hooks: &str, hook_texts: &str) -> String {
     let mut out = String::from(
         r#"
     .section .rodata
@@ -3181,13 +3348,9 @@ yev_false:
         CONVERT_TAIL
     ));
 
-    // One sentence per breakpoint line, so the hook writes a fixed string and reads nothing.
-    for line in breaks {
-        out.push_str(&format!(
-            "yev_break_text_{line}:\n    .ascii {:?}\n",
-            format!("stop at line {line}\n")
-        ));
-    }
+    // The sentences the stops write, one label per sentence: a hook writes fixed bytes and reads
+    // nothing, so a stop costs one write per name and no formatting at run time.
+    out.push_str(hook_texts);
     out.push_str("yev_two63:\n    .quad 4890909195324358656\n");
     out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
@@ -5419,25 +5582,9 @@ yev_pf_done:
             label(name)
         ));
     }
-    // A breakpoint's hook, one per line. A trap is a call inserted into code that did not expect one,
-    // so three things have to survive it:
-    //   - the flags, through `lahf` before the first push and `sahf` after the last pop, because the
-    //     instruction after a trap may be a conditional jump reading flags set before it
-    //   - every register the hook touches, because the emitter keeps values in registers as well as in
-    //     the frame
-    //   - the stack's alignment: at a trap point `%rsp` is 16-byte aligned, so inside the hook it is
-    //     off by the return address the call pushed; the nine pushes below are an odd count, which
-    //     leaves it aligned again at the call to `yev_write`. Nine is what the arithmetic gives.
-    let mut hooks = String::new();
-    for line in breaks {
-        let length = format!("stop at line {line}\n").len();
-        hooks.push_str(&format!(
-            "yev_break_{line}:\n    lahf\n    push %rax\n    push %rcx\n    push %rdx\n    push %rsi\n    push %rdi\n    push %r8\n    push %r9\n    push %r10\n    push %r11\n    lea yev_break_text_{line}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n    pop %r11\n    pop %r10\n    pop %r9\n    pop %r8\n    pop %rdi\n    pop %rsi\n    pop %rdx\n    pop %rcx\n    pop %rax\n    sahf\n    ret\n"
-        ));
-    }
     out.replace("{dispatch}", &dispatch)
         .replace("{callers}", callers.trim_end())
-        .replace("@@BREAK_HOOKS@@", &hooks)
+        .replace("@@BREAK_HOOKS@@", hooks)
 }
 
 #[cfg(test)]
