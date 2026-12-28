@@ -308,11 +308,12 @@ record carries the source line the binding is written on, and the stop reads tha
 value the name was given, which was made on an earlier line. A stop above prints `after = not yet bound at this
 line`, and a stop below prints its value.
 
-Ownership and resource display is not built, and it cannot be built here yet: the native back end refuses a
-program that opens a `File` at all (`YEV5016`, "a parameter of type `File` is not lowered to YIR yet"), so no
-native program has a handle whose state could be displayed. The record and the stop are ready for it — a
-`variable` line carries its type, and a state would be one more word on that line — but the display waits for
-the back end to compile a handle, which is the back end's coverage and not this row's debugger. That is the one
-thing phase 14 leaves open, and it is in the roadmap's row rather than only here.
+The back end compiles a handle now: `open`, `create`, `read_text` and `write_text` reach a file the way the
+interpreter does, the scope that opened a handle closes it when the scope ends, and a handle that moves into a
+nested block is written as no longer held by the name it came from. What is not built is the display: a stop
+still prints a handle as `<File>`, because the stop's line for a value reads it as a number or a text and a
+handle is neither. The next increment is that display, and the record is ready for it — a `variable` line
+carries the type beside the value, and the state a stop needs is the word the release writes, -1 for a name that
+no longer holds the file.
 
 Its one honest limit: breakpoints are chosen at build time, so there is no attaching to a running process.

@@ -24,6 +24,8 @@ pub enum Value {
     Unit,
     /// A UTF-8 text.
     Str(String),
+    /// A handle on a file this run opened: the position the run keeps the file at.
+    File(u64),
     /// A tuple: its values, in order.
     Tuple(Vec<Value>),
     /// The numbers between two bounds, exclusive at the top.
@@ -73,6 +75,7 @@ impl Value {
             Value::Bool(_) => Type::Bool,
             Value::Unit => Type::Unit,
             Value::Str(_) => Type::String,
+            Value::File(_) => Type::File,
             Value::Tuple(items) => Type::Tuple(items.iter().map(Value::ty).collect()),
             Value::List(items) => {
                 Type::List(Box::new(items.first().map(Value::ty).unwrap_or(Type::Unit)))
@@ -139,6 +142,7 @@ impl Value {
             Value::Some(inner) => crate::value::Value::Some(Box::new(inner.as_language_value())),
             Value::None => crate::value::Value::None,
             Value::Str(value) => crate::value::Value::Str(value.clone()),
+            Value::File(handle) => crate::value::Value::File(*handle),
             Value::Case { case, fields, .. } => crate::value::Value::Enum {
                 case: case.clone(),
                 fields: fields.iter().map(Value::as_language_value).collect(),
@@ -294,6 +298,9 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5033",
         "`text_slice` cuts at {from} and {to}, and a cut inside a character is not a text",
     ),
+    ("YEV5034", "a run names a file it cannot open"),
+    ("YEV5035", "a run reads a file it cannot read"),
+    ("YEV5036", "a run writes a file it cannot write"),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -332,6 +339,12 @@ pub const TEXT_BYTE_OUTSIDE: usize = 15;
 pub const TEXT_SLICE_OUTSIDE: usize = 16;
 /// The index of the fault for a cut inside a character.
 pub const TEXT_SLICE_CUT: usize = 17;
+/// The index of the fault for a file a run cannot open.
+pub const FILE_OPEN: usize = 18;
+/// The index of the fault for a file a run cannot read.
+pub const FILE_READ: usize = 19;
+/// The index of the fault for a file a run cannot write.
+pub const FILE_WRITE: usize = 20;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -425,6 +438,7 @@ fn run_here(
         frames: Vec::new(),
         source,
         tasks: 0,
+        files: Vec::new(),
         queue: Vec::new(),
         finished: std::collections::HashSet::new(),
     };
@@ -446,6 +460,9 @@ struct Context<'a> {
     /// How many tasks the run has started: the identity a `spawn` answers is this counter plus one,
     /// so the program itself is 0 and no task is ever given it (`docs/ydi.md`).
     tasks: u64,
+    /// The files the run has opened, by the handle the program holds: a handle is the position in
+    /// this table, so a handle passed to a call names the same file in the callee (part 11 §11.5).
+    files: Vec<Option<std::fs::File>>,
     /// The tasks that have been spawned and have not finished, in the order they were spawned.
     queue: Vec<(u64, String)>,
     /// The tasks that have run to completion.
@@ -835,6 +852,89 @@ fn call(
                         });
                     };
                     values[dst.0 as usize] = Value::Int(byte as i64);
+                }
+                Inst::Open { dst, path, create } => {
+                    let Value::Str(named) = values[path.0 as usize].clone() else {
+                        unreachable!("validated: a file is opened by a path")
+                    };
+                    let opened = if *create {
+                        std::fs::File::create(&named)
+                    } else {
+                        std::fs::File::open(&named)
+                    };
+                    let file = match opened {
+                        Ok(file) => file,
+                        // The interpreter stops a run the same way and with the same code, so a
+                        // program that names a file it cannot open stops once on either path.
+                        Err(error) => {
+                            return Err(Fault {
+                                code: FAULTS[FILE_OPEN].0,
+                                message: format!("cannot open `{named}`: {error}"),
+                                frames: Vec::new(),
+                            })
+                        }
+                    };
+                    context.files.push(Some(file));
+                    let handle = (context.files.len() - 1) as u64;
+                    define(&mut values, *dst, Value::File(handle));
+                }
+                Inst::ReadText { dst, file } => {
+                    let Value::File(handle) = values[file.0 as usize] else {
+                        unreachable!("validated: a text is read through a handle")
+                    };
+                    let mut bytes = Vec::new();
+                    if let Some(open) = context
+                        .files
+                        .get_mut(handle as usize)
+                        .and_then(|slot| slot.as_mut())
+                    {
+                        use std::io::Read as _;
+                        // A `&File` reads as readily as a `File` does, which is what lets a borrow
+                        // read without the caller giving the handle up.
+                        (&*open).read_to_end(&mut bytes).map_err(|error| Fault {
+                            code: FAULTS[FILE_READ].0,
+                            message: format!("cannot read a file: {error}"),
+                            frames: Vec::new(),
+                        })?;
+                    }
+                    define(
+                        &mut values,
+                        *dst,
+                        Value::Str(String::from_utf8_lossy(&bytes).into_owned()),
+                    );
+                }
+                Inst::WriteText { file, text } => {
+                    let Value::File(handle) = values[file.0 as usize] else {
+                        unreachable!("validated: a text is written through a handle")
+                    };
+                    let Value::Str(text) = values[text.0 as usize].clone() else {
+                        unreachable!("validated: a text is what a handle is written with")
+                    };
+                    if let Some(open) = context
+                        .files
+                        .get_mut(handle as usize)
+                        .and_then(|slot| slot.as_mut())
+                    {
+                        use std::io::Write as _;
+                        (&*open).write_all(text.as_bytes()).map_err(|error| Fault {
+                            code: FAULTS[FILE_WRITE].0,
+                            message: format!("cannot write a file: {error}"),
+                            frames: Vec::new(),
+                        })?;
+                    }
+                }
+                Inst::Release { file, close } => {
+                    let Value::File(handle) = values[file.0 as usize] else {
+                        unreachable!("validated: a handle is what a scope releases")
+                    };
+                    // A release that closes ends the file here, which flushes what was written
+                    // through it. A release that does not close is a handle that moved: the name
+                    // it came from no longer holds it and the name it went to does.
+                    if *close {
+                        if let Some(slot) = context.files.get_mut(handle as usize) {
+                            *slot = None;
+                        }
+                    }
                 }
                 Inst::ReadBytes { dst, path } => {
                     let Value::Str(named) = values[path.0 as usize].clone() else {

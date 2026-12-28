@@ -57,14 +57,15 @@ fn generated_floor(
     for case in uncited {
         text.push_str(&format!("uncited {case}\n"));
     }
-    text.push_str(&format!(
-        "unreached {}\n",
-        unreached
-            .iter()
-            .map(|part| part.as_str())
-            .collect::<Vec<&str>>()
-            .join(" ")
-    ));
+    // A part no case reaches is named; when every part has one, the line says so rather than
+    // trailing off after the word. An empty list is a fact and a blank is a defect in the record.
+    let parts: Vec<&str> = unreached.iter().map(|part| part.as_str()).collect();
+    let listed = if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(" ")
+    };
+    text.push_str(&format!("unreached {listed}\n"));
     text
 }
 

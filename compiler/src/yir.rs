@@ -26,6 +26,8 @@ pub enum Type {
     Unit,
     /// `String`, a UTF-8 text.
     String,
+    /// `File`: a handle on a file the module opened, owned by the scope that opened it.
+    File,
     /// A struct the module declares, by name.
     Struct(String),
     /// An enum the module declares, by name.
@@ -59,6 +61,7 @@ impl Type {
             Type::Bool => "Bool".to_string(),
             Type::Unit => "Unit".to_string(),
             Type::String => "String".to_string(),
+            Type::File => "File".to_string(),
             Type::Struct(name) => name.clone(),
             Type::Enum(name) => name.clone(),
             Type::Optional(inner) => format!("?{}", inner.written()),
@@ -268,6 +271,20 @@ pub enum Inst {
     /// The bytes of the file a text names, as a list of numbers, or none when it cannot be read
     /// (part 20 §20.5).
     ReadBytes { dst: ValueId, path: ValueId },
+    /// Open a file for reading, or create it for writing: `dst` is the handle.
+    Open {
+        dst: ValueId,
+        path: ValueId,
+        /// True for `create`, which makes the file and empties it.
+        create: bool,
+    },
+    /// What is left in the file, from the handle's position, as a text.
+    ReadText { dst: ValueId, file: ValueId },
+    /// Write a text's bytes through a handle.
+    WriteText { file: ValueId, text: ValueId },
+    /// The name that held a handle stops holding it: `close` when it was the scope's last hold,
+    /// which closes the file, and not when the handle moved into a scope that now owns it.
+    Release { file: ValueId, close: bool },
     /// The decimal digits of an integer, as a text: `int_text` (part 20 §20.2). The magnitude is
     /// taken as an unsigned value, so every `Int64` converts, the one whose magnitude does not fit
     /// a positive `Int64` included.
@@ -507,6 +524,8 @@ impl Inst {
             | Inst::TextByte { dst, .. }
             | Inst::TextSlice { dst, .. }
             | Inst::ReadBytes { dst, .. }
+            | Inst::Open { dst, .. }
+            | Inst::ReadText { dst, .. }
             | Inst::IntText { dst, .. }
             | Inst::FloatText { dst, .. }
             | Inst::FloatParse { dst, .. }
@@ -515,6 +534,8 @@ impl Inst {
             | Inst::Append { dst, .. } => Some(*dst),
             Inst::Print { .. }
             | Inst::Join { .. }
+            | Inst::WriteText { .. }
+            | Inst::Release { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
             | Inst::Trap { .. }
@@ -596,6 +617,19 @@ impl Inst {
                 renumber(dst, map);
                 renumber(path, map);
             }
+            Inst::Open { dst, path, .. } => {
+                renumber(dst, map);
+                renumber(path, map);
+            }
+            Inst::ReadText { dst, file } => {
+                renumber(dst, map);
+                renumber(file, map);
+            }
+            Inst::WriteText { file, text } => {
+                renumber(file, map);
+                renumber(text, map);
+            }
+            Inst::Release { file, .. } => renumber(file, map),
             Inst::IntText { dst, value } => {
                 renumber(dst, map);
                 renumber(value, map);
@@ -823,6 +857,10 @@ impl Inst {
             Inst::TextByte { text, position, .. } => vec![*text, *position],
             Inst::TextSlice { text, from, to, .. } => vec![*text, *from, *to],
             Inst::ReadBytes { path, .. } => vec![*path],
+            Inst::Open { path, .. } => vec![*path],
+            Inst::ReadText { file, .. } => vec![*file],
+            Inst::WriteText { file, text } => vec![*file, *text],
+            Inst::Release { file, .. } => vec![*file],
             Inst::IntText { value, .. } => vec![*value],
             Inst::FloatText { value, .. } => vec![*value],
             Inst::FloatParse { text, .. } => vec![*text],
@@ -2020,6 +2058,75 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         block,
                     )?;
                 }
+                Inst::Open { dst, path, .. } => {
+                    let found = types[path.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", path.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::File,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::ReadText { dst, file } => {
+                    let found = types[file.0 as usize].clone();
+                    if found != Type::File {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", file.0, found.written()),
+                        ));
+                    }
+                    push_value(
+                        &mut types,
+                        &mut defined_in,
+                        *dst,
+                        Type::String,
+                        function,
+                        block,
+                    )?;
+                }
+                Inst::WriteText { file, text } => {
+                    let held = types[file.0 as usize].clone();
+                    if held != Type::File {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", file.0, held.written()),
+                        ));
+                    }
+                    let found = types[text.0 as usize].clone();
+                    if found != Type::String {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", text.0, found.written()),
+                        ));
+                    }
+                }
+                Inst::Release { file, .. } => {
+                    let found = types[file.0 as usize].clone();
+                    if found != Type::File {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", file.0, found.written()),
+                        ));
+                    }
+                }
                 Inst::TextSlice {
                     dst,
                     text,
@@ -2684,6 +2791,10 @@ pub(crate) fn kind(inst: &Inst) -> &'static str {
         Inst::TextLength { .. } => "text_length",
         Inst::TextByte { .. } => "text_byte",
         Inst::ReadBytes { .. } => "read_bytes",
+        Inst::Open { .. } => "open",
+        Inst::ReadText { .. } => "read_text",
+        Inst::WriteText { .. } => "write_text",
+        Inst::Release { .. } => "release",
         Inst::IntText { .. } => "int_text",
         Inst::FloatText { .. } => "float_text",
         Inst::FloatParse { .. } => "float_parse",
@@ -4125,7 +4236,7 @@ pub(crate) mod emission_coverage {
     /// the compiler does force is `kind`, whose match has no catch-all arm, so a new variant does
     /// not build until it is named there, and the person who names it is the one who finds this
     /// list short.
-    pub(crate) const ALL: [&str; 53] = [
+    pub(crate) const ALL: [&str; 57] = [
         "const",
         "bin",
         "param",
@@ -4141,6 +4252,10 @@ pub(crate) mod emission_coverage {
         "text_length",
         "text_byte",
         "read_bytes",
+        "open",
+        "read_text",
+        "write_text",
+        "release",
         "int_text",
         "float_text",
         "float_parse",

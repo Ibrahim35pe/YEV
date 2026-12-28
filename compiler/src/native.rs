@@ -823,6 +823,8 @@ fn types_of(
                 Inst::TextByte { dst, .. } => set(*dst, Type::I64, &mut types),
                 Inst::TextSlice { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::IntText { dst, .. } => set(*dst, Type::String, &mut types),
+                Inst::Open { dst, .. } => set(*dst, Type::File, &mut types),
+                Inst::ReadText { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::FloatText { dst, .. } => set(*dst, Type::String, &mut types),
                 Inst::FloatParse { dst, .. } => {
                     set(*dst, Type::Optional(Box::new(Type::F64)), &mut types)
@@ -990,6 +992,8 @@ fn types_of(
                 // ones this stage cannot emit are refused where they are emitted.
                 Inst::Join { .. }
                 | Inst::Print { .. }
+                | Inst::WriteText { .. }
+                | Inst::Release { .. }
                 | Inst::Jump { .. }
                 | Inst::Branch { .. }
                 | Inst::Return { .. }
@@ -1037,6 +1041,10 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::FloatText { .. } => "`float_text` in a native build".to_string(),
         Inst::FloatParse { .. } => "`float_parse` in a native build".to_string(),
         Inst::ReadBytes { .. } => "`read_bytes` in a native build".to_string(),
+        Inst::Open { .. } => "`open` in a native build".to_string(),
+        Inst::ReadText { .. } => "`read_text` in a native build".to_string(),
+        Inst::WriteText { .. } => "`write_text` in a native build".to_string(),
+        Inst::Release { .. } => "a released handle in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
         Inst::Append { .. } => "`push` in a native build".to_string(),
@@ -1418,6 +1426,9 @@ fn reads_from_register(inst: &Inst) -> bool {
             | Inst::Not { .. }
             | Inst::Call { .. }
             | Inst::Join { .. }
+            | Inst::Open { .. }
+            | Inst::ReadText { .. }
+            | Inst::WriteText { .. }
     )
 }
 
@@ -2421,6 +2432,56 @@ fn emit_inst(
                 none = format!("read_none_{at}"),
                 done = format!("read_done_{at}")
             ));
+        }
+        Inst::Open { dst, path, create } => {
+            // The path is a text, and the runtime wants its bytes and its length: the length is the
+            // word in front of the bytes, and `create` decides whether the file is made or only
+            // opened (part 11 §11.5). A file that cannot be opened stops the run in the runtime,
+            // with the interpreter's sentence and code, because whether it is there is not known
+            // before the program runs.
+            out.push_str(&format!(
+                "    mov {path}, %rdi\n    mov -8(%rdi), %rsi\n    mov ${create}, %rdx\n    call yev_open_handle\n    mov %rax, {dst}\n",
+                path = layout.read(*path),
+                create = i32::from(*create),
+                dst = layout.slot(*dst)
+            ));
+        }
+        Inst::ReadText { dst, file } => {
+            // What is left in the file, from the handle's position, as a text: the runtime reads
+            // into the scratch run and answers a run in the arena with its length in front of its
+            // bytes (part 16 §16.5).
+            out.push_str(&format!(
+                "    mov {file}, %rdi\n    call yev_read_handle\n    mov %rax, {dst}\n",
+                file = layout.read(*file),
+                dst = layout.slot(*dst)
+            ));
+        }
+        Inst::WriteText { file, text } => {
+            out.push_str(&format!(
+                "    mov {file}, %rdi\n    mov {text}, %rsi\n    call yev_write_handle\n",
+                file = layout.read(*file),
+                text = layout.read(*text)
+            ));
+        }
+        Inst::Release { file, close } => {
+            // A handle is a descriptor in its slot, and a released slot is written -1: a stop reads
+            // that word to say whether the name still owns the file, and a second release of the
+            // same slot closes nothing (part 11 §11.5). The allocator never puts a handle in
+            // `%r11`, because a handle is made by a call and a call is what it keeps out of the
+            // register; the check says so rather than trusting it.
+            if layout.register(*file).is_some() {
+                return Err(refuse(inst, function));
+            }
+            if *close {
+                let done = format!("release_{}_{}", label(&function.name), file.0);
+                out.push_str(&format!(
+                    "    mov {slot}, %rdi\n    test %rdi, %rdi\n    js {done}\n    mov $3, %rax\n    syscall\n    movq $-1, {slot}\n{done}:\n",
+                    slot = layout.slot(*file),
+                    done = done
+                ));
+            } else {
+                out.push_str(&format!("    movq $-1, {}\n", layout.slot(*file)));
+            }
         }
         Inst::TextSlice {
             dst,
@@ -3469,6 +3530,10 @@ yev_false:
     ));
     out.push_str(&format!("yev_frame_tail:\n    .ascii {:?}\n", FRAME_TAIL));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
+    out.push_str("yev_cannot_open:\n    .ascii \"cannot open `\"\n");
+    out.push_str("yev_open_tick:\n    .ascii \"`\"\n");
+    out.push_str("yev_cannot_write:\n    .ascii \"cannot write through a file\"\n");
+    out.push_str("yev_cannot_hold:\n    .ascii \"a file is larger than a run can hold\"\n");
     out.push_str(&format!(
         "yev_subsequence_head:\n    .ascii {:?}\n",
         SUBSEQUENCE_HEAD
@@ -3622,6 +3687,181 @@ yev_task_no_room:
     mov ${{TASK_ROOM_CLOSE_LEN}}, %rdx
     jmp yev_fault
 
+
+# open_handle: %rdi is the path's bytes, %rsi its length and %rdx 1 to make the file and 0 to open
+# it for reading. It answers the file's descriptor. A file that cannot be opened stops the run here,
+# naming the path, with the interpreter's code: whether it is there is not known before the program
+# runs (YEV4034, part 11 §11.5).
+yev_open_handle:
+    push %rbp
+    mov %rsp, %rbp
+    sub $64, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov %rdx, -24(%rbp)
+    mov %rsi, %rdi
+    add $1, %rdi
+    call yev_alloc
+    mov %rax, -32(%rbp)
+    mov -8(%rbp), %rsi
+    xor %rdx, %rdx
+yev_open_path:
+    cmp -16(%rbp), %rdx
+    jae yev_open_terminated
+    movzbl (%rsi,%rdx), %ecx
+    mov %cl, (%rax,%rdx)
+    inc %rdx
+    jmp yev_open_path
+yev_open_terminated:
+    movb $0, (%rax,%rdx)
+    mov $2, %rax
+    mov -32(%rbp), %rdi
+    mov $0, %rsi
+    mov -24(%rbp), %rcx
+    cmp $0, %rcx
+    je yev_open_call
+    mov $577, %rsi
+    mov $420, %rdx
+yev_open_call:
+    syscall
+    test %rax, %rax
+    js yev_open_failed
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+yev_open_failed:
+    lea yev_cannot_open(%rip), %rsi
+    mov $13, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -32(%rbp), %rsi
+    mov -16(%rbp), %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_open_tick(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+
+# read_handle: %rdi is a descriptor. It answers what is left in the file from the handle's position,
+# as a text: the bytes are read into `yev_read_scratch` and the answer is a run in the arena with
+# its length in front of its bytes (part 16 §16.5). A file larger than that run stops the run, the
+# same way a `read_bytes` of one does.
+yev_read_handle:
+    push %rbp
+    mov %rsp, %rbp
+    sub $64, %rsp
+    mov %rdi, -8(%rbp)
+    xor %r9, %r9
+yev_read_handle_loop:
+    cmp ${read_limit}, %r9
+    jae yev_read_handle_full
+    mov $0, %rax
+    mov -8(%rbp), %rdi
+    lea yev_read_scratch(%rip), %rsi
+    add %r9, %rsi
+    mov ${read_limit}, %rdx
+    sub %r9, %rdx
+    syscall
+    test %rax, %rax
+    jle yev_read_handle_done
+    add %rax, %r9
+    jmp yev_read_handle_loop
+yev_read_handle_full:
+    mov $0, %rax
+    mov -8(%rbp), %rdi
+    lea yev_read_scratch(%rip), %rsi
+    add ${read_limit}, %rsi
+    mov $1, %rdx
+    syscall
+    test %rax, %rax
+    jle yev_read_handle_done
+    lea yev_cannot_hold(%rip), %rsi
+    mov $36, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
+yev_read_handle_done:
+    mov %r9, -24(%rbp)
+    mov %r9, %rdi
+    add $8, %rdi
+    call yev_alloc
+    mov -24(%rbp), %rcx
+    mov %rcx, (%rax)
+    lea 8(%rax), %rdi
+    lea yev_read_scratch(%rip), %rsi
+    mov %rcx, %rdx
+yev_read_handle_copy:
+    test %rdx, %rdx
+    jz yev_read_handle_copied
+    movzbl (%rsi), %ecx
+    mov %cl, (%rdi)
+    inc %rsi
+    inc %rdi
+    dec %rdx
+    jmp yev_read_handle_copy
+yev_read_handle_copied:
+    lea 8(%rax), %rax
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# write_handle: %rdi is a descriptor and %rsi a text, whose length is the word in front of its bytes.
+# A write the file does not take stops the run rather than dropping the bytes silently.
+yev_write_handle:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov -8(%rsi), %rax
+    mov %rax, -24(%rbp)
+yev_write_handle_loop:
+    mov -24(%rbp), %rdx
+    test %rdx, %rdx
+    jz yev_write_handle_done
+    mov $1, %rax
+    mov -8(%rbp), %rdi
+    mov -16(%rbp), %rsi
+    syscall
+    test %rax, %rax
+    jle yev_write_handle_failed
+    mov -16(%rbp), %rcx
+    add %rax, %rcx
+    mov %rcx, -16(%rbp)
+    mov -24(%rbp), %rcx
+    sub %rax, %rcx
+    mov %rcx, -24(%rbp)
+    jmp yev_write_handle_loop
+yev_write_handle_done:
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+yev_write_handle_failed:
+    lea yev_cannot_write(%rip), %rsi
+    mov $27, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_newline(%rip), %rsi
+    mov $1, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov $60, %rax
+    mov $1, %rdi
+    syscall
 
 # read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
 # opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
@@ -5906,6 +6146,10 @@ mod emission {
         TextLength => (Inst::TextLength { dst: ValueId(0), value: ValueId(1) }, t(&[Type::I64, Type::String])),
         TextByte => (Inst::TextByte { dst: ValueId(0), text: ValueId(1), position: ValueId(2) }, t(&[Type::I64, Type::String, Type::I64])),
         ReadBytes => (Inst::ReadBytes { dst: ValueId(0), path: ValueId(1) }, t(&[Type::I64, Type::String])),
+        Open => (Inst::Open { dst: ValueId(0), path: ValueId(1), create: false }, t(&[Type::File, Type::String])),
+        ReadText => (Inst::ReadText { dst: ValueId(0), file: ValueId(1) }, t(&[Type::String, Type::File])),
+        WriteText => (Inst::WriteText { file: ValueId(0), text: ValueId(1) }, t(&[Type::File, Type::String])),
+        Release => (Inst::Release { file: ValueId(0), close: true }, t(&[Type::File])),
         IntText => (Inst::IntText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::I64])),
         FloatText => (Inst::FloatText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::F64])),
         FloatParse => (Inst::FloatParse { dst: ValueId(0), text: ValueId(1) }, t(&[Type::Optional(Box::new(Type::F64)), Type::String])),

@@ -4,6 +4,7 @@
 # here in the same commit that earns it, with
 #   YEV_BLESS=1 cargo test --test optimisation
 case a_block_that_returns_leaves_the_function.yev
+case a_borrow_reads_a_handle_without_moving_it.yev
 case a_break_ends_a_while_that_can_only_end_that_way.yev
 case a_break_in_a_while_leaves_the_inner_loop_only.yev
 case a_break_stops_a_bounded_while_at_once.yev
@@ -15,6 +16,7 @@ case a_file_that_is_not_there_is_none.yev
 case a_float_division_by_zero_stops.yev
 case a_float_that_leaves_its_range_stops.yev
 case a_guard_leaves_the_function_when_it_fails.yev
+case a_handle_moves_into_the_scope_that_binds_it.yev
 case a_hint_does_not_change_what_a_program_does.yev
 case a_key_written_twice_keeps_its_place.yev
 case a_lambda_in_a_block_in_a_lambda_reads_outside_both.yev
@@ -30,6 +32,7 @@ case a_loop_that_cannot_leave_still_stops_on_an_overflow.yev
 case a_loop_that_never_ends_is_stopped.yev
 case a_map_and_a_set_are_compared_by_what_they_hold.yev
 case a_map_is_walked_over_its_keys.yev
+case a_name_bound_again_after_a_move.yev
 case a_negative_float_division_by_zero_stops.yev
 case a_negative_float_is_the_number_it_writes.yev
 case a_panic_reports_the_calls_that_led_to_it.yev
@@ -43,14 +46,18 @@ case a_range_a_loop_was_given_does_not_change.yev
 case a_range_is_a_value.yev
 case a_recursion_at_the_depth_the_language_allows_answers.yev
 case a_recursive_panic_names_every_frame_it_passed.yev
+case a_relative_path_is_written_in_the_directory_the_run_was_given.yev
 case a_remainder_at_the_edge_of_the_range.yev
+case a_resource_is_reassigned_in_its_own_scope.yev
 case a_return_before_an_await_ends_the_body.yev
 case a_return_ends_a_task_body.yev
+case a_scope_releases_the_file_it_opened.yev
 case a_spawned_task_runs_before_the_run_ends.yev
 case a_statement_after_a_match_that_ends_never_runs.yev
 case a_statement_after_a_return_never_runs.yev
 case a_subsequence_of_structs_copies_every_slot.yev
 case a_sum_that_propagation_makes_overflow.yev
+case a_task_opens_its_own_file.yev
 case a_task_that_fails_names_itself_and_its_parent.yev
 case a_type_that_asks_for_its_description_runs.yev
 case a_zero_over_zero_stops.yev
@@ -58,6 +65,9 @@ case an_anonymous_function_changes_its_own_names.yev
 case an_assertion_stops_the_run.yev
 case an_assertion_that_holds_does_nothing.yev
 case an_empty_bracket_is_a_map_of_no_entries.yev
+case an_empty_option_of_a_handle_holds_no_handle.yev
+case an_exclusive_borrow_beside_a_shared_one_of_another_handle.yev
+case an_exclusive_borrow_writes_through_the_handle.yev
 case an_index_that_propagation_puts_past_the_end.yev
 case an_optional_of_a_function_type.yev
 case an_overflowing_division_stops.yev
@@ -425,4 +435,4 @@ uncited var_reassignment.yev
 uncited vector_is_a_list.yev
 uncited whitespace_free.yev
 uncited wide_integer_suffix.yev
-unreached 11
+unreached none

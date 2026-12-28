@@ -291,8 +291,16 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         }
         return Some(Type::Tuple(types));
     }
-    if syntax.borrow.is_some()
-        || syntax.tuple.is_some()
+    // A borrow of a handle is the handle itself: the checker has already refused every use that
+    // would let the lent name outlive the call, so this stage passes the descriptor and nothing
+    // more (part 11 §11.5).
+    if syntax.borrow.is_some() {
+        if syntax.name == "File" && syntax.args.is_empty() && syntax.tuple.is_none() {
+            return Some(Type::File);
+        }
+        return None;
+    }
+    if syntax.tuple.is_some()
         || syntax.length.is_some()
         || syntax.output.is_some()
         || syntax.optional
@@ -312,6 +320,7 @@ fn yir_type(syntax: &TypeSyntax, structs: &[StructDef], enums: &[EnumDef]) -> Op
         "Bool" => Some(Type::Bool),
         "String" => Some(Type::String),
         "Unit" => Some(Type::Unit),
+        "File" => Some(Type::File),
         "Range" => Some(Type::Range),
         _ => None,
     }
@@ -399,6 +408,10 @@ struct Body<'a> {
     /// The blocks each scope deferred, innermost last, in the order they were written: they run
     /// when the scope exits, the last one first.
     deferred: Vec<Vec<(Span, Vec<Stmt>)>>,
+    /// The handles each scope owns, innermost last, in the order the scope opened them: the scope
+    /// releases them when it ends, and a handle that moved out of the scope is not in its list
+    /// (part 11 §11.5).
+    handles: Vec<Vec<ValueId>>,
     current: usize,
     terminated: bool,
     /// The loops being lowered, innermost last.
@@ -453,6 +466,7 @@ impl<'a> Body<'a> {
             stack: vec![0],
             variables: Vec::new(),
             deferred: vec![Vec::new()],
+            handles: vec![Vec::new()],
             current: 0,
             terminated: false,
             loops: Vec::new(),
@@ -475,6 +489,7 @@ impl<'a> Body<'a> {
         self.stack.push(id);
         self.locals.push(HashMap::new());
         self.deferred.push(Vec::new());
+        self.handles.push(Vec::new());
     }
 
     /// Close the innermost scope, with every name it bound.
@@ -482,6 +497,7 @@ impl<'a> Body<'a> {
         self.locals.pop();
         self.stack.pop();
         self.deferred.pop();
+        self.handles.pop();
     }
 
     /// The scope being written: the innermost one, which is the last scope the body opened.
@@ -519,6 +535,13 @@ impl<'a> Body<'a> {
                     ));
                 }
                 self.leave_scope()?;
+            }
+            // The scope's handles are released once the blocks it deferred have run: a deferred
+            // block can still write through a handle the scope opened, and the release is what
+            // flushes the file (part 11 §11.5).
+            let held = std::mem::take(&mut self.handles[index]);
+            for file in held.into_iter().rev() {
+                self.emit(Inst::Release { file, close: true });
             }
         }
         Ok(())
@@ -640,6 +663,36 @@ impl<'a> Body<'a> {
         ))
     }
 
+    /// The value a name holds, when the expression is a name holding a handle.
+    fn held_handle(&self, expression: &Expr) -> Option<ValueId> {
+        let Expr::Var { name, .. } = expression else {
+            return None;
+        };
+        let binding = self.lookup(name)?;
+        (binding.ty == Type::File).then_some(binding.value)
+    }
+
+    /// Say that the scope being written owns a handle. A value one scope already owns is not owned
+    /// twice, so the scope that opened it is the one that releases it.
+    fn own_handle(&mut self, value: ValueId) {
+        if self.handles.iter().any(|scope| scope.contains(&value)) {
+            return;
+        }
+        if let Some(scope) = self.handles.last_mut() {
+            scope.push(value);
+        }
+    }
+
+    /// Say that a value no longer belongs to the scope it was opened in: the handle moved.
+    fn forget_handle(&mut self, value: ValueId) {
+        for scope in self.handles.iter_mut().rev() {
+            if let Some(at) = scope.iter().position(|held| *held == value) {
+                scope.remove(at);
+                return;
+            }
+        }
+    }
+
     /// A number for a new value.
     fn value(&mut self) -> ValueId {
         let value = ValueId(self.next_value);
@@ -735,6 +788,31 @@ impl<'a> Body<'a> {
                     Some(ty) => ty,
                     None => self.type_of(value).unwrap_or(Type::Unit),
                 };
+                // A handle is a resource: the scope that holds it releases it when it ends, and a
+                // name that takes a handle another name holds takes the handle with it, which the
+                // record says by writing the name it came from as no longer holding it (part 11
+                // §11.5).
+                if ty == Type::File {
+                    let value = match self.held_handle(value) {
+                        Some(source) => {
+                            let moved = self.value();
+                            self.emit(Inst::Copy {
+                                dst: moved,
+                                value: source,
+                            });
+                            self.emit(Inst::Release {
+                                file: source,
+                                close: false,
+                            });
+                            self.forget_handle(source);
+                            moved
+                        }
+                        None => lowered,
+                    };
+                    self.bind(name.clone(), value, ty, *kind == BindKind::Var);
+                    self.own_handle(value);
+                    return Ok(());
+                }
                 self.bind(name.clone(), lowered, ty, *kind == BindKind::Var);
                 Ok(())
             }
@@ -1915,6 +1993,9 @@ impl<'a> Body<'a> {
             .try_into()
             .unwrap_or(u32::MAX);
         match expression {
+            // A borrow lends a handle for one call and takes it back: the value lent is the handle
+            // itself, and which name owns it afterwards is the checker's business (part 11 §11.5).
+            Expr::Borrow { value, .. } => self.lower_expression(value),
             Expr::Int(value, span) => {
                 let Ok(value) = i64::try_from(*value) else {
                     return Err(not_lowered("an integer literal outside Int64", *span));
@@ -2399,6 +2480,77 @@ impl<'a> Body<'a> {
                     self.emit(Inst::ReadBytes {
                         dst,
                         path: lowered[0],
+                    });
+                    return Ok(dst);
+                }
+                if callee == crate::checker::OPEN || callee == crate::checker::CREATE {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`{callee}` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    if self.type_of(&args[0].value) != Some(Type::String) {
+                        return Err(not_lowered(
+                            &format!(
+                                "a `{callee}` of {}, where a text is what names a file",
+                                self.type_of(&args[0].value)
+                                    .map(|ty| ty.written())
+                                    .unwrap_or_else(|| {
+                                        "a value of no type this lowering reads".to_string()
+                                    })
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::Open {
+                        dst,
+                        path: lowered[0],
+                        create: callee == crate::checker::CREATE,
+                    });
+                    // The scope that opened it releases it, wherever the handle ends up bound.
+                    self.own_handle(dst);
+                    return Ok(dst);
+                }
+                if callee == crate::checker::READ_TEXT {
+                    if lowered.len() != 1 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`read_text` with {} arguments, where it takes one",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    let dst = self.value();
+                    self.emit(Inst::ReadText {
+                        dst,
+                        file: lowered[0],
+                    });
+                    return Ok(dst);
+                }
+                if callee == crate::checker::WRITE_TEXT {
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`write_text` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    self.emit(Inst::WriteText {
+                        file: lowered[0],
+                        text: lowered[1],
+                    });
+                    let dst = self.value();
+                    self.emit(Inst::Const {
+                        dst,
+                        value: Constant::Unit,
                     });
                     return Ok(dst);
                 }
@@ -3339,6 +3491,7 @@ impl<'a> Body<'a> {
                 };
                 Some(Type::Function(inputs, Box::new(output)))
             }
+            Expr::Borrow { value, .. } => self.type_of(value),
             Expr::Int(..) => Some(Type::I64),
             Expr::Float(..) => Some(Type::F64),
             Expr::Bool(..) => Some(Type::Bool),
