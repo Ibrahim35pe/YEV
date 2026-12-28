@@ -21,7 +21,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 254;
+const COVERED: usize = 230;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -61,10 +61,23 @@ fn parser() -> String {
 fn header_lines(tree: &str) -> Vec<String> {
     tree.lines()
         .filter(|line| {
-            // A statement is part of what this increment parses, at whatever depth it was written:
-            // the parser prints one line for every statement it reaches, in the form's own words.
-            if line.trim_start().starts_with("Stmt::") {
-                return true;
+            // A statement and an expression are part of what this increment parses, at whatever
+            // depth they were written: the parser prints one line for every node it reaches, in the
+            // form's own words. `Then`, `Else` and the pattern nodes are not printed by it, so they
+            // are not expected here either.
+            let trimmed_line = line.trim_start();
+            for family in [
+                "Stmt::",
+                "Expr::",
+                "Arg ",
+                "Entry ",
+                "Position ",
+                "Param ",
+                "Result ",
+            ] {
+                if trimmed_line.starts_with(family) {
+                    return true;
+                }
             }
             // Only the children of a top-level function: a lambda has a `Result` and `Param` line of
             // its own, four spaces in, and a header comparison that picked those up would be
@@ -73,13 +86,7 @@ fn header_lines(tree: &str) -> Vec<String> {
                 return true;
             }
             let at_the_header = line.starts_with("  ") && !line.starts_with("    ");
-            if !at_the_header {
-                return false;
-            }
-            let trimmed = line.trim_start();
-            trimmed.starts_with("Param ")
-                || trimmed.starts_with("Result ")
-                || trimmed.starts_with("Attribute ")
+            at_the_header && line.trim_start().starts_with("Attribute ")
         })
         .map(str::to_string)
         .collect()
@@ -121,6 +128,21 @@ fn outside_the_grammar(tree: &str) -> Option<String> {
             }
         }
         last_at_depth.insert(depth, line.to_string());
+        // The expression nodes this increment reads. A case that holds any other is outside the
+        // grammar for a reason the tree shows, because the node's own name is the reason.
+        if let Some(kind) = trimmed.split(' ').next() {
+            if let Some(name) = kind.strip_prefix("Expr::") {
+                let read = [
+                    "Int", "Float", "Str", "Bool", "None", "Var", "List", "Tuple", "Map", "Unary",
+                    "Binary", "Call", "Lambda", "Field",
+                ];
+                if !read.contains(&name) {
+                    return Some(format!(
+                        "an expression this increment does not read: Expr::{name}"
+                    ));
+                }
+            }
+        }
         // A binding whose written type is more than a plain name is the same boundary as a
         // parameter's: the parser reads a name and stops at the `<`, the `&` or the tuple.
         if trimmed.starts_with("Stmt::Let") {

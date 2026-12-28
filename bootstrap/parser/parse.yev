@@ -350,6 +350,473 @@ fn blocks_in_expression(alphabet: String, tokens: List<Token>, start: Int64, sto
     }
 }
 
+// The index of the last token of `kind` in `start..stop` that is not inside a bracket, or -1 when
+// there is none. A binary expression is split at its last operator at the loosest level it holds,
+// which is what makes the tree left-associative: `a || b || c` is `(a || b) || c`.
+fn last_of_kind(tokens: List<Token>, start: Int64, stop: Int64, kind: String) -> Int64 {
+    var depth: Int64 = 0;
+    var found: Int64 = -1;
+    var i: Int64 = start;
+    while (i < stop) {
+        let k: String = kind_at(tokens, i);
+        if (k == "LParen" || k == "LBracket" || k == "LBrace") {
+            depth = depth + 1;
+        }
+        if (k == "RParen" || k == "RBracket" || k == "RBrace") {
+            depth = depth - 1;
+        }
+        if (depth == 0 && k == kind) {
+            found = i;
+        }
+        i = i + 1;
+    }
+    return found;
+}
+
+fn last_of_either(tokens: List<Token>, start: Int64, stop: Int64, one: String, other: String) -> Int64 {
+    var a: Int64 = last_of_kind(tokens, start, stop, one);
+    var b: Int64 = last_of_kind(tokens, start, stop, other);
+    // A `-` or a `!` that follows another operator, a comma or an opening bracket is a prefix and
+    // not a binary operator: `a - -1` splits at the first `-`, and `-1` is a unary expression.
+    if (a > 0 && (kind_at(tokens, a) == "Minus" || kind_at(tokens, a) == "Bang")) {
+        let before: String = kind_at(tokens, a - 1);
+        if (binary_symbol(before) != "" || before == "Comma" || before == "LParen" || before == "LBracket" || before == "Assign") {
+            a = -1;
+        }
+    }
+    if (b > 0 && (kind_at(tokens, b) == "Minus" || kind_at(tokens, b) == "Bang")) {
+        let before: String = kind_at(tokens, b - 1);
+        if (binary_symbol(before) != "" || before == "Comma" || before == "LParen" || before == "LBracket" || before == "Assign") {
+            b = -1;
+        }
+    }
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+// The symbol a binary operator token is written as.
+fn binary_symbol(kind: String) -> String {
+    if (kind == "OrOr") {
+        return "||";
+    }
+    if (kind == "AndAnd") {
+        return "&&";
+    }
+    if (kind == "EqEq") {
+        return "==";
+    }
+    if (kind == "BangEq") {
+        return "!=";
+    }
+    if (kind == "Lt") {
+        return "<";
+    }
+    if (kind == "Gt") {
+        return ">";
+    }
+    if (kind == "LtEq") {
+        return "<=";
+    }
+    if (kind == "GtEq") {
+        return ">=";
+    }
+    if (kind == "Plus") {
+        return "+";
+    }
+    if (kind == "Minus") {
+        return "-";
+    }
+    if (kind == "Star") {
+        return "*";
+    }
+    if (kind == "Slash") {
+        return "/";
+    }
+    if (kind == "Percent") {
+        return "%";
+    }
+    return "";
+}
+
+// The byte a node's span begins at: a bracket is not part of any expression node's span, because
+// the parser answers the expression inside it and not a node for the bracket.
+fn node_start(tokens: List<Token>, start: Int64) -> Int64 {
+    if (kind_at(tokens, start) == "LParen") {
+        return start_at(tokens, start + 1);
+    }
+    return start_at(tokens, start);
+}
+
+fn binary_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64, split: Int64) {
+    print(indent_text(depth) + "Expr::Binary " + binary_symbol(kind_at(tokens, split)) + " " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+    expr_at(alphabet, tokens, start, split, depth + 1);
+    expr_at(alphabet, tokens, split + 1, stop, depth + 1);
+}
+
+// The arguments of a call, each a line of its own at `depth` with its value one level in.
+fn arguments_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64) {
+    var piece_start: Int64 = start;
+    var i: Int64 = start;
+    var brackets: Int64 = 0;
+    while (i <= stop) {
+        let k: String = kind_at(tokens, i);
+        if (k == "LParen" || k == "LBracket" || k == "LBrace") {
+            brackets = brackets + 1;
+        }
+        if (k == "RParen" || k == "RBracket" || k == "RBrace") {
+            brackets = brackets - 1;
+        }
+        if (i == stop || (brackets == 0 && k == "Comma")) {
+            if (i > piece_start) {
+                // An argument's line carries the span of its value, not of the name in front of it
+                // or of a bracket around it: `f(name: (1 + 2))` has the span of `1 + 2`.
+                var value_start: Int64 = piece_start;
+                var name: String = "";
+                if (kind_at(tokens, value_start) == "Ident" && kind_at(tokens, value_start + 1) == "Colon") {
+                    name = payload_at(tokens, value_start);
+                    value_start = value_start + 2;
+                }
+                let value_stop: Int64 = i;
+                // A bracket is not part of the value's span - the form's expression nodes span what
+                // is inside it - but it is part of the range the expression is read from, because
+                // `(1 + 2) * 3` is one expression and its span starts at the `1`.
+                var span_from: Int64 = value_start;
+                var span_to: Int64 = value_stop;
+                if (kind_at(tokens, span_from) == "LParen") {
+                    span_from = span_from + 1;
+                    if (close_of(tokens, value_start) == value_stop - 1) {
+                        span_to = span_to - 1;
+                    }
+                }
+                if (name != "") {
+                    print(indent_text(depth) + "Arg name " + hex_text(alphabet, name) + " " + span_text(start_at(tokens, span_from), end_at(tokens, span_to - 1)));
+                } else {
+                    print(indent_text(depth) + "Arg " + span_text(start_at(tokens, span_from), end_at(tokens, span_to - 1)));
+                }
+                expr_at(alphabet, tokens, value_start, value_stop, depth + 1);
+            }
+            piece_start = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
+// A lambda: its line, a line for each parameter and one for its result, then its body's statements
+// one level in.
+fn lambda_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64) {
+    print(indent_text(depth) + "Expr::Lambda " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+    var i: Int64 = start + 1;
+    if (kind_at(tokens, i) != "LParen") {
+        panic("a lambda without its `(` is not covered yet");
+    }
+    let params_close: Int64 = close_of(tokens, i);
+    i = i + 1;
+    while (i < params_close) {
+        if (kind_at(tokens, i) != "Ident") {
+            panic("a lambda whose parameter is not a plain identifier is not covered yet");
+        }
+        let param_name: String = payload_at(tokens, i);
+        let param_start: Int64 = start_at(tokens, i);
+        let param_end: Int64 = end_at(tokens, i);
+        var written: String = "none";
+        if (kind_at(tokens, i + 1) == "Colon") {
+            if (kind_at(tokens, i + 2) != "Ident") {
+                panic("a lambda whose parameter type is not a plain name is not covered yet");
+            }
+            written = payload_at(tokens, i + 2);
+            i = i + 3;
+        } else {
+            i = i + 1;
+        }
+        print(indent_text(depth + 1) + "Param name " + param_name + " type " + written + " " + span_text(param_start, param_end));
+        if (kind_at(tokens, i) == "Comma") {
+            i = i + 1;
+        }
+    }
+    i = params_close + 1;
+    if (kind_at(tokens, i) != "Arrow") {
+        panic("a lambda without its `->` is not covered yet");
+    }
+    if (kind_at(tokens, i + 1) != "Ident") {
+        panic("a lambda whose result is not a plain name is not covered yet");
+    }
+    print(indent_text(depth + 1) + "Result type " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)));
+    i = i + 2;
+    if (kind_at(tokens, i) != "LBrace") {
+        panic("a lambda body that does not begin with `{` is not covered yet");
+    }
+    statements_at(alphabet, tokens, i + 1, depth + 1);
+}
+
+// One expression, from `start` up to but not including `stop`: its node line and everything under
+// it, at the depth the form gives. The levels are the parser's own, loosest first, and each is
+// split at its last operator so the tree leans left the way the parser's does.
+fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64) {
+    var split: Int64 = last_of_kind(tokens, start, stop, "OrOr");
+    if (split < 0) {
+        split = last_of_kind(tokens, start, stop, "AndAnd");
+    }
+    if (split < 0) {
+        split = last_of_either(tokens, start, stop, "EqEq", "BangEq");
+    }
+    if (split < 0) {
+        split = last_of_either(tokens, start, stop, "LtEq", "GtEq");
+    }
+    if (split < 0) {
+        split = last_of_either(tokens, start, stop, "Lt", "Gt");
+    }
+    if (split < 0) {
+        split = last_of_either(tokens, start, stop, "Plus", "Minus");
+    }
+    if (split < 0) {
+        // One level, three operators: the split is at the last of them, so `a * b % c` is
+        // `(a * b) % c` and not `a * (b % c)`.
+        let times: Int64 = last_of_kind(tokens, start, stop, "Star");
+        let over: Int64 = last_of_kind(tokens, start, stop, "Slash");
+        let rest: Int64 = last_of_kind(tokens, start, stop, "Percent");
+        if (times > split) {
+            split = times;
+        }
+        if (over > split) {
+            split = over;
+        }
+        if (rest > split) {
+            split = rest;
+        }
+    }
+    if (split >= 0) {
+        binary_at(alphabet, tokens, start, stop, depth, split);
+        return;
+    }
+    let first: String = kind_at(tokens, start);
+    // A value is one token. An expression longer than that which none of the levels split is a shape
+    // this increment does not read - a cast, a `??`, a borrow - and printing a value node over it
+    // would be a line that says the wrong thing about the program.
+    if ((first == "Int" || first == "Float" || first == "Str" || first == "True" || first == "False" || first == "None") && stop != start + 1) {
+        panic("an expression of this shape is not covered yet");
+    }
+    if (first == "Minus" || first == "Bang") {
+        var symbol: String = "-";
+        if (first == "Bang") {
+            symbol = "!";
+        }
+        print(indent_text(depth) + "Expr::Unary " + symbol + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        expr_at(alphabet, tokens, start + 1, stop, depth + 1);
+        return;
+    }
+    if (first == "Fn") {
+        lambda_at(alphabet, tokens, start, stop, depth);
+        return;
+    }
+    if (first == "Int") {
+        print(indent_text(depth) + "Expr::Int " + payload_at(tokens, start) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "Float") {
+        print(indent_text(depth) + "Expr::Float " + written_float(payload_at(tokens, start)) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "Str") {
+        print(indent_text(depth) + "Expr::Str " + payload_at(tokens, start) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "True" || first == "False") {
+        var value: String = "true";
+        if (first == "False") {
+            value = "false";
+        }
+        print(indent_text(depth) + "Expr::Bool " + value + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "None") {
+        print(indent_text(depth) + "Expr::None " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "LParen") {
+        let comma: Int64 = last_of_kind(tokens, start + 1, stop - 1, "Comma");
+        if (comma < 0) {
+            expr_at(alphabet, tokens, start + 1, stop - 1, depth);
+            return;
+        }
+        print(indent_text(depth) + "Expr::Tuple " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        elements_at(alphabet, tokens, start + 1, stop - 1, depth + 1);
+        return;
+    }
+    if (first == "LBracket") {
+        let span: String = span_text(start_at(tokens, start), end_at(tokens, stop - 1));
+        let colon: Int64 = last_of_kind(tokens, start + 1, stop - 1, "Colon");
+        if (colon >= 0) {
+            print(indent_text(depth) + "Expr::Map " + span);
+            entries_at(alphabet, tokens, start + 1, stop - 1, depth + 1, span);
+            return;
+        }
+        print(indent_text(depth) + "Expr::List " + span);
+        elements_at(alphabet, tokens, start + 1, stop - 1, depth + 1);
+        return;
+    }
+    if (first == "Ident") {
+        let name: String = payload_at(tokens, start);
+        if (stop == start + 1) {
+            print(indent_text(depth) + "Expr::Var name " + name + " " + span_text(start_at(tokens, start), end_at(tokens, start)));
+            return;
+        }
+        if (kind_at(tokens, start + 1) == "LParen" && close_of(tokens, start + 1) == stop - 1) {
+            print(indent_text(depth) + "Expr::Call callee " + name + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+            arguments_at(alphabet, tokens, start + 2, stop - 1, depth + 1);
+            return;
+        }
+        if (kind_at(tokens, start + 1) == "LBracket" && close_of(tokens, start + 1) == stop - 1) {
+            print(indent_text(depth) + "Expr::Index " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+            expr_at(alphabet, tokens, start, start + 1, depth + 1);
+            expr_at(alphabet, tokens, start + 2, stop - 1, depth + 1);
+            return;
+        }
+        let dot: Int64 = last_of_kind(tokens, start, stop, "Dot");
+        if (dot >= 0) {
+            if (kind_at(tokens, dot + 1) != "Ident") {
+                panic("a field whose name is not a plain identifier is not covered yet");
+            }
+            print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+            expr_at(alphabet, tokens, start, dot, depth + 1);
+            return;
+        }
+        panic("an expression of this shape is not covered yet");
+    }
+    panic("an expression that does not begin with a value is not covered yet");
+}
+
+// The pieces of a bracketed literal, split at the commas that are not inside a bracket.
+fn elements_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64) {
+    var piece_start: Int64 = start;
+    var i: Int64 = start;
+    var brackets: Int64 = 0;
+    while (i <= stop) {
+        let k: String = kind_at(tokens, i);
+        if (k == "LParen" || k == "LBracket" || k == "LBrace") {
+            brackets = brackets + 1;
+        }
+        if (k == "RParen" || k == "RBracket" || k == "RBrace") {
+            brackets = brackets - 1;
+        }
+        if (i == stop || (brackets == 0 && k == "Comma")) {
+            if (i > piece_start) {
+                expr_at(alphabet, tokens, piece_start, i, depth);
+            }
+            piece_start = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
+// A map literal's entries: an `Entry` line for each pair, then the key and the value one level in.
+fn entries_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64, map_span: String) {
+    var piece_start: Int64 = start;
+    var i: Int64 = start;
+    var brackets: Int64 = 0;
+    while (i <= stop) {
+        let k: String = kind_at(tokens, i);
+        if (k == "LParen" || k == "LBracket" || k == "LBrace") {
+            brackets = brackets + 1;
+        }
+        if (k == "RParen" || k == "RBracket" || k == "RBrace") {
+            brackets = brackets - 1;
+        }
+        if (i == stop || (brackets == 0 && k == "Comma")) {
+            if (i > piece_start) {
+                let colon: Int64 = last_of_kind(tokens, piece_start, i, "Colon");
+                if (colon < 0) {
+                    panic("a map entry without its `:` is not covered yet");
+                }
+                print(indent_text(depth) + "Entry " + map_span);
+                expr_at(alphabet, tokens, piece_start, colon, depth + 1);
+                expr_at(alphabet, tokens, colon + 1, i, depth + 1);
+            }
+            piece_start = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
+// A float as the form writes one: the shortest decimal that reads back as the same value, with a
+// `.0` when it has no point of its own. A literal written with an exponent is expanded into that
+// decimal, because the form never writes an exponent: `1e3` is `1000.0`, `1.5e-2` is `0.015`.
+fn written_float(written: String) -> String {
+    var mantissa: String = written;
+    var exponent: Int64 = 0;
+    var mark: Int64 = -1;
+    var i: Int64 = 0;
+    while (i < text_length(written)) {
+        let c: String = text_slice(written, i, i + 1);
+        if (c == "e" || c == "E") {
+            mark = i;
+        }
+        i = i + 1;
+    }
+    if (mark >= 0) {
+        mantissa = text_slice(written, 0, mark);
+        var rest: String = text_slice(written, mark + 1, text_length(written));
+        var negative: Bool = false;
+        if (text_length(rest) > 0 && text_slice(rest, 0, 1) == "-") {
+            negative = true;
+            rest = text_slice(rest, 1, text_length(rest));
+        }
+        if (text_length(rest) > 0 && text_slice(rest, 0, 1) == "+") {
+            rest = text_slice(rest, 1, text_length(rest));
+        }
+        var digits: Int64 = 0;
+        var j: Int64 = 0;
+        while (j < text_length(rest)) {
+            digits = digits * 10 + (text_byte(rest, j) - 48);
+            j = j + 1;
+        }
+        if (negative) {
+            exponent = 0 - digits;
+        } else {
+            exponent = digits;
+        }
+    }
+    var digits_only: String = "";
+    var point: Int64 = -1;
+    var k: Int64 = 0;
+    while (k < text_length(mantissa)) {
+        let c: String = text_slice(mantissa, k, k + 1);
+        if (c == ".") {
+            point = k;
+        } else {
+            digits_only = digits_only + c;
+        }
+        k = k + 1;
+    }
+    var place: Int64 = text_length(digits_only);
+    if (point >= 0) {
+        place = point;
+    }
+    place = place + exponent;
+    var text: String = "";
+    if (place <= 0) {
+        text = "0.";
+        var z: Int64 = place;
+        while (z < 0) {
+            text = text + "0";
+            z = z + 1;
+        }
+        text = text + digits_only;
+        return text;
+    }
+    if (place >= text_length(digits_only)) {
+        text = digits_only;
+        var z: Int64 = text_length(digits_only);
+        while (z < place) {
+            text = text + "0";
+            z = z + 1;
+        }
+        return text + ".0";
+    }
+    return text_slice(digits_only, 0, place) + "." + text_slice(digits_only, place, text_length(digits_only));
+}
+
 // Two spaces a level, which is how the form writes a node's depth.
 fn indent_text(depth: Int64) -> String {
     var spaces: String = "";
@@ -494,7 +961,7 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
         }
         let semi: Int64 = semi_after(tokens, j);
         print(indent + "Stmt::Let kind " + word + " name " + name + " type " + written + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));
-        blocks_in_expression(alphabet, tokens, j, semi, depth + 2);
+        expr_at(alphabet, tokens, j + 1, semi, depth + 1);
         return semi + 1;
     }
     if (kind == "Return" || kind == "Break" || kind == "Continue") {
@@ -507,8 +974,8 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
             node = "Stmt::Continue";
         }
         print(indent + node + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));
-        if (kind == "Return") {
-            blocks_in_expression(alphabet, tokens, start + 1, semi, depth + 2);
+        if (kind == "Return" && semi > start + 1) {
+            expr_at(alphabet, tokens, start + 1, semi, depth + 1);
         }
         return semi + 1;
     }
@@ -531,10 +998,11 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
     let semi: Int64 = semi_after(tokens, start);
     if (kind == "Ident" && kind_at(tokens, start + 1) == "Assign") {
         print(indent + "Stmt::Assign name " + hex_text(alphabet, payload_at(tokens, start)) + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));
+        expr_at(alphabet, tokens, start + 2, semi, depth + 1);
         return semi + 1;
     }
     print(indent + "Stmt::Expr " + span_text(start_at(tokens, start), end_at(tokens, semi - 1)));
-    blocks_in_expression(alphabet, tokens, start, semi, depth + 2);
+    expr_at(alphabet, tokens, start, semi, depth + 1);
     return semi + 1;
 }
 
@@ -589,7 +1057,9 @@ fn if_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -> I
     print(indent_text(depth) + "Stmt::If " + span_text(start_at(tokens, start), if_end(tokens, start)));
     var i: Int64 = start + 1;
     if (kind_at(tokens, i) == "LParen") {
-        i = close_of(tokens, i) + 1;
+        let cond_close: Int64 = close_of(tokens, i);
+        expr_at(alphabet, tokens, i + 1, cond_close, depth + 1);
+        i = cond_close + 1;
     }
     let after_then: Int64 = statements_at(alphabet, tokens, i + 1, depth + 2);
     if (kind_at(tokens, after_then) != "Else") {
@@ -619,6 +1089,9 @@ fn loop_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) ->
     }
     var i: Int64 = start + 1;
     var item: String = "";
+    var iterable_start: Int64 = -1;
+    var iterable_stop: Int64 = -1;
+    var guard_stop: Int64 = -1;
     if (kind == "For") {
         if (kind_at(tokens, i) != "LParen") {
             panic("a `for` without its `(` is not covered yet");
@@ -627,16 +1100,26 @@ fn loop_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) ->
             panic("a `for` whose name is not a plain identifier is not covered yet");
         }
         item = hex_text(alphabet, payload_at(tokens, i + 1));
-        i = close_of(tokens, i) + 1;
+        let for_close: Int64 = close_of(tokens, i);
+        if (kind_at(tokens, i + 2) != "In") {
+            panic("a `for` without its `in` is not covered yet");
+        }
+        iterable_start = i + 3;
+        iterable_stop = for_close;
+        i = for_close + 1;
     }
     if (kind == "While") {
         if (kind_at(tokens, i) != "LParen") {
             panic("a `while` without its `(` is not covered yet");
         }
-        i = close_of(tokens, i) + 1;
+        let while_close: Int64 = close_of(tokens, i);
+        iterable_start = i + 1;
+        iterable_stop = while_close;
+        i = while_close + 1;
     }
     if (kind == "Guard") {
-        i = else_after(tokens, i) + 1;
+        guard_stop = else_after(tokens, i);
+        i = guard_stop + 1;
     }
     if (kind_at(tokens, i) != "LBrace") {
         panic("a statement whose body is not `{` is not covered yet");
@@ -647,6 +1130,12 @@ fn loop_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) ->
         line = line + " item " + item;
     }
     print(line + " " + span_text(start_at(tokens, start), end_at(tokens, close)));
+    if (kind == "Guard") {
+        expr_at(alphabet, tokens, start + 1, guard_stop, depth + 1);
+    }
+    if (iterable_start >= 0) {
+        expr_at(alphabet, tokens, iterable_start, iterable_stop, depth + 1);
+    }
     return statements_at(alphabet, tokens, i + 1, depth + 1);
 }
 

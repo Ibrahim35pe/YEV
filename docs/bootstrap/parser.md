@@ -79,10 +79,26 @@ A statement written at the top level is walked at depth zero and ends where the 
 function written after one is not part of it, and reading on would take the function's body for the
 statement's expression.
 
+## The expressions
+
+A statement's expression is printed node by node, in the form's words and at the form's depth:
+values (`Expr::Int`, `Float`, `Str`, `Bool`, `None`, `Var`), containers (`List`, `Tuple`, `Map` with
+its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` line per argument,
+`Expr::Field`, `Expr::Index`, and `Expr::Lambda` with its `Param` and `Result` lines and its body's
+statements one level in. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
+addition, multiplication - and each is split at its last operator at that level, which is what makes
+the tree lean left the way Stage 0's does: `a * b % c` is `(a * b) % c`.
+
+Two rules of the form are worth naming because a parser that gets them wrong prints a line that
+looks right: a bracket is not part of an expression node's span (`(1 + 2) * 3` spans from the `1`),
+and a `-` or `!` after an operator is a prefix and not a split (`a - -1` splits at the first `-`). A
+float is printed the way the form prints one - the shortest decimal that reads back, never an
+exponent - so a literal written `1e3` is printed `1000.0`.
+
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
-against the stream it was given, and the header and statement lines against `yev ast`'s lines for the
-same case. It covers 254 of the 545 cases, fewer than the header alone covered, because every case it
-covers now has to match its statements as well and a case with a lambda or a `spawn` in it does not.
+against the stream it was given, and the header, statement and expression lines against `yev ast`'s
+lines for the same case. It covers 230 of the 545 cases, fewer than the header alone covered,
+because every case it covers now has to match everything under its header too.
 The ones it does not cover are not skipped silently: the test requires that each stops at something
 it can see in Stage 0's tree - an item that is not a function (a `struct`, `enum`, `trait`,
 `extension`, `macro` or `import`), a type that is not a plain name, a `where` clause, a contract, a
@@ -92,7 +108,7 @@ says so.
 
 ## What is not built
 
-The rest of the grammar: expressions inside a statement, which is also what brings in the statements
-written inside a lambda or a `spawn`; `match` and its patterns; attributes on the items that are not
-functions; and the types that are not a plain name. Each is the next piece, compared the same way:
-against the form, over the cases it covers, with the uncovered ones named.
+The rest of the grammar: the expression nodes listed above, which is also what brings in the
+statements written inside a `spawn` or a `with_timeout`; `match` and its patterns; attributes on the
+items that are not functions; and the types that are not a plain name. Each is the next piece,
+compared the same way: against the form, over the cases it covers, with the uncovered ones named.
