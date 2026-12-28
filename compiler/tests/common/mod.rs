@@ -5,6 +5,12 @@
 //! refusal lands on whichever test loses the race, which makes a suite that fails for no reason in
 //! the code under test. Every spawn of a program a test wrote goes through here, so the retry is
 //! one rule rather than one per test that happened to go red.
+//!
+//! Every one: sites in `linker`, `bootstrap_cost`, `cli`, `elf`, `float_native`, `float_parse` and
+//! `registers` were spawning on their own until CI failed a green commit with `ETXTBSY` at
+//! `tests/linker.rs:1001`. They go through here now, and `compiler/tests/cli.rs` reads the suite's
+//! own sources and refuses a bare spawn of a program a test wrote, so the next test that starts one
+//! without the helper is refused there rather than in CI.
 
 #![allow(dead_code)]
 

@@ -944,7 +944,7 @@ fn the_executable_is_the_one_the_layout_rule_describes() {
     // And it runs: the program stores into `.data` and `.bss` and exits with what it read back, so
     // a writable section in a read-only segment, a `.bss` with file bytes, or a segment of the wrong
     // size is a wrong status rather than a byte nobody looks at.
-    let status = Command::new(&path).status().expect("it runs");
+    let status = common::status(&path, None).expect("it runs");
     assert_eq!(
         status.code(),
         Some(15),
@@ -998,7 +998,7 @@ message:
 #[test]
 fn the_relocations_are_written_into_the_placed_bytes() {
     let path = linked("relocations", &[RELOCATES]);
-    let status = Command::new(&path).status().expect("it runs");
+    let status = common::status(&path, None).expect("it runs");
     assert_eq!(
         status.code(),
         Some(2),

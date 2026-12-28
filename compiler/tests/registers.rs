@@ -75,10 +75,7 @@ fn build_and_run(program: &str, name: &str, profile: &str) -> (String, String) {
         String::from_utf8_lossy(&output.stderr)
     );
     let assembly = std::fs::read_to_string(binary.with_extension("s")).unwrap_or_default();
-    let ran = Command::new(&binary)
-        .current_dir(std::env::temp_dir())
-        .output()
-        .expect("the program runs");
+    let ran = common::output(&binary, Some(&std::env::temp_dir())).expect("the program runs");
     let _ = std::fs::remove_dir_all(&directory);
     (String::from_utf8_lossy(&ran.stdout).into_owned(), assembly)
 }
@@ -157,10 +154,8 @@ fn every_case_the_allocator_changed_answers_the_same_in_both_profiles() {
                 "{name}: the {profile} build should succeed, stderr: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let ran = Command::new(&built)
-                .current_dir(std::env::temp_dir())
-                .output()
-                .expect("the program runs");
+            let ran =
+                common::output(&built, Some(&std::env::temp_dir())).expect("the program runs");
             assert_eq!(
                 String::from_utf8_lossy(&ran.stdout),
                 String::from_utf8_lossy(&expected),

@@ -52,9 +52,25 @@ fn declared_functions(source: &str) -> Vec<(String, usize)> {
 /// to the depth they left and not to 0, so the count is the only way to find the end.
 fn body_closes(source: &str, declared_on: usize) -> usize {
     let mut depth = 0i32;
+    // A brace inside a text literal or a comment is not a brace of the source's shape: `print("}")`
+    // would close the body on the line it is written on, and a comment saying `}` would do the same.
+    let mut in_text = false;
     for (index, text) in source.lines().enumerate().skip(declared_on - 1) {
-        for character in text.chars() {
+        let mut characters = text.chars().peekable();
+        while let Some(character) = characters.next() {
+            if in_text {
+                match character {
+                    '\\' => {
+                        characters.next();
+                    }
+                    '"' => in_text = false,
+                    _ => {}
+                }
+                continue;
+            }
             match character {
+                '"' => in_text = true,
+                '/' if characters.peek() == Some(&'/') => break,
                 '{' => depth += 1,
                 '}' => {
                     depth -= 1;
@@ -198,6 +214,10 @@ const WITH_COMMENTS: &str = "// a program with a comment first\n\nfn add(a: Int6
 /// one that closes the body, and a line table that stopped at the first `}` would expect a short set.
 const WITH_A_NESTED_BLOCK: &str = "fn f(a: Int64) -> Int64 {\n    if (a > 0) {\n        return 1;\n    }\n    return 2;\n}\n\nlet x: Int64 = f(1);\nprint(x);\n";
 
+/// A brace inside a text literal and a brace inside a comment: neither closes the body, and a reader
+/// that counted braces in raw text would end the body on the first of them.
+const WITH_A_BRACE_IN_A_TEXT: &str = "fn f(a: Int64) -> Int64 {\n    // a } in a comment\n    print(\"}\");\n    return a;\n}\n\nlet x: Int64 = f(1);\nprint(x);\n";
+
 #[test]
 fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
     for (name, program) in [
@@ -205,6 +225,7 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
         ("no-function", WITHOUT_A_FUNCTION),
         ("comments", WITH_COMMENTS),
         ("nested", WITH_A_NESTED_BLOCK),
+        ("braces-in-text", WITH_A_BRACE_IN_A_TEXT),
     ] {
         let (source_path, ydi) = build_and_read(name, program);
         let source = std::fs::read_to_string(&source_path).expect("the source is readable");

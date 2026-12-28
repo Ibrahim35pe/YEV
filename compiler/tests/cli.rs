@@ -151,7 +151,7 @@ fn build_writes_a_program_that_runs() {
         binary.to_str().expect("a path"),
     ]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    let ran = Command::new(&binary).output().expect("the program runs");
+    let ran = common::output(&binary, None).expect("the program runs");
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n");
     fs::remove_dir_all(&directory).expect("cleanup");
 }
@@ -182,7 +182,7 @@ fn build_takes_a_project_and_writes_one_program_from_its_modules() {
     let output = yev(&["build", directory.to_str().expect("a path")]);
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let binary = directory.join("demo");
-    let ran = Command::new(&binary).output().expect("the program runs");
+    let ran = common::output(&binary, None).expect("the program runs");
     assert_eq!(
         String::from_utf8_lossy(&ran.stdout),
         "42\n",
@@ -236,7 +236,7 @@ fn a_build_takes_a_profile_and_the_two_built_ones_differ_where_the_passes_do() {
             "the {profile} build should succeed, stderr: {}",
             stderr(&output)
         );
-        let ran = Command::new(binary).output().expect("the program runs");
+        let ran = common::output(binary, None).expect("the program runs");
         assert_eq!(
             stdout(&ran),
             "6\n",
@@ -323,9 +323,7 @@ fn the_build_leaves_an_object_file_that_links_and_runs_on_its_own() {
         "the object links on its own, stderr: {}",
         String::from_utf8_lossy(&linking.stderr)
     );
-    let ran = Command::new(&linked)
-        .output()
-        .expect("the linked program runs");
+    let ran = common::output(&linked, None).expect("the linked program runs");
     assert_eq!(
         stdout(&ran),
         "42\n",
@@ -932,5 +930,97 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     assert!(
         !listing.contains(".debug_line"),
         "the release build carries no line table, and the check is on the object: {listing}"
+    );
+}
+
+/// Every program a test wrote is started through `common`, and nothing else is.
+///
+/// The refusal a raw spawn meets is `ETXTBSY`: the kernel will not `exec` a file another thread
+/// still holds open for writing, and under parallel test threads that lands on whichever test loses
+/// the race. `common` retries it; a site that spawns on its own does not, and it fails a green
+/// commit at random. This reads the suite's own sources, so a new test that spawns a binary directly
+/// is refused here rather than in CI. Any `Command::new` whose argument is not a literal and not
+/// `env!` is refused, so the spelling a new test happens to use does not matter: `&path`, `binary`,
+/// `built.clone()`, `name.as_path()` are all the same thing to this check. The two sites that start
+/// a program named by a variable are allowed by name and argument, in a list a reader can check.
+#[test]
+fn every_program_a_test_runs_goes_through_the_helper() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    // Built here so this guard's own source does not contain it: a guard that read itself would
+    // report itself.
+    let call = format!("Command::new{}", "(");
+    // The two sites that start a program named by a variable, which a reader can check one by one:
+    // `float_native.rs` starts `as` and `ld` from the array of host tools it walks, and `registers.rs`
+    // starts the compiler itself, which it bound from `env!` a few lines earlier. Everything else
+    // that starts a program is a path a test wrote, and that path goes through `common`.
+    let allowed: [(&str, &str); 2] = [("float_native.rs", "program"), ("registers.rs", "yev")];
+    let mut offenders = Vec::new();
+    let mut checked = 0usize;
+    let mut entries: Vec<_> = std::fs::read_dir(&tests)
+        .expect("the suite's sources are there")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+            .to_string();
+        if path.extension().is_some_and(|extension| extension == "rs") {
+            let text = std::fs::read_to_string(&path).expect("a source reads");
+            checked += 1;
+            for (number, line) in text.lines().enumerate() {
+                let line = line.trim();
+                if line.starts_with("//") {
+                    continue;
+                }
+                let Some(at) = line.find(&call) else {
+                    continue;
+                };
+                let rest = line[at + call.len()..].trim();
+                // An argument on the next line is still an argument.
+                let rest = if rest.is_empty() {
+                    text.lines().nth(number + 1).unwrap_or_default().trim()
+                } else {
+                    rest
+                };
+                // The argument up to the `)` that closes the call, or, when the argument is a call
+                // of its own, the name it is called on: `built.clone())` reads `built.clone`.
+                let head = rest.split(')').next().unwrap_or(rest).trim();
+                let argument = if head.contains('(') {
+                    head.split_whitespace()
+                        .next()
+                        .unwrap_or(head)
+                        .trim_end_matches('(')
+                } else {
+                    head
+                };
+                // A literal names another program entirely (`as`, `ld`, `readelf`, `objcopy`), and
+                // the compiler's own binary comes from `env!`, not from a path a test wrote.
+                if argument.starts_with('"') || argument.starts_with("env!(") {
+                    continue;
+                }
+                if allowed
+                    .iter()
+                    .any(|(file, start)| *file == name && *start == argument)
+                {
+                    continue;
+                }
+                offenders.push(format!(
+                    "{}:{}: starts `{argument}`: {line}",
+                    path.display(),
+                    number + 1
+                ));
+            }
+        }
+    }
+    assert!(checked > 10, "the guard read the suite: {checked} sources");
+    assert!(
+        offenders.is_empty(),
+        "a program a test wrote is started through `common::output` or `common::status`, which \
+         retries a busy executable, and these start one on their own:\n{}",
+        offenders.join("\n")
     );
 }

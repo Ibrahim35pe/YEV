@@ -20,6 +20,8 @@
 //! answer is one of the fallbacks cannot be told from a `none` by this table. No entry here answers
 //! either fallback, and the table would fail on any parse that answered one of them for a `none`.
 
+mod common;
+
 use std::process::Command;
 
 /// The two fallbacks an absent answer prints, in this order: no entry in the table answers either.
@@ -177,7 +179,7 @@ fn the_compiled_path_answers_the_boundaries_of_the_parse() {
         "the program builds: {}",
         String::from_utf8_lossy(&build.stderr)
     );
-    let ran = Command::new(&binary).output().expect("the program runs");
+    let ran = common::output(&binary, None).expect("the program runs");
     holds(&printed(ran), "the compiled path");
     let _ = std::fs::remove_dir_all(&directory);
 }

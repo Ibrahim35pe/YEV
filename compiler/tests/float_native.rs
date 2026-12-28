@@ -134,9 +134,7 @@ fn compiled(source: &Source) -> String {
             String::from_utf8_lossy(&finished.stderr)
         );
     }
-    let finished = Command::new(&binary_path)
-        .output()
-        .expect("the program runs");
+    let finished = common::output(&binary_path, None).expect("the program runs");
     let _ = std::fs::remove_dir_all(&directory);
     assert!(finished.status.success(), "the program ran to its end");
     String::from_utf8(finished.stdout).expect("the program writes text")

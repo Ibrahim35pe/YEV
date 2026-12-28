@@ -263,7 +263,7 @@ fn the_hosts_linker_links_it_and_the_program_runs() {
         "ld refused the object: {}",
         String::from_utf8_lossy(&linked.stderr)
     );
-    let ran = Command::new(&binary).output().expect("the program runs");
+    let ran = common::output(&binary, None).expect("the program runs");
     assert!(ran.status.success(), "the program stopped: {ran:?}");
     assert_eq!(
         String::from_utf8_lossy(&ran.stdout),

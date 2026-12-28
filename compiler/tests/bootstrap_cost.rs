@@ -54,10 +54,7 @@ fn run(names: i64, lookups: i64) -> (Option<i32>, String, std::time::Duration) {
         String::from_utf8_lossy(&built.stderr)
     );
     let started = std::time::Instant::now();
-    let output = Command::new(&binary)
-        .current_dir(&directory)
-        .output()
-        .expect("the program runs");
+    let output = common::output(&binary, Some(&directory)).expect("the program runs");
     let elapsed = started.elapsed();
     let _ = std::fs::remove_dir_all(&directory);
     let printed = format!(
