@@ -75,8 +75,8 @@ fn classify(n: Int64) -> Int64 {
 print(int_text(sign_of(classify(10))));
 "#;
 
-/// Every slot label's offset, in the order the object placed them.
-fn offsets(labels: &[yev::elf::PlacedLabel], function: &str) -> Vec<u64> {
+/// Every slot label, as the slot number and the offset it was placed at, in slot order.
+fn placed_slots(labels: &[yev::elf::PlacedLabel], function: &str) -> Vec<(usize, u64)> {
     let prefix = format!(".L{function}_s");
     let mut found: Vec<(usize, u64)> = labels
         .iter()
@@ -91,7 +91,51 @@ fn offsets(labels: &[yev::elf::PlacedLabel], function: &str) -> Vec<u64> {
         })
         .collect();
     found.sort_by_key(|(slot, _)| *slot);
-    found.into_iter().map(|(_, offset)| offset).collect()
+    found
+}
+
+/// Every slot label's offset, in the order the object placed them.
+fn offsets(labels: &[yev::elf::PlacedLabel], function: &str) -> Vec<u64> {
+    placed_slots(labels, function)
+        .into_iter()
+        .map(|(_, offset)| offset)
+        .collect()
+}
+
+/// The slot a stop at an address resolves to.
+///
+/// Several slots can share one address: a `phi` emits no instruction, so its label sits exactly
+/// where the next slot's does. A stop is a place where an instruction begins, and the instruction
+/// that begins at a shared address is the last slot's, so that is the answer. The object agrees:
+/// its line table has one entry for the address and it belongs to that instruction.
+fn resolve(placed: &[(usize, u64)], address: u64) -> Option<usize> {
+    placed
+        .iter()
+        .filter(|(_, offset)| *offset == address)
+        .map(|(slot, _)| *slot)
+        .next_back()
+}
+
+/// The lines the text holds between one slot's label and the next, so a slot that emitted nothing
+/// can be told from one that emitted an instruction.
+fn between(text: &str, function: &str, first: usize, second: usize) -> Vec<String> {
+    let open = format!(".L{function}_s{first}:");
+    let close = format!(".L{function}_s{second}:");
+    let mut lines = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim() == open {
+            inside = true;
+            continue;
+        }
+        if line.trim() == close {
+            break;
+        }
+        if inside {
+            lines.push(line.trim().to_string());
+        }
+    }
+    lines
 }
 
 /// A slot's bytes are measured from its own label to the next one, so the offsets the writer reports
@@ -239,5 +283,58 @@ fn the_symbol_count_does_not_grow_with_the_slots() {
     assert_eq!(
         second_symbols, first_symbols,
         "the symbol table is the same for {first_statements} and {second_statements} statements"
+    );
+}
+
+/// A shared offset resolves to the slot whose instruction begins there, and the slots it shares
+/// with emitted nothing. Held with the addresses named, so a change in how a `phi` is emitted shows
+/// up here as a failure rather than as a different answer.
+#[test]
+fn a_shared_offset_resolves_to_the_slot_that_begins_there() {
+    let text = emitted(LOOPS);
+    let (_, labels) = placed(&text);
+    let slots = placed_slots(&labels, "yev_classify");
+    let mut shared: Vec<(u64, Vec<usize>)> = Vec::new();
+    for (slot, offset) in &slots {
+        match shared.last_mut() {
+            Some((address, group)) if address == offset => group.push(*slot),
+            _ => shared.push((*offset, vec![*slot])),
+        }
+    }
+    let mut checked = 0;
+    for (address, group) in &shared {
+        if group.len() < 2 {
+            continue;
+        }
+        checked += 1;
+        let answer = resolve(&slots, *address).expect("the address has a slot");
+        assert_eq!(
+            answer,
+            *group.last().expect("the group has a slot"),
+            "a stop at {address:#x} resolves to the last slot at that address, and {group:?} share it"
+        );
+        for pair in group.windows(2) {
+            let lines = between(&text, "yev_classify", pair[0], pair[1]);
+            assert!(
+                lines.iter().all(|line| line.is_empty()
+                    || line.starts_with('.')
+                    || line.ends_with(':')),
+                "slot {} shares its offset with slot {} because it emitted no instruction, and it holds {lines:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        let last = *group.last().expect("the group has a slot");
+        let after = between(&text, "yev_classify", last, last + 1);
+        assert!(
+            after
+                .iter()
+                .any(|line| !line.is_empty() && !line.starts_with('.') && !line.ends_with(':')),
+            "the last slot at {address:#x} begins an instruction, and its text holds {after:?}"
+        );
+    }
+    assert!(
+        checked > 0,
+        "the program has a `phi`, so at least one address is shared: {shared:?}"
     );
 }
