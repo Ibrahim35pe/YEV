@@ -567,3 +567,101 @@ fn the_file_says_where_a_value_lives() {
         "a parameter lives in the frame: {place:?}"
     );
 }
+
+/// The rule the record states, walked from the file alone: at a stop on a slot, a name resolves to
+/// the binding in the innermost scope containing that slot whose defining slot is at or before it,
+/// and of two bindings in one scope, the later.
+fn resolve(function: &yev::ydi::Function, slot: usize, name: &str) -> Option<(usize, u32)> {
+    let scope = function
+        .regions
+        .iter()
+        .rev()
+        .find(|(at, _)| *at <= slot)
+        .map(|(_, scope)| *scope)?;
+    let mut chain = vec![scope];
+    let mut current = scope;
+    while let Some(Some(parent)) = function.scopes.get(current as usize) {
+        chain.push(*parent);
+        current = *parent;
+    }
+    let mut best: Option<(usize, usize, u32)> = None;
+    for variable in &function.variables {
+        if variable.name != name {
+            continue;
+        }
+        let Some(bound) = variable.slot else {
+            continue;
+        };
+        if bound > slot {
+            continue;
+        }
+        let Some(depth) = chain.iter().position(|scope| *scope == variable.scope) else {
+            continue;
+        };
+        let candidate = (depth, bound, variable.scope);
+        best = match best {
+            None => Some(candidate),
+            Some(previous) => {
+                let inner = candidate.0 < previous.0
+                    || (candidate.0 == previous.0 && candidate.1 > previous.1);
+                if inner {
+                    Some(candidate)
+                } else {
+                    Some(previous)
+                }
+            }
+        };
+    }
+    best.map(|(_, bound, scope)| (bound, scope))
+}
+
+/// A name resolves to the binding that has run at the stop, not merely to the innermost scope: a
+/// block that binds a name again does not answer for the code before its binding, and the file
+/// carries both bindings and the regions that say which scope a slot is in.
+#[test]
+fn a_name_resolves_to_the_binding_that_has_run_at_that_slot() {
+    let program = "let x: Int64 = 1;\n{\n    print(int_text(x));\n    let x: Int64 = 2;\n    print(int_text(x));\n}\nprint(int_text(x));\n";
+    let (_path, ydi) = build_and_read("shadowed", program);
+    let main = ydi
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main is in the file");
+    let bindings: Vec<(Option<usize>, u32)> = main
+        .variables
+        .iter()
+        .filter(|variable| variable.name == "x")
+        .map(|variable| (variable.slot, variable.scope))
+        .collect();
+    assert_eq!(
+        bindings.len(),
+        2,
+        "the outer x and the block's x are both in the file: {bindings:?}"
+    );
+    let outer = bindings[0];
+    let inner = bindings[1];
+    assert_ne!(
+        outer.1, inner.1,
+        "the two bindings are in different scopes: {bindings:?}"
+    );
+    // The block opens at slot 2, where the outer `x` is the only binding that has run: the inner one
+    // is defined later, and a rule without the slot condition would answer with it.
+    let first_print = 2;
+    assert_eq!(
+        resolve(main, first_print, "x"),
+        Some((outer.0.expect("the outer x names a slot"), outer.1)),
+        "a stop before the inner binding runs resolves to the outer one: {:?}",
+        main.variables
+    );
+    let inner_slot = inner.0.expect("the inner x names a slot");
+    assert_eq!(
+        resolve(main, inner_slot + 1, "x"),
+        Some((inner_slot, inner.1)),
+        "a stop after the inner binding runs resolves to it"
+    );
+    assert_eq!(
+        resolve(main, main.instructions - 1, "x"),
+        Some((outer.0.expect("the outer x names a slot"), outer.1)),
+        "after the block the outer binding is the one in scope again"
+    );
+}

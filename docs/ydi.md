@@ -46,7 +46,7 @@ print(x);
 ```
 
 ```
-YDI 2
+YDI 3
 file "program.yev"
 function "add" 5
 line 0 0
@@ -55,6 +55,10 @@ scope 0 -
 region 0 0
 variable 1 0 "a" "Int64"
 variable 2 0 "b" "Int64"
+frame 32 16
+place 1 -8 1
+place 2 -16 1
+place 3 -24 1
 function "main" 7
 line 0 0
 line 1 5
@@ -62,6 +66,11 @@ line 4 6
 scope 0 -
 region 0 0
 variable 3 0 "x" "Int64"
+frame 32 16
+place 1 register
+place 2 -16 1
+place 3 -24 1
+place 5 -32 1
 ```
 
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
@@ -99,9 +108,12 @@ variable 3 0 "x" "Int64"
 ## What a name resolves to
 
 At a stop on slot `s`, a name resolves to the binding of that name whose scope is the innermost one
-containing `s`, and, of two bindings in one scope, to the later. A name shadowed in an inner block
-wins inside that block and stops winning after it, which is the case a flat list of names cannot
-express and the reason the scopes are carried at all. The scope of a slot is the `region` run that
+containing `s` and whose defining slot is at or before `s`; of two bindings in one scope, to the
+later of those that have run. The slot condition is not decoration: a block that binds a name again
+does not answer for the code before its binding, so a stop at the block's first instruction resolves
+to the outer binding, not to the one the block is about to make. A name shadowed in an inner block
+wins from the binding on and stops winning after the block, which is the case a flat list of names
+cannot express and the reason the scopes are carried at all. The scope of a slot is the `region` run that
 covers it; a binding's slot is the instruction its value was defined by, so a debugger that has the
 stop's slot and the module's instructions has everything this file promises.
 
@@ -124,9 +136,9 @@ function carries it:
 
 ```
 frame 32 16
-place 1 -8 1
+place 1 register
 place 2 -16 1
-place 3 register
+place 3 -24 1
 ```
 
 - `frame <bytes> <alignment>` is the frame the prologue reserves and the alignment it keeps, once per
@@ -168,9 +180,11 @@ its words, because nothing is reused.
 | Task information | not yet | a task is a value, and nothing records which task a frame belongs to |
 
 The one that is still missing is missing from the module, not from the format: a `task` line is a
-new line kind and a version of the form, not a change to the ones that are here. The version is 2
-because the file says more than version 1 did: a reader of version 1 has no scopes, and a reader of
-version 2 must not read a version 1 file as if it had none.
+new line kind and a version of the form, not a change to the ones that are here. The version is 3:
+version 1 had lines and names of functions, version 2 added the scopes and the names they bind, and
+version 3 added the frame and the place of every value in it. Each reader refuses the versions it does
+not write, so a reader of version 2 does not read a version 3 file as if it had no offsets, and a
+reader of version 3 does not read a version 2 file as if it had them.
 
 ## What holds it
 
@@ -206,6 +220,12 @@ binding inside a nested block whose value comes from a call, and holds the three
 - a binding inside a block names the slot of the instruction the lowering emitted for its value, and
   the region at that slot is the block's scope while the first slot's is not — which is the shadowing
   case the format exists for.
+
+`a_name_resolves_to_the_binding_that_has_run_at_that_slot` builds a program whose block binds a
+name again and walks the rule the section above states: a stop at the block's first instruction
+resolves to the outer binding, a stop after the block's own binding resolves to it, and a stop after
+the block resolves to the outer one again. Without the slot condition in the rule it answers with the
+binding that has not run, which is the defect it exists to refuse.
 
 `the_file_says_where_a_value_lives` builds the docs' own program, lowers it, and holds the frame to
 the module: a slot whose instruction defines a value has exactly one place line and every other slot
