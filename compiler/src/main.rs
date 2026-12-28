@@ -375,7 +375,18 @@ fn emit(
     };
     if let Some(file) = debug_file {
         let ydi_path = binary.with_extension("ydi");
-        if let Err(error) = std::fs::write(&ydi_path, yev::ydi::write(&module, file)) {
+        let text = match yev::ydi::write(&module, file) {
+            Ok(text) => text,
+            Err(reason) => {
+                eprintln!("error: could not write {}: {reason}", ydi_path.display());
+                eprintln!(
+                    "note: an instruction with no source line after one that has a line is a \
+                     defect in the compiler's own lowering, not in the program"
+                );
+                return ExitCode::from(EXIT_ERROR);
+            }
+        };
+        if let Err(error) = std::fs::write(&ydi_path, text) {
             eprintln!("error: could not write {}: {error}", ydi_path.display());
             return ExitCode::from(EXIT_ERROR);
         }

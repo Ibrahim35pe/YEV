@@ -76,6 +76,14 @@ line 4 6
   parameter. No other slot has it. A reader that prints a location for such a slot says the
   program's own frame and not line 0.
 
+An instruction with no source line after one that has a line is not a case this format describes.
+Only the frame and a function's parameter copies have no line, and both come before the body, so a
+lineless instruction later in a function is a defect in the lowering and not a choice the writer can
+make: the writer refuses the file and names the function and the slot, and `yev build` reports it
+instead of writing a file no reader could read. The reader refuses such a table too. A writer that
+gave the instruction the line before it would say it belongs to a line nobody wrote, which is the
+same defect this file refuses for the frame.
+
 ## Which of YEV-IND-26's fields it carries
 
 | Field | This cut | Where it comes from |
@@ -106,7 +114,10 @@ from:
   own body, so a table shifted by one line fails;
 - `main`, which the source does not declare, is named, and its non-zero entries are exactly the lines
   of the file's own statements — the check that a table naming a line nobody wrote cannot pass;
-- slots rise, and no slot is past the count the `function` line gave.
+- slots rise, and no slot is past the count the `function` line gave;
+- the writer refuses a module whose function has a lineless instruction after one that has a line,
+  and the refusal names the function and the slot. That one is held by a test that builds the module
+  and hands it to the writer, not by a hand-written file, because the writer is what has to hold it.
 
 A table that named a line the source does not have, put the frame on a line, or missed the line a
 function starts on, fails the test.

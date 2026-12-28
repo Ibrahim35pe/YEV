@@ -19,8 +19,9 @@
 //! ```
 //!
 //! The number after `YDI` is the format's version, and it changes when the meaning of a line changes.
-//! `function` names a symbol and how many instruction slots it has; a `line` line gives the source
-//! line of an instruction slot and appears only where the line changes from the one before it.
+//! `function` names a function as the source wrote it and says how many instruction slots it has; a
+//! `line` line gives the source line of an instruction slot and appears only where the line changes
+//! from the one before it.
 //!
 //! Slot 0 of every function is the frame the back end writes, and its source line is 0: the frame
 //! belongs to no line a person wrote. The module's instructions are slots 1 upwards, so a module
@@ -53,7 +54,13 @@ pub struct Ydi {
 }
 
 /// Write the YDI for a module built from `file`.
-pub fn write(module: &Module, file: &str) -> String {
+///
+/// The write is fallible for one reason: a module instruction with no source line after one that has
+/// a line is the lowering's defect, and this file will not describe it. A table that named such an
+/// instruction would either give it a line nobody wrote or open a second line 0 in the middle of the
+/// table, which this file's own reader refuses; refusing here says which function and which slot,
+/// so the emitter is what gets fixed.
+pub fn write(module: &Module, file: &str) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(&format!("YDI {YDI_VERSION}\n"));
     out.push_str(&format!("file {}\n", quote(file)));
@@ -64,8 +71,24 @@ pub fn write(module: &Module, file: &str) -> String {
         // that line for a frame that is nobody's.
         let mut table: Vec<(usize, u32)> = vec![(0, 0)];
         let mut index = 1usize;
+        let mut a_line_has_been_written = false;
         for block in &function.blocks {
             for line in &block.lines {
+                if *line == 0 {
+                    // Only the frame and the copies of a function's parameters have no line, and a
+                    // parameter's copy is emitted before the body, so every lineless instruction is
+                    // in the run before the first one that has a line.
+                    if a_line_has_been_written {
+                        return Err(format!(
+                            "the function {} has an instruction at slot {index} with no source \
+                             line, and only the frame and a function's parameter copies may have \
+                             none",
+                            quote(&function.name)
+                        ));
+                    }
+                } else {
+                    a_line_has_been_written = true;
+                }
                 if table.last().map(|(_, previous)| previous) != Some(line) {
                     table.push((index, *line));
                 }
@@ -77,7 +100,7 @@ pub fn write(module: &Module, file: &str) -> String {
             out.push_str(&format!("line {at} {line}\n"));
         }
     }
-    out
+    Ok(out)
 }
 
 /// Read a YDI file back.
@@ -246,6 +269,7 @@ fn unquote(text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::yir::{Block, BlockId, Constant, Function, Inst, Type, ValueId};
 
     /// A path a shell cannot carry unescaped reads back as the path it was.
     #[test]
@@ -262,6 +286,57 @@ mod tests {
         assert!(unquote("\"unterminated").is_err());
         assert!(unquote("\"ends in a backslash\\\"").is_err());
         assert!(unquote("\"an escape this reader does not know: \\q\"").is_err());
+    }
+
+    /// A module of one function whose instructions were written on `lines`, in one block.
+    fn a_module_written_on(lines: &[u32]) -> Module {
+        let instructions: Vec<Inst> = lines
+            .iter()
+            .enumerate()
+            .map(|(index, _)| Inst::Const {
+                dst: ValueId(index as u32),
+                value: Constant::Int(index as i64),
+            })
+            .collect();
+        Module {
+            structs: Vec::new(),
+            enums: Vec::new(),
+            functions: vec![Function {
+                name: "f".to_string(),
+                params: Vec::new(),
+                result: Type::Unit,
+                blocks: vec![Block {
+                    id: BlockId(0),
+                    insts: instructions,
+                    lines: lines.to_vec(),
+                }],
+            }],
+        }
+    }
+
+    /// A lineless instruction after one that has a line is refused, and the refusal names the
+    /// function and the slot. The module is built, not written as text: the writer is what has to
+    /// hold the rule, and a hand-written string would only show that the parse can read one.
+    #[test]
+    fn an_instruction_with_no_line_after_one_that_has_a_line_is_refused() {
+        let refused = write(&a_module_written_on(&[5, 0]), "a.yev")
+            .expect_err("the writer refuses a lineless instruction after a line");
+        assert!(
+            refused.contains("the function \"f\"") && refused.contains("slot 2"),
+            "the refusal names the function and the slot: {refused}"
+        );
+        // The same shape without the lineless instruction writes, and the frame is slot 0.
+        let written = write(&a_module_written_on(&[5]), "a.yev").expect("this writes");
+        assert!(
+            written.contains("function \"f\" 2\nline 0 0\nline 1 5\n"),
+            "the table opens with the frame: {written}"
+        );
+        // A parameter copy before the first line is not refused: it shares the frame's entry.
+        let written = write(&a_module_written_on(&[0, 5]), "a.yev").expect("this writes too");
+        assert!(
+            written.contains("function \"f\" 3\nline 0 0\nline 2 5\n"),
+            "a copy at the front shares the frame's entry: {written}"
+        );
     }
 
     /// The writer's table opens with the frame, and the parse holds that shape rather than guessing.

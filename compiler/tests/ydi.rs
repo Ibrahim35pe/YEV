@@ -16,14 +16,19 @@ fn workspace(name: &str) -> PathBuf {
     directory
 }
 
-/// The lines of a source that have code on them, by line number: what a line table may name.
+/// The lines of a source that have code on them, by line number: what a line table may name. A line
+/// holding nothing but a brace opens or closes a block and carries no statement of its own.
 fn lines_with_code(source: &str) -> Vec<usize> {
     source
         .lines()
         .enumerate()
         .filter(|(_, text)| {
             let text = text.trim();
-            !text.is_empty() && !text.starts_with("//")
+            !text.is_empty()
+                && !text.starts_with("//")
+                && !text
+                    .chars()
+                    .all(|character| character == '{' || character == '}')
         })
         .map(|(index, _)| index + 1)
         .collect()
@@ -42,17 +47,32 @@ fn declared_functions(source: &str) -> Vec<(String, usize)> {
         .collect()
 }
 
+/// The line the brace closes the body a function declared on `declared_on` opens: the first line
+/// that returns the braces to depth 0. A body holding a block of its own has braces that come back
+/// to the depth they left and not to 0, so the count is the only way to find the end.
+fn body_closes(source: &str, declared_on: usize) -> usize {
+    let mut depth = 0i32;
+    for (index, text) in source.lines().enumerate().skip(declared_on - 1) {
+        for character in text.chars() {
+            match character {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return index + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    panic!("the body a function is declared on line {declared_on} opens is closed");
+}
+
 /// The lines of code inside the body of a function declared on `declared_on`: everything after the
 /// declaration up to the brace that closes it.
 fn body_lines(source: &str, declared_on: usize) -> Vec<usize> {
-    let all: Vec<&str> = source.lines().collect();
-    let closes = all
-        .iter()
-        .enumerate()
-        .skip(declared_on)
-        .find(|(_, text)| text.trim() == "}")
-        .map(|(index, _)| index + 1)
-        .expect("the function's body is closed");
+    let closes = body_closes(source, declared_on);
     lines_with_code(source)
         .into_iter()
         .filter(|line| *line > declared_on && *line < closes)
@@ -62,17 +82,9 @@ fn body_lines(source: &str, declared_on: usize) -> Vec<usize> {
 /// The lines of the file's own statements: the code that is not inside a function a `fn` declares.
 /// These are the lines `main` is lowered from, and `main` has no declaration of its own.
 fn statement_lines(source: &str) -> Vec<usize> {
-    let all: Vec<&str> = source.lines().collect();
     let mut inside: Vec<usize> = Vec::new();
     for (_, declared_on) in declared_functions(source) {
-        let closes = all
-            .iter()
-            .enumerate()
-            .skip(declared_on)
-            .find(|(_, text)| text.trim() == "}")
-            .map(|(index, _)| index + 1)
-            .expect("the function's body is closed");
-        inside.extend(declared_on..=closes);
+        inside.extend(declared_on..=body_closes(source, declared_on));
     }
     lines_with_code(source)
         .into_iter()
@@ -182,12 +194,17 @@ const WITHOUT_A_FUNCTION: &str = "let x: Int64 = 1;\nprint(x);\n";
 /// blank lines between the statements of `main`.
 const WITH_COMMENTS: &str = "// a program with a comment first\n\nfn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = 1;\n// a comment between the statements\n\nlet y: Int64 = add(x, 2);\nprint(int_text(y));\n";
 
+/// A function whose body holds a block of its own: the brace that closes the inner block is not the
+/// one that closes the body, and a line table that stopped at the first `}` would expect a short set.
+const WITH_A_NESTED_BLOCK: &str = "fn f(a: Int64) -> Int64 {\n    if (a > 0) {\n        return 1;\n    }\n    return 2;\n}\n\nlet x: Int64 = f(1);\nprint(x);\n";
+
 #[test]
 fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
     for (name, program) in [
         ("program", WITH_A_FUNCTION),
         ("no-function", WITHOUT_A_FUNCTION),
         ("comments", WITH_COMMENTS),
+        ("nested", WITH_A_NESTED_BLOCK),
     ] {
         let (source_path, ydi) = build_and_read(name, program);
         let source = std::fs::read_to_string(&source_path).expect("the source is readable");
