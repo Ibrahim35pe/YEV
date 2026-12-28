@@ -129,6 +129,10 @@ const FORMS: &[Form] = &[
     Form { mnemonic: "ucomisd", kinds: &[Kind::Xmm, Kind::Xmm], opcode: &[0x66, 0x0f, 0x2e], shape: Shape::Reg, wide: false, immediate: Immediate::None },
     Form { mnemonic: "xor", kinds: &[Kind::R32, Kind::Imm], opcode: &[0x81], shape: Shape::Group(6), wide: false, immediate: Immediate::I8OrI32 },
     Form { mnemonic: "xor", kinds: &[Kind::Al, Kind::Imm], opcode: &[0x34], shape: Shape::Plain, wide: false, immediate: Immediate::I8 },
+    // `Inst::Not` emits `xor $1, %rax`, so the 64-bit form with an eight-bit immediate is needed
+    // today and not when bitwise operators land: the host assembles that line as `48 83 f0 01`, the
+    // group form with the short immediate, and this row is what makes the encoder answer the same.
+    Form { mnemonic: "xor", kinds: &[Kind::R64, Kind::Imm], opcode: &[0x83], shape: Shape::Group(6), wide: true, immediate: Immediate::I8Signed },
     Form { mnemonic: "xor", kinds: &[Kind::R32, Kind::R32], opcode: &[0x31], shape: Shape::Rm, wide: false, immediate: Immediate::None },
     Form { mnemonic: "xor", kinds: &[Kind::R64, Kind::R64], opcode: &[0x31], shape: Shape::Rm, wide: true, immediate: Immediate::None },
     Form { mnemonic: "xorpd", kinds: &[Kind::Xmm, Kind::Xmm], opcode: &[0x66, 0x0f, 0x57], shape: Shape::Reg, wide: false, immediate: Immediate::None },

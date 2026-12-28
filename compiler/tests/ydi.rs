@@ -939,7 +939,14 @@ fn a_run_that_queues_more_tasks_than_it_holds_is_refused_by_name() {
         "the refusal names itself: {}",
         run.stopped
     );
-    // The message stops at a colon and names no number, so this holds what it says and nothing
-    // more: the rule it broke. The count the colon promises is a defect of its own, reported rather
-    // than papered over here.
+    // Both numbers the sentence states: the room the run has, and the identity the refused spawn
+    // would have taken. A sentence that names neither is what this replaced.
+    assert!(
+        run.stopped.contains(&format!(
+            "it holds {tasks}, and this spawn is {}",
+            tasks + 1
+        )),
+        "the sentence names the room and the spawn it refused: {}",
+        run.stopped
+    );
 }

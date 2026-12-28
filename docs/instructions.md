@@ -74,3 +74,39 @@ optimised and handed to the emitter's validator, which refuses a module naming a
 declare. Its oracle is the validator and not `Inst::names_a_function`, because a test that asked the
 pass's own question would be blind in exactly the case it exists for. Removing the `Spawn` arm from
 `names_a_function` makes it fail with `YEV5005` naming `work`, and that is how it was watched.
+
+## What the encoder's form table does not have
+
+The back end writes assembly text; the compiler's own encoder turns that text into bytes. The two
+are not the same table, and the gap is where `cmp $imm32` lived for a release and where `xor $1,
+%rax` lived until this commit. Two columns, because the two reasons are different:
+
+Absent and unreachable today — no line the emitter writes needs them, and no line the emitter can
+write needs them either:
+
+- `or` with an immediate at any width. There is no `or` immediate form at all.
+- `and` with a 64-bit register and an immediate, and `and` with an 8-bit register.
+- `xor` with an 8-bit register (`xor al` is a form of its own and is present; `xor` R8 as a register
+  operand of the group form is not).
+- `sub` and `cmp` with an 8-bit register.
+
+Absent and needed — the emitter writes the line today, so the encoder refuses what the back end
+emits:
+
+- `xor` with a 64-bit register and an immediate: `Inst::Not` writes `xor $1, %rax`, and this commit
+  adds the form with the host's bytes (`48 83 f0 01`) as its case.
+
+Two facts that make the list load-bearing rather than decorative. `tests/yma-lengths.txt` is the
+measured length of every distinct instruction line the back end writes **over the conformance
+corpus**, not over the emitter's whole repertoire: `xor $1, %al` and `xor $1, %eax` are in it and
+`xor $1, %rax` is not, because no corpus program reaches `Inst::Not` with a 64-bit value. So a check
+that walks that file holds the corpus and would have missed the line this commit fixes. The
+per-variant check that would not miss it — emit one instruction of every `Inst` variant and require
+every line to parse — is not built; what holds the forms today is
+`a_wide_immediate_is_encoded_the_way_the_host_assembles_it`, a table written by hand against the
+forms the encoder has, each expected byte measured with the host `as`.
+
+The plan has bitwise operators (`docs/spec/08-functions-and-expressions.md` §8.4 lists "arithmetic,
+logical, comparison, bitwise and assignment operations"), so the `and`, `or` and `xor` immediates in
+the first column are coming rather than hypothetical. Each one is its own commit with its case
+measured against `as`, cut when the operator that needs it lands.

@@ -73,9 +73,13 @@ pub const TASK_FAILED_PARENT: &str = ", spawned by task ";
 pub const TASK_FAILED_PROGRAM: &str = ", spawned by the program)";
 pub const TASK_FAILED_CLOSE: &str = ")";
 
-/// What a run says when a program queues more tasks than it holds at once.
+/// What a run says when a program queues more tasks than it holds at once: the head, then the room
+/// the run has, then the identity the refused spawn would have taken. A colon that promises a count
+/// and prints none is a sentence that says less than it claims to, so both numbers are written.
 pub const TASK_ROOM: &str =
-    "error[YEV5040]: this run queued more tasks than it can hold waiting at once: ";
+    "error[YEV5040]: this run queued more tasks than it can hold waiting at once: it holds ";
+pub const TASK_ROOM_SPAWN: &str = ", and this spawn is ";
+pub const TASK_ROOM_CLOSE: &str = "\n";
 
 pub const NO_ROOM: &str =
     "error[YEV5035]: this run read a file whose bytes do not fit in the memory it has as a list of values: ";
@@ -3066,6 +3070,10 @@ yev_false:
         TASK_ROOM
     ));
     out.push_str(&format!(
+        "yev_task_room_spawn:\n    .ascii {:?}\nyev_task_room_close:\n    .ascii {:?}\n",
+        TASK_ROOM_SPAWN, TASK_ROOM_CLOSE
+    ));
+    out.push_str(&format!(
         "yev_task_failed_head:\n    .ascii {:?}\nyev_task_failed_parent:\n    .ascii {:?}\nyev_task_failed_program:\n    .ascii {:?}\nyev_task_failed_close:\n    .ascii {:?}\n",
         TASK_FAILED_HEAD, TASK_FAILED_PARENT, TASK_FAILED_PROGRAM, TASK_FAILED_CLOSE
     ));
@@ -3213,8 +3221,33 @@ yev_drain_out:
 
 # yev_task_no_room: a program queued more tasks than the run holds.
 yev_task_no_room:
+    # The tail the check read is the room this run has, and the spawn it refused is the next
+    # identity, so the sentence names both. Nothing here returns: the run stops after the sentence,
+    # which is why the registers it borrows are not saved.
+    mov %rax, %r14
     lea yev_task_no_room_message(%rip), %rsi
     mov ${{TASK_ROOM_LEN}}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov ${{TASKS}}, %rdi
+    call yev_int_text
+    mov -8(%rax), %rdx
+    mov %rax, %rsi
+    mov $2, %rdi
+    call yev_write
+    lea yev_task_room_spawn(%rip), %rsi
+    mov ${{TASK_ROOM_SPAWN_LEN}}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov %r14, %rdi
+    add $1, %rdi
+    call yev_int_text
+    mov -8(%rax), %rdx
+    mov %rax, %rsi
+    mov $2, %rdi
+    call yev_write
+    lea yev_task_room_close(%rip), %rsi
+    mov ${{TASK_ROOM_CLOSE_LEN}}, %rdx
     jmp yev_fault
 
 
@@ -5325,6 +5358,15 @@ yev_pf_done:
     // The length of the message a full queue stops with, resolved here because the routine is
     // written as one string and a length is not a label the assembler could take from a name.
     let out = out.replace("${TASK_ROOM_LEN}", &format!("${}", TASK_ROOM.len()));
+    let out = out.replace(
+        "${TASK_ROOM_SPAWN_LEN}",
+        &format!("${}", TASK_ROOM_SPAWN.len()),
+    );
+    let out = out.replace(
+        "${TASK_ROOM_CLOSE_LEN}",
+        &format!("${}", TASK_ROOM_CLOSE.len()),
+    );
+    let out = out.replace("${TASKS}", &format!("${TASKS}"));
     // The drain's dispatch, one compare and one direct call per function a task can start: the
     // compiler's own assembler has no indirect call, so the chain is written out rather than
     // looked up in a table of addresses.

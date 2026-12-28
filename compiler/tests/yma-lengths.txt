@@ -203,6 +203,7 @@
 3	mov %rax, %rcx
 3	mov %rax, %rdi
 3	mov %rax, %rdx
+3	mov %rax, %rsi
 3	mov %rax, (%r11)
 3	mov %rax, (%rcx)
 3	mov %rbp, %rsp
@@ -586,6 +587,7 @@
 4	mov -76(%rbp), %r9d
 4	mov -8(%rax), %rax
 4	mov -8(%rax), %rcx
+4	mov -8(%rax), %rdx
 4	mov -8(%rbp), %r8
 4	mov -8(%rbp), %rdi
 4	mov -8(%rbp), %rsi
@@ -681,6 +683,7 @@
 5	call yev_ft_inside
 5	call yev_half
 5	call yev_inner
+5	call yev_int_text
 5	call yev_key_equal
 5	call yev_main
 5	call yev_map_equal
@@ -1446,6 +1449,8 @@
 7	lea yev_task_failed_program(%rip), %rsi
 7	lea yev_task_no_room_message(%rip), %rsi
 7	lea yev_task_parent(%rip), %rcx
+7	lea yev_task_room_close(%rip), %rsi
+7	lea yev_task_room_spawn(%rip), %rsi
 7	lea yev_task_site(%rip), %rcx
 7	lea yev_text_byte_head(%rip), %rsi
 7	lea yev_text_byte_middle(%rip), %rsi
@@ -1555,6 +1560,7 @@
 7	mov $2, %rdi
 7	mov $20, %r11
 7	mov $20, %rax
+7	mov $20, %rdx
 7	mov $21, %r11
 7	mov $22, %rax
 7	mov $24, %rdi
@@ -1579,6 +1585,7 @@
 7	mov $4, %rax
 7	mov $4, %rdx
 7	mov $40, %rdi
+7	mov $4096, %rdi
 7	mov $41, %r11
 7	mov $42, %r11
 7	mov $45, %rdx
@@ -1600,13 +1607,13 @@
 7	mov $74, %rdx
 7	mov $75, %rdx
 7	mov $76, %rdx
-7	mov $77, %rdx
 7	mov $78, %rdx
 7	mov $8, %r11
 7	mov $8, %rdi
 7	mov $8, %rdx
 7	mov $80, %rdi
 7	mov $80, %rdx
+7	mov $86, %rdx
 7	mov $9, %r11
 7	mov $9, %rax
 7	mov $91, %rdx

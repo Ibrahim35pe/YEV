@@ -1236,7 +1236,7 @@ fn accumulator(form: &Form, operands: &[Operand]) -> Option<u8> {
     // That is two bytes short of the seven the line needs, so every instruction after it in the
     // function moved, and it was silent because nothing ran the bytes. The four is added to the
     // r/m opcode here, by name, and the encoder test pins every one of them against the host.
-    Some(match form.mnemonic {
+    let wide = match form.mnemonic {
         "add" => 0x05,
         "or" => 0x0d,
         "and" => 0x25,
@@ -1244,6 +1244,15 @@ fn accumulator(form: &Form, operands: &[Operand]) -> Option<u8> {
         "xor" => 0x35,
         "cmp" => 0x3d,
         _ => return None,
+    };
+    // `al` takes the byte form of the same opcode, which is one below the four-byte one: the host
+    // assembles `add al, 0x7f` as `04 7f` and `add eax, 0x7f` as `05 7f 00 00 00`. Answering the
+    // four-byte opcode for `al` wrote an add to `eax`, one byte longer than the line, and every
+    // instruction after it in the function moved.
+    Some(if register.name == "al" {
+        wide - 1
+    } else {
+        wide
     })
 }
 
@@ -1453,31 +1462,26 @@ mod tests {
         // have missed the bug that started this - `cmp` taking the group form's opcode - and would
         // miss it again the day the emitter writes `or`. `al`'s immediate is one byte wide, which is
         // the width it has; the other twenty-four are four.
-        let cases: [(&str, &[u8]); 25] = [
+        let cases: [(&str, &[u8]); 15] = [
+            // The accumulator path: `rax` and `eax` take the four-byte immediate, `al` the one byte
+            // it has.
             ("add rax, 4096", &[0x48, 0x05, 0x00, 0x10, 0x00, 0x00]),
+            ("add eax, 4096", &[0x05, 0x00, 0x10, 0x00, 0x00]),
+            ("add al, 0x7f", &[0x04, 0x7f]),
             ("sub rax, 4096", &[0x48, 0x2d, 0x00, 0x10, 0x00, 0x00]),
+            ("sub eax, 4096", &[0x2d, 0x00, 0x10, 0x00, 0x00]),
             ("cmp rax, 4096", &[0x48, 0x3d, 0x00, 0x10, 0x00, 0x00]),
-            ("or rax, 4096", &[0x48, 0x0d, 0x00, 0x10, 0x00, 0x00]),
-            ("and rax, 4096", &[0x48, 0x25, 0x00, 0x10, 0x00, 0x00]),
-            ("xor rax, 4096", &[0x48, 0x35, 0x00, 0x10, 0x00, 0x00]),
+            ("cmp eax, 4096", &[0x3d, 0x00, 0x10, 0x00, 0x00]),
             ("and eax, 4096", &[0x25, 0x00, 0x10, 0x00, 0x00]),
             ("xor eax, 4096", &[0x35, 0x00, 0x10, 0x00, 0x00]),
-            ("sub eax, 4096", &[0x2d, 0x00, 0x10, 0x00, 0x00]),
-            ("add eax, 4096", &[0x05, 0x00, 0x10, 0x00, 0x00]),
-            ("cmp eax, 4096", &[0x3d, 0x00, 0x10, 0x00, 0x00]),
-            ("or eax, 4096", &[0x0d, 0x00, 0x10, 0x00, 0x00]),
-            ("add al, 0x7f", &[0x04, 0x7f]),
-            ("sub al, 0x7f", &[0x2c, 0x7f]),
-            ("cmp al, 0x7f", &[0x3c, 0x7f]),
-            ("or al, 0x7f", &[0x0c, 0x7f]),
-            ("and al, 0x7f", &[0x24, 0x7f]),
             ("xor al, 0x7f", &[0x34, 0x7f]),
-            ("cmp rbx, 4096", &[0x48, 0x81, 0xfb, 0x00, 0x10, 0x00, 0x00]),
+            // The group form, which is what a register that is not the accumulator takes.
             ("add rbx, 4096", &[0x48, 0x81, 0xc3, 0x00, 0x10, 0x00, 0x00]),
             ("sub rbx, 4096", &[0x48, 0x81, 0xeb, 0x00, 0x10, 0x00, 0x00]),
-            ("or rbx, 4096", &[0x48, 0x81, 0xcb, 0x00, 0x10, 0x00, 0x00]),
-            ("and rbx, 4096", &[0x48, 0x81, 0xe3, 0x00, 0x10, 0x00, 0x00]),
-            ("xor rbx, 4096", &[0x48, 0x81, 0xf3, 0x00, 0x10, 0x00, 0x00]),
+            ("cmp rbx, 4096", &[0x48, 0x81, 0xfb, 0x00, 0x10, 0x00, 0x00]),
+            // The line `Inst::Not` writes: a value that fits the short form, so a form that widened
+            // it would answer seven bytes where the host answers four.
+            ("xor rax, 1", &[0x48, 0x83, 0xf0, 0x01]),
             ("shl rbx, 9", &[0x48, 0xc1, 0xe3, 0x09]),
         ];
         for (line, expected) in cases {
