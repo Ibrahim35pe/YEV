@@ -451,6 +451,9 @@ fn main() -> ExitCode {
         Some("build") => {
             let mut path: Option<&str> = None;
             let mut output: Option<&str> = None;
+            // The lines a breakpoint stops at, in the order they were asked for: a cooperative trap
+            // before the first instruction of each, written by the emitter (part 31 §31.7).
+            let mut breaks: Vec<u32> = Vec::new();
             // What `yev build` builds when nothing is asked for: the profile that runs the
             // optimisation passes, which is what this command has always done (part 16 §16.4).
             let mut profile = Profile::Release;
@@ -465,6 +468,29 @@ fn main() -> ExitCode {
                                 eprintln!("error: `{}` needs a path", args[position - 1]);
                                 eprintln!(
                                     "usage: yev build <file|dir> [-o <path>] [--profile <name>]"
+                                );
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--break" => {
+                        position += 1;
+                        match args
+                            .get(position)
+                            .and_then(|value| value.parse::<u32>().ok())
+                        {
+                            Some(line) => {
+                                if !breaks.contains(&line) {
+                                    breaks.push(line);
+                                }
+                            }
+                            None => {
+                                eprintln!(
+                                    "error: `--break` needs a line number, and `{}` is not one",
+                                    args.get(position).map(String::as_str).unwrap_or("")
+                                );
+                                eprintln!(
+                                    "usage: yev build <file|dir> [-o <path>] [--profile <name>] [--break <line>]..."
                                 );
                                 return ExitCode::from(EXIT_USAGE);
                             }
@@ -502,7 +528,7 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => build(path, output, profile),
+                Some(path) => build(path, output, profile, &breaks),
                 None => {
                     eprintln!("error: `yev build` needs a file to work on");
                     eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
@@ -606,7 +632,7 @@ enum Profile {
     Release,
 }
 
-fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
+fn build(path: &str, output: Option<&str>, profile: Profile, breaks: &[u32]) -> ExitCode {
     // A directory is a project, and a project builds the same way a file does once it is compiled:
     // `yev run <dir>` already resolves one, so what differs is where the compiled program comes from
     // and where the binary lands when `-o` does not say. Stage 1 is a project and Stage 2 builds it,
@@ -641,7 +667,7 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
             Some(path) => Path::new(path).to_path_buf(),
             None => target.join(&project.name),
         };
-        return emit(&compiled, &project.source, None, profile, &binary);
+        return emit(&compiled, &project.source, None, profile, &binary, breaks);
     }
     let source = match read_source(path) {
         Ok(source) => source,
@@ -667,7 +693,7 @@ fn build(path: &str, output: Option<&str>, profile: Profile) -> ExitCode {
         Profile::Debug => Some(path),
         Profile::Release => None,
     };
-    emit(&compiled, &source, debug_file, profile, &binary)
+    emit(&compiled, &source, debug_file, profile, &binary, breaks)
 }
 
 /// Print what a program's YDI says (part 31 §31.7, `docs/ydi.md`).
@@ -731,6 +757,7 @@ fn emit(
     debug_file: Option<&str>,
     profile: Profile,
     binary: &Path,
+    breaks: &[u32],
 ) -> ExitCode {
     let lowered = match profile {
         Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
@@ -749,7 +776,32 @@ fn emit(
     // them from the text would describe a placement nobody runs. An object exists only once `as`
     // has written one, so a build the assembler refuses leaves no `.ydi` - there is nothing for it
     // to describe.
-    let assembly = match yev::native::assembly_with_frames(&module, debug_file) {
+    // A breakpoint is a trap before the first instruction of its line, and a trap needs the line
+    // table: a release build carries none, so the pair is refused rather than silently ignored.
+    if !breaks.is_empty() && debug_file.is_none() {
+        eprintln!(
+            "error: a breakpoint needs the line table a debug build carries: build with `--profile debug`"
+        );
+        return ExitCode::from(EXIT_USAGE);
+    }
+    // A breakpoint on a line no instruction carries would never fire, and a debugger that quietly
+    // stops nowhere is worse than one that refuses: the lines the module carries are the ones a stop
+    // can be asked for.
+    if !breaks.is_empty() {
+        let mut carried: Vec<u32> = Vec::new();
+        for function in &module.functions {
+            for block in &function.blocks {
+                carried.extend(block.lines.iter().copied());
+            }
+        }
+        if let Some(missing) = breaks.iter().find(|line| !carried.contains(line)) {
+            eprintln!(
+                "error: line {missing} carries no instruction, so a breakpoint there would never fire: it is a blank line, a comment, or a declaration that compiles to nothing"
+            );
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
+    let assembly = match yev::native::assembly_with_breaks(&module, debug_file, breaks) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
             report(&diagnostic, source);

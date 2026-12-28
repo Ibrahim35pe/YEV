@@ -242,6 +242,28 @@ pub fn assembly_with_frames(
     module: &Module,
     debug_file: Option<&str>,
 ) -> Result<Assembly, crate::diagnostic::Diagnostic> {
+    emit(module, debug_file, &[])
+}
+
+/// The same assembly with a cooperative trap before the first instruction of each line in `breaks`: a
+/// `call` to the runtime's hook for that line, which prints the stop and returns (part 31 §31.7).
+///
+/// A trap is a call inserted into code that did not expect one, so the hook leaves the machine exactly
+/// as it found it: the flags, every register it touches, and a stack aligned for the call it makes.
+/// `docs/debugger.md` says what each of the three costs and why there is no fourth option.
+pub fn assembly_with_breaks(
+    module: &Module,
+    debug_file: Option<&str>,
+    breaks: &[u32],
+) -> Result<Assembly, crate::diagnostic::Diagnostic> {
+    emit(module, debug_file, breaks)
+}
+
+fn emit(
+    module: &Module,
+    debug_file: Option<&str>,
+    breaks: &[u32],
+) -> Result<Assembly, crate::diagnostic::Diagnostic> {
     // A module that is not a YIR module is refused here rather than emitted: the emitter's own
     // `expect`s say "validated", and a check that only a test runs is not a check the compiler
     // makes (part 16 §16.2).
@@ -281,6 +303,7 @@ pub fn assembly_with_frames(
             module,
             function,
             debug_file.is_some(),
+            breaks,
             &mut frames,
         )?;
     }
@@ -305,7 +328,7 @@ pub fn assembly_with_frames(
     } else {
         "    .text\n"
     };
-    out.push_str(&with_unwind(&runtime(module, runtime_section)));
+    out.push_str(&with_unwind(&runtime(module, runtime_section, breaks)));
     Ok(Assembly { text: out, frames })
 }
 
@@ -816,6 +839,7 @@ fn emit_function(
     module: &Module,
     function: &Function,
     debug: bool,
+    breaks: &[u32],
     frames: &mut Vec<Frame>,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
@@ -912,6 +936,12 @@ fn emit_function(
                 if written_line != Some(line) {
                     out.push_str(&format!("    .loc 1 {line} 0\n"));
                     written_line = Some(line);
+                    // The trap for this line, before the first instruction it carries: a breakpoint
+                    // is where a line begins, so a line of three instructions is one stop (part 31
+                    // §31.7).
+                    if breaks.contains(&line) {
+                        out.push_str(&format!("    call yev_break_{line}\n"));
+                    }
                 }
             }
             if position == last {
@@ -3001,7 +3031,7 @@ fn spawnable(module: &Module) -> Vec<String> {
     sites
 }
 
-fn runtime(module: &Module, code_section: &str) -> String {
+fn runtime(module: &Module, code_section: &str, breaks: &[u32]) -> String {
     let mut out = String::from(
         r#"
     .section .rodata
@@ -3151,6 +3181,13 @@ yev_false:
         CONVERT_TAIL
     ));
 
+    // One sentence per breakpoint line, so the hook writes a fixed string and reads nothing.
+    for line in breaks {
+        out.push_str(&format!(
+            "yev_break_text_{line}:\n    .ascii {:?}\n",
+            format!("stop at line {line}\n")
+        ));
+    }
     out.push_str("yev_two63:\n    .quad 4890909195324358656\n");
     out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
@@ -3172,6 +3209,7 @@ yev_write:
     mov $1, %rax
     syscall
     ret
+@@BREAK_HOOKS@@
 # yev_drain: run the queued tasks in the order they were spawned, until the task whose identity is
 # in %rdi has finished. 0 means "until the queue is empty", which is what the run does before it
 # ends. A task runs on this stack, in the identity its queue entry gives it, and the identity the
@@ -5381,8 +5419,25 @@ yev_pf_done:
             label(name)
         ));
     }
+    // A breakpoint's hook, one per line. A trap is a call inserted into code that did not expect one,
+    // so three things have to survive it:
+    //   - the flags, through `lahf` before the first push and `sahf` after the last pop, because the
+    //     instruction after a trap may be a conditional jump reading flags set before it
+    //   - every register the hook touches, because the emitter keeps values in registers as well as in
+    //     the frame
+    //   - the stack's alignment: at a trap point `%rsp` is 16-byte aligned, so inside the hook it is
+    //     off by the return address the call pushed; the nine pushes below are an odd count, which
+    //     leaves it aligned again at the call to `yev_write`. Nine is what the arithmetic gives.
+    let mut hooks = String::new();
+    for line in breaks {
+        let length = format!("stop at line {line}\n").len();
+        hooks.push_str(&format!(
+            "yev_break_{line}:\n    lahf\n    push %rax\n    push %rcx\n    push %rdx\n    push %rsi\n    push %rdi\n    push %r8\n    push %r9\n    push %r10\n    push %r11\n    lea yev_break_text_{line}(%rip), %rsi\n    mov $2, %rdi\n    mov ${length}, %rdx\n    call yev_write\n    pop %r11\n    pop %r10\n    pop %r9\n    pop %r8\n    pop %rdi\n    pop %rsi\n    pop %rdx\n    pop %rcx\n    pop %rax\n    sahf\n    ret\n"
+        ));
+    }
     out.replace("{dispatch}", &dispatch)
         .replace("{callers}", callers.trim_end())
+        .replace("@@BREAK_HOOKS@@", &hooks)
 }
 
 #[cfg(test)]

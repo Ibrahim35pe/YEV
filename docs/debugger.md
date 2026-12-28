@@ -216,3 +216,37 @@ describes — slots, regions, the task table — so a display built on the inter
 of something the program does not have. The task tree shown at a
 stop is the run's own table — which task made which, and which have ended — not YDI's `task` lines,
 which name spawn sites and carry no parent because a site is not an instance.
+
+## The native debugger: a cooperative trap
+
+A debug build can carry a trap on a line. `yev build <file> --profile debug --break <line>...` writes a `call`
+to a runtime hook before the first instruction of each of those lines, so the program stops where the line
+begins, prints the stop on standard error, and continues. Nothing else about the program changes: the same
+output, the same exit status, and a build with no `--break` writes the object it wrote before.
+
+The mechanism is a cooperative trap and not `ptrace`. A trap is a call inserted into code that did not expect
+one, so the hook has to leave the machine exactly as it found it, and three things are saved and restored:
+
+- the flags, with `lahf` before the first push and `sahf` after the last pop, because the instruction after a
+  trap may be a conditional jump reading flags set before it
+- every register the hook touches, because the emitter keeps values in registers as well as in the frame
+- the stack's alignment: at a trap point `%rsp` is 16-byte aligned, so inside the hook it is off by the return
+  address the call pushed, and the hook's nine pushes are an odd count that leaves it aligned again at the call
+  that writes the stop
+
+The program's own data is never in the way: every local is `%rbp`-relative inside the frame the prologue
+reserves, so the return address lands below the frame where nothing of the program's lives. The one place that
+could change is a `push` the emitter writes inside a body to spill a value across a call; those are paired
+within the line they belong to, and a trap is written at the start of a line.
+
+A line that carries no instruction is refused rather than accepted and never reached: it is a blank line, a
+comment, or a declaration that compiles to nothing, and a breakpoint that would never fire is the defect this
+mechanism exists to avoid. A release build carries no line table, so `--break` without `--profile debug` is
+refused too.
+
+A breakpoint inside a spawned task stops in that task's frame: a task is a frame on the same stack, and the
+trap is a call, so nothing has to know which task it is in.
+
+Its one honest limit: breakpoints are chosen at build time, so there is no attaching to a running process. What
+the stop prints is the line; the names in scope with their values, and ownership and resource display, are the
+increments that follow.
