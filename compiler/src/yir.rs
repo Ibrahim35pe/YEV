@@ -799,6 +799,24 @@ pub struct Block {
     /// The source line each instruction was written on, one per instruction: what a debug build
     /// hands a debugger so an address can be read back as a line (part 31 §31.2).
     pub lines: Vec<u32>,
+    /// The scope each instruction was written in, one per instruction, as an index into the
+    /// function's `scopes`: the lowering knows it as it emits and nothing else can recover it
+    /// (`docs/ydi.md`). Empty, like `lines`, for a module built by hand.
+    pub scopes: Vec<u32>,
+}
+
+/// A name a function binds: the scope it was bound in, the name, its type, and the value it was
+/// bound to (`docs/ydi.md`).
+#[derive(Clone, Debug)]
+pub struct Variable {
+    /// The scope, as an index into the function's `scopes`.
+    pub scope: u32,
+    /// The name as the source wrote it.
+    pub name: String,
+    /// Its type.
+    pub ty: Type,
+    /// The value it was bound to.
+    pub value: ValueId,
 }
 
 /// A function.
@@ -812,6 +830,12 @@ pub struct Function {
     pub result: Type,
     /// Its blocks, the first of which is where it starts.
     pub blocks: Vec<Block>,
+    /// Its scopes, in creation order: each is the scope it is written inside, `None` for the
+    /// function's own. A scope is a region of the source, and the instructions inside it carry its
+    /// index.
+    pub scopes: Vec<Option<u32>>,
+    /// The names it binds, in the order they were bound.
+    pub variables: Vec<Variable>,
 }
 
 /// A module: the functions of one program.
@@ -1015,6 +1039,18 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
         }
         // A module built by hand carries no source positions, and an empty list says so; a module
         // the lowering wrote carries one per instruction.
+        if !block.scopes.is_empty() && block.scopes.len() != block.insts.len() {
+            return Err(Violation::at(
+                LINES,
+                function,
+                Some(block),
+                format!(
+                    "{} instructions and {} scopes",
+                    block.insts.len(),
+                    block.scopes.len()
+                ),
+            ));
+        }
         if !block.lines.is_empty() && block.lines.len() != block.insts.len() {
             return Err(Violation::at(
                 LINES,
@@ -2539,9 +2575,12 @@ mod tests {
             name: "add".to_string(),
             params: vec![Type::I64, Type::I64],
             result: Type::I64,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                scopes: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -2574,10 +2613,13 @@ mod tests {
             name: "sum".to_string(),
             params: vec![Type::I64],
             result: Type::I64,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![
                 Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -2591,6 +2633,7 @@ mod tests {
                 Block {
                     id: BlockId(1),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Phi {
                             dst: ValueId(3),
@@ -2618,6 +2661,7 @@ mod tests {
                 Block {
                     id: BlockId(2),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
@@ -2638,6 +2682,7 @@ mod tests {
                 Block {
                     id: BlockId(3),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![Inst::Return {
                         value: Some(ValueId(3)),
                     }],
@@ -2657,9 +2702,12 @@ mod tests {
                     name: "main".to_string(),
                     params: Vec::new(),
                     result: Type::Unit,
+                    scopes: vec![None],
+                    variables: Vec::new(),
                     blocks: vec![Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        scopes: Vec::new(),
                         insts: vec![
                             constant(0, 1),
                             constant(1, 2),
@@ -2701,9 +2749,12 @@ mod tests {
                 name: "main".to_string(),
                 params: Vec::new(),
                 result: Type::I64,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         constant(0, 1),
                         Inst::Case {
@@ -2848,15 +2899,19 @@ mod tests {
                 name: "flag".to_string(),
                 params: Vec::new(),
                 result: Type::Bool,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![
                     Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        scopes: Vec::new(),
                         insts: vec![constant(0, 1), Inst::Jump { target: BlockId(1) }],
                     },
                     Block {
                         id: BlockId(1),
                         lines: Vec::new(),
+                        scopes: Vec::new(),
                         insts: vec![
                             Inst::Phi {
                                 dst: ValueId(1),
@@ -2992,9 +3047,12 @@ mod tests {
             name: "lists".to_string(),
             params: Vec::new(),
             result: Type::Unit,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                scopes: Vec::new(),
                 insts: vec![
                     constant(0, 1),
                     constant(1, 2),
@@ -3141,9 +3199,12 @@ mod tests {
                 name: "one".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts,
                 }],
             }],
@@ -3291,10 +3352,13 @@ mod tests {
                 name: "one".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![
                     Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        scopes: Vec::new(),
                         insts: vec![
                             constant(0, 1),
                             Inst::Branch {
@@ -3307,6 +3371,7 @@ mod tests {
                     Block {
                         id: BlockId(1),
                         lines: Vec::new(),
+                        scopes: Vec::new(),
                         insts: vec![Inst::Return { value: None }],
                     },
                 ],

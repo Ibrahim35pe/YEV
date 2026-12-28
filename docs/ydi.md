@@ -92,14 +92,17 @@ same defect this file refuses for the frame.
 | Lines | yes | the line table the debug profile lowers with |
 | Symbols | yes | a function's source name, which the object writes as `yev_<name>` |
 | Instruction locations | yes | the slot of an instruction in its function, the frame's slot counted |
-| Scopes | not yet | the checker does not hand the lowering a scope tree |
-| Variables | not yet | the same: a local's name and its slot are not in the module |
+| Scopes | not yet in this file; the module carries them | the lowering records the scope of every instruction as it emits, because the checker's own tables are gone by the time a module exists |
+| Variables | not yet in this file; the module carries them | the same recording: each binding's scope, name, type and value |
 | Types | not yet | a type is named in the module, but not for a local |
 | Task information | not yet | a task is a value, and nothing records which task a frame belongs to |
 
-The four that are missing are missing from the module this is built from, not from the format: the
-lines above are the whole grammar, and a `scope`, `variable`, `type` or `task` line is a new line kind
-and a version of the form, not a change to the ones that are here.
+The four that are missing are missing from this file, not from the format: the lines above are the
+whole grammar, and a `scope`, `variable`, `type` or `task` line is a new line kind and a version of
+the form, not a change to the ones that are here. Scopes and variables are already in the module:
+`yir::Function` carries the scope tree, the names each scope binds, and the scope of every
+instruction, and `compiler/tests/lowering.rs` holds a shadowed name to it — so the next increment is
+the two line kinds and the version, not the recording.
 
 ## What holds it
 

@@ -1580,3 +1580,64 @@ fn an_assertion_that_holds_runs_the_rest_the_same_both_ways() {
         "3\n",
     );
 }
+
+/// The module carries the scopes the source has and the names they bind, and every instruction the
+/// scope it was written in: the lowering knows that as it emits, and nothing after it can recover it
+/// (`docs/ydi.md`).
+#[test]
+fn the_module_carries_the_scopes_and_the_names_they_bind() {
+    let text =
+        "let x: Int64 = 1;\nif (x > 0) {\n    let x: Int64 = 2;\n    print(x);\n}\nprint(x);\n";
+    let source = Source::new("scopes.yev", text);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module =
+        yev::lower::lower(compiled.program(), compiled.source()).expect("the program lowers");
+    let function = module
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .expect("main is in the module");
+    // The function's own scope, and one scope written inside it for the block.
+    assert_eq!(
+        function.scopes,
+        vec![None, Some(0)],
+        "the block's scope is written inside the function's"
+    );
+    // `x` is bound twice: once in the function's scope, once in the block's, which is the shadowing
+    // a flat list of names cannot express.
+    let names: Vec<(u32, &str)> = function
+        .variables
+        .iter()
+        .map(|variable| (variable.scope, variable.name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        vec![(0, "x"), (1, "x")],
+        "the name is bound in the function and again in the block"
+    );
+    // Every instruction says which scope it was written in, and both scopes have instructions.
+    let mut inside = 0usize;
+    let mut outside = 0usize;
+    for block in &function.blocks {
+        assert_eq!(
+            block.scopes.len(),
+            block.insts.len(),
+            "every instruction has the scope it was written in"
+        );
+        for scope in &block.scopes {
+            assert!(
+                *scope < function.scopes.len() as u32,
+                "no instruction is in a scope the function does not have: {scope}"
+            );
+            if *scope == 1 {
+                inside += 1;
+            } else {
+                outside += 1;
+            }
+        }
+    }
+    assert!(
+        inside > 0 && outside > 0,
+        "the block has instructions and so does the code around it: {inside} and {outside}"
+    );
+}

@@ -90,6 +90,8 @@ fn propagate_in(function: &Function) -> Function {
         params: function.params.clone(),
         result: function.result.clone(),
         blocks,
+        scopes: function.scopes.clone(),
+        variables: function.variables.clone(),
     }
 }
 
@@ -128,8 +130,10 @@ fn dead_in(function: &Function) -> Function {
             // instruction's line and no other (part 31 §31.2).
             let insts = std::mem::take(&mut block.insts);
             let lines = std::mem::take(&mut block.lines);
+            let scopes = std::mem::take(&mut block.scopes);
             let mut kept: Vec<Inst> = Vec::with_capacity(insts.len());
             let mut kept_lines: Vec<u32> = Vec::with_capacity(insts.len());
+            let mut kept_scopes: Vec<u32> = Vec::with_capacity(insts.len());
             for (position, inst) in insts.into_iter().enumerate() {
                 let unread = inst
                     .defined()
@@ -139,9 +143,11 @@ fn dead_in(function: &Function) -> Function {
                 }
                 kept.push(inst);
                 kept_lines.push(lines.get(position).copied().unwrap_or(0));
+                kept_scopes.push(scopes.get(position).copied().unwrap_or(0));
             }
             block.insts = kept;
             block.lines = kept_lines;
+            block.scopes = kept_scopes;
             removed |= block.insts.len() != before;
         }
         if !removed {
@@ -176,6 +182,8 @@ fn close_numbers(function: &Function, mut blocks: Vec<Block>) -> Function {
         params: function.params.clone(),
         result: function.result.clone(),
         blocks,
+        scopes: function.scopes.clone(),
+        variables: function.variables.clone(),
     }
 }
 
@@ -451,6 +459,8 @@ fn fold_function(function: &Function) -> Function {
         // A fold replaces an instruction in its place, so the line it was written on travels with
         // it: a debug build maps an address to the line of the code that is actually there.
         let mut lines: Vec<u32> = Vec::with_capacity(block.lines.len());
+        // The scope an instruction was written in travels with it, the way its line does.
+        let mut scopes: Vec<u32> = Vec::with_capacity(block.scopes.len());
         for (position, inst) in block.insts.iter().enumerate() {
             let inst = fold_inst(inst, &known).unwrap_or_else(|| inst.clone());
             if let Inst::Const { dst, value } = &inst {
@@ -462,11 +472,13 @@ fn fold_function(function: &Function) -> Function {
             }
             insts.push(inst);
             lines.push(block.lines.get(position).copied().unwrap_or(0));
+            scopes.push(block.scopes.get(position).copied().unwrap_or(0));
         }
         blocks.push(Block {
             id: block.id,
             insts,
             lines,
+            scopes,
         });
     }
     Function {
@@ -474,6 +486,8 @@ fn fold_function(function: &Function) -> Function {
         params: function.params.clone(),
         result: function.result.clone(),
         blocks,
+        scopes: function.scopes.clone(),
+        variables: function.variables.clone(),
     }
 }
 
@@ -587,9 +601,12 @@ mod tests {
                 name: "main".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts,
                 }],
             }],
@@ -709,9 +726,12 @@ mod tests {
                 name: "main".to_string(),
                 params: vec![Type::I64],
                 result: Type::Unit,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),

@@ -1313,9 +1313,12 @@ mod tests {
             name: "add".to_string(),
             params: vec![Type::I64, Type::I64],
             result: Type::I64,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                scopes: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -1347,10 +1350,13 @@ mod tests {
             name: "pick".to_string(),
             params: vec![Type::Bool],
             result: Type::I64,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![
                 Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -1366,6 +1372,7 @@ mod tests {
                 Block {
                     id: BlockId(1),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         constant(1, 1),
                         Inst::Return {
@@ -1376,6 +1383,7 @@ mod tests {
                 Block {
                     id: BlockId(2),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         constant(2, 2),
                         Inst::Return {
@@ -1488,9 +1496,12 @@ mod tests {
             name: "show".to_string(),
             params: vec![Type::I64, Type::Bool],
             result: Type::Unit,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                scopes: Vec::new(),
                 insts: vec![
                     Inst::Param {
                         dst: ValueId(0),
@@ -1515,10 +1526,13 @@ mod tests {
             name: "sum".to_string(),
             params: vec![Type::I64],
             result: Type::I64,
+            scopes: vec![None],
+            variables: Vec::new(),
             blocks: vec![
                 Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),
@@ -1532,6 +1546,7 @@ mod tests {
                 Block {
                     id: BlockId(1),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Phi {
                             dst: ValueId(3),
@@ -1559,6 +1574,7 @@ mod tests {
                 Block {
                     id: BlockId(2),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
@@ -1579,6 +1595,7 @@ mod tests {
                 Block {
                     id: BlockId(3),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![Inst::Return {
                         value: Some(ValueId(3)),
                     }],
@@ -1621,9 +1638,12 @@ mod tests {
                 name: "which".to_string(),
                 params: vec![Type::I64],
                 result: Type::I64,
+                scopes: vec![None],
+                variables: Vec::new(),
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
                             dst: ValueId(0),

@@ -382,6 +382,13 @@ struct Body<'a> {
     blocks: Vec<Block>,
     next_block: u32,
     next_value: u32,
+    /// The scopes the body has, in creation order: the scope each is written inside, `None` for the
+    /// function's own. The last is the one being written.
+    scopes: Vec<Option<u32>>,
+    /// The scopes being written, innermost last: the first is the function's own.
+    stack: Vec<u32>,
+    /// The names the body has bound, in the order it bound them.
+    variables: Vec<crate::yir::Variable>,
     /// The names bound so far, innermost scope last: a `let` in a branch is a binding of that
     /// branch, and the name it shadows keeps its value on the path that did not take the branch.
     locals: Vec<HashMap<String, Binding>>,
@@ -433,10 +440,14 @@ impl<'a> Body<'a> {
                 id: BlockId(0),
                 insts: Vec::new(),
                 lines: Vec::new(),
+                scopes: Vec::new(),
             }],
             next_block: 1,
             next_value: 0,
             locals: vec![HashMap::new()],
+            scopes: vec![None],
+            stack: vec![0],
+            variables: Vec::new(),
             deferred: vec![Vec::new()],
             current: 0,
             terminated: false,
@@ -451,8 +462,13 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// Open a scope.
+    /// Open a scope, inside the one being written. The tree keeps every scope the body has, because
+    /// the module carries all of them; the stack is only which one is being written.
     fn push_scope(&mut self) {
+        let inside = self.scope();
+        let id = self.scopes.len() as u32;
+        self.scopes.push(Some(inside));
+        self.stack.push(id);
         self.locals.push(HashMap::new());
         self.deferred.push(Vec::new());
     }
@@ -460,7 +476,13 @@ impl<'a> Body<'a> {
     /// Close the innermost scope, with every name it bound.
     fn pop_scope(&mut self) {
         self.locals.pop();
+        self.stack.pop();
         self.deferred.pop();
+    }
+
+    /// The scope being written: the innermost one, which is the last scope the body opened.
+    fn scope(&self) -> u32 {
+        *self.stack.last().expect("the body has a scope")
     }
 
     /// Leave the innermost scope: the blocks it deferred run first, the last one written first, and
@@ -500,6 +522,13 @@ impl<'a> Body<'a> {
 
     /// Bind a name in the innermost scope.
     fn bind(&mut self, name: String, value: ValueId, ty: Type, mutable: bool) {
+        let scope = self.scope();
+        self.variables.push(crate::yir::Variable {
+            scope,
+            name: name.clone(),
+            ty: ty.clone(),
+            value,
+        });
         self.locals
             .last_mut()
             .expect("the body has a scope")
@@ -601,6 +630,7 @@ impl<'a> Body<'a> {
     fn open_block(&mut self, id: BlockId) {
         self.blocks.push(Block {
             lines: Vec::new(),
+            scopes: Vec::new(),
             id,
             insts: Vec::new(),
         });
@@ -611,9 +641,11 @@ impl<'a> Body<'a> {
     /// Add an instruction to the block being written.
     fn emit(&mut self, inst: Inst) {
         let line = self.line;
+        let scope = self.scope();
         let block = &mut self.blocks[self.current];
         block.insts.push(inst);
         block.lines.push(line);
+        block.scopes.push(scope);
     }
 
     /// End the block being written.
@@ -3394,6 +3426,8 @@ impl<'a> Body<'a> {
             params: Vec::new(),
             result,
             blocks: self.blocks,
+            scopes: self.scopes,
+            variables: self.variables,
         })
     }
 }
