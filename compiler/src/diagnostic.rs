@@ -107,7 +107,9 @@ pub struct Diagnostic {
 /// `docs/diagnostics.md` carries an `<a id="yevnnnn"></a>` at the start of its cell, so the anchor is the
 /// code in lower case. The scheme is a published surface - changing it breaks every link a reader has
 /// already seen in a terminal - so it changes only together with the rows it points at.
-const DOCUMENTED_AT: &str = "https://github.com/Ibrahim35pe/YEV/blob/main/docs/diagnostics.md";
+/// Where the table of codes and their reasons lives. Every code's link target is this and its own anchor,
+/// which is what a language server hands an editor as `codeDescription.href`.
+pub const DOCUMENTED_AT: &str = "https://github.com/Ibrahim35pe/YEV/blob/main/docs/diagnostics.md";
 
 impl Diagnostic {
     /// The link target a reader follows to look this code up.

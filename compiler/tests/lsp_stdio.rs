@@ -66,6 +66,15 @@ fn run_in(root: &std::path::Path, chunks: &[String]) -> (String, i32) {
     )
 }
 
+/// The answer carrying an id, wherever it is in the stream: publishing a document's diagnostics is a
+/// notification the client also receives, so the index of an answer is not fixed.
+fn answer_with_id<'a>(bodies: &'a [String], id: &str) -> &'a String {
+    bodies
+        .iter()
+        .find(|body| body.contains(&format!("\"id\":{id}")))
+        .unwrap_or_else(|| panic!("no answer with id {id}: {bodies:?}"))
+}
+
 /// The bodies of the frames in some output, in order.
 fn bodies(output: &str) -> Vec<String> {
     let mut found = Vec::new();
@@ -269,10 +278,10 @@ fn a_buffer_with_escapes_is_answered_at_the_right_position() {
     let (output, code) = run(&chunks);
     assert_eq!(code, 0);
     let bodies = bodies(&output);
+    let answer = answer_with_id(&bodies, "4");
     assert!(
-        bodies[0].contains("\"line\":0") && bodies[0].contains("\"character\":4"),
-        "the read of `total` did not answer with its declaration, so the buffer is not the text sent: {}",
-        bodies[0]
+        answer.contains("\"line\":0") && answer.contains("\"character\":4"),
+        "the read of `total` did not answer with its declaration, so the buffer is not the text sent: {answer}"
     );
 }
 
@@ -305,12 +314,12 @@ fn a_project_answers_from_the_buffer_of_the_module_in_the_editor() {
     let (output, code) = run_in(&root, &chunks);
     assert_eq!(code, 0);
     let bodies = bodies(&output);
+    let answer = answer_with_id(&bodies, "4");
     assert!(
-        bodies[0].contains(&format!("file://{}", util.display()))
-            && bodies[0].contains("\"line\":0")
-            && bodies[0].contains("\"character\":7"),
-        "the call in the buffer did not answer with the module's declaration, so the answer came from the disk text: {}",
-        bodies[0]
+        answer.contains(&format!("file://{}", util.display()))
+            && answer.contains("\"line\":0")
+            && answer.contains("\"character\":7"),
+        "the call in the buffer did not answer with the module's declaration, so the answer came from the disk text: {answer}"
     );
 }
 
@@ -378,5 +387,130 @@ fn a_length_exactly_at_the_maximum_is_read() {
         bodies[0].contains("the body was not read"),
         "a body shorter than its length was not reported as one: {}",
         bodies[0]
+    );
+}
+
+/// Opening a document that does not compile publishes its diagnostics: the code, the severity, the link
+/// target and the range, all from the compiler's own report.
+#[test]
+fn opening_a_document_publishes_its_diagnostics() {
+    let directory = common::scratch("lsp-stdio-diagnostics");
+    let path = directory.join("broken.yev");
+    let mut chunks = vec![frame(&did_open(&path, "let a = 1;\nprint(b);\n"))];
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let bodies = bodies(&output);
+    let published = bodies
+        .iter()
+        .find(|body| body.contains("publishDiagnostics"))
+        .unwrap_or_else(|| panic!("nothing was published: {bodies:?}"));
+    assert!(
+        published.contains("\"code\":\"YEV3005\""),
+        "the diagnostic does not carry the compiler's code: {published}"
+    );
+    assert!(
+        published.contains("\"severity\":1"),
+        "an error was not published as an error: {published}"
+    );
+    assert!(
+        published.contains("codeDescription") && published.contains("docs/diagnostics.md#yev3005"),
+        "the diagnostic does not carry its link target: {published}"
+    );
+    assert!(
+        published.contains("\"line\":1") && published.contains("\"character\":6"),
+        "the range is not where the name is written: {published}"
+    );
+    assert!(
+        published.contains("undefined variable `b`"),
+        "the message is not the compiler's message: {published}"
+    );
+}
+
+/// A change that fixes the document publishes an empty list: the squiggle goes when the mistake does.
+#[test]
+fn a_change_that_fixes_the_document_publishes_nothing_to_report() {
+    let directory = common::scratch("lsp-stdio-diagnostics-fixed");
+    let path = directory.join("fixed.yev");
+    let mut chunks = vec![frame(&did_open(&path, "print(b);\n"))];
+    chunks.push(frame(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{{\"textDocument\":{{\"uri\":\"file://{}\",\"version\":2}},\"contentChanges\":[{{\"text\":\"print(1);\\n\"}}]}}}}",
+        path.display()
+    )));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let all = bodies(&output);
+    let published: Vec<&String> = all
+        .iter()
+        .filter(|body| body.contains("publishDiagnostics"))
+        .collect();
+    assert_eq!(
+        published.len(),
+        2,
+        "the change published nothing: {published:?}"
+    );
+    assert!(
+        published[0].contains("YEV3005"),
+        "the first report does not carry the error: {}",
+        published[0]
+    );
+    assert!(
+        published[1].contains("\"diagnostics\":[]"),
+        "the fixed document still reports a problem: {}",
+        published[1]
+    );
+}
+
+/// Closing a document publishes an empty list, so a closed tab leaves no squiggles behind.
+#[test]
+fn closing_a_document_clears_its_diagnostics() {
+    let directory = common::scratch("lsp-stdio-diagnostics-closed");
+    let path = directory.join("closed.yev");
+    let mut chunks = vec![frame(&did_open(&path, "print(b);\n"))];
+    chunks.push(frame(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}}}",
+        path.display()
+    )));
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let all = bodies(&output);
+    let published: Vec<&String> = all
+        .iter()
+        .filter(|body| body.contains("publishDiagnostics"))
+        .collect();
+    assert_eq!(
+        published.len(),
+        2,
+        "closing published nothing: {published:?}"
+    );
+    assert!(
+        published[1].contains("\"diagnostics\":[]"),
+        "a closed document still reports a problem: {}",
+        published[1]
+    );
+}
+
+/// A document that does not parse publishes the one error the parser stopped at, not an empty list: an empty
+/// list would say the file is fine, which is the one thing it is not.
+#[test]
+fn a_document_that_does_not_parse_publishes_the_parser_error() {
+    let directory = common::scratch("lsp-stdio-diagnostics-parse");
+    let path = directory.join("unparsed.yev");
+    let mut chunks = vec![frame(&did_open(
+        &path,
+        "fn f( -> Int64 {\n    return 1;\n}\n",
+    ))];
+    chunks.extend(shutdown_and_exit());
+    let (output, _) = run(&chunks);
+    let published = bodies(&output)
+        .into_iter()
+        .find(|body| body.contains("publishDiagnostics"))
+        .unwrap_or_else(|| panic!("nothing was published"));
+    assert!(
+        published.contains("\"code\":\"YEV2"),
+        "a file that does not parse published no parser error: {published}"
+    );
+    assert!(
+        !published.contains("\"diagnostics\":[]"),
+        "a file that does not parse published an empty list: {published}"
     );
 }

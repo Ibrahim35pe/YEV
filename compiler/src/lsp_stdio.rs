@@ -503,7 +503,9 @@ fn handle(
                         .and_then(string_value),
                 )
             {
-                buffers.put(&path_of(&text.0), text.1);
+                let path = path_of(&text.0);
+                buffers.put(&path, text.1.clone());
+                return Reply::Bodies(published(&path, Some(&text.1), buffers, root));
             }
             Reply::Nothing
         }
@@ -516,7 +518,8 @@ fn handle(
                 .and_then(|changes| field(changes, "text"))
                 .and_then(string_value);
             if let (Some(path), Some(text)) = (path, text) {
-                buffers.put(&path, text);
+                buffers.put(&path, text.clone());
+                return Reply::Bodies(published(&path, Some(&text), buffers, root));
             }
             Reply::Nothing
         }
@@ -527,6 +530,8 @@ fn handle(
                 .map(|uri| path_of(&uri))
             {
                 buffers.remove(&path);
+                // The tab is gone, so the squiggles go with it.
+                return Reply::Bodies(vec![empty_publish(&path)]);
             }
             Reply::Nothing
         }
@@ -674,4 +679,136 @@ fn render(
             format!("[{}]", items.join(","))
         }
     }
+}
+
+/// One diagnostic as the protocol carries it: the range from the same two functions the answers use, the
+/// severity as a number, the code as a string, its link target in `codeDescription`, and the message alone -
+/// no caret art and no code prefix, because an editor draws its own range and shows the link.
+fn diagnostic_entry(
+    code: &str,
+    message: &str,
+    span: crate::span::Span,
+    source: &Source,
+    severity: u8,
+) -> String {
+    let (start_line, start_character) = wire_position(source, span.start);
+    let (end_line, end_character) = wire_position(source, span.end);
+    format!(
+        "{{\"range\":{{\"start\":{{\"line\":{start_line},\"character\":{start_character}}},\"end\":{{\"line\":{end_line},\"character\":{end_character}}}}},\"severity\":{severity},\"code\":{},\"codeDescription\":{{\"href\":{}}},\"source\":\"yev\",\"message\":{}}}",
+        quoted(code),
+        quoted(&format!(
+            "{}#{}",
+            crate::diagnostic::DOCUMENTED_AT,
+            code.to_lowercase()
+        )),
+        quoted(message)
+    )
+}
+
+/// The bodies that publish a document's diagnostics, grouped by the file each one is written in: a project's
+/// error can be in a module other than the one the client asked about.
+fn published(
+    path: &str,
+    text: Option<&String>,
+    buffers: &Buffers,
+    root: &Option<PathBuf>,
+) -> Vec<String> {
+    let Some(text) = text else {
+        return vec![empty_publish(path)];
+    };
+    let mut by_file: Vec<(String, Vec<String>)> = Vec::new();
+    let mut push =
+        |file: String, entry: String| match by_file.iter_mut().find(|(name, _)| name == &file) {
+            Some((_, entries)) => entries.push(entry),
+            None => by_file.push((file, vec![entry])),
+        };
+    if let Some(root) = root {
+        if root.join("yev.toml").is_file() {
+            let project = match crate::project::read_project_with_text(root, &|file: &Path| {
+                buffers.text_for(file)
+            }) {
+                Ok(project) => project,
+                Err(_) => return vec![empty_publish(path)],
+            };
+            match crate::compile_project(&project) {
+                Ok(compiled) => {
+                    let source = compiled.source();
+                    for warning in compiled.warnings() {
+                        push(
+                            source.name_at(warning.span.start).to_string(),
+                            diagnostic_entry(
+                                warning.code,
+                                &warning.message,
+                                warning.span,
+                                source,
+                                2,
+                            ),
+                        );
+                    }
+                }
+                Err(diagnostic) => {
+                    let source = &project.source;
+                    push(
+                        source.name_at(diagnostic.span.start).to_string(),
+                        diagnostic_entry(
+                            diagnostic.code,
+                            &diagnostic.message,
+                            diagnostic.span,
+                            source,
+                            1,
+                        ),
+                    );
+                }
+            }
+            if by_file.is_empty() {
+                by_file.push((path.to_string(), Vec::new()));
+            }
+            return by_file
+                .into_iter()
+                .map(|(file, entries)| publish_body(&file, &entries))
+                .collect();
+        }
+    }
+    let source = Source::new(path, text.clone());
+    match crate::compile(&source) {
+        Ok(compiled) => {
+            for warning in compiled.warnings() {
+                push(
+                    path.to_string(),
+                    diagnostic_entry(warning.code, &warning.message, warning.span, &source, 2),
+                );
+            }
+        }
+        Err(diagnostic) => push(
+            path.to_string(),
+            diagnostic_entry(
+                diagnostic.code,
+                &diagnostic.message,
+                diagnostic.span,
+                &source,
+                1,
+            ),
+        ),
+    }
+    if by_file.is_empty() {
+        by_file.push((path.to_string(), Vec::new()));
+    }
+    by_file
+        .into_iter()
+        .map(|(file, entries)| publish_body(&file, &entries))
+        .collect()
+}
+
+/// A `textDocument/publishDiagnostics` notification.
+fn publish_body(path: &str, entries: &[String]) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":{},\"diagnostics\":[{}]}}}}",
+        quoted(&format!("file://{path}")),
+        entries.join(",")
+    )
+}
+
+/// The notification that clears a document's diagnostics.
+fn empty_publish(path: &str) -> String {
+    publish_body(path, &[])
 }

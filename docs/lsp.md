@@ -58,6 +58,32 @@ pass has already seen and not the ones below it. That order is what makes a use 
 binding in force where it is written. It is held by a test that goes red when the uses are resolved
 after the pass, against all the bindings of a scope: the answer then points at the later binding.
 
+## Diagnostics
+
+The server reports what the compiler says about a document, as `textDocument/publishDiagnostics`:
+
+- when the client opens a document, from the text it sent;
+- when the client changes one, from the new text;
+- when it closes one, as an empty list, so a closed tab leaves no squiggles behind.
+
+A file changed on disk is not watched. Nothing here polls the filesystem: a document the client has open is
+the client's, and a document it has not opened is nobody's until a question is asked about it. An editor that
+wants a report for a file it has not opened gets one when it opens it.
+
+Each diagnostic carries the protocol's own fields: `range` from the same two conversion functions the answers
+use, so a squiggle and an answer cannot disagree about where a position is; `severity` 1 for an error and 2
+for a warning; `code` as the stable code string; `codeDescription.href` as that code's anchor in
+`docs/diagnostics.md`; `source` as `yev`; and `message` as the message alone - no caret art, no code prefix,
+because an editor draws its own range and shows the link. A document that does not parse gets the one error
+the parser stopped at rather than an empty list: an empty list would say the file is fine.
+
+The limit that follows from the compiler, not from the server: each phase reports one diagnostic and stops, so
+a report carries one squiggle at a time today. The next change makes the checker and the linter report
+everything they find in one pass, because both can keep going past a bad call or a lint finding; the parser
+stays one error at a time, because recovering from a syntax error means guessing what the author meant, and a
+wrong guess puts squiggles under code that is fine. Syntax errors one at a time, semantic and lint errors all
+at once: a shape a person can predict.
+
 ## A buffer that does not parse
 
 A buffer handed over with `--text` that does not compile still answers a completion: the names come from a
