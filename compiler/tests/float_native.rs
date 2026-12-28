@@ -124,7 +124,9 @@ fn compiled(source: &Source) -> String {
             ],
         ),
     ] {
-        let finished = Command::new(program)
+        // The host tools this walks are `as` and `ld`, named by the array above rather than by a
+        // path a test wrote, so they are not a program this suite built.
+        let finished = Command::new(program) // guard: a program a variable names
             .args(&arguments)
             .output()
             .expect("the host toolchain runs");

@@ -138,7 +138,8 @@ fn every_case_the_allocator_changed_answers_the_same_in_both_profiles() {
         let _ = std::fs::remove_dir_all(&run_directory);
         for profile in ["debug", "release"] {
             let built = std::env::temp_dir().join(format!("yev-registers-{profile}-{name}"));
-            let output = Command::new(yev)
+            // `yev` is the compiler itself, from `env!`, not a program this test built.
+            let output = Command::new(yev) // guard: a program a variable names
                 .args([
                     "build",
                     &path.to_string_lossy(),
