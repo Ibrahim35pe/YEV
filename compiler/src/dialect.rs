@@ -136,3 +136,38 @@ pub fn to_yma(assembly: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::to_yma;
+
+    /// The reversal is not cosmetic: it decides which form `yma` matches, and the form decides the
+    /// length. A translation that kept the emitter's order would still look right as text and would
+    /// count the wrong number of bytes, which is the failure the slot map would inherit. So each case
+    /// asserts the translated text, that it parses, and how many bytes it encodes to - the same
+    /// number the host's `as` gives for the line the emitter wrote, which `tests/yma-lengths.txt`
+    /// pins.
+    #[test]
+    fn the_translation_keeps_the_form_and_so_the_length() {
+        for (emitter, yma, bytes) in [
+            ("    mov %rax, -8(%rbp)", "mov [rbp-8], rax", 4),
+            ("    sub $8, %rsp", "sub rsp, 8", 4),
+            ("    mov (%rcx), %rax", "mov rax, [rcx]", 3),
+        ] {
+            let translated = to_yma(&format!("{emitter}\n"));
+            assert_eq!(
+                translated.trim(),
+                yma,
+                "the operands are the manual's order"
+            );
+            let parsed = crate::yma::parse(&translated).expect("the translated line is YMA");
+            let mut counted = 0;
+            for item in &parsed.items {
+                if let crate::yma::Item::Instruction(instruction) = item {
+                    counted += crate::yma::encode(instruction).bytes.len();
+                }
+            }
+            assert_eq!(counted, bytes, "`{yma}` encodes to {bytes} bytes");
+        }
+    }
+}
