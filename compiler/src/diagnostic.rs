@@ -20,6 +20,8 @@ pub enum Phase {
     Runtime,
     /// Turning YEV Machine Assembly into an object file.
     Assemble,
+    /// The linter: the program was accepted, and a rule has something to say about it.
+    Lint,
 }
 
 impl Phase {
@@ -32,6 +34,7 @@ impl Phase {
             Phase::Lower => "lower",
             Phase::Runtime => "runtime",
             Phase::Assemble => "assemble",
+            Phase::Lint => "lint",
         }
     }
 }

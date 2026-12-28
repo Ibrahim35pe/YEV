@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 18] = [
+const SOURCES: [(&str, &str); 19] = [
     ("source.rs", include_str!("../src/source.rs")),
     ("elf.rs", include_str!("../src/elf.rs")),
     ("linker.rs", include_str!("../src/linker.rs")),
@@ -25,6 +25,7 @@ const SOURCES: [(&str, &str); 18] = [
     ("project.rs", include_str!("../src/project.rs")),
     ("modules.rs", include_str!("../src/modules.rs")),
     ("link.rs", include_str!("../src/link.rs")),
+    ("lint.rs", include_str!("../src/lint.rs")),
     ("yma.rs", include_str!("../src/yma.rs")),
     ("lib.rs", include_str!("../src/lib.rs")),
 ];
@@ -450,6 +451,7 @@ fn every_code_carries_its_phase_prefix() {
             "interp.rs" => '4',
             "yir.rs" | "yir_eval.rs" | "lower.rs" => '5',
             "yma.rs" | "elf.rs" | "linker.rs" => '6',
+            "lint.rs" => '7',
             other => panic!("unknown source {other}"),
         };
         for code in codes_in(source) {

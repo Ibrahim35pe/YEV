@@ -11,6 +11,8 @@ search for. The first digit is the phase:
 | `YEV3xxx` | check | The program is well-formed but not correct: names, arity, declarations. Codes in this range are errors, and `YEV3047` is a warning: the program is accepted and runs. |
 | `YEV4xxx` | runtime | The program was accepted and failed while running. |
 | `YEV6xxx` | assemble | YEV Machine Assembly could not be turned into instructions for the target. |
+| `YEV5xxx` | yir | The checked program could not be turned into YIR: a block without one terminator, a value used before it is defined, an operand of the wrong type. |
+| `YEV7xxx` | lint | The program was accepted and a rule has something to say about it. Nothing in this range refuses a program; `docs/lint.md` is the tool. |
 
 A rendered diagnostic looks like this:
 
@@ -21,6 +23,12 @@ error[YEV2005]: expected `;` at the end of the `let` statement, found identifier
 3 | print(a);
   | ^
 ```
+
+A range is used only when the table above says what it is for: a phase or a tool adds its row
+before its first code ships, and a range the compiler uses that this table does not name is a defect
+in this table. `YEV5xxx` was used by the YIR validator for 36 codes while this table listed six
+ranges and not that one; nothing noticed until someone counted what the compiler raises. That is
+what the row is for.
 
 ## The rules a code follows
 
@@ -465,6 +473,16 @@ is on, so the span points into the assembly file rather than into a YEV source.
 One number in the check range is a hole in the sequence, and it stays a hole because
 a code is never reused: `YEV3018` is retired, never having been assigned to anything.
 
+
+## The linter (YEV7xxx)
+
+The linter reports on a program the compiler accepts; nothing in this range refuses a program. What
+the rules are and how a lint is silenced is `docs/lint.md`.
+
+| Code | Message | Notes |
+| --- | --- | --- |
+| `YEV7001` | a name is bound and never read in its function | Reported where the binding is written. A name a function never reads is dead weight, and deleting it changes nothing the program does. |
+| `YEV7002` | a statement after `return` in the same block can never run | Reported once per block, at the first statement that cannot run, because a reader fixes the block rather than every statement in it. |
 
 ## The code pairs
 

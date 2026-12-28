@@ -33,6 +33,7 @@ pub mod interp;
 pub mod lexer;
 pub mod link;
 pub mod linker;
+pub mod lint;
 pub mod lower;
 pub mod macros;
 pub mod modules;

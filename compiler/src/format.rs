@@ -51,7 +51,10 @@ pub fn comment_texts(text: &str) -> Vec<String> {
 }
 
 /// Where every comment in `text` begins and ends, in order.
-fn comment_spans(text: &str) -> Vec<(usize, usize)> {
+///
+/// A comment is what this scan finds, so a rule that reads comments reads the same scan the formatter
+/// writes them back with, and a string that looks like one is a string.
+pub fn comment_spans(text: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
     let mut position = 0usize;

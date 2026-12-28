@@ -153,6 +153,48 @@ fn main() -> ExitCode {
             }
             doc(&paths, out, check)
         }
+        Some("lint") => {
+            let mut allow: Vec<String> = Vec::new();
+            let mut deny: Vec<String> = Vec::new();
+            let mut paths: Vec<&str> = Vec::new();
+            let usage = "usage: yev lint <file|dir>... [--allow <code>]... [--deny <code>]...";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--allow" | "--deny" => {
+                        let denying = args[position] == "--deny";
+                        position += 1;
+                        match args.get(position) {
+                            Some(code) => {
+                                if denying {
+                                    deny.push(code.clone());
+                                } else {
+                                    allow.push(code.clone());
+                                }
+                            }
+                            None => {
+                                eprintln!("error: `--allow` and `--deny` need a code");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other if other.starts_with("--") => {
+                        eprintln!("error: `{other}` is not an argument `yev lint` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                    other => paths.push(other),
+                }
+                position += 1;
+            }
+            if paths.is_empty() {
+                eprintln!("error: `yev lint` needs a file or a directory to work on");
+                eprintln!("{usage}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            lint_paths(&paths, &allow, &deny)
+        }
         Some("debug") => {
             let mut path: Option<&str> = None;
             let mut breaks: Vec<usize> = Vec::new();
@@ -1013,6 +1055,84 @@ fn source_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     found.sort();
     found
+}
+
+/// `yev lint <file|dir>... [--allow <code>]... [--deny <code>]...`: report what the linter finds.
+///
+/// A lint is not a refusal: the program checks, the linter says what it sees, and the run answers 0
+/// unless a lint was denied with `--deny`, which makes that code an error and the run answer 1. A file
+/// the compiler refuses is reported as the compiler reports it, with the same answer 1, because a lint
+/// is a statement about a program that was accepted.
+fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    for path in paths {
+        let given = std::path::Path::new(path);
+        if given.is_dir() {
+            let mut found: Vec<std::path::PathBuf> = Vec::new();
+            collect_sources(given, &mut found);
+            found.sort();
+            files.extend(found);
+        } else {
+            files.push(given.to_path_buf());
+        }
+    }
+    let mut failed = false;
+    for file in &files {
+        let name = file.display().to_string();
+        let source = match read_source(&name) {
+            Ok(source) => source,
+            Err(diagnostic) => {
+                report_unreadable(&diagnostic, &name);
+                failed = true;
+                continue;
+            }
+        };
+        let compiled = match yev::compile(&source) {
+            Ok(compiled) => compiled,
+            Err(diagnostic) => {
+                eprint!("{}", diagnostic.render(&source));
+                failed = true;
+                continue;
+            }
+        };
+        for lint in yev::lint::lint(&source, compiled.program()) {
+            if allow.iter().any(|code| code == lint.code) {
+                continue;
+            }
+            let denied = deny.iter().any(|code| code == lint.code);
+            let diagnostic = yev::diagnostic::Diagnostic::new(
+                yev::diagnostic::Phase::Lint,
+                lint.code,
+                lint.message,
+                lint.span,
+            );
+            let severity = if denied { "error" } else { "warning" };
+            eprint!("{}", diagnostic.render_as(severity, &source));
+            if denied {
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        ExitCode::from(EXIT_ERROR)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Every `.yev` file under a directory, in no particular order.
+fn collect_sources(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "yev") {
+            found.push(path);
+        }
+    }
 }
 
 fn print_usage() {
