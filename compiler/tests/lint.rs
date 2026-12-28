@@ -199,3 +199,57 @@ fn a_block_comment_that_mentions_the_form_does_not_silence() {
         stderr(&run)
     );
 }
+
+/// `yev lint` reads directories through the same walk as `yev doc`: a marked cache is not linted, and a
+/// folder named `target` that is not a cache is.
+#[test]
+fn the_walk_does_not_lint_a_cache_and_does_lint_a_folder_called_target() {
+    let directory = common::scratch("lint-cache-tag");
+    let source = directory.join("src");
+    std::fs::create_dir_all(&source).expect("a directory");
+    std::fs::write(
+        source.join("a.yev"),
+        "fn a(n: Int64) -> Int64 {\n    let unused = 1;\n    return n;\n}\n\nprint(a(1));\n",
+    )
+    .expect("a file");
+
+    let cache = directory.join("target");
+    std::fs::create_dir_all(&cache).expect("a directory");
+    std::fs::write(
+        cache.join("CACHEDIR.TAG"),
+        "Signature: 8a477f597d28d172789f06886806bc55\n",
+    )
+    .expect("a tag");
+    std::fs::write(
+        cache.join("copied.yev"),
+        "fn c(n: Int64) -> Int64 {\n    let cache_binding = 1;\n    return n;\n}\n\nprint(c(1));\n",
+    )
+    .expect("a file");
+
+    let named = directory.join("vendor").join("target");
+    std::fs::create_dir_all(&named).expect("a directory");
+    std::fs::write(
+        named.join("d.yev"),
+        "fn d(n: Int64) -> Int64 {\n    let named_binding = 1;\n    return n;\n}\n\nprint(d(1));\n",
+    )
+    .expect("a file");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("lint")
+        .arg(&directory)
+        .output()
+        .expect("yev lint runs");
+    let text = stderr(&run);
+    assert!(
+        text.contains("`unused`"),
+        "the source file was not linted: {text}"
+    );
+    assert!(
+        text.contains("`named_binding`"),
+        "a folder named `target` that is not a cache was skipped: {text}"
+    );
+    assert!(
+        !text.contains("`cache_binding`"),
+        "a file inside a marked cache was linted: {text}"
+    );
+}

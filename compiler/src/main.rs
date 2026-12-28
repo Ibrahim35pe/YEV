@@ -1068,10 +1068,7 @@ fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
     for path in paths {
         let given = std::path::Path::new(path);
         if given.is_dir() {
-            let mut found: Vec<std::path::PathBuf> = Vec::new();
-            collect_sources(given, &mut found);
-            found.sort();
-            files.extend(found);
+            files.extend(source_files(given));
         } else {
             files.push(given.to_path_buf());
         }
@@ -1117,21 +1114,6 @@ fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
         ExitCode::from(EXIT_ERROR)
     } else {
         ExitCode::SUCCESS
-    }
-}
-
-/// Every `.yev` file under a directory, in no particular order.
-fn collect_sources(directory: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_sources(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "yev") {
-            found.push(path);
-        }
     }
 }
 

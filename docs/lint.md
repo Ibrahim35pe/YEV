@@ -72,6 +72,13 @@ A rule with no way to silence it is a rule people route around: they delete the 
 declaration, to quiet the tool, and the code gets worse. Silence is per code and per line, so the
 reader can say "this one is deliberate" without turning the rule off everywhere.
 
+## Which files it reads
+
+A directory is walked by the same function `yev doc` uses: a directory below the root that holds
+`CACHEDIR.TAG` is skipped, and a root named on the command line is always walked, so `yev lint .` at the
+root of a project with a build in it lints the project and not the build, while `yev lint target` lints
+what is in the folder someone pointed it at. The rule is stated in full in `docs/doc.md`.
+
 ## What it does not do yet
 
 - Rules over structs, enums, traits, extensions and module-level items. The walk visits a function's
