@@ -338,3 +338,119 @@ fn a_shared_offset_resolves_to_the_slot_that_begins_there() {
         "the program has a `phi`, so at least one address is shared: {shared:?}"
     );
 }
+
+/// Every symbol a file's table carries, by name.
+fn symbols_of(path: &PathBuf) -> std::collections::HashMap<String, u64> {
+    let dump = Command::new("readelf")
+        .arg("--syms")
+        .arg(path)
+        .output()
+        .expect("readelf runs");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let mut symbols = std::collections::HashMap::new();
+    for line in dump.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 8 || !fields[0].ends_with(':') {
+            continue;
+        }
+        let value = u64::from_str_radix(fields[1], 16).unwrap_or(0);
+        symbols.insert(fields[7].to_string(), value);
+    }
+    symbols
+}
+
+/// Linking does not move a slot inside its function.
+///
+/// The offsets the file carries are function-relative, and a debugger stops at an address in the
+/// linked program, so the map only survives if `ld` places a function's bytes exactly where the
+/// object put them relative to that function's first byte. That is true of every linker that does
+/// not relax or reorder inside a section, and this is the measurement rather than the assumption.
+#[test]
+fn the_linked_program_places_every_slot_where_the_object_did() {
+    let text = emitted(LOOPS);
+    let directory = directory("linked");
+    let source = directory.join("program.s");
+    std::fs::write(&source, &text).expect("the text is written");
+    let object = directory.join("program.o");
+    let assembled = Command::new("as")
+        .arg("-L")
+        .arg("-o")
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as accepted the text: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let binary = directory.join("program");
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary)
+        .arg(&object)
+        .output()
+        .expect("ld runs");
+    assert!(
+        linked.status.success(),
+        "ld linked the object: {}",
+        String::from_utf8_lossy(&linked.stderr)
+    );
+
+    let object_symbols = symbols_of(&object);
+    let binary_symbols = symbols_of(&binary);
+    let mut compared = 0;
+    let mut moved = Vec::new();
+    for (name, at) in &object_symbols {
+        let Some((function, slot)) = name
+            .strip_prefix(".L")
+            .and_then(|rest| rest.rsplit_once("_s"))
+        else {
+            continue;
+        };
+        let Some(object_base) = object_symbols.get(function) else {
+            continue;
+        };
+        let (Some(binary_at), Some(binary_base)) =
+            (binary_symbols.get(name), binary_symbols.get(function))
+        else {
+            moved.push(format!("{name}: the linked program has no symbol for it"));
+            continue;
+        };
+        compared += 1;
+        let in_object = at.wrapping_sub(*object_base);
+        let in_binary = binary_at.wrapping_sub(*binary_base);
+        if in_object != in_binary {
+            moved.push(format!(
+                "{name} (slot {slot}): {in_object:#x} from the function in the object, {in_binary:#x} in the linked program"
+            ));
+        }
+    }
+    if compared == 0 {
+        let mut names: Vec<&String> = object_symbols.keys().take(10).collect();
+        names.sort();
+        let locals: Vec<&String> = object_symbols
+            .keys()
+            .filter(|name| name.starts_with(".L"))
+            .take(5)
+            .collect();
+        let classify: Vec<&String> = object_symbols
+            .keys()
+            .filter(|name| name.contains("classify"))
+            .collect();
+        panic!(
+            "no slots compared; object symbols {names:?}; local {locals:?}; classify {classify:?}"
+        );
+    }
+    assert!(
+        compared > 20,
+        "the comparison reached {compared} slots: {moved:?}"
+    );
+    assert!(
+        moved.is_empty(),
+        "{} of {compared} slots moved when the object was linked: {:?}",
+        moved.len(),
+        moved.iter().take(6).collect::<Vec<_>>()
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
