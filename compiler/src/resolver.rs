@@ -259,6 +259,22 @@ impl Resolver {
         self.scopes.pop();
     }
 
+    /// Bind a name in the scope that is open, and record where it is declared.
+    fn bind(&mut self, name: &str, binding: Binding, declaration: Span) {
+        self.scopes
+            .last_mut()
+            .expect("there is always a scope")
+            .insert(name.to_string(), binding);
+        if let Some(record) = self.record.as_mut() {
+            if let Some(scope) = record.scopes.last_mut() {
+                scope.bindings.push(BindingRecord {
+                    name: name.to_string(),
+                    declaration,
+                });
+            }
+        }
+    }
+
     /// A builtin's name is taken: a function, a type or a case with that name would
     /// be the same name in the same call, and the compiler refuses the collision
     /// instead of choosing one reading silently (part 09 §9.1).
@@ -780,17 +796,12 @@ impl Resolver {
                         *name_span,
                     ));
                 }
-                self.scopes
-                    .last_mut()
-                    .expect("there is always a scope")
-                    .insert(
-                        name.clone(),
-                        match kind {
-                            BindKind::Let => Binding::Let,
-                            BindKind::Var => Binding::Var,
-                            BindKind::Const => Binding::Const,
-                        },
-                    );
+                let binding = match kind {
+                    BindKind::Let => Binding::Let,
+                    BindKind::Var => Binding::Var,
+                    BindKind::Const => Binding::Const,
+                };
+                self.bind(name, binding, *name_span);
             }
             Stmt::Assign {
                 name,
@@ -863,22 +874,22 @@ impl Resolver {
                 cond,
                 then_branch,
                 else_branch,
-                ..
+                span,
             } => {
                 self.check_expr(cond)?;
-                self.check_scoped(then_branch)?;
+                self.check_scoped(then_branch, *span)?;
                 match else_branch {
-                    Some(ElseBranch::Block(stmts)) => self.check_scoped(stmts)?,
+                    Some(ElseBranch::Block(stmts)) => self.check_scoped(stmts, *span)?,
                     Some(ElseBranch::If(nested)) => self.check_stmt(nested)?,
                     None => {}
                 }
             }
-            Stmt::While { cond, body, .. } => {
+            Stmt::While { cond, body, span } => {
                 self.check_expr(cond)?;
                 // A `while` is a loop, so `break` and `continue` are at home in it
                 // (part 10 §10.1).
                 self.loops += 1;
-                self.check_scoped(body)?;
+                self.check_scoped(body, *span)?;
                 self.loops -= 1;
             }
             Stmt::Return { value, span } => {
@@ -896,42 +907,42 @@ impl Resolver {
             }
             Stmt::For {
                 item,
+                item_span,
                 iterable,
                 body,
-                ..
+                span,
             } => {
                 self.check_expr(iterable)?;
                 self.loops += 1;
-                self.scopes
-                    .push([(item.clone(), Binding::Let)].into_iter().collect());
+                self.open_scope(*span, [(item.clone(), Binding::Let, *item_span)]);
                 for statement in body {
                     self.check_stmt(statement)?;
                 }
-                self.scopes.pop();
+                self.close_scope();
                 self.loops -= 1;
             }
             Stmt::Guard {
                 condition,
                 otherwise,
-                ..
+                span,
             } => {
                 self.check_expr(condition)?;
-                self.scopes.push(HashMap::new());
+                self.open_scope(*span, std::iter::empty());
                 for statement in otherwise {
                     self.check_stmt(statement)?;
                 }
-                self.scopes.pop();
+                self.close_scope();
             }
-            Stmt::Defer { body, .. } => {
-                self.scopes.push(HashMap::new());
+            Stmt::Defer { body, span } => {
+                self.open_scope(*span, std::iter::empty());
                 for statement in body {
                     self.check_stmt(statement)?;
                 }
-                self.scopes.pop();
+                self.close_scope();
             }
-            Stmt::Loop { body, .. } => {
+            Stmt::Loop { body, span } => {
                 self.loops += 1;
-                self.check_scoped(body)?;
+                self.check_scoped(body, *span)?;
                 self.loops -= 1;
             }
             Stmt::Break(span) | Stmt::Continue(span) => {
@@ -948,7 +959,7 @@ impl Resolver {
             Stmt::Match { value, arms, .. } => {
                 self.check_expr(value)?;
                 for arm in arms {
-                    self.scopes.push(HashMap::new());
+                    self.open_scope(arm.span, std::iter::empty());
                     let mut names = HashSet::new();
                     match &arm.pattern {
                         Pattern::Case { bindings, .. } => {
@@ -981,20 +992,26 @@ impl Resolver {
                     for statement in &arm.body {
                         self.check_stmt(statement)?;
                     }
-                    self.scopes.pop();
+                    self.close_scope();
                 }
             }
-            Stmt::Block { stmts, .. } => self.check_scoped(stmts)?,
+            Stmt::Block { stmts, span } => self.check_scoped(stmts, *span)?,
         }
         Ok(())
     }
 
-    fn check_scoped(&mut self, statements: &[Stmt]) -> Result<(), Diagnostic> {
-        self.scopes.push(HashMap::new());
+    fn check_scoped(&mut self, statements: &[Stmt], fallback: Span) -> Result<(), Diagnostic> {
+        // The scope covers the statements in it: from the first one's start to the last one's end, or
+        // the whole statement when there are none, so an empty block still has a range.
+        let range = match (statements.first(), statements.last()) {
+            (Some(first), Some(last)) => Span::new(first.span().start, last.span().end),
+            _ => fallback,
+        };
+        self.open_scope(range, std::iter::empty());
         for statement in statements {
             self.check_stmt(statement)?;
         }
-        self.scopes.pop();
+        self.close_scope();
         Ok(())
     }
 
@@ -1049,7 +1066,13 @@ impl Resolver {
                 // this lambda's own scopes begin at is what tells the two apart, and it
                 // is the depth before the lambda's own parameters are in scope.
                 self.captured_from.push(self.scopes.len());
-                self.scopes.push(scope);
+                self.open_scope(
+                    lambda.span,
+                    lambda
+                        .params
+                        .iter()
+                        .map(|param| (param.name.clone(), Binding::Param, param.span)),
+                );
                 let saved = self.in_function;
                 self.in_function = true;
                 for statement in &lambda.body {
@@ -1057,7 +1080,7 @@ impl Resolver {
                 }
                 self.in_function = saved;
                 self.captured_from.pop();
-                self.scopes.pop();
+                self.close_scope();
             }
             Expr::Try { value, .. } => self.check_expr(value)?,
             Expr::Borrow { value, .. } => self.check_expr(value)?,
@@ -1451,6 +1474,33 @@ mod tests {
     #[test]
     fn shadowing_an_outer_variable_is_allowed() {
         check("let x = 1; { let x = 2; print(x); } print(x);").expect("should pass");
+    }
+
+    /// A block inside a function is a scope of its own, and the record has it with what it binds.
+    #[test]
+    fn the_record_holds_the_scope_a_block_opens() {
+        let text = "fn f() -> Int64 {\n    {\n        let inner = 1;\n        print(inner);\n    }\n    return 0;\n}\n";
+        let source = crate::source::Source::new("a.yev", text);
+        let compiled = crate::compile(&source).expect("it compiles");
+        let record = super::resolve_with_record(compiled.program()).expect("it resolves");
+        assert_eq!(
+            record.scopes.len(),
+            2,
+            "the function and the block: {:?}",
+            record.scopes
+        );
+        let inner: Vec<&str> = record.scopes[1]
+            .bindings
+            .iter()
+            .map(|binding| binding.name.as_str())
+            .collect();
+        assert_eq!(inner, vec!["inner"], "the block binds what it declares");
+        let range = record.scopes[1].range;
+        assert!(
+            text[range.start..range.end].starts_with("let inner"),
+            "the block's range covers its own statements: {:?}",
+            &text[range.start..range.end]
+        );
     }
 
     /// The record holds a scope per function, with the range of the function and the names it binds
