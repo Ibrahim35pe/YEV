@@ -331,6 +331,29 @@ impl Resolver {
     }
 
     /// Bind a name in the scope that is open, and record where it is declared.
+    /// Record a use for every name a written type mentions.
+    ///
+    /// A type name written in an annotation is a place a name is read, and it belongs in the record for
+    /// the same reason a variable's read does: a question asked on it has to find the declaration, and a
+    /// question asked on the declaration has to find it. The walk is over the written form, because that
+    /// is where the span of each name is.
+    fn note_type(&mut self, written: &crate::ast::TypeSyntax) {
+        if !written.name.is_empty() {
+            self.use_name(&written.name, written.name_span);
+        }
+        for argument in &written.args {
+            self.note_type(argument);
+        }
+        if let Some(tuple) = &written.tuple {
+            for element in tuple {
+                self.note_type(element);
+            }
+        }
+        if let Some(output) = &written.output {
+            self.note_type(output);
+        }
+    }
+
     fn bind(&mut self, name: &str, binding: Binding, declaration: Span) {
         self.scopes
             .last_mut()
@@ -430,6 +453,14 @@ impl Resolver {
                 ));
             }
             arities.push(function.params.len());
+            for param in &function.params {
+                if let Some(annotation) = &param.annotation {
+                    self.note_type(annotation);
+                }
+            }
+            if let Some(result) = &function.return_type {
+                self.note_type(result);
+            }
             let mut seen = HashSet::new();
             for param in &function.params {
                 if !seen.insert(param.name.as_str()) {
@@ -898,9 +929,13 @@ impl Resolver {
                 kind,
                 name,
                 name_span,
+                annotation,
                 value,
                 ..
             } => {
+                if let Some(annotation) = annotation {
+                    self.note_type(annotation);
+                }
                 self.check_expr(value)?;
                 if *kind == BindKind::Const && !is_literal(value) {
                     return Err(Diagnostic::new(

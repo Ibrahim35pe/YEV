@@ -69,9 +69,9 @@ buffer that does not parse is refused for them.
 
 ## Gaps, named
 
-A type's name written in a type position - `let p: Point` - is not a use in the record yet, so a
-question asked on it answers nothing. A builtin and a case have no declaration in the file and answer
-`null`; that is the answer, not a gap. A function of another module is offered by completion under the
+A builtin and a case have no declaration in the file and answer `null`; that is the answer, not a gap.
+A type name written in an annotation is a use, in a parameter, a result, a `let` and the types nested
+inside them, so a question on it answers with the declaration and a question on the declaration finds it. A function of another module is offered by completion under the
 name the linker gave it - `util::greet` - and not under the name written in the importing file, which is
 `greet`; the record holds the linked name.
 

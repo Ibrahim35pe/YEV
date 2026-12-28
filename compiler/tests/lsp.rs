@@ -334,3 +334,32 @@ fn a_buffer_that_does_not_parse_answers_a_partial_completion() {
         "a buffer that does not parse did not answer a partial completion"
     );
 }
+
+/// A type name written in an annotation is a use: a question on it answers with the declaration, and a
+/// question on the declaration finds every place the type is written.
+#[test]
+fn a_type_name_in_a_type_position_is_a_use() {
+    let path = write_case(
+        "typeposition",
+        "struct Point {\n    x: Int64,\n}\n\nfn f(p: Point) -> Int64 {\n    let q: Point = p;\n    return 0;\n}\n",
+    );
+    assert_eq!(
+        ask(&path, "5:9", "--definition"),
+        expected(&path, "definition", &place(&path, 1, 8)),
+        "a type name in a parameter does not answer with the declaration"
+    );
+    assert_eq!(
+        ask(&path, "1:8", "--references"),
+        expected(
+            &path,
+            "references",
+            &format!(
+                "[{},{},{}]",
+                place(&path, 1, 8),
+                place(&path, 5, 9),
+                place(&path, 6, 12)
+            )
+        ),
+        "the references of a type do not include the places it is written"
+    );
+}
