@@ -1,0 +1,104 @@
+//! The two paths a handle has on the native back end that the conformance corpus cannot take: a
+//! write the file refuses, and a scope left by `return` with a handle open.
+//!
+//! The corpus compares the interpreter with the compiled binary, so it can only hold programs the
+//! interpreter runs to the same end. Neither of these is one: the interpreter words a failed write
+//! with its own code and sentence, and a descriptor closed on a return is not observable from
+//! inside the language. These are the tests for those two paths, and they say what they measure.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn write_case(name: &str, text: &str) -> PathBuf {
+    let directory = common::scratch(&format!("native-handle-{name}"));
+    let path = directory.join(format!("{name}.yev"));
+    std::fs::write(&path, text).expect("the case is written");
+    path
+}
+
+/// Build a case, answering the build's exit code and its standard error.
+fn build(path: &Path, output: &Path) -> (i32, String) {
+    let finished = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(path)
+        .arg("--profile")
+        .arg("debug")
+        .arg("-o")
+        .arg(output)
+        .output()
+        .expect("the build runs");
+    (
+        finished.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&finished.stderr).to_string(),
+    )
+}
+
+/// Run a built program, answering its output, its standard error and its exit status.
+fn run_binary(path: &Path) -> (String, String, i32) {
+    let finished = common::output(path, None).expect("the program runs");
+    (
+        String::from_utf8_lossy(&finished.stdout).to_string(),
+        String::from_utf8_lossy(&finished.stderr).to_string(),
+        finished.status.code().unwrap_or(-1),
+    )
+}
+
+/// A write the file refuses stops the run and says so. `/dev/full` is a descriptor the kernel
+/// accepts and every write to it fails with "no space left on device", which is the one way to make
+/// `write_text` fail that a program can arrange by itself.
+///
+/// The sentence names the failure and not the file: the back end keeps a descriptor, not the path it
+/// came from, so it cannot print the path the way `open` does. The interpreter stops on the same
+/// condition with `YEV4035` and does name the path, because it keeps it; the two paths word one
+/// condition differently, which is why this is a test here and not a conformance case.
+#[test]
+fn a_write_the_file_refuses_stops_the_run_and_says_so() {
+    let text = "let out = create(\"/dev/full\");\nwrite_text(out, \"written where there is no room\");\nprint(\"after\");\n";
+    let path = write_case("full", text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, status) = run_binary(&binary);
+    assert_eq!(
+        out, "",
+        "a program whose write failed printed something after it: {out}"
+    );
+    assert_eq!(
+        status, 1,
+        "a program whose write failed did not stop: {status}, {err}"
+    );
+    assert!(
+        err.contains("cannot write through a file\n"),
+        "the run stopped without naming the write it could not do: {err}"
+    );
+}
+
+/// A handle opened in a function whose block returns is closed on that path, which nothing inside
+/// the language can see: the observation is that the run survives more opens than a process may
+/// hold at once. The limit is a thousand and the loop opens three thousand, so a release that ran
+/// only on the fall-through path would stop the run at the thousandth open, with the sentence the
+/// open path writes.
+#[test]
+fn a_handle_a_return_leaves_is_closed() {
+    // The file lives in a directory of its own: `common::scratch` empties the directory it is given,
+    // and `write_case` asks for `native-handle-return`, which would take this one with it.
+    let directory = common::scratch("native-handle-return-file");
+    let file = directory.join("opened-and-left.txt");
+    std::fs::write(&file, "a line\n").expect("the file is there to open");
+    let text = format!(
+        "fn touch(path: String) -> Int64 {{\n    let handle = open(path);\n    {{\n        return 1;\n    }}\n}}\n\nvar i = 0;\nwhile (i < 3000) {{\n    touch(\"{}\");\n    i = i + 1;\n}}\nprint(\"done\");\n",
+        file.display()
+    );
+    let path = write_case("return", &text);
+    let binary = path.with_extension("bin");
+    let (built, error) = build(&path, &binary);
+    assert_eq!(built, 0, "the build failed: {error}");
+    let (out, err, status) = run_binary(&binary);
+    assert_eq!(status, 0, "the run stopped before the loop ended: {err}");
+    assert_eq!(
+        out, "done\n",
+        "the run did not reach the end of the loop: {out} {err}"
+    );
+}
