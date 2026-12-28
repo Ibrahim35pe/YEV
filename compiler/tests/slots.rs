@@ -10,8 +10,33 @@ use std::process::Command;
 
 use yev::source::Source;
 
+/// The names this run has handed out, and where each was asked for.
+static CLAIMED: std::sync::Mutex<Vec<(String, &'static std::panic::Location<'static>)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// A directory of this test's own, so two cases cannot see each other's files.
+///
+/// Cargo runs one test binary's tests in parallel, so a name handed out twice is one test's scratch
+/// directory deleted under another's feet: the second `create_dir_all` is followed by the first
+/// test's `remove_dir_all` and the next `write` answers `ENOENT`. That is what failed CI on the nine
+/// at `slots.rs:955` — `directory("corpus")` was asked for by two tests — and it passed here because
+/// the scheduling on this machine did not interleave them. So a name is claimed once per process and
+/// a second ask fails naming the directory and both places it was asked for, rather than racing on
+/// whichever machine has more cores.
+#[track_caller]
 fn directory(name: &str) -> PathBuf {
+    let here = std::panic::Location::caller();
+    {
+        let mut claimed = CLAIMED.lock().expect("the claimed names are not poisoned");
+        if let Some((_, first)) = claimed.iter().find(|(taken, _)| taken == name) {
+            panic!(
+                "the scratch directory `yev-slots-{name}` is asked for twice: at {first} and at \
+                 {here}. Give one of them a name of its own: two tests sharing a directory fail \
+                 with ENOENT on whichever machine runs them in parallel."
+            );
+        }
+        claimed.push((name.to_string(), here));
+    }
     let path = std::env::temp_dir().join(format!("yev-slots-{name}"));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("a directory of its own");
@@ -893,7 +918,7 @@ fn every_slot_begins_at_an_instruction() {
 /// the frame word's offset, applied to a count instead of a constant.
 #[test]
 fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently() {
-    let directory = directory("corpus");
+    let directory = directory("corpus-counts");
     let cases_directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases_directory)
