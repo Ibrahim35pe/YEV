@@ -1,6 +1,6 @@
 # YDI — YEV's debug information
 
-Part [31](../spec/31-independence-and-native-toolchain.md) §31.7 asks for a native debug information
+Part [31](spec/31-independence-and-native-toolchain.md) §31.7 asks for a native debug information
 format that YEV owns (YEV-IND-25) and says what it must link (YEV-IND-26): file names, lines, scopes,
 variables, types, symbols, instruction locations and task information. This is that format. It is
 YEV's reference model; an exporter to a standard format is a later reader of it, not a definition of

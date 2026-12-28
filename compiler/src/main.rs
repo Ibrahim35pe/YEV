@@ -93,7 +93,7 @@ fn main() -> ExitCode {
                     other if path.is_none() => path = Some(other),
                     other => {
                         eprintln!("error: `{other}` is not an argument `yev format` takes");
-                        eprintln!("usage: yev format (--check | --stdout) <file>");
+                        eprintln!("usage: yev format [--check | --stdout] <file>");
                         return ExitCode::from(EXIT_USAGE);
                     }
                 }
@@ -101,12 +101,12 @@ fn main() -> ExitCode {
             }
             let Some(path) = path else {
                 eprintln!("error: `yev format` needs a file to work on");
-                eprintln!("usage: yev format (--check | --stdout) <file>");
+                eprintln!("usage: yev format [--check | --stdout] <file>");
                 return ExitCode::from(EXIT_USAGE);
             };
             if check && to_stdout {
                 eprintln!("error: `--check` and `--stdout` ask for different things");
-                eprintln!("usage: yev format (--check | --stdout) <file>");
+                eprintln!("usage: yev format [--check | --stdout] <file>");
                 return ExitCode::from(EXIT_USAGE);
             }
             if check {
@@ -114,15 +114,7 @@ fn main() -> ExitCode {
             } else if to_stdout {
                 format_stdout(path)
             } else {
-                // The read-only modes are what this build has. A `fmt` that wrote nothing and said
-                // nothing would read as a file that was already tidy, which is the defect this
-                // command exists to avoid.
-                eprintln!(
-                    "error: `yev format` without `--check` or `--stdout` would rewrite the file, and \
-                     rewriting is not built yet"
-                );
-                eprintln!("usage: yev format (--check | --stdout) <file>");
-                ExitCode::from(EXIT_USAGE)
+                format_in_place(path)
             }
         }
         Some("build") => {
@@ -607,6 +599,72 @@ fn format_check(path: &str) -> ExitCode {
     }
 }
 
+/// `yev format <file>`: write the formatted text back over the file, and only when there is
+/// something to write.
+///
+/// Three guards, and each is a way a formatter can break the file it was asked to tidy. A file it
+/// refuses is never written, so a refusal cannot truncate a program. A file it would not change is
+/// never written, so running it twice touches nothing the second time. And the write goes through a
+/// temporary in the same directory and a rename, so a machine that dies mid-write leaves the old file
+/// whole rather than a program with its second half missing.
+fn format_in_place(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let text = match yev::format::format(&source) {
+        Ok(text) => text,
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    if text == source.text {
+        return ExitCode::from(EXIT_OK);
+    }
+    match replace_file(Path::new(path), &text) {
+        Ok(()) => ExitCode::from(EXIT_OK),
+        Err(error) => {
+            eprintln!("error: {path} was not written: {error}");
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
+/// Replace `path` with `text`, through a temporary file in the same directory.
+///
+/// The temporary is beside the file rather than in the system's temporary directory, because a rename
+/// across filesystems is not a rename; it carries the old file's permissions, because a formatter has
+/// no business changing them; and it is removed if anything fails before the rename, so a failed write
+/// leaves no `.name.pid.format` beside the file.
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let directory = match path.parent() {
+        Some(directory) if !directory.as_os_str().is_empty() => directory,
+        _ => Path::new("."),
+    };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| String::from("formatted"));
+    let temporary = directory.join(format!(".{name}.{}.format", std::process::id()));
+    let written = std::fs::write(&temporary, text).and_then(|()| {
+        let permissions = std::fs::metadata(path)?.permissions();
+        std::fs::set_permissions(&temporary, permissions)
+    });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// What `yev format --stdout` answers: the formatted file, and nothing else.
 fn format_stdout(path: &str) -> ExitCode {
     let source = match read_source(path) {
@@ -718,6 +776,7 @@ fn print_help() {
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");
     println!("    yev tokens <file>   print the tokens the lexer answers, one to a line");
+    println!("    yev format <file>   write the formatted file back over itself");
     println!("    yev format --check <file>  say whether the formatter would change the file");
     println!("    yev format --stdout <file> print the formatted file");
     println!("    yev --version       print the language, compiler and edition versions");

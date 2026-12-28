@@ -398,3 +398,96 @@ fn check_answers_nothing_a_name_or_the_lexers_own_refusal() {
         "the lexer's own refusal is not what `--check` says: {stderr}"
     );
 }
+
+/// `yev format <file>`: a file it would change is written, and the file on disk is what is checked.
+///
+/// The assertion that matters is the one after the write. The test reads the file back and compares
+/// it with the formatted text, rather than trusting the command's own exit code: a formatter marking
+/// its own homework would pass the second and not the first.
+#[test]
+fn writing_in_place_leaves_a_file_the_check_calls_tidy() {
+    use std::ffi::OsStr;
+    use std::os::unix::fs::MetadataExt;
+
+    let directory = common::scratch("format-write");
+    let untidy = directory.join("untidy.yev");
+    let original = "fn  f( a:Int64 )->Int64{return a;}\n\nprint(  f(2)  );\n";
+    let expected = "fn f(a: Int64) -> Int64 {\n    return a;\n}\n\nprint(f(2));\n";
+    std::fs::write(&untidy, original).expect("a file");
+
+    let written = yev_format(&[untidy.as_os_str()]);
+    assert_eq!(
+        written.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&written.stderr)
+    );
+    let after = std::fs::read_to_string(&untidy).expect("the file is still there");
+    assert_ne!(after, original, "the file was not written");
+    assert_eq!(
+        after, expected,
+        "what is on disk is not the formatted text the command says it wrote"
+    );
+
+    // A second run has nothing to write, so the file is not replaced at all: the same bytes, and the
+    // same file. The inode is the check that nothing happened, because equal bytes could also be a
+    // rewrite of the same content.
+    let inode = std::fs::metadata(&untidy).expect("it is there").ino();
+    let again = yev_format(&[untidy.as_os_str()]);
+    assert_eq!(again.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(&untidy).expect("still there"),
+        after,
+        "the second run changed the bytes"
+    );
+    assert_eq!(
+        std::fs::metadata(&untidy).expect("still there").ino(),
+        inode,
+        "a file with nothing to change was replaced anyway"
+    );
+
+    // And the check agrees with the file that is on disk, not with what the formatter remembered.
+    let checked = yev_format(&[OsStr::new("--check"), untidy.as_os_str()]);
+    assert_eq!(
+        checked.status.code(),
+        Some(0),
+        "the file the formatter just wrote is still reported as one it would change"
+    );
+}
+
+/// A file the formatter refuses is not written: a refusal must not truncate the program it refused.
+#[test]
+fn a_refused_file_is_not_written() {
+    let directory = common::scratch("format-refuse");
+    let broken = root().join("tests/conformance/cases/unterminated_string.yev");
+    let copy = directory.join("broken.yev");
+    std::fs::copy(&broken, &copy).expect("a copy");
+    let before = std::fs::read(&copy).expect("the bytes");
+
+    let refused = yev_format(&[copy.as_os_str()]);
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a refused file does not exit 1"
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).starts_with("error[YEV1006]"),
+        "the lexer's own refusal is not what the command says: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert_eq!(
+        std::fs::read(&copy).expect("the bytes"),
+        before,
+        "a file the formatter refused was written anyway"
+    );
+}
+
+/// `yev format` with the arguments given, and nothing else.
+fn yev_format(arguments: &[&std::ffi::OsStr]) -> std::process::Output {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_yev"));
+    command.arg("format");
+    for argument in arguments {
+        command.arg(argument);
+    }
+    command.output().expect("yev format runs")
+}

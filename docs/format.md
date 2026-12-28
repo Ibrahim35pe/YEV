@@ -22,10 +22,18 @@ a file that never compiled.
 
 `yev format --stdout <file>` prints the formatted text and nothing else.
 
-Writing a file in place is not built yet: `yev format <file>` without a flag exits `2` and says so. It is
-the next increment, with its own guards — never write on a refusal, never write when the output equals
-the input, write through a temporary file in the same directory and rename — because a formatter that
-wrote a file it would then refuse has broken the file it was asked to tidy.
+`yev format <file>` writes the formatted text back over the file, and only when there is something to
+write. Three guards, and each is a way a formatter can break the file it was asked to tidy: a file it
+refuses is never written, so a refusal cannot truncate a program; a file it would not change is never
+written, so a second run touches nothing; and the write goes through a temporary file in the same
+directory and a rename, so a machine that dies mid-write leaves the old file whole rather than a
+program with its second half missing. The temporary carries the old file's permissions, and it is
+removed if anything fails before the rename.
+
+The test that holds this reads the file back from disk and compares it with the formatted text instead
+of trusting the command's own answer, and it checks that a file with nothing to change keeps its inode,
+because equal bytes could also be a rewrite of the same content. A file the lexer refuses is copied,
+formatted, and compared byte for byte with the copy it was made from.
 
 ## What it changes
 
