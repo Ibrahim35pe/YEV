@@ -1,0 +1,76 @@
+//! The attribute registry: which attributes exist, what each carries, and where each may be written.
+
+mod common;
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn write_case(name: &str, text: &str) -> PathBuf {
+    let directory = common::scratch(&format!("attribute-tests-{name}"));
+    let path = directory.join(format!("{name}.yev"));
+    std::fs::write(&path, text).expect("the case is written");
+    path
+}
+
+fn check(path: &PathBuf) -> (String, i32) {
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("check")
+        .arg(path)
+        .output()
+        .expect("yev check runs");
+    (
+        String::from_utf8_lossy(&run.stderr).to_string(),
+        run.status.code().unwrap_or(-1),
+    )
+}
+
+/// `@test` is an attribute this language has, and a function that takes nothing and answers nothing is a
+/// test the runner can call.
+#[test]
+fn a_test_marked_function_that_takes_nothing_is_accepted() {
+    let path = write_case(
+        "accepted",
+        "@test\nfn adding() {\n    assert(1 + 1 == 2, \"one and one\");\n}\n",
+    );
+    let (stderr, code) = check(&path);
+    assert_eq!(code, 0, "a plain test was refused: {stderr}");
+}
+
+/// It carries nothing: a label beside the name would be a second name.
+#[test]
+fn a_test_with_a_label_is_refused() {
+    let path = write_case("label", "@test(\"adding\")\nfn adding() {\n}\n");
+    let (stderr, code) = check(&path);
+    assert_eq!(code, 1, "a test with a label was accepted");
+    assert!(
+        stderr.contains("YEV3171"),
+        "a test with a label was not refused for carrying one: {stderr}"
+    );
+}
+
+/// A test takes nothing and answers nothing, because the runner has nothing to give it and nothing to read.
+#[test]
+fn a_test_that_takes_a_parameter_is_refused() {
+    let path = write_case("parameter", "@test\nfn adding(n: Int64) {\n}\n");
+    let (stderr, code) = check(&path);
+    assert_eq!(code, 1, "a test taking a parameter was accepted");
+    assert!(
+        stderr.contains("YEV3172"),
+        "a test taking a parameter was not refused: {stderr}"
+    );
+}
+
+/// The same for a test that answers something.
+#[test]
+fn a_test_that_answers_something_is_refused() {
+    let path = write_case(
+        "answers",
+        "@test\nfn adding() -> Int64 {\n    return 1;\n}\n",
+    );
+    let (stderr, code) = check(&path);
+    assert_eq!(code, 1, "a test answering a value was accepted");
+    assert!(
+        stderr.contains("YEV3172"),
+        "a test answering a value was not refused: {stderr}"
+    );
+}

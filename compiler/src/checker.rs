@@ -623,12 +623,24 @@ impl Checker {
                         ));
                     }
                 }
+                // `@test` marks a function as one the test runner calls. It carries nothing: the
+                // function it is written on is the whole statement.
+                "test" => {
+                    if attribute.argument.is_some() {
+                        return Err(Diagnostic::new(
+                            Phase::Resolve,
+                            "YEV3171",
+                            "`@test` carries nothing between its parentheses: what a test needs is its name and its body, and a label beside them would be a second name".to_string(),
+                            attribute.span,
+                        ));
+                    }
+                }
                 other => {
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3150",
                         format!(
-                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated`, `derive` and `reflect`; an attribute nobody reads is a comment that looks like a rule"
+                            "`@{other}` is not an attribute this language has, and the ones it has are `deprecated`, `derive`, `reflect` and `test`; an attribute nobody reads is a comment that looks like a rule"
                         ),
                         attribute.span,
                     ));
@@ -667,6 +679,31 @@ impl Checker {
             let message = self.attribute(&declaration.attributes, false)?;
             if let Some(message) = message {
                 self.deprecated.insert(declaration.name.clone(), message);
+            }
+            // A test is called by a runner that knows nothing about it but its name: it takes no
+            // arguments and answers nothing, so a runner can call it and a person can read it.
+            if declaration
+                .attributes
+                .iter()
+                .any(|attribute| attribute.name == "test")
+            {
+                let answers_nothing = match &declaration.return_type {
+                    None => true,
+                    Some(written) => written.name == "Unit" && written.args.is_empty(),
+                };
+                if !declaration.params.is_empty() || !answers_nothing {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3172",
+                        format!(
+                            "`@test` is written on `{}`, which takes {} parameter{} or answers something: a test is a function that takes nothing and answers nothing, so the runner can call it",
+                            crate::link::written_name(&declaration.name),
+                            declaration.params.len(),
+                            if declaration.params.len() == 1 { "" } else { "s" }
+                        ),
+                        declaration.name_span,
+                    ));
+                }
             }
         }
         for declaration in program.structs() {
