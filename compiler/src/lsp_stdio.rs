@@ -1,0 +1,607 @@
+//! The language server over standard input and output.
+//!
+//! The wire is `Content-Length` framing and JSON. The JSON is read and written by hand because this
+//! compiler has no dependencies and adding one is not a decision this module makes. Only the fields the
+//! protocol needs are read: a request's `id` and `method`, the `params` it carries, and the text of a
+//! document the client has opened.
+
+use std::collections::HashMap;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+use crate::lsp;
+use crate::source::Source;
+
+/// What one read of the wire produced.
+pub enum Frame {
+    /// A complete body.
+    Body(String),
+    /// The stream ended cleanly between frames.
+    End,
+    /// The stream cannot be read further: the reason is for the log, and the client is told the request
+    /// could not be parsed.
+    Broken(String),
+}
+
+/// Read one frame: its headers, then exactly the body its `Content-Length` promises.
+pub fn read_frame(reader: &mut impl BufRead) -> Frame {
+    let mut length: Option<usize> = None;
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => return Frame::End,
+            Ok(_) => {}
+            Err(error) => return Frame::Broken(format!("the header was not read: {error}")),
+        }
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                match value.trim().parse::<usize>() {
+                    Ok(parsed) => length = Some(parsed),
+                    Err(_) => {
+                        return Frame::Broken(format!(
+                            "`Content-Length: {}` is not a number of bytes",
+                            value.trim()
+                        ))
+                    }
+                }
+            }
+        }
+    }
+    let Some(length) = length else {
+        return Frame::Broken("the frame has no `Content-Length`".to_string());
+    };
+    let mut body = vec![0u8; length];
+    if let Err(error) = reader.read_exact(&mut body) {
+        return Frame::Broken(format!("the body was not read: {error}"));
+    }
+    match String::from_utf8(body) {
+        Ok(text) => Frame::Body(text),
+        Err(_) => Frame::Broken("the body is not UTF-8".to_string()),
+    }
+}
+
+/// Write one frame: its `Content-Length` header, a blank line, and the body.
+pub fn write_frame(out: &mut impl Write, body: &str) -> std::io::Result<()> {
+    write!(out, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
+    out.flush()
+}
+
+/// The raw JSON of a field of an object, as it is written.
+///
+/// The object's own text is searched at its top level only: a field of a nested object is found by
+/// handing that object's text to this function, which is what `params` is for.
+pub fn field<'a>(object: &'a str, name: &str) -> Option<&'a str> {
+    let bytes = object.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() && bytes[index] != b'{' {
+        index += 1;
+    }
+    index += 1;
+    loop {
+        while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b',') {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b'"' {
+            return None;
+        }
+        let start = index + 1;
+        let mut end = start;
+        let mut escaped = false;
+        while end < bytes.len() {
+            if escaped {
+                escaped = false;
+            } else if bytes[end] == b'\\' {
+                escaped = true;
+            } else if bytes[end] == b'"' {
+                break;
+            }
+            end += 1;
+        }
+        let key = &object[start..end];
+        index = end + 1;
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b':' {
+            return None;
+        }
+        let value = value_after(object, index + 1);
+        if key == name {
+            return Some(value);
+        }
+        if value.is_empty() {
+            return None;
+        }
+        index = value.as_ptr() as usize - object.as_ptr() as usize + value.len();
+    }
+}
+
+/// The value that starts at or after `from`, cut at the comma or bracket that ends it at its own depth.
+fn value_after(object: &str, from: usize) -> &str {
+    let bytes = object.as_bytes();
+    let mut index = from;
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    if index >= bytes.len() {
+        return "";
+    }
+    if bytes[index] == b'"' {
+        let mut end = index + 1;
+        let mut escaped = false;
+        while end < bytes.len() {
+            if escaped {
+                escaped = false;
+            } else if bytes[end] == b'\\' {
+                escaped = true;
+            } else if bytes[end] == b'"' {
+                end += 1;
+                break;
+            }
+            end += 1;
+        }
+        return &object[index..end];
+    }
+    if bytes[index] == b'{' || bytes[index] == b'[' {
+        let open = bytes[index];
+        let close = if open == b'{' { b'}' } else { b']' };
+        let mut depth = 0i32;
+        let mut end = index;
+        let mut in_string = false;
+        let mut escaped = false;
+        while end < bytes.len() {
+            let byte = bytes[end];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if byte == b'\\' {
+                    escaped = true;
+                } else if byte == b'"' {
+                    in_string = false;
+                }
+            } else if byte == b'"' {
+                in_string = true;
+            } else if byte == open {
+                depth += 1;
+            } else if byte == close {
+                depth -= 1;
+                if depth == 0 {
+                    return &object[index..=end];
+                }
+            }
+            end += 1;
+        }
+        return &object[index..];
+    }
+    let mut end = index;
+    while end < bytes.len() && bytes[end] != b',' && bytes[end] != b'}' && bytes[end] != b']' {
+        end += 1;
+    }
+    object[index..end].trim()
+}
+
+/// The text of a JSON string as written, with the escapes the protocol uses turned back into characters.
+pub fn string_value(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::new();
+    let mut characters = inner.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            out.push(character);
+            continue;
+        }
+        match characters.next()? {
+            '"' => out.push('"'),
+            '\\' => out.push('\\'),
+            '/' => out.push('/'),
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            'b' => out.push('\u{8}'),
+            'f' => out.push('\u{c}'),
+            'u' => {
+                let digits: String = characters.by_ref().take(4).collect();
+                let code = u32::from_str_radix(&digits, 16).ok()?;
+                // A surrogate pair arrives as two `\u` escapes; the first half is held until the second
+                // arrives, and a lone surrogate becomes the replacement character rather than a panic.
+                if (0xD800..0xDC00).contains(&code) {
+                    let rest: String = characters.by_ref().take(6).collect();
+                    if let Some(second) = rest.strip_prefix("\\u") {
+                        if let Ok(low) = u32::from_str_radix(second, 16) {
+                            if (0xDC00..0xE000).contains(&low) {
+                                let combined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                out.push(char::from_u32(combined).unwrap_or('\u{FFFD}'));
+                                continue;
+                            }
+                        }
+                    }
+                    out.push('\u{FFFD}');
+                } else {
+                    out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+/// A string as JSON, with the characters that would end it escaped.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other if (other as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", other as u32)),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A document the client has opened, by path, with its text.
+#[derive(Default)]
+pub struct Buffers {
+    texts: HashMap<String, String>,
+}
+
+impl Buffers {
+    /// The text the client gave for a path, if it has given one.
+    pub fn get(&self, path: &str) -> Option<&String> {
+        self.texts.get(path)
+    }
+
+    /// Record the text a client sent for a path.
+    pub fn put(&mut self, path: &str, text: String) {
+        self.texts.insert(path.to_string(), text);
+    }
+
+    /// Forget a path the client closed.
+    pub fn remove(&mut self, path: &str) {
+        self.texts.remove(path);
+    }
+}
+
+/// A path from a `file://` URI, as the protocol writes it.
+pub fn path_of(uri: &str) -> String {
+    let rest = uri.strip_prefix("file://").unwrap_or(uri);
+    let mut out = String::new();
+    let bytes = rest.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(value) = u8::from_str_radix(&rest[index + 1..index + 3], 16) {
+                out.push(value as char);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index] as char);
+        index += 1;
+    }
+    out
+}
+
+/// An answer to one question, ready to be sent: the body of a response, or nothing for a notification.
+pub enum Reply {
+    /// Nothing is sent.
+    Nothing,
+    /// One or more response bodies, in order.
+    Bodies(Vec<String>),
+}
+
+/// The answer to a request the server could not parse at all: an error with a null id, so the client is
+/// not left waiting for a reply that will never come.
+pub fn parse_error(why: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{{\"code\":-32700,\"message\":{}}}}}",
+        quoted(why)
+    )
+}
+
+/// An error response for a request whose id is known.
+pub fn error_response(id: &str, code: i32, message: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":{code},\"message\":{}}}}}",
+        quoted(message)
+    )
+}
+
+/// A successful response.
+pub fn result_response(id: &str, result: &str) -> String {
+    format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}}}")
+}
+
+/// The line and UTF-16 code-unit character of a byte offset, 0-based, which is what the protocol counts.
+pub fn wire_position(source: &Source, offset: usize) -> (usize, usize) {
+    let (line, _) = source.line_col(offset);
+    let from = source
+        .region_at(offset)
+        .map(|(_, start, _)| start)
+        .unwrap_or(0);
+    let line_start = source.text[from..offset]
+        .rfind('\n')
+        .map(|index| from + index + 1)
+        .unwrap_or(from);
+    let units: usize = source.text[line_start..offset]
+        .chars()
+        .map(|c| c.len_utf16())
+        .sum();
+    (line.saturating_sub(1), units)
+}
+
+/// The byte offset a 0-based line and UTF-16 code-unit character names, counting from `from`.
+pub fn wire_offset(source: &Source, from: usize, line: usize, character: usize) -> Option<usize> {
+    let wanted_line = line + 1;
+    let mut offset = lsp::offset_at_from(source, from, wanted_line, 1)?;
+    let mut units = 0;
+    for (index, ch) in source.text[offset..].char_indices() {
+        if units == character {
+            return Some(offset + index);
+        }
+        if ch == '\n' {
+            break;
+        }
+        units += ch.len_utf16();
+    }
+    if units == character {
+        Some(
+            offset
+                + source.text[offset..]
+                    .find('\n')
+                    .unwrap_or(source.text.len() - offset),
+        )
+    } else {
+        let _ = &mut offset;
+        None
+    }
+}
+
+/// Serve the protocol on the given streams until the client exits. The number returned is the process's
+/// exit code: 0 after a `shutdown` and an `exit`, 1 for an exit without one.
+pub fn serve(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    root: Option<PathBuf>,
+) -> std::io::Result<i32> {
+    let mut buffers = Buffers::default();
+    let mut shutting_down = false;
+    loop {
+        let body = match read_frame(&mut input) {
+            Frame::Body(body) => body,
+            Frame::End => return Ok(if shutting_down { 0 } else { 1 }),
+            Frame::Broken(why) => {
+                // A frame whose length is unknown cannot be skipped, so the stream is done; the client is
+                // told so rather than left waiting.
+                write_frame(&mut output, &parse_error(&why))?;
+                eprintln!("yev lsp: {why}; the stream cannot be read further");
+                return Ok(1);
+            }
+        };
+        match handle(&body, &mut buffers, &root, &mut shutting_down) {
+            Reply::Nothing => {}
+            Reply::Bodies(bodies) => {
+                for one in bodies {
+                    write_frame(&mut output, &one)?;
+                }
+            }
+        }
+        if body.contains("\"method\":\"exit\"") {
+            return Ok(if shutting_down { 0 } else { 1 });
+        }
+    }
+}
+
+/// Handle one body.
+fn handle(
+    body: &str,
+    buffers: &mut Buffers,
+    root: &Option<PathBuf>,
+    shutting_down: &mut bool,
+) -> Reply {
+    let Some(method) = field(body, "method").and_then(string_value) else {
+        return Reply::Bodies(vec![parse_error("the request has no `method`")]);
+    };
+    let id = field(body, "id").map(|raw| raw.trim().to_string());
+    let params = field(body, "params").unwrap_or("{}");
+    match method.as_str() {
+        "initialize" => {
+            let Some(id) = id else { return Reply::Nothing };
+            Reply::Bodies(vec![result_response(&id, capabilities())])
+        }
+        "initialized" => Reply::Nothing,
+        "shutdown" => {
+            *shutting_down = true;
+            match id {
+                Some(id) => Reply::Bodies(vec![result_response(&id, "null")]),
+                None => Reply::Nothing,
+            }
+        }
+        "exit" => Reply::Nothing,
+        "textDocument/didOpen" => {
+            if let Some(text) = field(params, "textDocument")
+                .and_then(|document| field(document, "uri"))
+                .and_then(string_value)
+                .zip(
+                    field(params, "textDocument")
+                        .and_then(|document| field(document, "text"))
+                        .and_then(string_value),
+                )
+            {
+                buffers.put(&path_of(&text.0), text.1);
+            }
+            Reply::Nothing
+        }
+        "textDocument/didChange" => {
+            let path = field(params, "textDocument")
+                .and_then(|document| field(document, "uri"))
+                .and_then(string_value)
+                .map(|uri| path_of(&uri));
+            let text = field(params, "contentChanges")
+                .and_then(|changes| field(changes, "text"))
+                .and_then(string_value);
+            if let (Some(path), Some(text)) = (path, text) {
+                buffers.put(&path, text);
+            }
+            Reply::Nothing
+        }
+        "textDocument/didClose" => {
+            if let Some(path) = field(params, "textDocument")
+                .and_then(|document| field(document, "uri"))
+                .and_then(string_value)
+                .map(|uri| path_of(&uri))
+            {
+                buffers.remove(&path);
+            }
+            Reply::Nothing
+        }
+        "textDocument/definition" | "textDocument/references" | "textDocument/completion" => {
+            let Some(id) = id else { return Reply::Nothing };
+            let Some(path) = field(params, "textDocument")
+                .and_then(|document| field(document, "uri"))
+                .and_then(string_value)
+                .map(|uri| path_of(&uri))
+            else {
+                return Reply::Bodies(vec![error_response(
+                    &id,
+                    -32602,
+                    "the request names no document",
+                )]);
+            };
+            let line = field(params, "position")
+                .and_then(|position| field(position, "line"))
+                .and_then(|raw| raw.trim().parse::<usize>().ok());
+            let character = field(params, "position")
+                .and_then(|position| field(position, "character"))
+                .and_then(|raw| raw.trim().parse::<usize>().ok());
+            let (Some(line), Some(character)) = (line, character) else {
+                return Reply::Bodies(vec![error_response(
+                    &id,
+                    -32602,
+                    "the request names no position",
+                )]);
+            };
+            match answer(&method, &path, line, character, buffers, root) {
+                Ok(answer) => Reply::Bodies(vec![result_response(&id, &answer)]),
+                Err(message) => Reply::Bodies(vec![error_response(&id, -32803, &message)]),
+            }
+        }
+        other => match id {
+            Some(id) => Reply::Bodies(vec![error_response(
+                &id,
+                -32601,
+                &format!("`{other}` is not a method this server has"),
+            )]),
+            None => Reply::Nothing,
+        },
+    }
+}
+
+/// What the server can do, as `initialize` answers it.
+fn capabilities() -> &'static str {
+    "{\"capabilities\":{\"definitionProvider\":true,\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"yev lsp\"}}"
+}
+
+/// Answer a question about a position, from the buffer the client gave or the file on disk.
+fn answer(
+    method: &str,
+    path: &str,
+    line: usize,
+    character: usize,
+    buffers: &Buffers,
+    root: &Option<PathBuf>,
+) -> Result<String, String> {
+    let source = match buffers.get(path) {
+        Some(text) => Source::new(path, text.clone()),
+        None => {
+            let text = std::fs::read_to_string(path).map_err(|error| {
+                format!("`{path}` is not open in the client and was not read from disk: {error}")
+            })?;
+            Source::new(path, text)
+        }
+    };
+    let compiled = match root {
+        Some(root) if root.join("yev.toml").is_file() && buffers.get(path).is_none() => {
+            let project = crate::project::read_project(root).map_err(|failure| {
+                format!(
+                    "the project at {} was not read: {}",
+                    root.display(),
+                    failure.diagnostic.message
+                )
+            })?;
+            let compiled = crate::compile_project(&project)
+                .map_err(|diagnostic| diagnostic.message.clone())?;
+            let project_source = compiled.source().clone();
+            let from = project_source
+                .regions()
+                .iter()
+                .find(|region| Path::new(&region.name) == Path::new(path))
+                .map(|region| region.start)
+                .ok_or_else(|| format!("`{path}` is not a module of {}", root.display()))?;
+            let offset = wire_offset(&project_source, from, line, character)
+                .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
+            let record = lsp::record_for(compiled.program());
+            return Ok(render(method, &project_source, &record, offset, from));
+        }
+        _ => crate::compile(&source).map_err(|diagnostic| diagnostic.message.clone())?,
+    };
+    let offset = wire_offset(&source, 0, line, character)
+        .ok_or_else(|| format!("`{path}` has no position {line}:{character}"))?;
+    let record = lsp::record_for(compiled.program());
+    Ok(render(method, &source, &record, offset, 0))
+}
+
+/// One answer as the protocol writes it: a location, a list of them, or a list of names.
+fn render(
+    method: &str,
+    source: &Source,
+    record: &crate::resolver::Record,
+    offset: usize,
+    from: usize,
+) -> String {
+    let location = |span: crate::span::Span| -> String {
+        let (line, character) = wire_position(source, span.start);
+        format!(
+            "{{\"uri\":{},\"range\":{{\"start\":{{\"line\":{line},\"character\":{character}}},\"end\":{{\"line\":{line},\"character\":{character}}}}}}}",
+            quoted(&format!("file://{}", source.name_at(span.start)))
+        )
+    };
+    let _ = from;
+    match method {
+        "textDocument/definition" => match lsp::definition(record, offset) {
+            Some(span) => location(span),
+            None => "null".to_string(),
+        },
+        "textDocument/references" => {
+            let places: Vec<String> = lsp::references(record, offset)
+                .into_iter()
+                .map(location)
+                .collect();
+            format!("[{}]", places.join(","))
+        }
+        _ => {
+            let region_end = source
+                .regions()
+                .iter()
+                .map(|region| region.start)
+                .find(|start| *start > from)
+                .unwrap_or(source.text.len());
+            let items: Vec<String> = lsp::completion(record, offset, (from, region_end))
+                .into_iter()
+                .map(|name| format!("{{\"label\":{}}}", quoted(&name)))
+                .collect();
+            format!("[{}]", items.join(","))
+        }
+    }
+}

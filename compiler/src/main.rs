@@ -198,6 +198,7 @@ fn main() -> ExitCode {
                             }
                         }
                     }
+                    "--stdio" => question = Some("stdio"),
                     "--definition" => question = Some("definition"),
                     "--references" => question = Some("references"),
                     "--completion" => question = Some("completion"),
@@ -209,6 +210,9 @@ fn main() -> ExitCode {
                     other => path = Some(other),
                 }
                 position += 1;
+            }
+            if question == Some("stdio") {
+                return lsp_stdio(path.unwrap_or("."));
             }
             let (Some(path), Some(at), Some(question)) = (path, at, question) else {
                 eprintln!("error: `yev lsp` needs a file, a position and a question");
@@ -1356,6 +1360,26 @@ fn lsp(
         }
     }
     ExitCode::SUCCESS
+}
+
+/// `yev lsp --stdio [<project-dir>]`: speak the protocol on standard input and output until the client
+/// exits, and answer with the exit code the protocol asks for.
+fn lsp_stdio(path: &str) -> ExitCode {
+    let root = Path::new(path);
+    let root = if root.is_dir() {
+        Some(root.to_path_buf())
+    } else {
+        None
+    };
+    let input = std::io::stdin();
+    let output = std::io::stdout();
+    match yev::lsp_stdio::serve(input.lock(), output.lock(), root) {
+        Ok(code) => ExitCode::from(code as u8),
+        Err(error) => {
+            eprintln!("error: the protocol streams could not be used: {error}");
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
 }
 
 /// Where a module's text begins in a project's source.

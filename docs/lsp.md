@@ -85,8 +85,43 @@ the answer to a question asked in one module may be written in another, and `--a
 file asked about. Completion offers another module's items only when they say `pub`, because that is what
 another module may reach.
 
+## The server
+
+`yev lsp --stdio [<project-dir>]` speaks the protocol on standard input and output. Without the argument
+the server answers about the files the client names; with it, a document inside that project is answered
+from the project, and the command line wins over anything `initialize` says.
+
+Framing is `Content-Length` and a blank line, then exactly that many bytes. A header split across writes
+is still one frame; two frames in one write are two.
+
+The methods are `initialize`, `initialized`, `shutdown`, `exit`, `textDocument/definition`,
+`textDocument/references`, `textDocument/completion`, `textDocument/didOpen`, `textDocument/didChange` and
+`textDocument/didClose`. An unknown request is answered `-32601`; an unknown notification is ignored.
+`exit` after `shutdown` is exit 0, without it exit 1.
+
+An id is echoed with the type it arrived with, a number as a number and a string as a string, because a
+client matches its answers by that id and a changed type is an answer it never sees.
+
+A request that cannot be parsed is answered, never dropped and never met with silence. A body that is not
+JSON, or is JSON without a `method`, is answered `-32700` with a null id and the server keeps reading. A
+frame whose `Content-Length` is missing or is not a number cannot be skipped - there is no boundary to skip
+to - so the server answers `-32700` with a null id, says why on standard error, and stops reading.
+
+A document's text is what the client sent with `didOpen` and `didChange`, and questions about it are
+answered from that text, not from the file on disk: a file deleted under the editor is still answered. A
+`didChange` that carries a `range` is taken as the whole text anyway, because this server declares full
+sync and has no incremental edit model to apply a partial one with. A document the client never opened is
+read from disk, and a file that is neither open nor readable is answered `-32803` naming the path and the
+error, with the connection left working.
+
+Positions on the wire are a 0-based line and a UTF-16 code-unit character, and the conversion to the
+1-based line and character this command answers in is one function each way. A character outside the BMP
+counts as two code units there and one character here, and a test holds the difference with an emoji
+written before the position it asks about.
+
 ## Not built
 
-The server itself: nothing speaks the protocol over standard input yet, so nothing here handles a
-frame, a request id, a shutdown or an exit. The command answers one question per run, which is what
-the tests hold and what a person can check by hand.
+A buffer open in the client inside a project: a question about a module of a project is answered from the
+project on disk, so an unsaved edit in that module is not what the answer is about. A single file, open or
+not, is answered from its buffer. Making a project's answer use a buffer means building the project's
+source from the buffer and the other modules' files, which is its own change.
