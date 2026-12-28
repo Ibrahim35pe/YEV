@@ -293,16 +293,39 @@ impl Resolver {
             }
         }
         let record = self.record.as_mut().expect("the record is there");
-        let binding = found.and_then(|index| {
-            record
-                .scopes
-                .get(index)
-                .and_then(|scope| scope.bindings.iter().rposition(|bound| bound.name == name))
-        });
+        // The binding is the last one of that name declared BEFORE the use, in the innermost scope that
+        // covers the use: a name bound again later in the same scope does not reach back and capture the
+        // reads that came before it.
+        //
+        // The scope is looked up in the record rather than taken from the resolver's own stack, because
+        // the record holds a scope the stack does not, and a local that shadows a function's name makes
+        // the two counts differ: an index into one is not an index into the other.
+        let mut chosen: Option<(usize, usize)> = None;
+        for (index, scope) in record.scopes.iter().enumerate() {
+            if span.start < scope.range.start || scope.range.end < span.start {
+                continue;
+            }
+            let Some(position) = scope
+                .bindings
+                .iter()
+                .rposition(|bound| bound.name == name && bound.declaration.start < span.start)
+            else {
+                continue;
+            };
+            let closer = match chosen {
+                Some((best, _)) => record.scopes[best].range.start < scope.range.start,
+                None => true,
+            };
+            if closer {
+                chosen = Some((index, position));
+            }
+        }
+        let scope = chosen.map(|(index, _)| index).or(found).unwrap_or(0);
+        let binding = chosen.map(|(_, position)| position);
         record.uses.push(UseRecord {
             name: name.to_string(),
             span,
-            scope: found.unwrap_or(0),
+            scope,
             binding,
         });
     }

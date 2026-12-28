@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write_case(name: &str, text: &str) -> PathBuf {
@@ -30,6 +30,41 @@ fn ask(path: &PathBuf, at: &str, question: &str) -> String {
     String::from_utf8(run.stdout).expect("the answer is text")
 }
 
+fn ask_in_project(root: &PathBuf, file: &str, at: &str, question: &str) -> String {
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("lsp")
+        .arg(root)
+        .arg("--file")
+        .arg(file)
+        .arg("--at")
+        .arg(at)
+        .arg(question)
+        .output()
+        .expect("yev lsp runs");
+    assert!(
+        run.status.success(),
+        "`yev lsp` failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    String::from_utf8(run.stdout).expect("the answer is text")
+}
+
+/// One place in a file, as the answer prints it.
+fn place(path: &Path, line: usize, column: usize) -> String {
+    format!(
+        "{{\"path\":\"{}\",\"line\":{line},\"column\":{column}}}",
+        path.display()
+    )
+}
+
+/// One answer line, as the command prints it.
+fn expected(path: &Path, question: &str, answer: &str) -> String {
+    format!(
+        "{{\"path\":\"{}\",\"question\":\"{question}\",\"answer\":{answer}}}\n",
+        path.display()
+    )
+}
+
 /// A read of a name answers with the declaration it resolved to, and every read and the declaration
 /// are the references.
 #[test]
@@ -40,17 +75,15 @@ fn a_name_answers_with_its_declaration_and_its_references() {
     );
     assert_eq!(
         ask(&path, "2:12", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":1,\"column\":6}}}}\n",
-            path.display()
-        ),
+        expected(&path, "definition", &place(&path, 1, 6)),
         "the read of `n` does not answer with the parameter"
     );
     assert_eq!(
         ask(&path, "2:12", "--references"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"references\",\"answer\":[{{\"line\":1,\"column\":6}},{{\"line\":2,\"column\":12}}]}}\n",
-            path.display()
+        expected(
+            &path,
+            "references",
+            &format!("[{},{}]", place(&path, 1, 6), place(&path, 2, 12))
         ),
         "the references are not the declaration and the one read"
     );
@@ -66,43 +99,45 @@ fn a_use_before_a_later_binding_answers_with_the_earlier_one() {
     );
     assert_eq!(
         ask(&path, "3:11", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":2,\"column\":9}}}}\n",
-            path.display()
-        ),
-        "the first read answered with the later binding"
+        expected(&path, "definition", &place(&path, 2, 9)),
+        "the first read answers with the later binding"
     );
     assert_eq!(
         ask(&path, "5:11", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":4,\"column\":9}}}}\n",
-            path.display()
-        ),
-        "the second read did not answer with the binding that reaches it"
+        expected(&path, "definition", &place(&path, 4, 9)),
+        "the second read does not answer with the binding after it"
     );
 }
 
-/// The names in scope at a position are the completion, and a name out of scope is not in it.
+/// A name bound in a block and a function of the same name: the local is what a read answers with.
+#[test]
+fn a_local_with_a_functions_name_answers_with_the_local() {
+    let path = write_case(
+        "localshadow",
+        "fn f() -> Int64 {\n    return 1;\n}\n\nfn g() -> Int64 {\n    let f = 2;\n    return f;\n}\n",
+    );
+    assert_eq!(
+        ask(&path, "7:12", "--definition"),
+        expected(&path, "definition", &place(&path, 6, 9)),
+        "the read answers with the function rather than the local that shadows it"
+    );
+}
+
+/// Completion answers the names in scope at the position and no others.
 #[test]
 fn completion_answers_the_names_in_scope() {
     let path = write_case(
-        "complete",
-        "fn f(n: Int64) -> Int64 {\n    let inner = n;\n    return inner;\n}\n\nprint(f(1));\n",
+        "scope",
+        "fn f(n: Int64) -> Int64 {\n    let m = 1;\n    return n;\n}\n",
     );
-    let answer = ask(&path, "3:12", "--completion");
-    assert!(
-        answer.contains("\"n\"") && answer.contains("\"inner\""),
-        "the names in scope are missing: {answer}"
-    );
-    let outside = ask(&path, "6:7", "--completion");
-    assert!(
-        !outside.contains("\"inner\""),
-        "a name inside a function was offered outside it: {outside}"
+    assert_eq!(
+        ask(&path, "3:13", "--completion"),
+        expected(&path, "completion", "[\"f\",\"m\",\"n\"]"),
+        "completion does not answer the names in scope"
     );
 }
 
-/// A name that is a function is resolved but bound by no scope, and the answer says so rather than
-/// pointing at the call.
+/// A call answers with the declaration of the function it names, wherever that is written.
 #[test]
 fn a_call_answers_with_the_function_declared_below_it() {
     let path = write_case(
@@ -111,17 +146,15 @@ fn a_call_answers_with_the_function_declared_below_it() {
     );
     assert_eq!(
         ask(&path, "1:7", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":3,\"column\":4}}}}\n",
-            path.display()
-        ),
+        expected(&path, "definition", &place(&path, 3, 4)),
         "a call does not answer with the declaration of the function it names"
     );
     assert_eq!(
         ask(&path, "1:7", "--references"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"references\",\"answer\":[{{\"line\":1,\"column\":7}},{{\"line\":3,\"column\":4}}]}}\n",
-            path.display()
+        expected(
+            &path,
+            "references",
+            &format!("[{},{}]", place(&path, 1, 7), place(&path, 3, 4))
         ),
         "the references of a function are not its one call and its declaration"
     );
@@ -136,10 +169,7 @@ fn a_builtin_has_no_declaration_in_the_file() {
     );
     assert_eq!(
         ask(&path, "5:1", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":null}}\n",
-            path.display()
-        ),
+        expected(&path, "definition", "null"),
         "a builtin's name answered with a declaration this file does not hold"
     );
 }
@@ -154,18 +184,12 @@ fn a_type_is_offered_and_answers_with_its_declaration() {
     );
     assert_eq!(
         ask(&path, "1:7", "--completion"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"Point\"]}}\n",
-            path.display()
-        ),
+        expected(&path, "completion", "[\"Point\"]"),
         "completion does not offer a type declared below the position"
     );
     assert_eq!(
         ask(&path, "3:8", "--definition"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"definition\",\"answer\":{{\"line\":3,\"column\":8}}}}\n",
-            path.display()
-        ),
+        expected(&path, "definition", &place(&path, 3, 8)),
         "a type's declaration does not answer with itself"
     );
 }
@@ -180,10 +204,7 @@ fn completion_does_not_offer_a_name_bound_later_in_the_block() {
     );
     assert_eq!(
         ask(&path, "3:11", "--completion"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\",\"f\"]}}\n",
-            path.display()
-        ),
+        expected(&path, "completion", "[\"a\",\"f\"]"),
         "completion offers a name bound after the position"
     );
 }
@@ -197,10 +218,39 @@ fn completion_offers_a_name_bound_above_the_position() {
     );
     assert_eq!(
         ask(&path, "5:12", "--completion"),
-        format!(
-            "{{\"path\":\"{}\",\"question\":\"completion\",\"answer\":[\"a\",\"b\",\"f\"]}}\n",
-            path.display()
-        ),
+        expected(&path, "completion", "[\"a\",\"b\",\"f\"]"),
         "completion does not offer a name bound above the position"
+    );
+}
+
+/// A project is answered across its modules: a call in one file answers with the declaration in
+/// another, and completion offers the public function of the other module and not the private one.
+#[test]
+fn a_project_answers_across_its_modules() {
+    let root = common::scratch("lsp-tests-project");
+    std::fs::write(
+        root.join("yev.toml"),
+        "name = \"app\"\nentry = \"src/main.yev\"\n",
+    )
+    .expect("the manifest is written");
+    std::fs::create_dir_all(root.join("src")).expect("the source directory is made");
+    let main = root.join("src/main.yev");
+    let util = root.join("src/util.yev");
+    std::fs::write(&main, "import util.{greet};\n\nprint(greet(\"x\"));\n")
+        .expect("the entry is written");
+    std::fs::write(
+        &util,
+        "pub fn greet(name: String) -> String {\n    return name;\n}\n\nfn secret() -> Int64 {\n    return 1;\n}\n",
+    )
+    .expect("the module is written");
+    assert_eq!(
+        ask_in_project(&root, "src/main.yev", "3:7", "--definition"),
+        expected(&main, "definition", &place(&util, 1, 8)),
+        "a call to another module's function does not answer with its declaration"
+    );
+    assert_eq!(
+        ask_in_project(&root, "src/main.yev", "3:7", "--completion"),
+        expected(&main, "completion", "[\"util::greet\"]"),
+        "completion does not offer the public function of another module, under the name the linker gave it, and nothing private"
     );
 }

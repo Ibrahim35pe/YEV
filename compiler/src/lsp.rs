@@ -14,18 +14,26 @@ use crate::span::Span;
 /// The column counts characters, not bytes, because that is what a reader and the compiler's own
 /// diagnostics count; a line with an emoji before the position lands where a person would point.
 pub fn offset_at(source: &Source, line: usize, column: usize) -> Option<usize> {
+    offset_at_from(source, 0, line, column)
+}
+
+/// Where a 1-based line and character column falls, counting the line from `from`.
+///
+/// `from` is the first byte of the file the question is asked about, when the source holds a whole
+/// project: the line a person means is the line in their file, not the line in the project's text.
+pub fn offset_at_from(source: &Source, from: usize, line: usize, column: usize) -> Option<usize> {
     if line == 0 || column == 0 {
         return None;
     }
     let mut current_line = 1;
-    let mut start = 0;
-    for (offset, character) in source.text.char_indices() {
+    let mut start = from;
+    for (offset, character) in source.text[from..].char_indices() {
         if current_line == line {
             break;
         }
         if character == '\n' {
             current_line += 1;
-            start = offset + 1;
+            start = from + offset + 1;
         }
     }
     if current_line != line {
@@ -168,7 +176,7 @@ pub fn references(record: &Record, offset: usize) -> Vec<Span> {
 ///
 /// Functions, types and builtins are not in the record's bindings - a use of one resolves with no
 /// binding - so completion does not offer them yet.
-pub fn completion(record: &Record, offset: usize) -> Vec<String> {
+pub fn completion(record: &Record, offset: usize, region: (usize, usize)) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for scope in &record.scopes {
         if !covers(scope, offset) {
@@ -181,9 +189,14 @@ pub fn completion(record: &Record, offset: usize) -> Vec<String> {
             names.push(binding.name.clone());
         }
     }
-    // A function or a type is visible through the whole file, above the line that declares it, so every
-    // item is offered wherever the question is asked.
+    // A function or a type is visible through the whole file, above the line that declares it, so an item
+    // of the file the question is asked in is offered wherever the question is asked. An item of another
+    // module is offered only when it says `pub`, because that is what another module may reach.
     for item in &record.items {
+        let here = region.0 <= item.declaration.start && item.declaration.start < region.1;
+        if !here && !item.public {
+            continue;
+        }
         names.push(item.name.clone());
     }
     names.sort();

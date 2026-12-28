@@ -155,9 +155,10 @@ fn main() -> ExitCode {
         }
         Some("lsp") => {
             let mut path: Option<&str> = None;
+            let mut file: Option<&str> = None;
             let mut at: Option<(usize, usize)> = None;
             let mut question: Option<&str> = None;
-            let usage = "usage: yev lsp <file> --at <line:column> (--definition | --references | --completion)";
+            let usage = "usage: yev lsp <file|project> [--file <module>] --at <line:column> (--definition | --references | --completion)";
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -167,6 +168,17 @@ fn main() -> ExitCode {
                             Some(place) => at = Some(place),
                             None => {
                                 eprintln!("error: `--at` needs a position as `line:column`");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    "--file" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) => file = Some(value),
+                            None => {
+                                eprintln!("error: `--file` needs the path of a module");
                                 eprintln!("{usage}");
                                 return ExitCode::from(EXIT_USAGE);
                             }
@@ -189,7 +201,7 @@ fn main() -> ExitCode {
                 eprintln!("{usage}");
                 return ExitCode::from(EXIT_USAGE);
             };
-            lsp(path, at, question)
+            lsp(path, file, at, question)
         }
         Some("lint") => {
             let mut allow: Vec<String> = Vec::new();
@@ -1155,72 +1167,165 @@ fn lint_paths(paths: &[&str], allow: &[String], deny: &[String]) -> ExitCode {
     }
 }
 
-/// `yev lsp <file> --at <line:column> (--definition | --references | --completion)`: answer a question
-/// about a program from the resolve pass's own record.
+/// `yev lsp <file|project> [--file <module>] --at <line:column> (--definition | --references |
+/// --completion)`: answer a question about a position, from the record the resolve pass returns.
 ///
-/// The answer is one JSON object on standard output. A position is 1-based in both parts, the way the
-/// compiler reports one, and a caller that speaks another convention converts at its own edge.
-fn lsp(path: &str, at: (usize, usize), question: &str) -> ExitCode {
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(diagnostic) => {
-            report_unreadable(&diagnostic, path);
-            return ExitCode::from(EXIT_ERROR);
+/// A file inside a project is answered from the project, because an imported name is not in the file
+/// alone. `--file` names the module a position is in when the target is the project's directory.
+fn lsp(path: &str, file: Option<&str>, at: (usize, usize), question: &str) -> ExitCode {
+    let target = Path::new(path);
+    let root = if target.is_dir() {
+        Some(target.to_path_buf())
+    } else {
+        target.parent().and_then(|parent| {
+            parent
+                .ancestors()
+                .find(|directory| directory.join("yev.toml").is_file())
+                .map(|directory| directory.to_path_buf())
+        })
+    };
+    let compiled = match root {
+        Some(root) => {
+            let project = match yev::project::read_project(&root) {
+                Ok(project) => project,
+                Err(failure) => {
+                    match &failure.source {
+                        Some(source) => report(&failure.diagnostic, source),
+                        None => eprintln!(
+                            "error[{}]: {}",
+                            failure.diagnostic.code, failure.diagnostic.message
+                        ),
+                    }
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            };
+            match yev::compile_project(&project) {
+                Ok(compiled) => compiled,
+                Err(diagnostic) => {
+                    report(&diagnostic, &project.source);
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            }
+        }
+        None => {
+            let source = match read_source(path) {
+                Ok(source) => source,
+                Err(diagnostic) => {
+                    report_unreadable(&diagnostic, path);
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            };
+            match yev::compile(&source) {
+                Ok(compiled) => compiled,
+                Err(diagnostic) => {
+                    eprint!("{}", diagnostic.render(&source));
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            }
         }
     };
-    let compiled = match yev::compile(&source) {
-        Ok(compiled) => compiled,
-        Err(diagnostic) => {
-            eprint!("{}", diagnostic.render(&source));
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
+    let source = compiled.source().clone();
     let record = yev::lsp::record_for(compiled.program());
-    let Some(offset) = yev::lsp::offset_at(&source, at.0, at.1) else {
-        eprintln!("error: {path} has no position {}:{}", at.0, at.1);
+    let asked = file.unwrap_or(path);
+    let from = if source.regions().is_empty() {
+        0
+    } else {
+        match region_start(&source, Path::new(asked)) {
+            Some(start) => start,
+            None => {
+                eprintln!(
+                    "error: `{asked}` is not a module of `{path}`; `--file` names one, as in `--file src/main.yev`"
+                );
+                return ExitCode::from(EXIT_USAGE);
+            }
+        }
+    };
+    let region_end = source
+        .regions()
+        .iter()
+        .map(|region| region.start)
+        .find(|start| *start > from)
+        .unwrap_or(source.text.len());
+    let region = (from, region_end);
+    let Some(offset) = yev::lsp::offset_at_from(&source, from, at.0, at.1) else {
+        eprintln!("error: {asked} has no position {}:{}", at.0, at.1);
         return ExitCode::from(EXIT_USAGE);
+    };
+    // The file the question was asked in, as the project names it: a project's regions carry the paths
+    // the modules were read from, which is not always the path on the command line.
+    let asked = source.name_at(offset).to_string();
+    let asked = asked.as_str();
+    // Every answer names the file it is in, because a project's answer may be in another module than
+    // the one the question was asked in.
+    let place = |span: yev::span::Span| -> String {
+        let (line, column) = yev::lsp::position(&source, span);
+        format!(
+            "{{\"path\":{},\"line\":{line},\"column\":{column}}}",
+            quoted(source.name_at(span.start))
+        )
     };
     match question {
         "definition" => match yev::lsp::definition(&record, offset) {
-            Some(span) => {
-                let (line, column) = yev::lsp::position(&source, span);
-                println!(
-                    "{{\"path\":{},\"question\":\"definition\",\"answer\":{{\"line\":{line},\"column\":{column}}}}}",
-                    quoted(path)
-                );
-            }
+            Some(span) => println!(
+                "{{\"path\":{},\"question\":\"definition\",\"answer\":{}}}",
+                quoted(asked),
+                place(span)
+            ),
             None => println!(
                 "{{\"path\":{},\"question\":\"definition\",\"answer\":null}}",
-                quoted(path)
+                quoted(asked)
             ),
         },
         "references" => {
             let places: Vec<String> = yev::lsp::references(&record, offset)
                 .into_iter()
-                .map(|span| {
-                    let (line, column) = yev::lsp::position(&source, span);
-                    format!("{{\"line\":{line},\"column\":{column}}}")
-                })
+                .map(place)
                 .collect();
             println!(
                 "{{\"path\":{},\"question\":\"references\",\"answer\":[{}]}}",
-                quoted(path),
+                quoted(asked),
                 places.join(",")
             );
         }
         _ => {
-            let names: Vec<String> = yev::lsp::completion(&record, offset)
+            let names: Vec<String> = yev::lsp::completion(&record, offset, region)
                 .into_iter()
                 .map(|name| quoted(&name))
                 .collect();
             println!(
                 "{{\"path\":{},\"question\":\"completion\",\"answer\":[{}]}}",
-                quoted(path),
+                quoted(asked),
                 names.join(",")
             );
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Where a module's text begins in a project's source.
+///
+/// The regions name the modules by the paths the project was read from; a path on the command line may
+/// be written another way, so the two are compared as resolved paths and, failing that, as the same
+/// path from its end.
+fn region_start(source: &yev::source::Source, wanted: &Path) -> Option<usize> {
+    let resolved = std::fs::canonicalize(wanted).ok();
+    for region in source.regions() {
+        if let Some(resolved) = &resolved {
+            if std::fs::canonicalize(&region.name).ok().as_ref() == Some(resolved) {
+                return Some(region.start);
+            }
+        }
+        let here = Path::new(&region.name);
+        let same_end = here
+            .components()
+            .rev()
+            .zip(wanted.components().rev())
+            .all(|(left, right)| left == right);
+        if same_end {
+            return Some(region.start);
+        }
+    }
+    None
 }
 
 /// A string as a JSON string: quotes and backslashes escaped, and nothing else interpreted.

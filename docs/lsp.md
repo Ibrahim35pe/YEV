@@ -56,8 +56,18 @@ after the pass, against all the bindings of a scope: the answer then points at t
 
 A type's name written in a type position - `let p: Point` - is not a use in the record yet, so a
 question asked on it answers nothing. A builtin and a case have no declaration in the file and answer
-`null`; that is the answer, not a gap. A name that belongs to another module is not answered at all
-until the command reads a project rather than one file.
+`null`; that is the answer, not a gap. A function of another module is offered by completion under the
+name the linker gave it - `util::greet` - and not under the name written in the importing file, which is
+`greet`; the record holds the linked name.
+
+## A project
+
+A file inside a project - a directory with a `yev.toml` - is answered from the project, because an
+imported name is not in the file alone. The target may be the project's directory, with `--file` naming
+the module a position is in, or a file inside the project. Every answer names the file it is in, since
+the answer to a question asked in one module may be written in another, and `--at` counts the line in the
+file asked about. Completion offers another module's items only when they say `pub`, because that is what
+another module may reach.
 
 ## Not built
 
