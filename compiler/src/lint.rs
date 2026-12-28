@@ -252,6 +252,12 @@ fn silenced(source: &Source, code: &str, span: Span) -> bool {
 
 /// Whether a comment names this code: `allow(<code>)`, with one or more codes inside the parentheses.
 fn names_code(comment: &str, code: &str) -> bool {
+    // Only a line comment silences. A block comment is a comment too, and the scan returns it, but a
+    // note that merely mentions the form would then silence the line below it, which is not what its
+    // author asked for.
+    if !comment.trim_start().starts_with("//") {
+        return false;
+    }
     let Some(at) = comment.find("allow(") else {
         return false;
     };

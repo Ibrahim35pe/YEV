@@ -184,3 +184,18 @@ fn a_string_that_looks_like_a_comment_does_not_silence() {
         );
     }
 }
+
+/// A block comment that mentions the form does not silence: only a `//` comment does.
+#[test]
+fn a_block_comment_that_mentions_the_form_does_not_silence() {
+    let path = write_case(
+        "block-comment",
+        "fn f(n: Int64) -> Int64 {\n    /* allow(YEV7001) is how you silence this */\n    let unused = 3;\n    return n;\n}\n\nprint(f(2));\n",
+    );
+    let run = lint(&path, &[]);
+    assert!(
+        stderr(&run).contains("YEV7001"),
+        "a block comment silenced a lint it only mentions: {}",
+        stderr(&run)
+    );
+}

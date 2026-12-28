@@ -55,10 +55,18 @@ Two ways, and both are held by tests:
   source. A comment above a declaration covers what the declaration binds, which is why the line
   above counts.
 
-Only a comment silences a lint, and a comment is what the formatter's own scan finds: the same scan
+Only a `//` line comment silences a lint, and a comment is what the formatter's own scan finds: the same scan
 that keeps every comment when it rewrites a file, held to the lexer's reading by `tests/format.rs`. A
 string that happens to contain `// allow(YEV7001)` is a string, on the line above or on the lint's own
-line, and it silences nothing. Several codes go in one comment, `// allow(YEV7001, YEV7002)`.
+line, and it silences nothing. A block comment silences nothing either, even when it names a code:
+`/* allow(YEV7001) is how you silence this */` is a note about the form, not a request. Several codes
+go in one comment, `// allow(YEV7001, YEV7002)`.
+
+One thing a call does that a reader may not expect: a call's name counts as a read of the binding of
+that name, whether the name belongs to a binding or to a function. That is what makes a bound closure
+called by its name quiet, and it has a cost - a binding nothing reads whose name is also a function the
+same function calls is missed. The miss is the right way round: a rule that reported a call's callee as
+unused would be wrong on the ordinary case.
 
 A rule with no way to silence it is a rule people route around: they delete the binding, or the
 declaration, to quiet the tool, and the code gets worse. Silence is per code and per line, so the
