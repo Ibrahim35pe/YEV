@@ -585,3 +585,48 @@ fn a_function_that_can_fault_is_not_inlined_and_the_report_is_the_same() {
         "the report names the call chain: {report}"
     );
 }
+
+/// No instruction in an optimised module names a function the module does not declare.
+///
+/// This is the property `optimise::uncalled` has to hold: it drops every function nothing names, and
+/// a pass that drops one an instruction still names leaves a module that does not validate, which is
+/// what happened to `Spawn` for one release, in the release profile only.
+///
+/// The oracle is the emitter's validator and not `Inst::names_a_function`: a test that asked the same
+/// function the pass asks would be blind in exactly the case it is here to catch, because an
+/// instruction missing from that answer is missing from the test's walk too. The validator matches
+/// every instruction kind exhaustively, so it cannot be blind to a kind.
+///
+/// Three programs, because the lowering reaches three ways an instruction can name a function: a
+/// call, a spawn and a function value. Watched failing by removing the `Spawn` arm from
+/// `names_a_function`: the spawn case then reports `YEV5005` for `work`.
+#[test]
+fn no_instruction_names_a_function_the_optimised_module_does_not_declare() {
+    let programs: [(&str, &str); 3] = [
+        (
+            "a call",
+            "fn work() -> Int64 {\n    return 1;\n}\n\nlet x: Int64 = work();\nprint(x);\n",
+        ),
+        (
+            "a spawn",
+            "fn work() {\n    print(\"child\");\n}\n\nlet a = spawn(work);\njoin(a);\n",
+        ),
+        (
+            "a function value",
+            "fn work() -> Int64 {\n    return 1;\n}\n\nlet f: () -> Int64 = work;\nprint(f());\n",
+        ),
+    ];
+    for (what, program) in programs {
+        let source = yev::source::Source::new("program.yev".to_string(), program.to_string());
+        let compiled = yev::compile(&source)
+            .unwrap_or_else(|error| panic!("{what}: the program compiles: {}", error.message));
+        let module = yev::lower_optimised(&compiled)
+            .unwrap_or_else(|error| panic!("{what}: the module lowers: {}", error.message));
+        yev::native::assembly(&module).unwrap_or_else(|error| {
+            panic!(
+                "{what}: the optimised module names a function it does not declare: {}: {}",
+                error.code, error.message
+            )
+        });
+    }
+}

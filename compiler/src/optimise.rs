@@ -383,25 +383,19 @@ fn inlinable(function: &Function) -> bool {
 /// The functions a run can still reach: `main`, a function something names, and a function the
 /// program published. A function nothing names is a body no run reaches, and inlining is what leaves
 /// them behind (part 16 §16.3).
+/// The functions a module keeps: `main`, and every function an instruction names.
+///
+/// Which instructions name a function is asked of `Inst::names_a_function` and not listed here, so a
+/// new instruction that names one is kept alive without this pass knowing about it. The list this
+/// function used to keep was one kind short and dropped the body of a spawned function
+/// (`docs/instructions.md`).
 fn uncalled(functions: &[Function]) -> Vec<Function> {
     let mut named: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for function in functions {
         for block in &function.blocks {
             for inst in &block.insts {
-                match inst {
-                    Inst::Call { function, .. } => {
-                        named.insert(function.as_str());
-                    }
-                    // A spawn names a function as a call does, and the function it starts is one
-                    // the program runs: a sweep that did not count it would drop the task's body
-                    // and leave a module naming a function it does not declare.
-                    Inst::Spawn { function, .. } => {
-                        named.insert(function.as_str());
-                    }
-                    Inst::Func { name, .. } | Inst::Closure { name, .. } => {
-                        named.insert(name.as_str());
-                    }
-                    _ => {}
+                if let Some(name) = inst.names_a_function() {
+                    named.insert(name);
                 }
             }
         }

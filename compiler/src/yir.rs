@@ -738,6 +738,23 @@ impl Inst {
         }
     }
 
+    /// The function of the module this instruction names, if it names one.
+    ///
+    /// This is the one place that answers the question, so a pass that has to keep a function alive
+    /// because an instruction names it asks here rather than repeating the list: `optimise::uncalled`
+    /// dropped a spawned function's body for exactly one release, because it listed the instructions
+    /// that name a function and the list was one kind short (`docs/instructions.md`). A new
+    /// instruction that names a function adds its arm here, and every pass that asks gets it.
+    pub fn names_a_function(&self) -> Option<&str> {
+        match self {
+            Inst::Call { function, .. }
+            | Inst::Spawn { function, .. }
+            | Inst::Func { name: function, .. }
+            | Inst::Closure { name: function, .. } => Some(function.as_str()),
+            _ => None,
+        }
+    }
+
     /// Whether the instruction ends a block.
     pub fn is_terminator(&self) -> bool {
         matches!(
@@ -3783,7 +3800,7 @@ mod tests {
             refusal(&module),
             (
                 CALL,
-                "function `one`, block 0 (`subtract`, which the module does not declare): a call names a function the module declares and passes the number of arguments it takes".to_string()
+                "function `one`, block 0 (`subtract`, which the module does not declare): a call or a spawn names a function the module declares and passes the number of arguments it takes".to_string()
             )
         );
     }
@@ -3805,7 +3822,7 @@ mod tests {
             refusal(&module),
             (
                 CALL,
-                "function `one`, block 0 (`%0` is a Int64): a call names a function the module declares and passes the number of arguments it takes".to_string()
+                "function `one`, block 0 (`%0` is a Int64): a call or a spawn names a function the module declares and passes the number of arguments it takes".to_string()
             )
         );
     }
@@ -3834,7 +3851,7 @@ mod tests {
             refusal(&module),
             (
                 CALL,
-                "function `one`, block 0 (1 arguments and 2 parameters): a call names a function the module declares and passes the number of arguments it takes".to_string()
+                "function `one`, block 0 (1 arguments and 2 parameters): a call or a spawn names a function the module declares and passes the number of arguments it takes".to_string()
             )
         );
     }
@@ -3957,5 +3974,103 @@ mod tests {
         let copy = broken.functions[1].clone();
         broken.functions.push(copy);
         assert_eq!(validate(&broken).unwrap_err().rule, NAME);
+    }
+
+    /// Every instruction kind, named here, so a new one cannot be added without a decision.
+    ///
+    /// This asserts little about the instructions themselves on purpose: its value is that it stops
+    /// compiling when a variant is added to [`Inst`], which is the moment to ask the questions
+    /// `docs/instructions.md` lists — what it defines, what it uses, whether it names a function,
+    /// whether it ends a block, whether it can go when nothing reads it, and what each pass does
+    /// with a kind it does not know. The arm is written for the whole enum and there is no `_ =>`,
+    /// because a catch-all would make the list stop being a list.
+    #[test]
+    fn every_instruction_kind_is_named_in_the_list_the_passes_are_checked_against() {
+        fn kind(inst: &Inst) -> &'static str {
+            match inst {
+                Inst::Const { .. } => "const",
+                Inst::Bin { .. } => "bin",
+                Inst::Param { .. } => "param",
+                Inst::Call { .. } => "call",
+                Inst::Spawn { .. } => "spawn",
+                Inst::Print { .. } => "print",
+                Inst::Copy { .. } => "copy",
+                Inst::Build { .. } => "build",
+                Inst::Field { .. } => "field",
+                Inst::List { .. } => "list",
+                Inst::Length { .. } => "length",
+                Inst::TextLength { .. } => "text_length",
+                Inst::TextByte { .. } => "text_byte",
+                Inst::ReadBytes { .. } => "read_bytes",
+                Inst::IntText { .. } => "int_text",
+                Inst::FloatText { .. } => "float_text",
+                Inst::FloatParse { .. } => "float_parse",
+                Inst::TextSlice { .. } => "text_slice",
+                Inst::At { .. } => "at",
+                Inst::Subsequence { .. } => "subsequence",
+                Inst::Append { .. } => "append",
+                Inst::Set { .. } => "set",
+                Inst::Func { .. } => "func",
+                Inst::Closure { .. } => "closure",
+                Inst::CallValue { .. } => "call_value",
+                Inst::SetHas { .. } => "set_has",
+                Inst::SetValues { .. } => "set_values",
+                Inst::Map { .. } => "map",
+                Inst::MapGet { .. } => "map_get",
+                Inst::MapHas { .. } => "map_has",
+                Inst::MapKeys { .. } => "map_keys",
+                Inst::MapValues { .. } => "map_values",
+                Inst::Range { .. } => "range",
+                Inst::RangeFrom { .. } => "range_from",
+                Inst::RangeTo { .. } => "range_to",
+                Inst::Tuple { .. } => "tuple",
+                Inst::Element { .. } => "element",
+                Inst::Some { .. } => "some",
+                Inst::None { .. } => "none",
+                Inst::IsSome { .. } => "is_some",
+                Inst::Unwrap { .. } => "unwrap",
+                Inst::Convert { .. } => "convert",
+                Inst::Not { .. } => "not",
+                Inst::Case { .. } => "case",
+                Inst::IsCase { .. } => "is_case",
+                Inst::CaseField { .. } => "case_field",
+                Inst::Phi { .. } => "phi",
+                Inst::Jump { .. } => "jump",
+                Inst::Branch { .. } => "branch",
+                Inst::Trap { .. } => "trap",
+                Inst::Panic { .. } => "panic",
+                Inst::Return { .. } => "return",
+            }
+        }
+        assert_eq!(
+            kind(&Inst::Phi {
+                dst: ValueId(0),
+                ty: Type::Unit,
+                incoming: Vec::new()
+            }),
+            "phi"
+        );
+        assert_eq!(
+            kind(&Inst::Spawn {
+                dst: ValueId(0),
+                function: "work".to_string(),
+                offset: 0,
+                line: 0
+            }),
+            "spawn"
+        );
+        // The two that name a function are the two this list is here for: a pass that keeps a
+        // function alive asks `names_a_function`, and an instruction missing from that answer is a
+        // function that goes missing from the module.
+        assert_eq!(
+            Inst::Spawn {
+                dst: ValueId(0),
+                function: "work".to_string(),
+                offset: 0,
+                line: 0
+            }
+            .names_a_function(),
+            Some("work")
+        );
     }
 }
