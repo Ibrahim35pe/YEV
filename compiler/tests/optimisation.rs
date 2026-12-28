@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+mod common;
+
 /// Every case of the conformance corpus.
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -237,8 +239,12 @@ fn compare_the_corpus() {
         reached_names.insert(name.clone());
         // The interpreter is the reference, and the two module paths have to agree with it and with
         // each other: the same output, and stopping on the same programs.
+        // The program runs in a directory of its own, and so does each module path: a case that
+        // writes a file at a relative path writes it there, not into the checkout the tests are run
+        // from, and the directory is removed after the runs so nothing is left behind.
+        let directory = common::scratch(&format!("optimisation-{name}"));
         let mut interpreted = Vec::new();
-        let interpreted_stopped = yev::execute(&compiled, &mut interpreted)
+        let interpreted_stopped = yev::run_in(&source, &directory, &mut interpreted)
             .err()
             .map(|diagnostic| diagnostic.message);
         if let Err(words) = checked(&plain, "without the passes") {
@@ -246,7 +252,7 @@ fn compare_the_corpus() {
             continue;
         }
         let mut plain_out = Vec::new();
-        let plain_stopped = yev::run_module(&plain, &source, &mut plain_out)
+        let plain_stopped = yev::run_module_in(&plain, &source, &directory, &mut plain_out)
             .err()
             .map(|fault| fault.report());
         if let Err(words) = checked(&optimised, "with the passes") {
@@ -254,9 +260,10 @@ fn compare_the_corpus() {
             continue;
         }
         let mut optimised_out = Vec::new();
-        let optimised_stopped = yev::run_module(&optimised, &source, &mut optimised_out)
-            .err()
-            .map(|fault| fault.report());
+        let optimised_stopped =
+            yev::run_module_in(&optimised, &source, &directory, &mut optimised_out)
+                .err()
+                .map(|fault| fault.report());
         let with = Answer {
             output: String::from_utf8(optimised_out).expect("UTF-8"),
             stopped: optimised_stopped,
@@ -269,6 +276,7 @@ fn compare_the_corpus() {
             output: String::from_utf8(interpreted).expect("UTF-8"),
             stopped: interpreted_stopped,
         };
+        let _ = std::fs::remove_dir_all(&directory);
         if !with.same_as(&without) {
             differed.push(format!("{name}: the passes changed the answer"));
         } else if with.output != reference.output

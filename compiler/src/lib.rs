@@ -201,6 +201,20 @@ where
     yir_eval::run(module, "main", &[], Some(source), out).map(|_| ())
 }
 
+/// Run a module with a directory of its own, which is what a relative path is a path in: the same
+/// rule the interpreter takes, so one program names one file on either path (part 11 §11.5).
+pub fn run_module_in<W>(
+    module: &yir::Module,
+    source: &Source,
+    base: &std::path::Path,
+    out: &mut W,
+) -> Result<(), yir_eval::Fault>
+where
+    W: Write + Send,
+{
+    yir_eval::run_in(module, "main", &[], Some(source), base, out).map(|_| ())
+}
+
 /// Lower a checked program to YIR and apply the optimisation passes of part 16 §16.3: what a module
 /// is run through when the passes are on, as against `lower::lower` for a run with them off.
 pub fn lower_optimised(compiled: &Compiled) -> Result<yir::Module, Diagnostic> {

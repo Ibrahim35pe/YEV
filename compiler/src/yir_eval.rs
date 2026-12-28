@@ -382,6 +382,21 @@ pub fn run(
     source: Option<&Source>,
     out: &mut (dyn Write + Send),
 ) -> Result<Value, Fault> {
+    let base = std::env::current_dir().unwrap_or_default();
+    run_in(module, entry, args, source, &base, out)
+}
+
+/// Run a module with the directory a relative path is a path in, which the caller decides: the
+/// interpreter takes one for the same reason, so one program names one file on either path
+/// (part 11 §11.5).
+pub fn run_in(
+    module: &Module,
+    entry: &str,
+    args: &[Value],
+    source: Option<&Source>,
+    base: &std::path::Path,
+    out: &mut (dyn Write + Send),
+) -> Result<Value, Fault> {
     // The run gets the stack the compiler gives it, so the depth the language documents is reached
     // before the host's stack is: the limit is the language's number and the host's stack is not a
     // limit the language has. It raises the ceiling rather than removing the dependence, which is
@@ -390,7 +405,7 @@ pub fn run(
         let handle = std::thread::Builder::new()
             .name("yev-module".to_string())
             .stack_size(crate::interp::RUN_STACK_BYTES)
-            .spawn_scoped(scope, || run_here(module, entry, args, source, out))
+            .spawn_scoped(scope, || run_here(module, entry, args, source, base, out))
             .expect("the module thread starts");
         match handle.join() {
             Ok(answer) => answer,
@@ -399,12 +414,25 @@ pub fn run(
     })
 }
 
+/// The path a name is a path at: an absolute one is itself, and a relative one is a path in the
+/// directory the run was given, which is what the interpreter does with the same name (part 11
+/// §11.5). One rule in one place, because two runs of one program have to name one file.
+fn resolve(base: &std::path::Path, path: &str) -> std::path::PathBuf {
+    let written = std::path::Path::new(path);
+    if written.is_absolute() {
+        written.to_path_buf()
+    } else {
+        base.join(written)
+    }
+}
+
 /// A run, on the stack its caller gave it.
 fn run_here(
     module: &Module,
     entry: &str,
     args: &[Value],
     source: Option<&Source>,
+    base: &std::path::Path,
     out: &mut dyn Write,
 ) -> Result<Value, Fault> {
     if let Err(violation) = validate(module) {
@@ -438,6 +466,7 @@ fn run_here(
         frames: Vec::new(),
         source,
         tasks: 0,
+        base: base.to_path_buf(),
         files: Vec::new(),
         queue: Vec::new(),
         finished: std::collections::HashSet::new(),
@@ -460,6 +489,10 @@ struct Context<'a> {
     /// How many tasks the run has started: the identity a `spawn` answers is this counter plus one,
     /// so the program itself is 0 and no task is ever given it (`docs/ydi.md`).
     tasks: u64,
+    /// The directory a relative path is a path in, which the run's caller decides: the interpreter
+    /// takes one for the same reason, and a program that writes a relative path has to write it in
+    /// the same place on either path (part 11 §11.5).
+    base: std::path::PathBuf,
     /// The files the run has opened, by the handle the program holds: a handle is the position in
     /// this table, so a handle passed to a call names the same file in the callee (part 11 §11.5).
     files: Vec<Option<std::fs::File>>,
@@ -857,10 +890,11 @@ fn call(
                     let Value::Str(named) = values[path.0 as usize].clone() else {
                         unreachable!("validated: a file is opened by a path")
                     };
+                    let resolved = resolve(&context.base, &named);
                     let opened = if *create {
-                        std::fs::File::create(&named)
+                        std::fs::File::create(&resolved)
                     } else {
-                        std::fs::File::open(&named)
+                        std::fs::File::open(&resolved)
                     };
                     let file = match opened {
                         Ok(file) => file,
