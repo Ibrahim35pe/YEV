@@ -5484,6 +5484,14 @@ mod emission {
                 t(&[printed]),
             ));
         }
+        // A print of two values: the emitter writes the space between them, so a one-value
+        // sample leaves that call unwritten while the record says every shape is covered.
+        shapes.push((
+            Inst::Print {
+                values: vec![ValueId(0), ValueId(1)],
+            },
+            t(&[Type::I64, Type::I64]),
+        ));
         // A case that is not the first of its enum: the emitter reads the index out of the type, so
         // case `B` is the shape that would be wrong if the index came from the declaration order
         // rather than from the case's name.

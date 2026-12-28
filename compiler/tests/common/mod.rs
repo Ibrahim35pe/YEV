@@ -107,9 +107,7 @@ pub struct Ran {
 /// interpreter stops a run at its ceiling and a native run that outlives it is a failure of the back
 /// end rather than a test that hangs (part 17 §17.4).
 pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
-    let directory = std::env::temp_dir().join(format!("yev-run-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = scratch(&format!("run-{name}"));
     let assembly_path = directory.join("program.s");
     let object_path = directory.join("program.o");
     let binary_path = directory.join("program");

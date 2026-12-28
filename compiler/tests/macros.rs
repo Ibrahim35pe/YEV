@@ -1,6 +1,8 @@
 //! A macro is a rewrite with an end: the expansion is bounded, and the bound is a diagnostic
 //! rather than a build that runs for ever (part 14 §14.2).
 
+mod common;
+
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -12,8 +14,7 @@ fn workspace() -> PathBuf {
 }
 
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = PathBuf::from("/tmp/yev-macro-tests");
-    std::fs::create_dir_all(&directory).expect("a place to write the case");
+    let directory = common::scratch(&format!("macro-tests-{name}"));
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path

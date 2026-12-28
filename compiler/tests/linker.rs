@@ -64,9 +64,7 @@ fn readelf(args: &[&str], path: &std::path::Path) -> String {
 
 #[test]
 fn every_section_the_reader_finds_is_the_section_the_host_reads() {
-    let directory = std::env::temp_dir().join("yev-linker-read");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-read");
     let path = directory.join("program.o");
     std::fs::write(&path, object()).expect("it is writable");
 
@@ -119,9 +117,7 @@ fn every_section_the_reader_finds_is_the_section_the_host_reads() {
 
 #[test]
 fn every_symbol_the_reader_finds_is_the_symbol_the_host_reads() {
-    let directory = std::env::temp_dir().join("yev-linker-symbols");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-symbols");
     let path = directory.join("program.o");
     std::fs::write(&path, object()).expect("it is writable");
 
@@ -180,9 +176,7 @@ fn every_symbol_the_reader_finds_is_the_symbol_the_host_reads() {
 
 #[test]
 fn every_relocation_the_reader_finds_is_the_relocation_the_host_reads() {
-    let directory = std::env::temp_dir().join("yev-linker-relocations");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-relocations");
     let path = directory.join("program.o");
     std::fs::write(&path, object()).expect("it is writable");
 
@@ -423,9 +417,7 @@ fn host_object(directory: &std::path::Path) -> Vec<u8> {
 
 #[test]
 fn an_object_the_host_wrote_is_read_the_way_the_host_reads_it() {
-    let directory = std::env::temp_dir().join("yev-linker-host");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-host");
     let path = directory.join("host.o");
     std::fs::write(&path, host_object(&directory)).expect("it is writable");
     let read = yev::linker::read(&std::fs::read(&path).expect("it is there")).expect("it reads");
@@ -545,9 +537,7 @@ fn an_object_the_host_wrote_is_read_the_way_the_host_reads_it() {
 #[test]
 fn a_relocation_type_the_linker_does_not_apply_is_refused_by_name() {
     // `undef@GOTPCREL` is `R_X86_64_REX_GOTPCRELX`, type 42, which this linker does not apply.
-    let directory = std::env::temp_dir().join("yev-linker-type");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-type");
     let source = directory.join("got.s");
     std::fs::write(
         &source,
@@ -593,9 +583,7 @@ fn a_relocation_type_the_linker_does_not_apply_is_refused_by_name() {
 
 #[test]
 fn a_constructor_array_is_refused_rather_than_linked_without_running_it() {
-    let directory = std::env::temp_dir().join("yev-linker-init");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-init");
     let source = directory.join("init.s");
     std::fs::write(
         &source,
@@ -659,9 +647,7 @@ fn host_object_from(directory: &std::path::Path, name: &str, text: &str) -> yev:
 
 #[test]
 fn an_absolute_definition_resolves_to_its_number_and_not_to_a_place() {
-    let directory = std::env::temp_dir().join("yev-linker-absolute");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-absolute");
     let defines = host_object_from(
         &directory,
         "defines",
@@ -696,9 +682,7 @@ fn an_absolute_definition_resolves_to_its_number_and_not_to_a_place() {
 
 #[test]
 fn a_common_block_is_refused_because_the_linker_would_have_to_place_it() {
-    let directory = std::env::temp_dir().join("yev-linker-common");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("linker-common");
     let object = host_object_from(
         &directory,
         "common",
@@ -772,9 +756,7 @@ arena:
 "#;
 
 fn linked(name: &str, texts: &[&str]) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!("yev-linked-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch(&format!("linked-{name}"));
     let mut objects = Vec::new();
     let mut names = Vec::new();
     for (index, text) in texts.iter().enumerate() {

@@ -4,6 +4,8 @@
 //! compiler's sources for the messages each code reports, and a test that names a code
 //! beside an example string is not a message.
 
+mod common;
+
 use std::path::Path;
 
 use yev::project::{
@@ -140,8 +142,7 @@ fn an_entry_is_a_module_under_the_source_root() {
 
 #[test]
 fn a_manifest_whose_entry_is_not_a_file_is_refused() {
-    let directory = std::env::temp_dir().join("yev-project-no-entry");
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("project-no-entry");
     std::fs::write(
         directory.join("yev.toml"),
         "name = \"x\"\nentry = \"src/missing.yev\"\n",
@@ -192,8 +193,7 @@ fn a_name_that_is_not_a_module_name_is_refused() {
 
 #[test]
 fn a_project_lists_its_modules_and_refuses_two_files_with_one_name() {
-    let directory = std::env::temp_dir().join("yev-project-modules");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-modules");
     std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
     std::fs::write(directory.join("src/main.yev"), "print(1);\n").expect("a file");
     std::fs::write(directory.join("src/domain/User.yev"), "pub fn f() {}\n").expect("a file");
@@ -220,8 +220,7 @@ fn a_project_lists_its_modules_and_refuses_two_files_with_one_name() {
 
 #[test]
 fn a_symbolic_link_where_a_module_is_expected_is_refused() {
-    let directory = std::env::temp_dir().join("yev-project-symlink");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-symlink");
     std::fs::create_dir_all(directory.join("src/a")).expect("a directory");
     std::fs::write(directory.join("src/a/m.yev"), "print(1);\n").expect("a file");
     std::fs::write(directory.join("outside.yev"), "print(2);\n").expect("a file");
@@ -263,8 +262,7 @@ fn a_symbolic_link_where_a_module_is_expected_is_refused() {
 
 #[test]
 fn a_project_of_several_modules_runs_the_entry_and_sees_every_module() {
-    let directory = std::env::temp_dir().join("yev-project-run");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-run");
     std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
     std::fs::write(
         directory.join("yev.toml"),
@@ -292,8 +290,7 @@ fn a_project_of_several_modules_runs_the_entry_and_sees_every_module() {
 
 #[test]
 fn an_error_in_a_module_points_at_that_modules_file() {
-    let directory = std::env::temp_dir().join("yev-project-error");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-error");
     std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
     std::fs::write(
         directory.join("yev.toml"),
@@ -318,8 +315,7 @@ fn an_error_in_a_module_points_at_that_modules_file() {
 
 #[test]
 fn a_source_root_that_is_a_link_is_refused() {
-    let directory = std::env::temp_dir().join("yev-project-root-link");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-root-link");
     std::fs::create_dir_all(directory.join("elsewhere")).expect("a directory");
     std::fs::write(directory.join("elsewhere/m.yev"), "print(1);\n").expect("a file");
     std::os::unix::fs::symlink(directory.join("elsewhere"), directory.join("src")).expect("a link");
@@ -331,8 +327,7 @@ fn a_source_root_that_is_a_link_is_refused() {
 
 /// A project directory with the given modules, and a manifest naming `src/main.yev`.
 fn project_directory(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(name);
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch(name);
     std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
     std::fs::write(
         directory.join("yev.toml"),
@@ -355,7 +350,7 @@ fn a_report_in_a_project_names_the_file_each_call_is_written_in() {
     // too, and both paths name it: the interpreter and the module read the same merged text
     // (part 12 §12.8).
     let directory = project_directory(
-        "yev-project-report",
+        "project-report",
         &[
             ("main.yev", "import domain.Util;\nprint(Util.boom(1));\n"),
             (
@@ -387,7 +382,7 @@ fn a_report_in_a_project_names_the_file_each_call_is_written_in() {
 #[test]
 fn a_statement_in_a_module_other_than_the_entry_is_refused() {
     let directory = project_directory(
-        "yev-project-module-statement",
+        "project-module-statement",
         &[
             ("main.yev", "print(1);\n"),
             ("domain/Util.yev", "print(2);\n"),
@@ -421,7 +416,7 @@ fn an_error_in_the_last_module_names_that_module_and_not_the_first() {
     // The module that sorts last is the one with the error, so a rendered path that took
     // the first file's name would be caught here.
     let directory = project_directory(
-        "yev-project-error-last",
+        "project-error-last",
         &[
             ("main.yev", "print(1);\n"),
             ("a.yev", "pub fn fine() -> Int64 {\n    return 1;\n}\n"),
@@ -439,7 +434,7 @@ fn an_error_in_the_last_module_names_that_module_and_not_the_first() {
 #[test]
 fn a_statement_in_another_module_points_at_that_statement() {
     let directory = project_directory(
-        "yev-project-statement-span",
+        "project-statement-span",
         &[
             ("main.yev", "print(1);\n"),
             (
@@ -462,7 +457,7 @@ fn a_statement_in_another_module_points_at_that_statement() {
 #[test]
 fn an_unterminated_module_is_reported_against_itself() {
     let directory = project_directory(
-        "yev-project-unterminated",
+        "project-unterminated",
         &[
             ("main.yev", "print(1);\n"),
             (
@@ -481,7 +476,7 @@ fn an_unterminated_module_is_reported_against_itself() {
 #[test]
 fn a_panic_frame_names_the_file_of_the_call() {
     let directory = project_directory(
-        "yev-project-panic-frame",
+        "project-panic-frame",
         &[
             ("main.yev", "import zone.Zed;\nprint(Zed.outer(1));\n"),
             (
@@ -509,7 +504,7 @@ fn a_panic_frame_names_the_file_of_the_call() {
 #[test]
 fn a_project_resolves_the_three_import_forms() {
     let directory = project_directory(
-        "yev-project-imports",
+        "project-imports",
         &[
             (
                 "main.yev",
@@ -532,7 +527,7 @@ fn a_project_resolves_the_three_import_forms() {
 #[test]
 fn two_modules_may_declare_one_name_and_each_call_its_own() {
     let directory = project_directory(
-        "yev-project-namespaces",
+        "project-namespaces",
         &[
             (
                 "main.yev",
@@ -556,7 +551,7 @@ fn two_modules_may_declare_one_name_and_each_call_its_own() {
 #[test]
 fn a_name_that_arrives_twice_is_refused_in_a_project() {
     let directory = project_directory(
-        "yev-project-two-imports",
+        "project-two-imports",
         &[
             (
                 "main.yev",
@@ -580,7 +575,7 @@ fn a_name_that_arrives_twice_is_refused_in_a_project() {
 #[test]
 fn a_private_declaration_in_another_module_is_refused() {
     let directory = project_directory(
-        "yev-project-private",
+        "project-private",
         &[
             ("main.yev", "import domain.Util;\nprint(Util.secret());\n"),
             (
@@ -602,7 +597,7 @@ fn a_private_declaration_in_another_module_is_refused() {
 #[test]
 fn a_private_declaration_is_reachable_from_its_own_module() {
     let directory = project_directory(
-        "yev-project-private-own",
+        "project-private-own",
         &[
             ("main.yev", "import domain.Util;\nprint(Util.public_one());\n"),
             (
@@ -622,7 +617,7 @@ fn a_private_declaration_is_reachable_from_its_own_module() {
 #[test]
 fn a_sealed_trait_implemented_in_another_module_is_refused() {
     let directory = project_directory(
-        "yev-project-sealed",
+        "project-sealed",
         &[
             (
                 "main.yev",
@@ -647,7 +642,7 @@ fn a_sealed_trait_implemented_in_another_module_is_refused() {
 #[test]
 fn a_sealed_trait_implemented_where_it_is_declared_is_accepted() {
     let directory = project_directory(
-        "yev-project-sealed-own",
+        "project-sealed-own",
         &[
             ("main.yev", "import domain.Shapes;\nprint(1);\n"),
             (
@@ -667,7 +662,7 @@ fn a_sealed_trait_implemented_where_it_is_declared_is_accepted() {
 #[test]
 fn an_enum_in_a_project_declares_and_matches_its_cases() {
     let directory = project_directory(
-        "yev-project-enum",
+        "project-enum",
         &[(
             "main.yev",
             "enum Color { Red, Blue }\nfn code(c: Color) -> Int64 {\n    match c {\n        when Red { return 1; }\n        when Blue { return 2; }\n    }\n}\nprint(code(Red));\nprint(code(Blue));\n",
@@ -684,7 +679,7 @@ fn an_enum_in_a_project_declares_and_matches_its_cases() {
 #[test]
 fn an_enum_in_a_module_declares_and_matches_its_cases() {
     let directory = project_directory(
-        "yev-project-enum-module",
+        "project-enum-module",
         &[
             ("main.yev", "import domain.Colours.{Colour, code, Red};\nprint(code(Red));\n"),
             (
@@ -704,7 +699,7 @@ fn an_enum_in_a_module_declares_and_matches_its_cases() {
 #[test]
 fn a_qualified_name_reaches_a_generic_function_and_a_constructor() {
     let directory = project_directory(
-        "yev-project-qualified-call",
+        "project-qualified-call",
         &[
             ("main.yev", "import domain.Util;\nprint(Util.id(3));\nprint(Util.Wrap(4).n);\n"),
             (
@@ -724,7 +719,7 @@ fn a_qualified_name_reaches_a_generic_function_and_a_constructor() {
 #[test]
 fn a_top_level_let_hides_an_import() {
     let directory = project_directory(
-        "yev-project-top-level-shadow",
+        "project-top-level-shadow",
         &[
             (
                 "main.yev",
@@ -747,7 +742,7 @@ fn a_top_level_let_hides_an_import() {
 #[test]
 fn a_private_enums_case_is_not_reachable_from_another_module() {
     let directory = project_directory(
-        "yev-project-private-case",
+        "project-private-case",
         &[
             ("main.yev", "let c = Red;\nprint(1);\n"),
             ("domain/Colours.yev", "enum Colour { Red, Blue }\n"),
@@ -767,7 +762,7 @@ fn a_private_enums_case_is_not_reachable_from_another_module() {
 #[test]
 fn a_private_name_taken_by_a_selective_import_is_refused() {
     let directory = project_directory(
-        "yev-project-private-selective",
+        "project-private-selective",
         &[
             ("main.yev", "import domain.Util.{secret};\nprint(1);\n"),
             (
@@ -784,7 +779,7 @@ fn a_private_name_taken_by_a_selective_import_is_refused() {
 #[test]
 fn two_modules_may_each_declare_a_case_with_one_name() {
     let directory = project_directory(
-        "yev-project-two-cases",
+        "project-two-cases",
         &[
             (
                 "main.yev",
@@ -814,7 +809,7 @@ fn a_case_imported_from_another_module_is_a_pattern_and_not_a_binding() {
     // cases arrive by a selective import: a name that is a case has to be a case in a
     // pattern, or every arm matches everything.
     let directory = project_directory(
-        "yev-project-imported-case",
+        "project-imported-case",
         &[
             (
                 "main.yev",
@@ -838,7 +833,7 @@ fn a_case_imported_from_another_module_is_a_pattern_and_not_a_binding() {
 #[test]
 fn a_private_extension_is_not_reachable_from_another_module() {
     let directory = project_directory(
-        "yev-project-private-extension",
+        "project-private-extension",
         &[
             ("main.yev", "let n = 3;\nprint(n.twice());\n"),
             (
@@ -861,7 +856,7 @@ fn a_private_extension_is_not_reachable_from_another_module() {
 #[test]
 fn a_pub_extension_is_reachable_from_another_module() {
     let directory = project_directory(
-        "yev-project-pub-extension",
+        "project-pub-extension",
         &[
             ("main.yev", "let n = 3;\nprint(n.twice());\n"),
             (
@@ -881,7 +876,7 @@ fn a_pub_extension_is_reachable_from_another_module() {
 #[test]
 fn a_public_function_may_not_name_a_private_type() {
     let directory = project_directory(
-        "yev-project-private-signature",
+        "project-private-signature",
         &[
             ("main.yev", "import domain.Util.{make};\nprint(1);\n"),
             (
@@ -903,7 +898,7 @@ fn a_public_function_may_not_name_a_private_type() {
 #[test]
 fn a_public_function_may_name_a_public_type() {
     let directory = project_directory(
-        "yev-project-public-signature",
+        "project-public-signature",
         &[
             (
                 "main.yev",
@@ -926,7 +921,7 @@ fn a_public_function_may_name_a_public_type() {
 #[test]
 fn a_project_reads_a_standard_library_module() {
     let directory = project_directory(
-        "yev-project-library",
+        "project-library",
         &[(
             "main.yev",
             "import yev.collections.{sum, count, contains, first};\nprint(sum([1, 2, 3]));\nprint(count([1, 2, 3]));\nprint(contains([4, 5], 5));\nprint(first([7, 8]) ?? 0);\n",
@@ -945,7 +940,7 @@ fn a_standard_library_module_is_read_as_a_module_of_the_build() {
     // The library is one more module in the merged source, named as the build carries it
     // rather than by a path on disk, so a diagnostic in it points at it.
     let directory = project_directory(
-        "yev-project-library-name",
+        "project-library-name",
         &[(
             "main.yev",
             "import yev.collections.{sum};\nprint(sum([1, 2]));\n",
@@ -965,7 +960,7 @@ fn a_standard_library_module_is_read_as_a_module_of_the_build() {
 #[test]
 fn a_public_function_may_not_name_a_private_trait_in_a_bound() {
     let directory = project_directory(
-        "yev-project-private-bound",
+        "project-private-bound",
         &[
             ("main.yev", "import domain.Util.{show};\nprint(show(1));\n"),
             (
@@ -987,7 +982,7 @@ fn a_public_function_may_not_name_a_private_trait_in_a_bound() {
 #[test]
 fn an_entrys_own_private_extension_is_reachable_where_it_is_declared() {
     let directory = project_directory(
-        "yev-project-entry-extension",
+        "project-entry-extension",
         &[(
             "main.yev",
             "extension Int64 {\n    fn twice(value: Int64) -> Int64 {\n        return value * 2;\n    }\n}\nlet n = 3;\nprint(n.twice());\n",
@@ -1004,7 +999,7 @@ fn an_entrys_own_private_extension_is_reachable_where_it_is_declared() {
 #[test]
 fn a_project_reads_the_text_library() {
     let directory = project_directory(
-        "yev-project-library-text",
+        "project-library-text",
         &[(
             "main.yev",
             "import yev.text.{length, contains, startsWith, endsWith, trim, split, join, replace};\nprint(length(\"yev\"));\nprint(contains(\"yevlang\", \"vla\"));\nprint(contains(\"yevlang\", \"xyz\"));\nprint(contains(\"yev\", \"\"));\nprint(startsWith(\"yevlang\", \"yev\"));\nprint(endsWith(\"yevlang\", \"lang\"));\nprint(trim(\"  yev\\n\\t\"));\nprint(length(trim(\" é \")));\nlet parts = split(\"a,b,c\", \",\");\nprint(len(parts));\nprint(parts[0]);\nprint(parts[2]);\nprint(join(parts, \"-\"));\nlet whole = split(\"abc\", \"\");\nprint(len(whole));\nprint(whole[0]);\nlet absent = split(\"abc\", \"z\");\nprint(len(absent));\nprint(join([], \",\"));\nprint(join([\"only\"], \",\"));\nlet wide = split(\"aébéc\", \"é\");\nprint(len(wide));\nprint(wide[1]);\nprint(replace(\"a-b-c\", \"-\", \"+\"));\nprint(replace(\"aébéc\", \"é\", \"e\"));\nprint(replace(\"abc\", \"z\", \"y\"));\nprint(replace(\"abc\", \"\", \"x\"));\nprint(length(replace(\"éé\", \"é\", \"ee\")));\n",
@@ -1026,7 +1021,7 @@ fn a_projects_own_module_wins_over_a_library_module_of_that_name() {
     // §20.18: the library fills a name the project lacks. A project that holds
     // `yev.math` itself means its own, and the library still fills `yev.text`.
     let directory = project_directory(
-        "yev-project-own-library-name",
+        "project-own-library-name",
         &[
             (
                 "main.yev",
@@ -1052,7 +1047,7 @@ fn the_text_library_reads_text_that_is_not_ascii() {
     // so a search that cut the text at every position would be refused here. These answer
     // the same thing a character search would, and none of them fails.
     let directory = project_directory(
-        "yev-project-library-text-wide",
+        "project-library-text-wide",
         &[(
             "main.yev",
             "import yev.text.{length, contains, startsWith, endsWith, trim};\nprint(contains(\"aéb\", \"b\"));\nprint(contains(\"aéb\", \"c\"));\nprint(contains(\"aéb\", \"éb\"));\nprint(startsWith(\"éa\", \"é\"));\nprint(startsWith(\"éa\", \"a\"));\nprint(endsWith(\"aé\", \"é\"));\nprint(endsWith(\"aé\", \"a\"));\nprint(trim(\" é \"));\nprint(length(trim(\" é \")));\n",
@@ -1085,7 +1080,7 @@ fn a_library_of_two_modules(name: &str) -> Option<&'static str> {
 #[test]
 fn a_library_module_imports_another_library_module() {
     let directory = project_directory(
-        "yev-project-library-imports",
+        "project-library-imports",
         &[("main.yev", "import yev.uses.{uses};\nprint(uses());\n")],
     );
     let project = read_project_with(&directory, &a_library_of_two_modules).expect("a project");
@@ -1101,7 +1096,7 @@ fn a_projects_module_answers_for_a_library_modules_import() {
     // One name means one thing: a project that holds `yev.base` replaces it for every
     // reader, the library's own modules included (§20.18).
     let directory = project_directory(
-        "yev-project-library-import-shadowed",
+        "project-library-import-shadowed",
         &[
             ("main.yev", "import yev.uses.{uses};\nprint(uses());\n"),
             (
@@ -1128,7 +1123,7 @@ fn a_projects_core_module_answers_for_the_collections_import() {
     // restated. A project's core that left `Ord` out would be refused where the library asks
     // for it.
     let directory = project_directory(
-        "yev-project-library-core-shadowed",
+        "project-library-core-shadowed",
         &[
             (
                 "main.yev",
@@ -1153,7 +1148,7 @@ fn a_list_of_text_is_not_sorted() {
     // Text has equality and no ordering (part 07 §7.9), so `sorted` asks for `Ord` and text
     // does not answer. The refusal names what the reader wrote, never a module's own name.
     let directory = project_directory(
-        "yev-project-library-sorted-text",
+        "project-library-sorted-text",
         &[(
             "main.yev",
             "import yev.collections.{sorted};\nlet words: List<String> = [\"b\", \"a\"];\nprint(sorted(words)[0]);\n",
@@ -1177,7 +1172,7 @@ fn a_projects_own_type_answers_eq() {
     // The library cannot write an extension for a type it has not seen, so a program's own
     // `struct` answers `Eq` itself, and `contains` then compares through it.
     let directory = project_directory(
-        "yev-project-library-eq-struct",
+        "project-library-eq-struct",
         &[(
             "main.yev",
             "import yev.core.{Eq};\nimport yev.collections.{contains};\nstruct Point {\n    x: Int64,\n    y: Int64,\n}\nextension Point: Eq {\n    fn eq(value: Point, other: Point) -> Bool {\n        return value.x == other.x && value.y == other.y;\n    }\n}\nlet points: List<Point> = [Point(x: 1, y: 2), Point(x: 3, y: 4)];\nprint(contains(points, Point(x: 3, y: 4)));\nprint(contains(points, Point(x: 9, y: 9)));\n",
@@ -1195,7 +1190,7 @@ fn a_projects_own_type_answers_eq() {
 fn a_project_folds_a_list_with_its_own_first_value() {
     // `reduce` answers a `?T`, and this build reads one with `??` rather than a `match`.
     let directory = project_directory(
-        "yev-project-library-reduce",
+        "project-library-reduce",
         &[(
             "main.yev",
             "import yev.collections.{reduce};\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nlet numbers: List<Int64> = [1, 2, 3];\nprint(reduce(numbers, add) ?? 0);\nlet empty: List<Int64> = [];\nprint(reduce(empty, add) ?? 0);\nprint(reduce(empty, add) ?? 99);\n",
@@ -1214,7 +1209,7 @@ fn the_narrow_floats_are_compared_and_ordered() {
     // `Float16` and `Float32` are types with a width and the language gives them `==` and `<`,
     // so `Eq` and `Ord` answer for them as they do for `Float64`.
     let directory = project_directory(
-        "yev-project-library-narrow-floats",
+        "project-library-narrow-floats",
         &[(
             "main.yev",
             "import yev.collections.{contains, sorted};\nlet narrow: List<Float32> = [1.0];\nlet one: Float32 = 1.0;\nprint(contains(narrow, one));\nlet half: List<Float16> = [2.0, 1.0];\nlet ordered = sorted(half);\nprint(ordered[0]);\nprint(ordered[1]);\n",
@@ -1233,7 +1228,7 @@ fn a_message_names_another_modules_type_the_way_a_reader_writes_it() {
     // The merged program names the type `domain::Point`, and no program writes that: a message
     // says `domain.Point`, which is how the language qualifies a name (part 05 §5.4).
     let directory = project_directory(
-        "yev-project-message-written-name",
+        "project-message-written-name",
         &[
             (
                 "main.yev",
@@ -1267,7 +1262,7 @@ fn a_method_of_a_type_in_another_module_is_called() {
     // another module is `domain::Point` there: the call and the registration have to be the
     // same string, which they were not when the display name and the key were separated.
     let directory = project_directory(
-        "yev-project-method-other-module",
+        "project-method-other-module",
         &[
             (
                 "main.yev",
@@ -1290,7 +1285,7 @@ fn a_method_of_a_type_in_another_module_is_called() {
 #[test]
 fn a_project_cancels_a_task_before_it_starts() {
     let directory = project_directory(
-        "yev-project-cancel",
+        "project-cancel",
         &[(
             "main.yev",
             "fn work() -> Unit {\n    print(\"work\");\n}\nlet queued = spawn(work);\nprint(\"main\");\ncancel(queued);\nprint(\"after\");\n",
@@ -1308,7 +1303,7 @@ fn a_project_cancels_a_task_before_it_starts() {
 fn a_project_reads_a_tasks_result() {
     // A task body answers a value, and `join` answers it (part 13 §13.4.3).
     let directory = project_directory(
-        "yev-project-task-result",
+        "project-task-result",
         &[(
             "main.yev",
             "let first = spawn(fn () -> Int64 { return 20; });\nlet answer = join(first);\nprint(answer + 1);\n",
@@ -1327,7 +1322,7 @@ fn a_project_awaits_a_task_and_the_queue_carries_on() {
     // A task body suspends at its own `await` and the queue runs the task it waits for
     // (part 13 §13.4).
     let directory = project_directory(
-        "yev-project-await",
+        "project-await",
         &[(
             "main.yev",
             "fn other() -> Unit {\n    print(\"other\");\n}\nfn waiter() -> Unit {\n    print(\"waiter start\");\n    await(handle);\n    print(\"waiter done\");\n}\nlet second = spawn(waiter);\nlet handle = spawn(other);\njoin(second);\n",
@@ -1350,7 +1345,7 @@ fn a_project_cancels_a_group_and_drains_it() {
     // no live member (part 13 §13.4.7). The assertion inside the program is the check, so a
     // count that did not reach zero fails the project rather than passing silently.
     let directory = project_directory(
-        "yev-project-group-cancel",
+        "project-group-cancel",
         &[(
             "main.yev",
             "fn worker() -> Unit {\n    print(\"worker\");\n}\nlet g = group();\nlet first = spawn_in(g, worker);\ncancel_group(g);\njoin_group(g);\nassert(group_live(g) == 0, \"a cancelled group leaves no live member\");\nprint(\"done\");\n",
@@ -1369,7 +1364,7 @@ fn a_project_reads_the_core_library() {
     // `identity` answers any type, and `Eq` is what a generic function asks a type for, so a
     // project can write one over any type the build answers for.
     let directory = project_directory(
-        "yev-project-library-core",
+        "project-library-core",
         &[(
             "main.yev",
             "import yev.core.{Eq, identity};\nfn same<T>(left: T, right: T) -> Bool where T: Eq {\n    return left.eq(right);\n}\nprint(identity(7));\nprint(identity(\"yev\"));\nprint(same(2, 2));\nprint(same(2, 3));\nprint(same(\"a\", \"a\"));\nprint(same(\"a\", \"b\"));\nprint(same(true, true));\nprint(same(1.5, 1.5));\n",
@@ -1389,7 +1384,7 @@ fn a_project_reads_the_core_library() {
 #[test]
 fn a_project_reads_the_collection_functions() {
     let directory = project_directory(
-        "yev-project-library-collections",
+        "project-library-collections",
         &[(
             "main.yev",
             "import yev.collections.{map, filter, any, all, fold, contains, distinct, sorted, flatMap, zip, chunked};\nfn twice(value: Int64) -> Int64 {\n    return value * 2;\n}\nfn isEven(value: Int64) -> Bool {\n    return value % 2 == 0;\n}\nfn add(total: Int64, value: Int64) -> Int64 {\n    return total + value;\n}\nfn shout(text: String) -> String {\n    return text + \"!\";\n}\nfn repeat(value: Int64) -> List<Int64> {\n    return [value, value * 10];\n}\nlet numbers: List<Int64> = [1, 2, 3, 4];\nlet doubled = map(numbers, twice);\nprint(doubled[0]);\nprint(doubled[3]);\nprint(len(doubled));\nlet evens = filter(numbers, isEven);\nprint(len(evens));\nprint(evens[1]);\nprint(any(numbers, isEven));\nprint(all(numbers, isEven));\nprint(fold(numbers, 0, add));\nlet words: List<String> = [\"yev\", \"lang\"];\nlet shouted = map(words, shout);\nprint(shouted[1]);\nprint(len(map(words, shout)));\nprint(contains(words, \"lang\"));\nprint(contains(words, \"z\"));\nlet repeated: List<Int64> = [1, 2, 1, 3, 2];\nlet unique = distinct(repeated);\nprint(len(unique));\nprint(unique[2]);\nlet ordered = sorted(repeated);\nprint(ordered[0]);\nprint(ordered[1]);\nprint(ordered[4]);\nlet spread = flatMap([1, 2], repeat);\nprint(len(spread));\nprint(spread[3]);\nlet pairs = zip([1, 2, 3], [\"a\", \"b\"]);\nprint(len(pairs));\nlet first = pairs[0];\nprint(first.0);\nprint(first.1);\nlet groups = chunked([1, 2, 3, 4, 5], 2);\nprint(len(groups));\nlet last = groups[2];\nprint(len(last));\nprint(last[0]);\nprint(len(chunked([1, 2], 0)));\n",
@@ -1409,7 +1404,7 @@ fn a_project_reads_the_collection_functions() {
 #[test]
 fn a_project_reads_the_math_library() {
     let directory = project_directory(
-        "yev-project-library-math",
+        "project-library-math",
         &[(
             "main.yev",
             "import yev.math.{absInt, absFloat, minInt, maxInt, clampInt, signInt};\nprint(absInt(-4));\nprint(absFloat(-2.5));\nprint(minInt(3, 5));\nprint(maxInt(3, 5));\nprint(clampInt(9, 1, 7));\nprint(signInt(-3));\n",
@@ -1428,8 +1423,7 @@ fn a_project_reads_the_math_library() {
 /// extends (part 14 §14.4, part 05 §5.6).
 #[test]
 fn a_derived_comparison_is_reachable_in_the_module_that_declares_it() {
-    let directory = std::env::temp_dir().join("yev-project-derive");
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = common::scratch("project-derive");
     std::fs::create_dir_all(directory.join("src")).expect("a directory");
     std::fs::write(
         directory.join("yev.toml"),

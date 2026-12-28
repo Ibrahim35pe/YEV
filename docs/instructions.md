@@ -138,7 +138,8 @@ moved into its slot by the `copy` its predecessor writes.
 
 The shapes that are not one line per variant are sampled separately, because the emitter writes a
 different body for each: `Bin` per operator in both spellings, `Convert` in both directions, `Print`
-per routine, a call whose argument takes two slots, and a case that is not the first of its enum.
+per routine and a print of two values for the `yev_print_space` call written between them, a call
+whose argument takes two slots, and a case that is not the first of its enum.
 The corpus reaches most of those; the two the corpus does not reach are the multi-slot argument and
 the non-zero case index, and those are the ones this check exists for.
 

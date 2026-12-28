@@ -145,9 +145,7 @@ fn holds(lines: &[String], path: &str) {
 
 #[test]
 fn the_interpreter_answers_the_boundaries_of_the_parse() {
-    let directory = std::env::temp_dir().join("yev-float-parse");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("float-parse");
     let path = directory.join("parse.yev");
     std::fs::write(&path, program()).expect("the program is written");
     let ran = Command::new(env!("CARGO_BIN_EXE_yev"))
@@ -161,9 +159,7 @@ fn the_interpreter_answers_the_boundaries_of_the_parse() {
 
 #[test]
 fn the_compiled_path_answers_the_boundaries_of_the_parse() {
-    let directory = std::env::temp_dir().join("yev-float-parse-compiled");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("float-parse-compiled");
     let path = directory.join("parse.yev");
     let binary = directory.join("parse");
     std::fs::write(&path, program()).expect("the program is written");

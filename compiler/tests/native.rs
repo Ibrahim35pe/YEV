@@ -72,9 +72,7 @@ impl Answer {
 /// conformance suite runs every case: a program that writes a relative path writes it there, and
 /// neither the source tree nor another case sees it (part 11 §11.5).
 fn interpreted(source: &Source, name: &str) -> Answer {
-    let directory = std::env::temp_dir().join(format!("yev-interpreted-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory of its own is creatable");
+    let directory = common::scratch(&format!("interpreted-{name}"));
     let mut output = Vec::new();
     let stopped = yev::run_in(source, &directory, &mut output)
         .err()
@@ -107,9 +105,7 @@ enum Built {
 /// Turn an emitted module into a program with the host's assembler and linker, as a stopgap: part
 /// 31 §31.3 to §31.6 give YEV its own, and nothing in the back end assumes these stay.
 fn built(name: &str, assembly: &str) -> Result<Built, String> {
-    let directory = std::env::temp_dir().join(format!("yev-native-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = common::scratch(&format!("native-{name}"));
     let assembly_path = directory.join("program.s");
     let object_path = directory.join("program.o");
     let binary_path = directory.join("program");
@@ -857,9 +853,7 @@ fn reading_a_small_file_three_hundred_times_does_not_use_up_the_memory_a_run_has
     // a three-byte file read eight times stopped the run with YEV5029, because each call took a
     // mebibyte of the eight a run has. A lexer reads a project's files, so the budget here is not
     // eight calls but hundreds, and 300 is the number that was watched failing.
-    let directory = std::env::temp_dir().join("yev-read-bytes-loop");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("read-bytes-loop");
     let small = directory.join("small.bin");
     std::fs::write(&small, [65u8, 66, 67]).expect("the file is written");
     let program = format!(
@@ -1255,9 +1249,7 @@ fn a_file_of_exactly_the_bytes_a_call_holds_is_read_and_a_larger_one_names_the_c
     // and still cannot be answered - and a file that goes on past the mebibyte is not read at all.
     // Before the extra byte existed, the file of exactly a mebibyte was refused as "larger than"
     // the bytes a call holds, which it is not.
-    let directory = std::env::temp_dir().join("yev-read-bytes-ceiling");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("read-bytes-ceiling");
     let limit = yev::native::READ_LIMIT;
     let exact = directory.join("exact.bin");
     std::fs::write(&exact, vec![65u8; limit]).expect("the file of exactly the limit");
@@ -1312,9 +1304,7 @@ fn read_bytes_answers_the_same_bytes_natively_as_in_the_interpreter() {
     // the answers have to stay apart: a file with bytes answers them, a file that is not there
     // answers `none`, and a file of no bytes answers `some` of nothing - which is why the default
     // passed to `??` is a list of one value, so a missing file answers 1 and an empty one answers 0.
-    let directory = std::env::temp_dir().join("yev-read-bytes-files");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("read-bytes-files");
     let full = directory.join("full.bin");
     std::fs::write(&full, [65u8, 66]).expect("the file is written");
     let empty = directory.join("empty.bin");

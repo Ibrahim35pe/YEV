@@ -5,6 +5,8 @@
 //! output: the count of files a run leaves open. The conformance suite holds the
 //! behaviour a program can see, and the refusals that keep a handle in its scope.
 
+mod common;
+
 use yev::Source;
 
 /// Run a program and answer what it printed and how many files it left open.
@@ -18,10 +20,10 @@ fn run(text: &str) -> (String, usize) {
     )
 }
 
-/// A path under the temporary directory, one per test.
+/// A path under the temporary directory, one per test and one per process.
 fn path(name: &str) -> String {
-    std::env::temp_dir()
-        .join(format!("yev-resources-{name}.txt"))
+    common::scratch_path(&format!("resources-{name}"))
+        .with_extension("txt")
         .display()
         .to_string()
 }

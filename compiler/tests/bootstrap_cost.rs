@@ -35,9 +35,7 @@ fn probe(names: i64, lookups: i64) -> String {
 /// Builds the probe at one size and runs it, answering its exit code, what it printed and how long
 /// the run took.
 fn run(names: i64, lookups: i64) -> (Option<i32>, String, std::time::Duration) {
-    let directory = std::env::temp_dir().join(format!("yev-cost-{names}-{lookups}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch(&format!("cost-{names}-{lookups}"));
     let source = directory.join("lookup.yev");
     std::fs::write(&source, probe(names, lookups)).expect("the probe is written");
     let binary = directory.join("program");

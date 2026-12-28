@@ -138,9 +138,7 @@ fn version_and_help_are_available() {
 
 #[test]
 fn build_writes_a_program_that_runs() {
-    let directory = std::env::temp_dir().join("yev-build-cli");
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("build-cli");
     let source = directory.join("program.yev");
     fs::write(&source, "print(6 * 7);\n").expect("a file");
     let binary = directory.join("program");
@@ -161,8 +159,7 @@ fn build_takes_a_project_and_writes_one_program_from_its_modules() {
     // A project is a directory with a manifest, and `yev build` on one compiles every module into
     // one program - the path the bootstrap's fixed point needs, because Stage 1 is a project and
     // Stage 2 builds it. The binary without `-o` lands in the project's directory under its name.
-    let directory = std::env::temp_dir().join("yev-build-project");
-    let _ = fs::remove_dir_all(&directory);
+    let directory = common::scratch("build-project");
     fs::create_dir_all(directory.join("src")).expect("a directory");
     fs::write(
         directory.join("yev.toml"),
@@ -193,9 +190,7 @@ fn build_takes_a_project_and_writes_one_program_from_its_modules() {
 
 #[test]
 fn build_refuses_a_construct_the_back_end_cannot_emit() {
-    let directory = std::env::temp_dir().join("yev-build-refusal");
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("build-refusal");
     // A comparison of two lists is refused by name; `print` of a `Float64` was the construct this
     // test named until the formatter landed (part 16 §16.5).
     let source = directory.join("program.yev");
@@ -216,8 +211,7 @@ fn a_build_takes_a_profile_and_the_two_built_ones_differ_where_the_passes_do() {
     // without the optimisation passes and `release` lowers and runs them. The difference is not a
     // comment in a header, it is the code: a program whose answer the folder can know costs an
     // instruction in `debug` and none in `release`, and both binaries answer the same thing.
-    let directory = std::env::temp_dir().join("yev-profile-test");
-    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let directory = common::scratch("profile-test");
     let program = directory.join("folds.yev");
     fs::write(&program, "var n = 2;\nprint(n * 3);\n").expect("the program is written");
     let debug = directory.join("folds-debug");
@@ -291,8 +285,7 @@ fn the_build_leaves_an_object_file_that_links_and_runs_on_its_own() {
     // them. The file the emitter's assembly becomes is a real object, not a step inside one command,
     // so it is linked here by hand, without `yev` in the loop, and the program it makes answers what
     // the program says (part 31 §31.2).
-    let directory = std::env::temp_dir().join("yev-object-test");
-    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let directory = common::scratch("object-test");
     let program = directory.join("object.yev");
     fs::write(&program, "print(6 * 7);\n").expect("the program is written");
     let built = directory.join("object");
@@ -340,8 +333,7 @@ fn a_built_object_describes_the_frame_of_every_function() {
     // at `c-16` once it has run, `rbp+16` once the frame pointer is the frame address, and `rsp+8`
     // again in the epilogue after the pop - for a function the program declares and for a routine of
     // the runtime, because every print and every stop goes through one of those.
-    let directory = std::env::temp_dir().join("yev-unwind-test");
-    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let directory = common::scratch("unwind-test");
     let program = directory.join("unwind.yev");
     fs::write(
         &program,
@@ -441,8 +433,7 @@ fn a_built_object_describes_the_frame_of_every_function() {
 /// name leaves the ones nobody named - which is where the two frameless float routines were.
 #[test]
 fn every_address_of_every_routine_is_described_as_the_machine_stands_there() {
-    let directory = std::env::temp_dir().join("yev-unwind-walk");
-    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let directory = common::scratch("unwind-walk");
     let program = directory.join("walk.yev");
     // Floats reach the runtime's own frame-carrying routines, and the print reaches the rest.
     fs::write(&program, "print(1.5);\nprint(2);\npanic(\"no\");\n")
@@ -735,8 +726,7 @@ fn a_debug_build_maps_an_address_back_to_the_line_it_was_written_on() {
     // table exists: `readelf` prints rows for a program whether the lines are right or not. What is
     // required is the specific line at a specific address, decoded by the host's own reader from the
     // object the build left behind, and the release build carrying no such section at all.
-    let directory = std::env::temp_dir().join("yev-lines-test");
-    fs::create_dir_all(&directory).expect("the test directory is writable");
+    let directory = common::scratch("lines-test");
     let program = directory.join("lines.yev");
     fs::write(
         &program,

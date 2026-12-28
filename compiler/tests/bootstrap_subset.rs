@@ -185,9 +185,7 @@ fn a_program_inside_the_subset_compiles_and_runs() {
     // reaches a construct, and assembly that is not empty does not hold that claim: only a program
     // built by `yev build` and run says the construct reached the back end and did what the source
     // said. The path is the one a reader runs (docs/bootstrap/subset.md).
-    let directory = std::env::temp_dir().join("yev-subset-probe");
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch("subset-probe");
     let case = directory.join("probe.yev");
     std::fs::write(&case, PROBE).expect("the probe is written");
     let binary = directory.join("probe");

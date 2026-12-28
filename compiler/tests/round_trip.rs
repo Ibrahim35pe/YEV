@@ -56,9 +56,7 @@ struct Answer {
 
 /// The interpreter's answer, run in a directory of its own the way the conformance suite runs a case.
 fn interpreted(source: &Source, name: &str) -> Answer {
-    let directory = std::env::temp_dir().join(format!("yev-round-interpreted-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory of its own is creatable");
+    let directory = common::scratch(&format!("round-interpreted-{name}"));
     let mut output = Vec::new();
     let stopped = yev::run_in(source, &directory, &mut output)
         .err()
@@ -74,9 +72,7 @@ fn interpreted(source: &Source, name: &str) -> Answer {
 
 /// Builds one case through the YEV assembler and the host's linker, and runs it.
 fn round_trip(name: &str, assembly: &str) -> Result<Answer, String> {
-    let directory = std::env::temp_dir().join(format!("yev-round-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = common::scratch(&format!("round-{name}"));
     let text = to_yma(assembly);
     let parsed = yev::yma::parse(&text).map_err(|diagnostic| {
         format!(
@@ -347,9 +343,7 @@ fn every_emitted_text_describes_its_frames_the_way_the_host_describes_them() {
 
 /// The frame rules of one emitted text, through both assemblers and the same linker.
 fn frames(name: &str, assembly: &str) -> Result<(Frames, Frames), String> {
-    let directory = std::env::temp_dir().join(format!("yev-frames-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = common::scratch(&format!("frames-{name}"));
     let ours_object = directory.join("ours.o");
     let ours_binary = directory.join("ours");
     let their_source = directory.join("theirs.s");
@@ -409,9 +403,7 @@ fn frames(name: &str, assembly: &str) -> Result<(Frames, Frames), String> {
 /// This is the phase's acceptance sentence: the object is this assembler's, the executable is this
 /// linker's, and the only thing on the host's side is the kernel that runs the program.
 fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
-    let directory = std::env::temp_dir().join(format!("yev-acceptance-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = common::scratch(&format!("acceptance-{name}"));
     let text = to_yma(assembly);
     let parsed = yev::yma::parse(&text).map_err(|diagnostic| {
         format!(

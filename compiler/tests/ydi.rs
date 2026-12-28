@@ -13,9 +13,7 @@ mod common;
 
 /// A directory of this test's own, emptied first.
 fn workspace(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("yev-ydi-{name}"));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory");
+    let directory = common::scratch(&format!("ydi-{name}"));
     directory
 }
 
