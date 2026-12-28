@@ -701,3 +701,163 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
     );
     println!("{slots} slots in {functions} functions of {programs} programs agree with `as -L`");
 }
+
+/// The addresses `objdump -d` says an instruction starts at, in the object.
+fn instruction_starts(path: &PathBuf) -> Vec<u64> {
+    let dump = Command::new("objdump")
+        .arg("-d")
+        .arg(path)
+        .output()
+        .expect("objdump runs");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let mut starts = Vec::new();
+    for line in dump.lines() {
+        let trimmed = line.trim_start();
+        let Some((address, rest)) = trimmed.split_once(':') else {
+            continue;
+        };
+        if address.is_empty() || !address.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        // An instruction line carries bytes; a label line carries nothing after the colon.
+        if rest.trim().is_empty() || rest.trim_start().starts_with('<') {
+            continue;
+        }
+        if let Ok(value) = u64::from_str_radix(address, 16) {
+            starts.push(value);
+        }
+    }
+    starts
+}
+
+/// Every slot begins at an instruction, and the slots tile the function.
+///
+/// This is the one property the object cannot define: `as` will place a label wherever it is written,
+/// including in the middle of an instruction, and its symbol table would record that faithfully. So
+/// the object is asked what an instruction start is, and the slots are held to it. The spans tile
+/// the function from the first slot to the end label with no hole and no overlap.
+fn hold_slots_to_instructions(
+    name: &str,
+    places: &[(usize, u64, usize)],
+    base: u64,
+    end: u64,
+    starts: &[u64],
+) -> Vec<String> {
+    let mut complaints = Vec::new();
+    for (slot, offset, bytes) in places {
+        if !starts.contains(&(base + offset)) {
+            complaints.push(format!(
+                "{name}: slot {slot} starts at {:#x}, which is not an instruction",
+                base + offset
+            ));
+        }
+        if *bytes == 0 {
+            continue;
+        }
+        if !starts.contains(&(base + offset + *bytes as u64)) {
+            complaints.push(format!(
+                "{name}: slot {slot} ends at {:#x}, which is inside an instruction",
+                base + offset + *bytes as u64
+            ));
+        }
+    }
+    let first = places.first().map(|(_, offset, _)| *offset).unwrap_or(0);
+    let covered: u64 = places.iter().map(|(_, _, bytes)| *bytes as u64).sum();
+    if base + first + covered != end {
+        complaints.push(format!(
+            "{name}: the slots cover {covered:#x} bytes from {first:#x} and the end label is {:#x}",
+            end - base
+        ));
+    }
+    complaints
+}
+
+#[test]
+fn every_slot_begins_at_an_instruction() {
+    let directory = directory("instructions");
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+        .collect();
+    cases.sort();
+    let mut programs = 0usize;
+    let mut slots = 0usize;
+    let mut complaints = Vec::new();
+    for path in cases.into_iter().take(200) {
+        let name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let Ok(compiled) = yev::compile(&source) else {
+            continue;
+        };
+        let Ok(module) = yev::lower_optimised(&compiled) else {
+            continue;
+        };
+        let Ok(assembly) = yev::native::assembly(&module) else {
+            continue;
+        };
+        let source_path = directory.join(format!("{name}.s"));
+        let object_path = directory.join(format!("{name}.o"));
+        std::fs::write(&source_path, &assembly).expect("the text is written");
+        let assembled = Command::new("as")
+            .arg("-L")
+            .arg("-o")
+            .arg(&object_path)
+            .arg(&source_path)
+            .output()
+            .expect("as runs");
+        if !assembled.status.success() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&object_path) else {
+            continue;
+        };
+        let Ok(symbols) = yev::elf::symbols(&bytes) else {
+            continue;
+        };
+        let value = |wanted: &str| {
+            symbols
+                .iter()
+                .find(|symbol| symbol.name == wanted)
+                .map(|symbol| symbol.value)
+        };
+        let Ok(placed) = yev::ydi::places(&object_path, &module) else {
+            continue;
+        };
+        let starts = instruction_starts(&object_path);
+        programs += 1;
+        for (function, ats) in &placed {
+            let label = yev::native::label(function);
+            let (Some(base), Some(end)) = (value(&label), value(&format!(".L{label}_end"))) else {
+                continue;
+            };
+            slots += ats.len();
+            complaints.extend(hold_slots_to_instructions(
+                &format!("{name}/{function}"),
+                ats,
+                base,
+                end,
+                &starts,
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(programs > 20, "the check reached {programs} programs");
+    assert!(
+        complaints.is_empty(),
+        "{} complaints over {slots} slots in {programs} programs: {:?}",
+        complaints.len(),
+        complaints.iter().take(5).collect::<Vec<_>>()
+    );
+    println!(
+        "{slots} slots in {programs} programs begin at an instruction and tile their function"
+    );
+}

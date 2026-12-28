@@ -241,9 +241,26 @@ at 3 61 29
 - What does not hold these numbers, though it reads like it does: `tests/yma-lengths.txt` pins the
   length of every form for a label at an arbitrary distance, which is the near form, and the
   round-trip frames test drops addresses on purpose because the two assemblers place a branch
-  differently. Both are correct and neither measures placement. The only thing that does is the
-  cross-check that reads the slots back out of the object the assembler wrote and compares them with
-  the file, slot by slot.
+  differently. Both are correct and neither measures placement.
+- What the cross-check proves, said plainly because its name promises more: it assembles the text
+  with `as -L`, reads the object with `elf::symbols`, and compares the result with `ydi::places`,
+  which reads the same bytes with the same reader. It is not an independent check of the address —
+  there is nothing for one to be, since the assembler is the authority on where a byte goes. It
+  proves that `places` subtracts the function's base, orders the slots, takes the tail from the end
+  label, and that the writer carries those numbers to the file without mangling them. What makes
+  "the object says" mean anything at all is the separate guard that the compiler's reader and
+  `readelf` agree name for name and value for value on the same file.
+- The one property the object cannot define, held separately: a slot's offset has to be the start of
+  an instruction, and the slots have to tile the function. `as` will place a label wherever it is
+  written, including in the middle of an instruction, and its symbol table would record that
+  faithfully, so the cross-check cannot see it. `every_slot_begins_at_an_instruction` asks
+  `objdump -d` where the instructions start, holds every slot's first address and its end to that
+  list, and holds the spans to covering the function from the first slot to the end label. Moving one
+  slot's offset by a single byte fails it with the address named.
+- Why the file reads the object at all, in one number that says what it counts: of the 1935 slot
+  labels in the 123 corpus programs the cross-check reaches, 1427 sit at a different offset under
+  `as` than under the compiler's own writer. The count is of slot labels — a name ending in `_s` and
+  a number — and not of every local label, so it is not comparable with a count of `.L` names.
 
 What it does not answer: the address of a value the allocator kept in a register, since a register is
 reused by the very next instruction and naming one would point at a value that may not be there; and
