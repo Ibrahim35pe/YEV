@@ -37,7 +37,7 @@ use crate::yir::{Inst, Module};
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 6;
+pub const YDI_VERSION: u32 = 7;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +90,9 @@ pub struct Variable {
     pub name: String,
     /// The type, as the source writes it: `Int64`, `?String`, `[Int64]`.
     pub ty: String,
+    /// The source line the name was bound on, or `None` when the record does not say. A binding has no
+    /// instruction of its own, so a line is the only place that can name it.
+    pub bound: Option<u32>,
 }
 
 /// A YDI file, as read back.
@@ -207,8 +210,14 @@ pub fn write(
                 // says so rather than naming one nobody emitted.
                 None => "-".to_string(),
             };
+            // The slot the name became bound at: the point between two instructions the lowering
+            // recorded, read back as the slot of the instruction that follows it.
+            let bound = match variable.bound {
+                Some(line) => line.to_string(),
+                None => "-".to_string(),
+            };
             out.push_str(&format!(
-                "variable {slot} {} {} {}\n",
+                "variable {slot} {} {} {} {bound}\n",
                 variable.scope,
                 quote(&variable.name),
                 quote(&variable.ty.written())
@@ -467,9 +476,14 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                 let name = fields
                     .next()
                     .ok_or_else(|| format!("a variable line has no name: {line:?}"))?;
-                let ty = fields
+                let tail = fields
                     .next()
                     .ok_or_else(|| format!("a variable line has no type: {line:?}"))?;
+                // The type is quoted and may hold a space, so the binding slot is read from the end of
+                // the line and the type is whatever is left of it.
+                let (ty, bound) = tail
+                    .rsplit_once(' ')
+                    .ok_or_else(|| format!("a variable line has no binding slot: {line:?}"))?;
                 let slot = if slot == "-" {
                     None
                 } else {
@@ -484,11 +498,21 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                 let function = functions
                     .last_mut()
                     .ok_or_else(|| format!("a variable before any function: {line:?}"))?;
+                let bound = if bound == "-" {
+                    None
+                } else {
+                    Some(
+                        bound
+                            .parse::<u32>()
+                            .map_err(|_| format!("the binding line is not a number: {bound:?}"))?,
+                    )
+                };
                 function.variables.push(Variable {
                     slot,
                     scope,
                     name: unquote(name)?,
                     ty: unquote(ty)?,
+                    bound,
                 });
             }
             "frame" => {

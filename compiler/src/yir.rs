@@ -869,6 +869,10 @@ pub struct Variable {
     pub ty: Type,
     /// The value it was bound to.
     pub value: ValueId,
+    /// The source line the name was bound on. A binding has no instruction of its own, so there is no
+    /// slot to name: `let after = at;` emits nothing, and a reader that knows only the value's own slot
+    /// reads the copy as though it had been bound where that value was made (`docs/ydi.md`).
+    pub bound: Option<u32>,
 }
 
 /// A function.

@@ -349,22 +349,22 @@ fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
         // A version this reader does not write: it knows 5.
         "YDI 4\nfile \"a.yev\"\n",
         "YDI 1\nfile a.yev\n",
-        "YDI 6\nfile \"a.yev\"\nscope 0\n",
-        "YDI 6\nfile \"a.yev\"\nline 0 1\n",
+        "YDI 7\nfile \"a.yev\"\nscope 0\n",
+        "YDI 7\nfile \"a.yev\"\nline 0 1\n",
         // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
         // frame's.
-        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
-        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 7\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 7\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 7\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
         // A slot past the count the function line gave.
-        "YDI 6\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 7\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 6\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
+    let ok = "YDI 7\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
     assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);
@@ -766,7 +766,7 @@ fn the_file_names_every_spawn_site_and_the_function_it_starts() {
 /// named a function it does not describe would send a debugger to a table that is not there.
 #[test]
 fn a_task_line_that_names_nothing_the_file_describes_is_refused() {
-    let header = "YDI 6\nfile \"program.yev\"\nfunction \"work\" 5\nline 0 0\nscope 0 -\nregion 0 0\nframe 16 16\n";
+    let header = "YDI 7\nfile \"program.yev\"\nfunction \"work\" 5\nline 0 0\nscope 0 -\nregion 0 0\nframe 16 16\n";
     let refused = |body: &str| {
         let text = format!("{header}{body}");
         yev::ydi::parse(&text).expect_err("the reader refuses this")
@@ -975,5 +975,44 @@ fn a_name_assigned_more_than_once_has_one_entry_per_binding() {
     assert!(
         slots.len() >= 2,
         "every entry of the name names the same slot: {entries:?}"
+    );
+}
+
+/// A name bound by copying a value that already exists is bound where its own `let` is, not where that
+/// value was made: the two entries name one slot and two binding slots, which is what a stop needs to
+/// tell the second name from the first.
+#[test]
+fn a_copy_is_bound_where_its_own_let_is_and_not_where_the_value_was_made() {
+    let program = "struct Point { x: Int64, y: Int64 }\n\nlet at = Point(1, 2);\nlet after = at;\nprint(after.x);\n";
+    let (_, ydi) = build_and_read("copy-binding", program);
+    let entries: Vec<&yev::ydi::Variable> = ydi
+        .functions
+        .iter()
+        .flat_map(|function| function.variables.iter())
+        .filter(|variable| variable.name == "at" || variable.name == "after")
+        .collect();
+    assert_eq!(
+        entries.len(),
+        2,
+        "the record does not name both bindings: {entries:?}"
+    );
+    let at = entries
+        .iter()
+        .find(|variable| variable.name == "at")
+        .expect("the first binding is recorded");
+    let after = entries
+        .iter()
+        .find(|variable| variable.name == "after")
+        .expect("the copy is recorded");
+    assert_eq!(
+        at.slot, after.slot,
+        "the copy is not the same value, so the record changed shape: {at:?} and {after:?}"
+    );
+    let (Some(at_bound), Some(after_bound)) = (at.bound, after.bound) else {
+        panic!("a binding slot is missing: {at:?} and {after:?}");
+    };
+    assert!(
+        after_bound > at_bound,
+        "the copy is recorded as bound where the value was made: {at:?} and {after:?}"
     );
 }

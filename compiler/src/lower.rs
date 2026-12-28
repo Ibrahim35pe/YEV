@@ -532,6 +532,7 @@ impl<'a> Body<'a> {
             name: name.clone(),
             ty: ty.clone(),
             value,
+            bound: Some(self.line),
         });
         self.locals
             .last_mut()
@@ -566,6 +567,7 @@ impl<'a> Body<'a> {
                     name: name.to_string(),
                     ty,
                     value,
+                    bound: Some(self.line),
                 });
             }
             None => self.bind(name.to_string(), value, ty, mutable),

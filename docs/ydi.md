@@ -94,8 +94,10 @@ at 6 159 27
 - `YDI <version>` is the first line and the only header. The version changes when the meaning of a
   line changes, and not when the compiler's version does. This is version 6: version 5 carried one
   `variable` line per name and version 6 carries one per binding, so a reader that knows version 5
-  refuses a version 6 file rather than reading its extra lines as something else. A reader refuses any
-  version it does not write, and says which it knows and which the file claims.
+  refuses a version 6 file rather than reading its extra lines as something else. This is version 7: version
+  6 carried one `variable` line per binding and version 7 adds the binding slot to that line, so a version 6
+  reader refuses a version 7 file. A reader refuses any version it does not write, and says which it knows
+  and which the file claims.
 - `file "<path>"` names the source the program was written in, as the compiler was given it. A path
   holding a quote, a backslash, a tab or a newline is written escaped (`\"`, `\\`, `\t`, `\n`) so it
   reads back as the path it was.
@@ -130,7 +132,10 @@ at 6 159 27
   type as the source writes it, and the slot of the instruction that defines the value. A name assigned
   more than once has one line per binding, in the order the program binds them, because a name a loop
   reassigns holds a different value on every pass: `var n = 0;` and `n = n + 1;` inside a loop is two
-  lines naming two slots, and a reader that kept only the first would lose the name after one pass. A value this
+  lines naming two slots, and a reader that kept only the first would lose the name after one pass. The fifth
+  field is the source line the name was bound on: a binding has no instruction of its own, so no slot can name
+  it, and `let after = at;` emits nothing at all. That is what tells the copy from `at` itself, which is one
+  value in one slot and two bindings. A value this
   function defines no instruction for is `-` in the slot, which is a stated absence and not a guess.
   Today the shape that produces `-` is a module-level binding read inside a function, and the
   lowering refuses that with `YEV5016` rather than compiling it, so the language cannot make the
