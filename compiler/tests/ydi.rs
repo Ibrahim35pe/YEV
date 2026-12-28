@@ -705,10 +705,46 @@ fn the_file_names_every_spawn_site_and_the_function_it_starts() {
         written, expected,
         "the file's task lines are the module's spawn instructions, slot for slot"
     );
+    // The bijection, both ways, rather than a number: every site the file names is a spawn
+    // instruction of the module at that slot, and every spawn instruction of the module is a site
+    // the file names. A site number is the slot the spawn sits at, so the numbers come out of the
+    // program and not out of an allocation order: a commit that moves where a site is emitted
+    // changes the number and this still holds, and a site with no spawn behind it, or a spawn with
+    // no site, fails here.
     assert_eq!(
-        written,
-        vec![(1, "work".to_string()), (3, "other".to_string())],
-        "the two sites the program writes, in the order it writes them"
+        written, expected,
+        "the file's sites and the module's spawn instructions are the same set"
+    );
+    assert_eq!(
+        written.len(),
+        module
+            .functions
+            .iter()
+            .flat_map(|function| function.blocks.iter())
+            .flat_map(|block| block.insts.iter())
+            .filter(|inst| matches!(inst, yev::yir::Inst::Spawn { .. }))
+            .count(),
+        "every spawn instruction in the module is a site in the file"
+    );
+    let mut numbers: Vec<usize> = written.iter().map(|(slot, _)| *slot).collect();
+    let distinct = numbers.len();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), distinct, "no two spawns share a site number");
+    assert!(
+        written.iter().all(|(slot, _)| *slot > 0),
+        "no spawn sits at slot 0, which is the frame"
+    );
+    // What the program writes, in the order it writes it, without a number: the two sites name
+    // `work` then `other` and there are exactly two of them. The slots come from the module above,
+    // so a commit that moves where a site is emitted changes the number and leaves this holding.
+    assert_eq!(
+        written
+            .iter()
+            .map(|(_, started)| started.as_str())
+            .collect::<Vec<_>>(),
+        vec!["work", "other"],
+        "the two sites name the functions the program spawns, in the order it spawns them"
     );
     // A task line names a function the file describes, and every function it names is one this file
     // has a table for: a reader that followed a name with no table would have nowhere to go.
@@ -792,15 +828,28 @@ fn the_record_states_the_frame_word_that_holds_the_task_and_the_prologue_writes_
         module.functions.len(),
         "every function's prologue writes the identity at the stated word, and the root frame does too"
     );
+    // The identity a spawn answers is the queue's tail plus one, taken after the tail is checked
+    // against the room the queue has: the program itself is 0 and no task is the root's, and the
+    // number a task runs in is the number `spawn` handed back. The check is the sequence, not a
+    // single instruction, because the counter moved from a symbol of its own to the queue's tail
+    // and the property is what has to survive that.
     assert!(
-        assembly.contains("    mov yev_task_next(%rip), %rax\n    add $1, %rax\n"),
-        "the identity a spawn answers comes from the counter, so no task is the root's 0"
+        assembly.contains("    mov yev_task_tail(%rip), %rax\n    cmp $")
+            && assembly.contains("    add $1, %rax\n    mov %rax, yev_task_tail(%rip)\n"),
+        "the identity a spawn answers is the queue's tail plus one, so no task is the root's 0"
     );
     assert!(
-        assembly.contains(&format!(
-            "    mov {}(%rbp), %rax\n    mov %rax, yev_task(%rip)\n",
-            yev::native::TASK_WORD
-        )),
-        "the parent's identity is read back from the parent's own frame word"
+        !assembly.contains("yev_task_next"),
+        "the counter is the queue's tail, and a second counter beside it would be two numbers for \
+         one identity"
+    );
+    // The drain runs a task in the task's identity and gives the caller's back afterwards: it holds
+    // the parent's identity in a register of its own across the task and restores it, rather than
+    // reading the caller's frame word again, so a task that fails cannot leave the run in the
+    // child's identity.
+    assert!(
+        assembly.contains("    mov yev_task(%rip), %r12\n")
+            && assembly.contains("    mov %r12, yev_task(%rip)\n"),
+        "the drain saves the caller's identity and restores it after the task"
     );
 }
