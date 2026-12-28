@@ -106,7 +106,7 @@ covers it; a binding's slot is the instruction its value was defined by, so a de
 stop's slot and the module's instructions has everything this file promises.
 
 What it does not promise is the frame slot a value lives in: the layout is decided after the module
-exists, and a reader that wants an address needs the layout table, which is the next increment.
+exists, so a reader that wants an address reads the next section.
 
 An instruction with no source line after one that has a line is not a case this format describes.
 Only the frame and a function's parameter copies have no line, and both come before the body, so a
@@ -115,6 +115,44 @@ make: the writer refuses the file and names the function and the slot, and `yev 
 instead of writing a file no reader could read. The reader refuses such a table too. A writer that
 gave the instruction the line before it would say it belongs to a line nobody wrote, which is the
 same defect this file refuses for the frame.
+
+## Where a value lives
+
+The frame is the back end's, not the module's: `Layout::of` computes it while a function is emitted,
+so the table is what the emitter hands a reader rather than something a reader recomputes. Every
+function carries it:
+
+```
+frame 32 16
+place 1 -8 1
+place 2 -16 1
+place 3 register
+```
+
+- `frame <bytes> <alignment>` is the frame the prologue reserves and the alignment it keeps, once per
+  function. A frame is a whole number of its alignment, and every offset below is in words of eight
+  bytes from the frame pointer.
+- `place <slot> <offset> <words>` is where the value in that slot lives: its first word, counted down
+  from the frame pointer, and how many words it has. A struct is one word plus its fields' words and
+  an enum one plus its widest case's, so a value is not always one word.
+- `place <slot> register` is a value the allocator kept in a register between its definition and its
+  use. It is in no word of the frame, and the register's name is not carried: a register is reused by
+  the very next instruction, so naming one would tell a reader where to look for a value that may not
+  be there any more. A debugger that stops on such a value answers that it does not know; it does not
+  guess an offset, and it does not guess a register.
+- A place line exists for a slot whose instruction defines a value, and for no other. A slot is an
+  instruction, and a return, a print or a branch defines nothing, so it is nobody's home and has no
+  place line. Slot 0 is the frame's own word and has none either: the frame is what a reader
+  subtracts an offset from, not something an offset names.
+- The layout does not reuse a word: a value's words are its own for the whole function, so a
+  breakpoint at any slot reads the value that slot defined. That is a property of this back end and
+  not a promise of the format: if the layout ever reused a word, the file would need each value's
+  live range, which is a new line kind, and this paragraph would change with the code rather than
+  before it.
+
+What it does not answer, plainly: the address of a value the allocator kept in a register; where the
+frame's own words are, which the frame walk already answers; and anything about a value's life beyond
+its words, because nothing is reused.
 
 ## Which of YEV-IND-26's fields it carries
 

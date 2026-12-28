@@ -31,7 +31,7 @@ use crate::yir::Module;
 
 /// The version of the form this module writes. It is not the compiler's version: it changes when the
 /// meaning of what is written changes, and not when the language or the back end changes.
-pub const YDI_VERSION: u32 = 2;
+pub const YDI_VERSION: u32 = 3;
 
 /// One function's entry in the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +49,21 @@ pub struct Function {
     pub regions: Vec<(usize, u32)>,
     /// The names the function binds, in the order it bound them.
     pub variables: Vec<Variable>,
+    /// The frame's size in bytes and the alignment it keeps, from the back end that reserved it.
+    pub frame: Option<(usize, usize)>,
+    /// A place per slot, in slot order: where the value in that slot lives when the program stops.
+    pub places: Vec<(usize, Place)>,
+}
+
+/// Where a value lives: the words of the frame it was written to, or the fact that it was kept in a
+/// register and is in no word of the frame at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Its first word, counted from the frame pointer, and how many words it has.
+    Memory { offset: i64, words: usize },
+    /// Kept in a register: not in the frame, and the register's name is not carried because the very
+    /// next instruction may reuse it.
+    Register,
 }
 
 /// A name a function binds, as the file says it: the scope, the name, the type's text, and the slot
@@ -81,7 +96,11 @@ pub struct Ydi {
 /// instruction would either give it a line nobody wrote or open a second line 0 in the middle of the
 /// table, which this file's own reader refuses; refusing here says which function and which slot,
 /// so the emitter is what gets fixed.
-pub fn write(module: &Module, file: &str) -> Result<String, String> {
+pub fn write(
+    module: &Module,
+    file: &str,
+    frames: &[crate::native::Frame],
+) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(&format!("YDI {YDI_VERSION}\n"));
     out.push_str(&format!("file {}\n", quote(file)));
@@ -172,6 +191,45 @@ pub fn write(module: &Module, file: &str) -> Result<String, String> {
                 quote(&variable.ty.written())
             ));
         }
+        // The frame the back end reserved, and where the value in every slot lives. Slot 0 is the
+        // frame's own, not a value's, so it has no place line: the frame is what a reader subtracts
+        // an offset from, not something an offset names (`docs/ydi.md`).
+        let frame = frames
+            .iter()
+            .find(|frame| frame.name == function.name)
+            .ok_or_else(|| {
+                format!(
+                    "the function {} has no frame from the back end",
+                    quote(&function.name)
+                )
+            })?;
+        out.push_str(&format!("frame {} {}\n", frame.bytes, frame.alignment));
+        let mut value_at: std::collections::HashMap<usize, u32> = std::collections::HashMap::new();
+        for (value, slot) in &slots_of_values {
+            value_at.insert(*slot, *value);
+        }
+        for slot in 1..index {
+            // A slot is an instruction, and an instruction that defines no value — a return, a
+            // print, a branch — is nobody's home: it has no place line, and the record says so
+            // rather than pretending every slot holds a value (`docs/ydi.md`).
+            let Some(value) = value_at.get(&slot).copied() else {
+                continue;
+            };
+            match frame.places.get(value as usize) {
+                Some(crate::native::Place::Memory { offset, words }) => {
+                    out.push_str(&format!("place {slot} {offset} {words}\n"))
+                }
+                Some(crate::native::Place::Register) => {
+                    out.push_str(&format!("place {slot} register\n"))
+                }
+                None => {
+                    return Err(format!(
+                        "the function {} has no place for slot {slot}",
+                        quote(&function.name)
+                    ))
+                }
+            }
+        }
     }
     Ok(out)
 }
@@ -223,6 +281,8 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     scopes: Vec::new(),
                     regions: Vec::new(),
                     variables: Vec::new(),
+                    frame: None,
+                    places: Vec::new(),
                 });
             }
             "line" => {
@@ -316,6 +376,53 @@ pub fn parse(text: &str) -> Result<Ydi, String> {
                     name: unquote(name)?,
                     ty: unquote(ty)?,
                 });
+            }
+            "frame" => {
+                let (bytes, alignment) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| format!("a frame line has no alignment: {line:?}"))?;
+                let bytes: usize = bytes
+                    .parse()
+                    .map_err(|_| format!("the frame's size is not a number: {bytes:?}"))?;
+                let alignment: usize = alignment
+                    .parse()
+                    .map_err(|_| format!("the alignment is not a number: {alignment:?}"))?;
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a frame before any function: {line:?}"))?;
+                if function.frame.is_some() {
+                    return Err(format!(
+                        "the function {:?} has two frame lines, and a function has one frame",
+                        function.name
+                    ));
+                }
+                function.frame = Some((bytes, alignment));
+            }
+            "place" => {
+                let (slot, where_) = rest
+                    .split_once(' ')
+                    .ok_or_else(|| format!("a place line says nothing about the slot: {line:?}"))?;
+                let slot: usize = slot
+                    .parse()
+                    .map_err(|_| format!("the slot is not a number: {slot:?}"))?;
+                let place = if where_ == "register" {
+                    Place::Register
+                } else {
+                    let (offset, words) = where_
+                        .split_once(' ')
+                        .ok_or_else(|| format!("a place line has no word count: {line:?}"))?;
+                    let offset: i64 = offset
+                        .parse()
+                        .map_err(|_| format!("the offset is not a number: {offset:?}"))?;
+                    let words: usize = words
+                        .parse()
+                        .map_err(|_| format!("the word count is not a number: {words:?}"))?;
+                    Place::Memory { offset, words }
+                };
+                let function = functions
+                    .last_mut()
+                    .ok_or_else(|| format!("a place before any function: {line:?}"))?;
+                function.places.push((slot, place));
             }
             other => return Err(format!("a kind this reader does not know: {other:?}")),
         }
@@ -441,6 +548,62 @@ fn hold_the_table(function: &Function) -> Result<(), String> {
             ));
         }
     }
+    let Some((bytes, alignment)) = function.frame else {
+        return Err(format!(
+            "the function {:?} has no frame line, and every function reserves a frame",
+            function.name
+        ));
+    };
+    if alignment == 0 || bytes % alignment != 0 {
+        return Err(format!(
+            "the function {:?} has a {bytes}-byte frame with alignment {alignment}, and a frame is a \
+             whole number of its alignment",
+            function.name
+        ));
+    }
+    if function.instructions == 0 {
+        return Err(format!(
+            "the function {:?} has no instruction slots, and a function has at least its frame",
+            function.name
+        ));
+    }
+    let mut previous: Option<usize> = None;
+    for (slot, place) in function.places.iter() {
+        if *slot == 0 || *slot >= function.instructions {
+            return Err(format!(
+                "the function {:?} has a place for slot {slot}, and its slots are 1 to {}",
+                function.name,
+                function.instructions.saturating_sub(1)
+            ));
+        }
+        if let Some(previous) = previous {
+            if *slot <= previous {
+                return Err(format!(
+                    "the function {:?} has a place for slot {slot} after one for slot {previous}, \
+                     and the places are in slot order with one per slot",
+                    function.name
+                ));
+            }
+        }
+        previous = Some(*slot);
+        if let Place::Memory { offset, words } = place {
+            if *offset >= 0 || *words == 0 {
+                return Err(format!(
+                    "the function {:?} has a value at {offset} with {words} words, and a place in \
+                     the frame is below the frame pointer and at least one word",
+                    function.name
+                ));
+            }
+            let reach = (-*offset) as usize + (words - 1) * 8;
+            if reach > bytes {
+                return Err(format!(
+                    "the function {:?} has a value at {offset} spanning {words} words, and its \
+                     frame is {bytes} bytes: the place walks off the frame",
+                    function.name
+                ));
+            }
+        }
+    }
     for variable in &function.variables {
         if variable.scope as usize >= function.scopes.len() {
             return Err(format!(
@@ -534,6 +697,26 @@ mod tests {
         assert!(unquote("\"an escape this reader does not know: \\q\"").is_err());
     }
 
+    /// A frame for the one function the module tests build: `f`, two words, and a place for the
+    /// values those tests emit.
+    fn a_frame() -> [crate::native::Frame; 1] {
+        [crate::native::Frame {
+            name: "f".to_string(),
+            bytes: 16,
+            alignment: 16,
+            places: vec![
+                crate::native::Place::Memory {
+                    offset: -8,
+                    words: 1,
+                },
+                crate::native::Place::Memory {
+                    offset: -16,
+                    words: 1,
+                },
+            ],
+        }]
+    }
+
     /// A module of one function whose instructions were written on `lines`, in one block.
     fn a_module_written_on(lines: &[u32]) -> Module {
         let instructions: Vec<Inst> = lines
@@ -568,20 +751,21 @@ mod tests {
     /// hold the rule, and a hand-written string would only show that the parse can read one.
     #[test]
     fn an_instruction_with_no_line_after_one_that_has_a_line_is_refused() {
-        let refused = write(&a_module_written_on(&[5, 0]), "a.yev")
+        let refused = write(&a_module_written_on(&[5, 0]), "a.yev", &a_frame())
             .expect_err("the writer refuses a lineless instruction after a line");
         assert!(
             refused.contains("the function \"f\"") && refused.contains("slot 2"),
             "the refusal names the function and the slot: {refused}"
         );
         // The same shape without the lineless instruction writes, and the frame is slot 0.
-        let written = write(&a_module_written_on(&[5]), "a.yev").expect("this writes");
+        let written = write(&a_module_written_on(&[5]), "a.yev", &a_frame()).expect("this writes");
         assert!(
             written.contains("function \"f\" 2\nline 0 0\nline 1 5\n"),
             "the table opens with the frame: {written}"
         );
         // A parameter copy before the first line is not refused: it shares the frame's entry.
-        let written = write(&a_module_written_on(&[0, 5]), "a.yev").expect("this writes too");
+        let written =
+            write(&a_module_written_on(&[0, 5]), "a.yev", &a_frame()).expect("this writes too");
         assert!(
             written.contains("function \"f\" 3\nline 0 0\nline 2 5\n"),
             "a copy at the front shares the frame's entry: {written}"
@@ -592,12 +776,12 @@ mod tests {
     #[test]
     fn a_table_that_does_not_open_with_the_frame_is_refused() {
         for text in [
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\n",
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 5\n",
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\n",
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 0 1\n",
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 1 0\n",
-            "YDI 2\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 5\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 0\nline 1 0\nframe 16 16\nplace 1 -8 1\n",
+            "YDI 3\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
         ] {
             assert!(parse(text).is_err(), "this should not parse: {text:?}");
         }

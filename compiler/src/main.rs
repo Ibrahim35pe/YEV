@@ -369,7 +369,7 @@ fn emit(
     // about to emit, so it is written after the module lowers and after the assembly text is built,
     // and before `as` runs. A build the assembler refuses therefore leaves a `.ydi` beside a
     // program that was not made; the file is about the module, not about the object.
-    let assembly = match yev::native::assembly_for(&module, debug_file) {
+    let assembly = match yev::native::assembly_with_frames(&module, debug_file) {
         Ok(assembly) => assembly,
         Err(diagnostic) => {
             report(&diagnostic, source);
@@ -378,7 +378,7 @@ fn emit(
     };
     if let Some(file) = debug_file {
         let ydi_path = binary.with_extension("ydi");
-        let text = match yev::ydi::write(&module, file) {
+        let text = match yev::ydi::write(&module, file, &assembly.frames) {
             Ok(text) => text,
             Err(reason) => {
                 eprintln!("error: could not write {}: {reason}", ydi_path.display());
@@ -396,7 +396,7 @@ fn emit(
     }
     let assembly_path = binary.with_extension("s");
     let object_path = binary.with_extension("o");
-    if let Err(error) = std::fs::write(&assembly_path, &assembly) {
+    if let Err(error) = std::fs::write(&assembly_path, &assembly.text) {
         eprintln!(
             "error: could not write {}: {error}",
             assembly_path.display()

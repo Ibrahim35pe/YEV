@@ -345,24 +345,24 @@ fn the_release_build_writes_no_ydi() {
 fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
     for text in [
         "",
-        "YDI 3\nfile \"a.yev\"\n",
+        "YDI 4\nfile \"a.yev\"\n",
         "YDI 1\nfile a.yev\n",
-        "YDI 2\nfile \"a.yev\"\nscope 0\n",
-        "YDI 2\nfile \"a.yev\"\nline 0 1\n",
+        "YDI 3\nfile \"a.yev\"\nscope 0\n",
+        "YDI 3\nfile \"a.yev\"\nline 0 1\n",
         // A table that does not open with the frame's slot at line 0, and a line 0 that is not the
         // frame's.
-        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\n",
-        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\n",
-        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\n",
+        "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 0 1\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 3\nfile \"a.yev\"\nfunction \"f\" 2\nscope 0 -\nregion 0 0\nline 1 0\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
+        "YDI 3\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 0\nframe 16 16\nplace 1 -8 1\n",
         // A slot past the count the function line gave.
-        "YDI 2\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\n",
+        "YDI 3\nfile \"a.yev\"\nfunction \"f\" 1\nscope 0 -\nregion 0 0\nline 0 0\nline 1 2\nframe 16 16\nplace 1 -8 1\n",
     ] {
         assert!(
             yev::ydi::parse(text).is_err(),
             "this should not parse: {text:?}"
         );
     }
-    let ok = "YDI 2\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\n";
+    let ok = "YDI 3\nfile \"a.yev\"\nfunction \"f\" 3\nscope 0 -\nregion 0 0\nline 0 0\nline 1 1\nline 2 2\nframe 16 16\nplace 1 -8 1\n";
     let parsed = yev::ydi::parse(ok).expect("this parses");
     assert_eq!(parsed.functions.len(), 1);
     assert_eq!(parsed.functions[0].lines, vec![(0, 0), (1, 1), (2, 2)]);

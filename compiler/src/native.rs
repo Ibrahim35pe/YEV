@@ -159,6 +159,39 @@ pub const AT_HEAD: &str = "error[YEV4026]: this list has ";
 pub const AT_MIDDLE: &str = " values, and this reads position ";
 pub const AT_TAIL: &str = "\n";
 
+/// Where a value lives when a program stops: the words of the frame it was written to, or the fact
+/// that it was kept in a register and is in no word of the frame at all (`docs/ydi.md`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Its first word, counted from the frame pointer, and how many words it has.
+    Memory { offset: i64, words: usize },
+    /// Kept in a register between its definition and its use: not in the frame, and the register's
+    /// name is not carried because the very next instruction may reuse it.
+    Register,
+}
+
+/// One function's frame: its size in bytes, the alignment the stack keeps, and a place per value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The function's name as the source wrote it.
+    pub name: String,
+    /// The frame's size in bytes, the way the prologue reserves it.
+    pub bytes: usize,
+    /// The alignment the frame keeps, so a call's stack stays where the target's convention puts it.
+    pub alignment: usize,
+    /// A place per value, by value number: the frame's own words are not values and have none.
+    pub places: Vec<Place>,
+}
+
+/// The assembly for a module and the frames it describes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assembly {
+    /// The assembly text.
+    pub text: String,
+    /// One frame per function, in the order the functions were emitted.
+    pub frames: Vec<Frame>,
+}
+
 /// The assembly for a module, or the refusal naming the first construct this stage cannot emit.
 pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
     assembly_for(module, None)
@@ -171,6 +204,15 @@ pub fn assembly_for(
     module: &Module,
     debug_file: Option<&str>,
 ) -> Result<String, crate::diagnostic::Diagnostic> {
+    Ok(assembly_with_frames(module, debug_file)?.text)
+}
+
+/// The assembly and the frames it describes: the layout is the emitter's, so the frames are what it
+/// hands a reader rather than something a reader recomputes (`docs/ydi.md`).
+pub fn assembly_with_frames(
+    module: &Module,
+    debug_file: Option<&str>,
+) -> Result<Assembly, crate::diagnostic::Diagnostic> {
     // A module that is not a YIR module is refused here rather than emitted: the emitter's own
     // `expect`s say "validated", and a check that only a test runs is not a check the compiler
     // makes (part 16 §16.2).
@@ -203,8 +245,15 @@ pub fn assembly_for(
         out.push_str(&format!("    .file 1 {file:?}\n"));
     }
     out.push_str("    .text\n");
+    let mut frames: Vec<Frame> = Vec::with_capacity(module.functions.len());
     for function in &module.functions {
-        emit_function(&mut out, module, function, debug_file.is_some())?;
+        emit_function(
+            &mut out,
+            module,
+            function,
+            debug_file.is_some(),
+            &mut frames,
+        )?;
     }
     // The name a frame of a report prints, once per function: the program's name, not the label the
     // machine calls it by, so a report reads what the interpreter's reads (part 12 §12.8).
@@ -228,7 +277,7 @@ pub fn assembly_for(
         "    .text\n"
     };
     out.push_str(&with_unwind(&runtime(module, runtime_section)));
-    Ok(out)
+    Ok(Assembly { text: out, frames })
 }
 
 /// The label a function is emitted under: the program's names are not the machine's, and a
@@ -717,9 +766,30 @@ fn emit_function(
     module: &Module,
     function: &Function,
     debug: bool,
+    frames: &mut Vec<Frame>,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let types = types_of(module, function)?;
     let layout = Layout::of(module, &types, registers_for(function, &types, module));
+    // The frame the emitter reserves, and where each value in it lives: the register set is the
+    // allocator's, so a value it kept in a register says so rather than naming a word that was
+    // never written (`docs/ydi.md`).
+    let mut places: Vec<Place> = Vec::with_capacity(layout.offsets.len());
+    for (value, offset) in layout.offsets.iter().enumerate() {
+        if layout.registers.contains(&(value as u32)) {
+            places.push(Place::Register);
+        } else {
+            places.push(Place::Memory {
+                offset: *offset,
+                words: slots_of(module, &types[value]),
+            });
+        }
+    }
+    frames.push(Frame {
+        name: function.name.clone(),
+        bytes: layout.frame,
+        alignment: 16,
+        places,
+    });
     let frame = layout.frame;
     let name = label(&function.name);
     // The frame is described as it is built, so a debugger or a profiler can walk the frames of a
