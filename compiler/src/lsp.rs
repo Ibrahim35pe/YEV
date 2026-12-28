@@ -104,6 +104,14 @@ pub fn references(record: &Record, offset: usize) -> Vec<Span> {
 }
 
 /// The names in scope at `offset`, sorted, each once.
+///
+/// A name is in scope only from the line that binds it, in every scope including the file's own: the
+/// resolver refuses a read above the `let` that binds a global just as it refuses one above the `let`
+/// that binds a block's name, so completion must not offer a name bound after the position. Offering
+/// it would suggest a program the checker refuses.
+///
+/// Functions, types and builtins are not in the record's bindings - a use of one resolves with no
+/// binding - so completion does not offer them yet.
 pub fn completion(record: &Record, offset: usize) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for scope in &record.scopes {
@@ -111,6 +119,9 @@ pub fn completion(record: &Record, offset: usize) -> Vec<String> {
             continue;
         }
         for binding in &scope.bindings {
+            if binding.declaration.start >= offset {
+                continue;
+            }
             names.push(binding.name.clone());
         }
     }

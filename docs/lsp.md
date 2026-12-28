@@ -36,9 +36,18 @@ build that does not ask for it pays nothing.
 * **references** is every place the name is read plus where it is declared, in source order. The
   name is the one the position resolved to, so a shadowed name answers with its own binding's places
   and no others: a use before a later binding of the same name answers with the earlier one.
-* **completion** is the names the scopes covering the position bind, sorted and each once. It is not
-  filtered by the position inside a scope, so a name bound later in the same scope is included; the
-  protocol layer does the filtering against the prefix being typed.
+* **completion** is the names the scopes covering the position bind, sorted and each once. A name is
+  offered only from the line that binds it: the resolver refuses a read above the `let` that binds a
+  global just as it refuses one above the `let` that binds a block's name, so a name bound after the
+  position is not offered, in any scope. Functions, types and builtins are not in the record's
+  bindings - a use of one resolves with no binding - so completion does not offer them yet.
+
+## Why a use before a later binding answers with the earlier one
+
+The record is written as the pass walks, so when a use is reached the scope holds the bindings the
+pass has already seen and not the ones below it. That order is what makes a use answer with the
+binding in force where it is written. It is held by a test that goes red when the uses are resolved
+after the pass, against all the bindings of a scope: the answer then points at the later binding.
 
 ## Not built
 
