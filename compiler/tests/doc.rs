@@ -1,0 +1,356 @@
+//! The doc generator's acceptance: what a page says, and the order it says it in.
+
+mod common;
+
+use yev::doc::page;
+use yev::source::Source;
+
+/// A file with a documented struct and a documented function.
+const PROGRAM: &str = "/// A point in the plane.\nstruct Point {\n    x: Int32,\n}\n\n/// Adds one to a number.\nfn bump(n: Int32) -> Int32 {\n    return n + 1;\n}\n";
+
+/// A page names what is written, says where each symbol is written, and carries the prose written
+/// above it.
+#[test]
+fn a_page_names_what_is_written_and_where_it_is_written() {
+    let source = Source::new("point.yev", PROGRAM);
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let page = page(&source, compiled.program());
+    assert_eq!(page.path, "point.md");
+    assert!(
+        page.text.starts_with("# point.yev\n"),
+        "the page does not name the file it describes: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("### `Point` — point.yev:2"),
+        "the struct is not named with its line: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("A point in the plane."),
+        "the struct's own prose is missing: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("- `x`: `Int32` — 3"),
+        "the field's written type and line are missing: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("### `bump` — point.yev:7"),
+        "the function is not named with its line: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("`fn bump(`n`: `Int32`) -> `Int32``"),
+        "the function's written signature is missing: {:?}",
+        page.text
+    );
+}
+
+use std::path::{Path, PathBuf};
+
+use yev::doc::{index, Page};
+
+/// The repository the crate sits in.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crate sits in the repository")
+        .to_path_buf()
+}
+
+/// The index lists the pages in the order they were made, and each entry links to its page.
+///
+/// The order is the thing that makes `--check` mean something: two runs that put the same content in
+/// a different order are a difference that is not one, so the order is stated here rather than left
+/// to whatever the filesystem answered.
+#[test]
+fn the_index_lists_the_pages_in_the_order_they_were_made() {
+    let made = vec![
+        Page {
+            path: String::from("b.md"),
+            title: String::from("b.yev"),
+            symbols: vec![String::from("`fn b`")],
+            text: String::new(),
+        },
+        Page {
+            path: String::from("a.md"),
+            title: String::from("a.yev"),
+            symbols: vec![String::from("`struct A`")],
+            text: String::new(),
+        },
+    ];
+    let page = index(&made);
+    assert_eq!(page.path, "index.md");
+    let entries: Vec<&str> = page
+        .text
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    assert_eq!(
+        entries,
+        vec!["- [`b.yev`](b.md): `fn b`", "- [`a.yev`](a.md): `struct A`"],
+        "the index does not keep the order it was given: {:?}",
+        page.text
+    );
+}
+
+/// `yev doc`: the pages are written where it says, `--check` answers 0 and 3 and never writes, and a
+/// file it cannot compile is refused with nothing written at all.
+#[test]
+fn the_command_writes_pages_and_checks_them_without_writing() {
+    use std::process::Command;
+
+    let directory = common::scratch("doc-command");
+    let source = directory.join("point.yev");
+    std::fs::write(&source, PROGRAM).expect("a file");
+    let out = directory.join("pages");
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&source)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("yev doc runs");
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the command did not write: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let page_file = out.join("point.md");
+    assert!(
+        page_file.is_file(),
+        "the page is not where it said: {page_file:?}"
+    );
+    let written = std::fs::read_to_string(&page_file).expect("the page");
+    assert!(
+        written.contains("### `Point` — "),
+        "the page is not the one made"
+    );
+    assert!(
+        String::from_utf8_lossy(&run.stdout).contains("point.md"),
+        "the command did not report what it wrote: {}",
+        String::from_utf8_lossy(&run.stdout)
+    );
+
+    // A second run finds nothing to change, and says so with 0.
+    let clean = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&source)
+        .arg("--out")
+        .arg(&out)
+        .arg("--check")
+        .output()
+        .expect("yev doc runs");
+    assert_eq!(
+        clean.status.code(),
+        Some(0),
+        "a page that is what it would write was reported as a difference: {}",
+        String::from_utf8_lossy(&clean.stdout)
+    );
+
+    // A page that differs is reported with 3, and the file is not touched.
+    std::fs::write(&page_file, "not the page").expect("a file");
+    let stale = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&source)
+        .arg("--out")
+        .arg(&out)
+        .arg("--check")
+        .output()
+        .expect("yev doc runs");
+    assert_eq!(
+        stale.status.code(),
+        Some(3),
+        "a page that differs was not reported: {}",
+        String::from_utf8_lossy(&stale.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&stale.stdout).contains("point.md"),
+        "the page that differs is not named: {}",
+        String::from_utf8_lossy(&stale.stdout)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&page_file).expect("the page"),
+        "not the page",
+        "`--check` wrote the file it was asked to check"
+    );
+
+    // A file it cannot compile is refused, and nothing is written.
+    let broken = directory.join("broken.yev");
+    std::fs::write(&broken, "fn (\n").expect("a file");
+    let refused_out = directory.join("refused");
+    let refused = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&broken)
+        .arg("--out")
+        .arg(&refused_out)
+        .output()
+        .expect("yev doc runs");
+    assert_eq!(
+        refused.status.code(),
+        Some(1),
+        "a file that does not compile was not refused: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert!(
+        !refused_out.exists(),
+        "a refused file was written anyway: {refused_out:?}"
+    );
+}
+
+/// Two runs of the command over the whole repository write byte-identical trees.
+///
+/// The property is the command's, not `page()`'s: two calls to the same function on the same string
+/// in one process cannot catch an ordering that comes from the walk, a path that comes from the
+/// filesystem, or a page written twice. So this runs the command twice, into two directories, and
+/// compares every file it wrote, and it counts what it wrote: 561 `.yev` files, 521 of them with a
+/// page and 40 refused for not parsing, plus the index - 522 files written, and 521 + 40 = 561.
+#[test]
+fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
+    use std::process::Command;
+
+    let directory = common::scratch("doc-repository");
+    let first = directory.join("first");
+    let second = directory.join("second");
+    let mut runs = Vec::new();
+    for out in [&first, &second] {
+        let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("doc")
+            .arg(root())
+            .arg("--out")
+            .arg(out)
+            .output()
+            .expect("yev doc runs");
+        runs.push(run);
+    }
+    let written: Vec<String> = String::from_utf8_lossy(&runs[0].stdout)
+        .lines()
+        .map(|line| line.to_string())
+        .collect();
+    let refused = String::from_utf8_lossy(&runs[0].stderr)
+        .lines()
+        .filter(|line| line.ends_with("was not documented"))
+        .count();
+    assert_eq!(
+        runs[0].status.code(),
+        Some(1),
+        "a run with refused files answers 1, and it wrote {} pages",
+        written.len()
+    );
+    assert_eq!(
+        written.len(),
+        522,
+        "the run wrote {} files; the measurement is 522 - 521 pages and an index",
+        written.len()
+    );
+    assert_eq!(
+        refused, 40,
+        "{refused} files were refused; the measurement is 40, the fixtures the parser does not accept"
+    );
+    assert_eq!(
+        written.len() - 1 + refused,
+        561,
+        "the pages and the refusals have to be the files: {} pages, {refused} refused",
+        written.len() - 1
+    );
+    for page in &written {
+        let name = std::path::Path::new(page)
+            .strip_prefix(&first)
+            .expect("a page under the output directory")
+            .to_path_buf();
+        let one = std::fs::read_to_string(first.join(&name)).expect("the first run wrote it");
+        let two = std::fs::read_to_string(second.join(&name)).expect("the second run wrote it");
+        assert_eq!(one, two, "two runs disagree about {name:?}");
+    }
+}
+
+/// The command's order: the files in the order the arguments name them, then a directory's files in
+/// sorted path order across its subdirectories, and the index last.
+///
+/// `index()` cannot hold this - it is handed pages that are already in order - so the test runs the
+/// command and reads the index it wrote.
+#[test]
+fn the_command_writes_the_index_in_its_stated_order() {
+    use std::process::Command;
+
+    let directory = common::scratch("doc-order");
+    let first = directory.join("zebra.yev");
+    let second = directory.join("apple.yev");
+    std::fs::write(&first, "struct Zebra {\n    x: Int32,\n}\n").expect("a file");
+    std::fs::write(&second, "struct Apple {\n    x: Int32,\n}\n").expect("a file");
+    let nested = directory.join("lib");
+    std::fs::create_dir_all(nested.join("deeper")).expect("a directory");
+    std::fs::write(nested.join("b.yev"), "struct B {\n    x: Int32,\n}\n").expect("a file");
+    std::fs::write(
+        nested.join("deeper/a.yev"),
+        "struct A {\n    x: Int32,\n}\n",
+    )
+    .expect("a file");
+
+    let out = directory.join("pages");
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("doc")
+        .arg(&first)
+        .arg(&second)
+        .arg(&nested)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .expect("yev doc runs");
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the command did not write: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let index = std::fs::read_to_string(out.join("index.md")).expect("an index");
+    let entries: Vec<&str> = index
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .map(|line| line.split(']').next().unwrap_or(line))
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            "- [`zebra.yev`",
+            "- [`apple.yev`",
+            "- [`lib/b.yev`",
+            "- [`lib/deeper/a.yev`",
+        ],
+        "the index is not in the stated order: {index}"
+    );
+    assert!(
+        out.join("lib/deeper/a.md").is_file(),
+        "a page did not keep its place under the directory it was found in"
+    );
+}
+
+/// The prose a person writes above an attribute, or after a line of code, or under a blank line.
+const PROSE: &str = "/// The prose for the struct.\n@derive(Eq)\nstruct Attr {\n    x: Int32,\n}\n\nlet x = 1; /// a trailing comment on code\n\n/// The first run.\n\n/// The second run.\nfn after() -> Unit {\n}\n";
+
+/// Prose survives an attribute, a trailing comment is not prose, and a blank line ends a run.
+#[test]
+fn prose_is_read_the_way_it_is_written() {
+    let source = Source::new("prose.yev", PROSE);
+    let program = yev::parser::parse(yev::lexer::tokenize(&source).expect("the file lexes"))
+        .expect("the file parses");
+    let page = page(&source, &program);
+    assert!(
+        page.text.contains("The prose for the struct."),
+        "the prose above an attribute was dropped: {:?}",
+        page.text
+    );
+    assert!(
+        !page.text.contains("a trailing comment on code"),
+        "a comment that trails code was adopted as prose: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.contains("The second run.") && !page.text.contains("The first run."),
+        "a blank line did not end the run: {:?}",
+        page.text
+    );
+}

@@ -117,6 +117,42 @@ fn main() -> ExitCode {
                 format_in_place(path)
             }
         }
+        Some("doc") => {
+            let mut out: Option<&str> = None;
+            let mut check = false;
+            let mut paths: Vec<&str> = Vec::new();
+            let usage = "usage: yev doc <file|dir>... [--out <dir>] [--check]";
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--check" => check = true,
+                    "--out" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(directory) => out = Some(directory),
+                            None => {
+                                eprintln!("error: `--out` needs a directory");
+                                eprintln!("{usage}");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other if other.starts_with("--") => {
+                        eprintln!("error: `{other}` is not an argument `yev doc` takes");
+                        eprintln!("{usage}");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                    other => paths.push(other),
+                }
+                position += 1;
+            }
+            if paths.is_empty() {
+                eprintln!("error: `yev doc` needs a file or a directory to work on");
+                eprintln!("{usage}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            doc(&paths, out, check)
+        }
         Some("debug") => {
             let mut path: Option<&str> = None;
             let mut breaks: Vec<usize> = Vec::new();
@@ -733,10 +769,206 @@ fn debug(
     }
 }
 
+/// `yev doc <file|dir>... [--out <dir>] [--check]`: write a page per source file and an index.
+///
+/// The order is stated so two runs make the same bytes: the files in the order the arguments name
+/// them, a directory's files in sorted path order, and the index last. `--check` is the formatter's
+/// contract - 0 when the pages on disk are what it would write, 3 with the paths when they are not,
+/// 1 when a file cannot be read or compiled - and it never writes: a check that wrote would be a
+/// check that could not be run twice.
+fn doc(paths: &[&str], out: Option<&str>, check: bool) -> ExitCode {
+    // Each file, with the directory its page's path is relative to: the directory it was found
+    // under, or the file's own directory, so two files of the same name in two directories get two
+    // pages rather than one page written twice.
+    let mut files: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    for path in paths {
+        let given = std::path::Path::new(path);
+        if given.is_dir() {
+            let mut found: Vec<std::path::PathBuf> = Vec::new();
+            let mut pending = vec![given.to_path_buf()];
+            while let Some(directory) = pending.pop() {
+                match std::fs::read_dir(&directory) {
+                    Ok(entries) => {
+                        for entry in entries {
+                            let path = match entry {
+                                Ok(entry) => entry.path(),
+                                Err(error) => {
+                                    eprintln!("error: {directory:?} was not read: {error}");
+                                    return ExitCode::from(EXIT_ERROR);
+                                }
+                            };
+                            if path.is_dir() {
+                                pending.push(path);
+                            } else if path.extension().is_some_and(|extension| extension == "yev") {
+                                found.push(path);
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("error: {directory:?} was not read: {error}");
+                        return ExitCode::from(EXIT_ERROR);
+                    }
+                }
+            }
+            found.sort();
+            for file in found {
+                files.push((file, given.to_path_buf()));
+            }
+        } else {
+            let base = given
+                .parent()
+                .map(|parent| parent.to_path_buf())
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            files.push((given.to_path_buf(), base));
+        }
+    }
+    // Where the pages' paths are relative to: the deepest directory the arguments have in common,
+    // so two files of the same name in two directories get two pages and an index reads the same
+    // wherever the output directory is.
+    let current = common_root(paths).or_else(|| std::env::current_dir().ok());
+    let mut pages: Vec<yev::doc::Page> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    for (file, base) in &files {
+        let name = file.display().to_string();
+        let source = match read_source(&name) {
+            Ok(source) => source,
+            Err(diagnostic) => {
+                report_unreadable(&diagnostic, &name);
+                refused.push(name);
+                continue;
+            }
+        };
+        // A page rests on the parse, not on the check: a module of a library is a program's worth of
+        // declarations and not a program on its own - it imports other modules, and a file by itself
+        // has no other file - so checking it would refuse exactly the files that most need a page.
+        let program = match yev::lexer::tokenize(&source).and_then(yev::parser::parse) {
+            Ok(program) => program,
+            Err(diagnostic) => {
+                report(&diagnostic, &source);
+                refused.push(name);
+                continue;
+            }
+        };
+        let mut made = yev::doc::page(&source, &program);
+        // The page's path is relative to the output directory, so the file's own place under the
+        // directory it was found in is what names it: `a/b.yev` is `a/b.md`.
+        // The page's path is the file's path under the directory the command was run in, so two
+        // files of the same name in two directories get two pages, and an index reads the same
+        // wherever the output directory is. A file outside that directory keeps its own name.
+        let relative = current
+            .as_ref()
+            .and_then(|current| file.strip_prefix(current).ok())
+            .map(|relative| relative.to_path_buf())
+            .or_else(|| {
+                file.strip_prefix(base)
+                    .ok()
+                    .map(|relative| relative.to_path_buf())
+            })
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(
+                    file.file_name()
+                        .unwrap_or_else(|| std::ffi::OsStr::new("page")),
+                )
+            });
+        // The index names a page by the path it was given, which is the path the page is written
+        // under, so an index reads the same wherever the output directory is.
+        made.title = relative.display().to_string();
+        made.path = relative.with_extension("md").display().to_string();
+        pages.push(made);
+    }
+    if pages.len() > 1 {
+        let index = yev::doc::index(&pages);
+        pages.push(index);
+    }
+    let directory = match out {
+        Some(directory) => std::path::PathBuf::from(directory),
+        None => files
+            .first()
+            .map(|(_, base)| base.clone())
+            .filter(|base| !base.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::PathBuf::from(".")),
+    };
+    if check {
+        let mut differs = false;
+        for page in &pages {
+            let target = directory.join(&page.path);
+            match std::fs::read_to_string(&target) {
+                Ok(text) if text == page.text => {}
+                _ => {
+                    println!("{}", target.display());
+                    differs = true;
+                }
+            }
+        }
+        if differs {
+            return ExitCode::from(EXIT_WOULD_CHANGE);
+        }
+        return refused_exit(&refused);
+    }
+    for page in &pages {
+        let target = directory.join(&page.path);
+        if let Some(parent) = target.parent() {
+            if let Err(error) = std::fs::create_dir_all(parent) {
+                eprintln!("error: {} was not made: {error}", parent.display());
+                return ExitCode::from(EXIT_ERROR);
+            }
+        }
+        if let Err(error) = std::fs::write(&target, &page.text) {
+            eprintln!("error: {} was not written: {error}", target.display());
+            return ExitCode::from(EXIT_ERROR);
+        }
+        println!("{}", target.display());
+    }
+    refused_exit(&refused)
+}
+
+/// What the command answers when some files were refused: 1, with each of them named.
+///
+/// A refusal does not stop the run - one file a person cannot document is no reason to leave the
+/// other five hundred undocumented - and it is not silent either, because a page that was not made
+/// is a thing the person who asked for pages needs to know.
+/// The deepest directory every argument is under: a file's own directory, a directory itself.
+fn common_root(paths: &[&str]) -> Option<std::path::PathBuf> {
+    let mut root: Option<std::path::PathBuf> = None;
+    for path in paths {
+        let given = std::path::Path::new(path);
+        let base = if given.is_dir() {
+            given.to_path_buf()
+        } else {
+            given.parent()?.to_path_buf()
+        };
+        root = Some(match root {
+            None => base,
+            Some(current) => {
+                let mut shared = std::path::PathBuf::new();
+                for (left, right) in current.components().zip(base.components()) {
+                    if left != right {
+                        break;
+                    }
+                    shared.push(left);
+                }
+                shared
+            }
+        });
+    }
+    root.filter(|root| !root.as_os_str().is_empty())
+}
+
+fn refused_exit(refused: &[String]) -> ExitCode {
+    if refused.is_empty() {
+        return ExitCode::from(EXIT_OK);
+    }
+    for name in refused {
+        eprintln!("error: {name} was not documented");
+    }
+    ExitCode::from(EXIT_ERROR)
+}
+
 fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
     eprintln!("       yev ydi <program|file.ydi>");
     eprintln!("       yev format (--check | --stdout) <file>");
+    eprintln!("       yev doc <file|dir>... [--out <dir>] [--check]");
     eprintln!(
         "       yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... \
          [--step <count>] [--tasks]"

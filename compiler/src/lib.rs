@@ -24,6 +24,7 @@ pub mod debugger;
 pub mod derive;
 pub mod diagnostic;
 pub mod dialect;
+pub mod doc;
 pub mod elf;
 pub mod float_parse;
 pub mod float_text;
