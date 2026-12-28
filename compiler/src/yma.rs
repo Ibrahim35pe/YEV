@@ -1229,9 +1229,22 @@ fn accumulator(form: &Form, operands: &[Operand]) -> Option<u8> {
     if register.name != "al" && one_byte_form {
         return None;
     }
-    // The accumulator's opcode is four above the general one, which is the ISA's own numbering: the
-    // register field is 001 for `add r/m64, r64` and 101 for `add rax, imm32`.
-    Some(form.opcode[0] | 0b100)
+    // The accumulator's opcode is the r/m form's plus four, and the table carries the *group*
+    // form, whose opcode is `81` for every one of these operations: `81 | 4` is `85`, which is
+    // `test`, so a form that took the four from the opcode it was given wrote an instruction that
+    // tests the accumulator against itself and then read the next four bytes as its displacement.
+    // That is two bytes short of the seven the line needs, so every instruction after it in the
+    // function moved, and it was silent because nothing ran the bytes. The four is added to the
+    // r/m opcode here, by name, and the encoder test pins every one of them against the host.
+    Some(match form.mnemonic {
+        "add" => 0x05,
+        "or" => 0x0d,
+        "and" => 0x25,
+        "sub" => 0x2d,
+        "xor" => 0x35,
+        "cmp" => 0x3d,
+        _ => return None,
+    })
 }
 
 /// How a memory operand is encoded: its mod bits, its r/m field, the SIB byte when one is needed, the
@@ -1419,5 +1432,52 @@ mod tests {
     fn a_line_parses_into_an_instruction() {
         let assembly = parse("    push rbp\n    mov rbp, rsp\n").expect("it parses");
         assert_eq!(assembly.items.len(), 2);
+    }
+    /// Every form whose immediate is one byte or four, with a value that does not fit a byte,
+    /// encodes to the bytes the host assembler writes for the same line.
+    ///
+    /// This is the class and not the instance: `cmp rax, 4096` encoded as `test` for as long as
+    /// nothing ran the bytes, because the accumulator's opcode was taken from the group form's `81`
+    /// and `81 | 4` is `85`, the opcode of `test`. The line came out two bytes short, so every
+    /// instruction after it in the function moved, and the corpus could not see it: the corpus runs
+    /// the module and the interpreter, which are Rust, and only the round trip runs the bytes.
+    ///
+    /// Each expected byte string is what `as --64` writes for the same line, so the table is the
+    /// host's answer and not this encoder's. The last two cases are the ones that were right
+    /// already: a register that is not the accumulator, and a shift by more than one.
+    #[test]
+    fn a_wide_immediate_is_encoded_the_way_the_host_assembles_it() {
+        let cases: [(&str, &[u8]); 12] = [
+            ("add rax, 4096", &[0x48, 0x05, 0x00, 0x10, 0x00, 0x00]),
+            ("sub rax, 4096", &[0x48, 0x2d, 0x00, 0x10, 0x00, 0x00]),
+            ("cmp rax, 4096", &[0x48, 0x3d, 0x00, 0x10, 0x00, 0x00]),
+            ("and eax, 4096", &[0x25, 0x00, 0x10, 0x00, 0x00]),
+            ("xor eax, 4096", &[0x35, 0x00, 0x10, 0x00, 0x00]),
+            ("sub eax, 4096", &[0x2d, 0x00, 0x10, 0x00, 0x00]),
+            ("add eax, 4096", &[0x05, 0x00, 0x10, 0x00, 0x00]),
+            ("cmp eax, 4096", &[0x3d, 0x00, 0x10, 0x00, 0x00]),
+            ("cmp rbx, 4096", &[0x48, 0x81, 0xfb, 0x00, 0x10, 0x00, 0x00]),
+            ("add rbx, 4096", &[0x48, 0x81, 0xc3, 0x00, 0x10, 0x00, 0x00]),
+            ("sub rbx, 4096", &[0x48, 0x81, 0xeb, 0x00, 0x10, 0x00, 0x00]),
+            ("shl rbx, 9", &[0x48, 0xc1, 0xe3, 0x09]),
+        ];
+        for (line, expected) in cases {
+            let assembly = parse(line).unwrap_or_else(|error| {
+                panic!("{line}: it parses: {}: {}", error.code, error.message)
+            });
+            let encoding = assembly
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    Item::Instruction(instruction) => Some(encode(instruction)),
+                    _ => None,
+                })
+                .expect("the line is an instruction");
+            assert_eq!(
+                encoding.bytes, expected,
+                "{line}: the bytes are the host's, and a line that differs moves every instruction \
+                 after it in the function"
+            );
+        }
     }
 }
