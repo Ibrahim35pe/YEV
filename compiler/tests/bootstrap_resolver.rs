@@ -482,8 +482,168 @@ const SCOPED: [&str; 450] = [
     "with_timeout_needs_a_function_that_takes_nothing.yev",
 ];
 
+/// The reads the resolver writes over the cases on that list, pinned.
+const READS: usize = 633;
+
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
+
+/// The cases whose reads are compared, by name: the ones where the resolver writes the same reads, in
+/// the same order, as the form. A case joins when that has been watched, and a case that is not on the
+/// list is not claimed.
+const USED: [&str; 151] = [
+    "a_borrow_is_not_bound_to_a_name.yev",
+    "a_channel_needs_a_capacity_of_at_least_one.yev",
+    "a_channel_needs_the_type_of_its_values_written.yev",
+    "a_collection_answers_the_iterable_protocol.yev",
+    "a_file_on_its_own_cannot_import.yev",
+    "a_file_that_is_not_there_is_none.yev",
+    "a_float_division_by_zero_stops.yev",
+    "a_float_that_leaves_its_range_stops.yev",
+    "a_group_cannot_be_compared.yev",
+    "a_group_is_not_a_type_argument.yev",
+    "a_group_is_not_an_element.yev",
+    "a_handle_is_not_moved_into_a_for_body.yev",
+    "a_handle_is_not_moved_into_a_loop_body.yev",
+    "a_handle_moves_into_the_scope_that_binds_it.yev",
+    "a_key_written_twice_keeps_its_place.yev",
+    "a_loop_that_never_ends_is_stopped.yev",
+    "a_macro_may_not_carry_a_handle_or_a_wait.yev",
+    "a_main_function_beside_statements_is_refused.yev",
+    "a_main_function_nothing_calls_is_refused.yev",
+    "a_map_and_a_set_are_compared_by_what_they_hold.yev",
+    "a_map_is_walked_over_its_keys.yev",
+    "a_map_literal_of_pairs.yev",
+    "a_moved_handle_cannot_be_used.yev",
+    "a_name_bound_again_after_a_move.yev",
+    "a_negative_float_division_by_zero_stops.yev",
+    "a_negative_float_is_the_number_it_writes.yev",
+    "a_negative_position_is_refused_when_compiled.yev",
+    "a_position_at_the_length_is_past_the_last_value.yev",
+    "a_range_is_a_value.yev",
+    "a_relative_path_is_written_in_the_directory_the_run_was_given.yev",
+    "a_remainder_at_the_edge_of_the_range.yev",
+    "a_resource_has_no_equality.yev",
+    "a_resource_is_not_printed.yev",
+    "a_resource_is_not_stored_in_a_container.yev",
+    "a_scope_releases_the_file_it_opened.yev",
+    "a_shadowing_binding_does_not_revive_a_moved_name.yev",
+    "a_statement_after_a_match_that_ends_never_runs.yev",
+    "a_stream_carries_the_type_its_channel_carries.yev",
+    "a_stream_needs_the_type_of_its_values_written.yev",
+    "a_trait_implemented_for_text.yev",
+    "a_trait_with_two_type_parameters.yev",
+    "a_zero_over_zero_stops.yev",
+    "add_text_and_number.yev",
+    "ambiguous_case.yev",
+    "an_empty_bracket_is_a_map_of_no_entries.yev",
+    "an_empty_option_of_a_handle_holds_no_handle.yev",
+    "an_overflowing_division_stops.yev",
+    "arabic_identifiers.yev",
+    "array_length_mismatch.yev",
+    "array_literal_and_len.yev",
+    "array_needs_a_length.yev",
+    "array_position_out_of_range.yev",
+    "await_needs_a_task.yev",
+    "booleans.yev",
+    "call_a_value_that_is_not_a_function.yev",
+    "cancel_needs_a_task.yev",
+    "case_sensitive.yev",
+    "comments.yev",
+    "const_binding.yev",
+    "decimal_not_implemented.yev",
+    "defer_at_the_top_of_a_program_runs.yev",
+    "division_by_zero.yev",
+    "doc_comments.yev",
+    "equality_across_types.yev",
+    "err_of_a_file_is_refused.yev",
+    "escapes.yev",
+    "exponent_forms.yev",
+    "fallback_needs_optional.yev",
+    "field_of_a_number.yev",
+    "float32_precision.yev",
+    "float_cannot_be_a_key.yev",
+    "float_forms.yev",
+    "for_over_a_number.yev",
+    "get_needs_a_map.yev",
+    "group_live_needs_a_group.yev",
+    "has_needs_a_container.yev",
+    "index_of_a_number.yev",
+    "int128_below_int64.yev",
+    "int128_maximum.yev",
+    "int16_negation_overflow.yev",
+    "int32_negation_overflow.yev",
+    "int64_minimum.yev",
+    "int64_negation_overflow.yev",
+    "int8_negation_overflow.yev",
+    "int8_overflow.yev",
+    "integer_bounds.yev",
+    "integer_too_large.yev",
+    "join_waits_for_a_task.yev",
+    "len_of_a_number.yev",
+    "list_cannot_be_a_key.yev",
+    "list_index.yev",
+    "list_is_a_value.yev",
+    "list_literal.yev",
+    "list_position_out_of_range.yev",
+    "list_type_mismatch.yev",
+    "literal_either_side.yev",
+    "literal_suffixes.yev",
+    "map_literal_and_lookup.yev",
+    "method_argument_mismatch.yev",
+    "method_arity_mismatch.yev",
+    "method_on_a_value_that_has_no_method.yev",
+    "multiline_text.yev",
+    "negate_unsigned.yev",
+    "negative_bounds.yev",
+    "none_needs_a_type.yev",
+    "number_bases.yev",
+    "number_ordering.yev",
+    "ok_of_a_file_is_refused.yev",
+    "option_type_arguments.yev",
+    "optional_fallback.yev",
+    "optional_narrowing.yev",
+    "precedence.yev",
+    "print_a_tuple.yev",
+    "print_an_optional.yev",
+    "print_text.yev",
+    "push_needs_a_list.yev",
+    "remainder_on_floats.yev",
+    "reserved_word_neighbours.yev",
+    "result_construction.yev",
+    "set_literal_and_membership.yev",
+    "set_of_floats.yev",
+    "some_of_a_file_is_refused.yev",
+    "spawn_in_needs_a_function_that_takes_nothing.yev",
+    "stream_needs_a_channel.yev",
+    "string_ordering.yev",
+    "subsequence_backwards_range.yev",
+    "subsequence_copies_a_range.yev",
+    "subsequence_of_a_non_sequence.yev",
+    "subsequence_out_of_range.yev",
+    "text_byte_needs_a_string.yev",
+    "text_byte_past_the_end.yev",
+    "text_byte_reads_one_byte.yev",
+    "text_equality_reads_every_byte.yev",
+    "text_is_not_a_number.yev",
+    "text_keeps_whitespace.yev",
+    "text_length_counts_bytes.yev",
+    "text_length_of_a_number.yev",
+    "text_slice_inside_a_character.yev",
+    "text_slice_is_a_range_of_bytes.yev",
+    "text_slice_needs_a_string.yev",
+    "text_slice_past_the_end.yev",
+    "text_slice_that_ends_before_it_starts.yev",
+    "tuple_position_out_of_range.yev",
+    "tuple_type_mismatch.yev",
+    "two_positions_in_a_row.yev",
+    "type_mismatch.yev",
+    "uint128_above_int64.yev",
+    "unknown_type.yev",
+    "vector_is_a_list.yev",
+    "whitespace_free.yev",
+    "wide_integer_suffix.yev",
+];
 
 /// The `binding` lines the resolver writes over those cases, pinned: the same number the form's own
 /// test pins, because a scope that binds a name and a resolver that writes it are the same fact.
@@ -551,6 +711,8 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut items = 0usize;
     let mut bindings = 0usize;
+    let mut used = 0usize;
+    let mut reads = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
         let Some(form) = run("resolve", &path) else {
@@ -589,6 +751,25 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         items += got_items.len();
         if got_items != want_items {
             defects.push(difference(&name, "item", &want_items, &got_items));
+        }
+        // The reads are compared by name and span, which is what a read is: what it resolves to is the
+        // next part of the section and is not written yet.
+        if USED.contains(&name.as_str()) {
+            used += 1;
+            let want_reads: Vec<String> = form
+                .lines()
+                .filter(|line| line.starts_with("use "))
+                .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                .collect();
+            let got_reads: Vec<String> = written
+                .lines()
+                .filter(|line| line.starts_with("use "))
+                .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                .collect();
+            reads += got_reads.len();
+            if got_reads != want_reads {
+                defects.push(difference(&name, "use", &want_reads, &got_reads));
+            }
         }
         if !SCOPED.contains(&name.as_str()) {
             continue;
@@ -653,6 +834,12 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         bindings, BINDINGS,
         "the binding lines the resolver writes moved"
     );
+    assert_eq!(
+        used,
+        USED.len(),
+        "a case on the reads list was not compared"
+    );
+    assert_eq!(reads, READS, "the reads the resolver writes moved");
 }
 
 /// The first line that differs, named by the section it is in: a comparison that collected nothing

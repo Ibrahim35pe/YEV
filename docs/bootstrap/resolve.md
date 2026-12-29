@@ -117,7 +117,13 @@ Two rules about a function's scope, both of them from the pass rather than from 
 - A generic list in angle brackets comes before the parameter list, and a comma inside one is not a
   parameter: the token kinds for the two brackets are `Lt` and `Gt`.
 
-What it does not do yet: the scopes inside a function - a block, a branch, a loop, a `match` arm, a
-`guard`, a `defer`, a lambda - and the names those bind, the uses, and every item that is not one of
-those five keywords: an `extension`, a `macro` and an `import` declare no item line in the form, so
-their absence is not a gap.
+The scopes inside a function are written - a block, a branch, a `while`, a `loop`, a `for`, a `match`
+arm, a `guard`, a `defer` and a lambda - and so are the names each binds and the statements at the top
+of a file, which the pass walks before any function. Every case the pass answers is compared on those,
+and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
+absence is not a gap.
+
+The reads are written by name and span for 151 of the 450 cases, 633 reads, on a list of their own.
+What is not written is what a read resolves to - the scope it was found in and the binding it resolved
+to - and the reads of the other 299 cases, where a type written in a statement and the order inside a
+statement are not yet the same as the form's.
