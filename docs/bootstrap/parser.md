@@ -105,6 +105,13 @@ form prints neither a result nor the body of a method written with one. A trait'
 printed as the text written and not in hex, which is the opposite of a function's parameter: that is
 the form's rule for a trait.
 
+An `extension` is read, with its methods: `Item::Extension type <hex> public <bool> module <hex>`,
+with `trait <hex>` after it when the extension implements one - `extension Point: Show { .. }`, where
+the colon is what carries the trait - and `module` prints as nothing here, which is why the line has
+two spaces before its span. A method of an extension is a function item one level in, so it gets the
+same `Item::Fn` line, parameters, result and body as a function at the top of a program, one level
+further in.
+
 A `macro` is `macro name($a, $b) { <expression> }`: `Item::Macro name <hex> params <hex,hex>`, with
 the parameters printed as the comma-separated list of hex names the form uses for a list of names,
 and the body as one expression one level in. A `$name` inside that body is `Expr::MacroParam`, an
@@ -142,7 +149,7 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 265 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 275 of the 545
 cases,
 fewer than the header alone covered, because every case it covers now has to match everything under
 its header too.

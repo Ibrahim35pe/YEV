@@ -21,7 +21,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 265;
+const COVERED: usize = 275;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -94,7 +94,9 @@ fn header_lines(tree: &str) -> Vec<String> {
             // Only the children of a top-level function: a lambda has a `Result` and `Param` line of
             // its own, four spaces in, and a header comparison that picked those up would be
             // comparing the parser against a tree it does not parse.
-            if line.starts_with("Item::Fn") {
+            // A method written inside an extension is a function item one level in, and it is
+            // compared like any other: the form writes it as `Item::Fn` at that depth.
+            if trimmed_line.starts_with("Item::Fn") {
                 return true;
             }
             let at_the_header = line.starts_with("  ") && !line.starts_with("    ");

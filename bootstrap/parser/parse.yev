@@ -245,6 +245,9 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     if (kind_at(tokens, i) == "Trait") {
         return trait_at(alphabet, tokens, i, item_start, public, is_sealed, attributes);
     }
+    if (kind_at(tokens, i) == "Extension") {
+        return extension_at(alphabet, tokens, i, item_start, public, attributes);
+    }
     if (kind_at(tokens, i) == "Macro") {
         return macro_at(alphabet, tokens, i, item_start, attributes);
     }
@@ -270,6 +273,10 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
 // not: the form writes those as a `Method` line with their parameters and nothing else.
 fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int64, item_start: Int64, public: Bool, asynchronous: Bool, hints: List<String>, attributes: List<String>) -> Int64 {
     var i: Int64 = keyword;
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, i);
+    }
     let name: String = payload_at(tokens, i + 1);
     let name_span: String = span_text(start_at(tokens, i + 1), end_at(tokens, i + 1));
     i = i + 2;
@@ -331,7 +338,7 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
         }
         header = header + " hints " + listed;
     }
-    print(indent_text(depth) + header + " " + span_text(item_start, item_end));
+    print(indent_text(depth) + header + " " + span_text(beginning, item_end));
     var a: Int64 = 0;
     while (a < len(attributes)) {
         print(attributes[a]);
@@ -344,6 +351,62 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     }
     print(result);
     return statements_at(alphabet, tokens, i + 1, depth + 1);
+}
+
+// The index past an `extension` written at `keyword`, with its line, the attributes in front of it,
+// and its methods.
+//
+// `extension Point { .. }` adds methods to a type; `extension Point: Show { .. }` implements a
+// trait for one, and the colon is where the form's `trait` fact comes from. The form's line is `type <hex> public <bool> module <hex>`, with `trait <hex>`
+// after it when the extension names one, and `module` prints as nothing here, which is why the line
+// has two spaces before its span. A method is a function item one level in, which is what
+// `function_at` is for.
+fn extension_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: Int64, public: Bool, attributes: List<String>) -> Int64 {
+    let open: Int64 = open_brace(tokens, keyword + 1);
+    let close: Int64 = brace_end(tokens, open);
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, keyword);
+    }
+    if (kind_at(tokens, keyword + 1) != "Ident") {
+        panic("an extension whose type is not a plain name is not covered yet");
+    }
+    var type_hex: String = payload_at(tokens, keyword + 1);
+    var trait_hex: String = "";
+    if (kind_at(tokens, keyword + 2) == "Less") {
+        panic("an extension of a trait that takes arguments is not covered yet");
+    }
+    if (kind_at(tokens, keyword + 2) == "Colon") {
+        if (kind_at(tokens, keyword + 3) != "Ident") {
+            panic("an extension whose trait is not a plain name is not covered yet");
+        }
+        trait_hex = payload_at(tokens, keyword + 3);
+    }
+    var facts: String = "Item::Extension type " + type_hex + " public " + bool_text(public) + " module ";
+    if (trait_hex != "") {
+        facts = facts + " trait " + trait_hex;
+    }
+    print(indent_text(0) + facts + " " + span_text(beginning, end_at(tokens, close)));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    var i: Int64 = open + 1;
+    while (i < close) {
+        var method_public: Bool = false;
+        if (kind_at(tokens, i) == "Pub") {
+            method_public = true;
+            i = i + 1;
+        }
+        if (kind_at(tokens, i) != "Fn") {
+            panic("a member of an extension that is not a function is not covered yet");
+        }
+        var no_attributes: List<String> = [];
+        var no_hints: List<String> = [];
+        i = function_at(alphabet, tokens, i, 1, -1, method_public, false, no_hints, no_attributes);
+    }
+    return close + 1;
 }
 
 // The index past a `trait` written at `keyword`, with its line, the attributes in front of it, and
