@@ -482,7 +482,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let zero_line: String = "    v" + int_text(zero) + " const " + zero_kind + " " + zero_text + " " + inner [3] + ".." + inner [4] + "\n";
         let value: Int64 = zero + 1;
         let line: String = "    v" + int_text(value) + " bin - v" + int_text(zero) + " v" + inner [0] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
+        return step(value, value + 1, text_int(inner [2]), text_int(inner [3]), text_int(inner [4]), true, inner [6] + zero_line + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Call") {
         if (w [2] == "7072696e74") {
@@ -603,7 +603,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " case " + owner + " " + w [2] + " (" + args + ") " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         // A callee that names a struct the module declares builds one: `build <type> (values)`,
         // where a call to a function writes `call <callee> (values) offset .. line ..`.
@@ -630,7 +630,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " build " + w [2] + " (" + args + ") " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         let built: String = builtin_name(w [2]);
         if (text_length(built) == 0) {
@@ -735,7 +735,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " " + kind + " " + ty + " (" + args + ") " + written_at + "\n";
-        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
+        return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Map") {
         // A map literal is its keys, then its values, and the type it is a map of, which the tree
@@ -780,7 +780,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
-        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
+        return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Field") {
         // A field read is `field <value> <slot>`, and the slot is the field's place in the struct's
@@ -888,7 +888,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(source_index [1]);
         let line: String = "    v" + int_text(value) + " at v" + source_list [0] + " v" + source_index [0] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(source_index [2]), start, end, true, source_index [6] + line, source_index [7], source_index [8], text_int(source_index [9]), text_int(source_index [10]));
+        return step(value, value + 1, text_int(source_index [2]), text_int(source_index [3]), text_int(source_index [4]), true, source_index [6] + line, source_index [7], source_index [8], text_int(source_index [9]), text_int(source_index [10]));
     }
     if (w [0] == "Expr::Binary" && (w [1] == "&&" || w [1] == "||")) {
         // A short-circuit is a property of the operator, not of the place it appears: `a && b`
