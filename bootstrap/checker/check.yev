@@ -1332,7 +1332,14 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
         return "Float64";
     }
     if (begins_with(line, "Expr::IntTyped ") || begins_with(line, "Expr::FloatTyped ")) {
-        return last_word(line);
+        // The line is the node, the magnitude, the type and then the span: `Expr::IntTyped 128 Int8 83..92`.
+        // The type is the word before the span. The span is not a type, and reading it as one wrote
+        // `38332e2e3932` - the bytes of `83..92` - where a type belongs.
+        let w: List<String> = words(line);
+        if (len(w) >= 2) {
+            return w[len(w) - 2];
+        }
+        return "";
     }
     if (begins_with(line, "Expr::Unary ")) {
         return tree_operand(lines, i, 1, names, types, results_names, results_types);
@@ -1398,11 +1405,12 @@ fn tree_operand_node(lines: List<String>, i: Int64, n: Int64) -> String {
     return "";
 }
 
-// A literal written with a minus in front of it is not a value with a type of its own: the form takes
-// the type from the place it is written in, so `-128` is an `Int8` where an `Int8` is wanted and an
-// `Int64` where an `Int64` is. The table the form writes has no line for one, and neither does this.
+// A bare literal written with a minus in front of it is not a value with a type of its own: the form
+// takes the type from the place it is written in, so `-3` is an `Int64` where an `Int64` is wanted and
+// writes no line. A literal that names its own type is a different thing: `-9223372036854775808#Int64`
+// is an `Int64` whatever the place, and the form writes its line.
 fn is_a_literal_node(node: String) -> Bool {
-    if (node == "Expr::Int" || node == "Expr::IntTyped" || node == "Expr::Float" || node == "Expr::FloatTyped") {
+    if (node == "Expr::Int" || node == "Expr::Float") {
         return true;
     }
     return false;

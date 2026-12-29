@@ -167,13 +167,15 @@ second thing to keep right.
 From the tree it writes the type of every arithmetic expression whose operands it can type: a literal's
 own type, a typed literal's suffix, a name's from the binding the tree records for it - a `let`'s
 declared type, a parameter's type, or the type of the expression the binding was given - and a
-negation's from what it negates, unless what it negates is a literal: a negated literal takes the type of
-the place it is written in, so `-128` is an `Int8` in an `Int8` place, and the form writes no line for
-one. The comparison is against the `type` lines of `yev types`, in order, over the 57 cases named one by
-one in `compiler/tests/bootstrap_checker.rs`: 76 of the form's 143 lines. A call to a function the file
+negation's from what it negates, unless what it negates is a bare literal: a bare negated literal takes
+the type of the place it is written in, so `-3` is an `Int64` in an `Int64` place, and the form writes no
+line for one. A literal that names its own type is not that: `-9223372036854775808#Int64` is an `Int64`
+whatever the place, and the form writes its line. The comparison is against the `type` lines of
+`yev types`, in order, over the 61 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 84 of
+the form's 143 lines. A call to a function the file
 declares has that function's declared result type, which the tree carries on the item.
 
-The other 40 cases carrying a type table are not claimed, and the reason is measured: the form's span for
+The other 36 cases carrying a type table are not claimed, and the reason is measured: the form's span for
 an expression is the AST's, and this reads it from the tree, so a line that is missing is an operand the
 tree does not type - an operand that is a call's result or a `??` fallback. No case carries a line the
 form does not: `the_checkers_type_table_writes_no_line_the_form_does_not` holds every one of the 97 cases
