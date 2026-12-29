@@ -65,7 +65,7 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers fifteen of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers sixteen of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
 declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
@@ -73,8 +73,8 @@ declares (`YEV3160`), and a macro call that passes a number of arguments its mac
 (`YEV3005`), and four ways of assigning to a name that is bound once (`YEV3010` for `let`, `YEV3011`
 for a parameter, `YEV3012` for `const`, `YEV3093` for a name a closure captured as a copy), and a pattern that names a case the
 program does not declare (`YEV3037`), and a literal that does not fit the type it names with its suffix
-(`YEV3015`), and an attribute written where nothing reads it (`YEV2048`). Over the corpus that is
-forty cases,
+(`YEV3015`), and an attribute written where nothing reads it (`YEV2048`), and a value written where the place wants another type (`YEV3016`), for a declaration
+and for the two sides of an arithmetic operator. Over the corpus that is forty-two cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 

@@ -2646,6 +2646,72 @@ while (tl < len(tree_lines)) {
     }
     tl = tl + 1;
 }
+// A value written where the place wants another type is refused where the value is written, and the
+// two places this can decide are a declaration that says what it holds and the two sides of an
+// arithmetic operator. A literal beside a number is not a mismatch: it takes the number's type.
+var tree_errors: List<String> = [];
+var tw: Int64 = 0;
+while (tw < len(tree_lines)) {
+    let line: String = trimmed(tree_lines[tw]);
+    if (begins_with(line, "Stmt::Let ") || begins_with(line, "Stmt::Var ")) {
+        let w: List<String> = words(line);
+        var declared: String = "";
+        var k: Int64 = 0;
+        while (k < len(w)) {
+            if (w[k] == "type" && k + 1 < len(w)) {
+                declared = w[k + 1];
+            }
+            k = k + 1;
+        }
+        if (declared != "" && declared != "none") {
+            let child: String = child_line(tree_lines, tw, 1);
+            // A negation is refused for what it negates, not for where it is stored: `-1` on a `UInt8`
+            // is a value the operator cannot make, and that is a different diagnostic.
+            // A bare literal takes the type the declaration gives it, and a negation is refused for what
+            // it negates: neither is a value in the wrong place.
+            let child_node: String = tree_operand_node(tree_lines, tw, 1);
+            if (child != "" && !is_a_literal_node(child_node) && !begins_with(child, "Expr::Unary ")) {
+                let found: String = tree_expr_type(tree_lines, tw + 1, tree_names, tree_types, fn_names, fn_results);
+                if (found != "" && found != text_of(ALPHABET, declared) && is_a_known_type(tree_lines, text_of(ALPHABET, declared), builtin_types, standard_types)) {
+                    tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + last_word(child));
+                }
+            }
+        }
+    }
+    tw = tw + 1;
+}
+// Whether a type is one this knows: a builtin's, the standard library's, or one the file declares.
+// A declaration that names a type nobody declares is refused for that, and not for its value.
+fn is_a_known_type(lines: List<String>, name: String, builtin: List<String>, standard: List<String>) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(builtin)) {
+        if (builtin[i] == name) {
+            return true;
+        }
+        i = i + 1;
+    }
+    var s: Int64 = 0;
+    while (s < len(standard)) {
+        if (standard[s] == name) {
+            return true;
+        }
+        s = s + 1;
+    }
+    let wanted: String = hex(name);
+    var k: Int64 = 0;
+    while (k < len(lines)) {
+        let line: String = trimmed(lines[k]);
+        if (begins_with(line, "Item::Struct name ") || begins_with(line, "Item::Enum name ")) {
+            let w: List<String> = words(line);
+            if (len(w) > 2 && w[2] == wanted) {
+                return true;
+            }
+        }
+        k = k + 1;
+    }
+    return false;
+}
+
 var tree_typed: List<String> = [];
 var tb: Int64 = 0;
 while (tb < len(tree_lines)) {
@@ -2727,6 +2793,12 @@ while (emitted < len(tree_typed)) {
 // the file is not read as a program: over the corpus every file refused for a misplaced attribute
 // carries that one code and nothing else, so the other rules - the entry point, the `import` on its own
 // - do not speak about a file that did not become a program.
+// The tree's own refusals join the token pass's, in the order the tree is walked.
+var tr: Int64 = 0;
+while (tr < len(tree_errors)) {
+    errors = push(errors, tree_errors[tr]);
+    tr = tr + 1;
+}
 var misplaced: Bool = false;
 var m: Int64 = 0;
 while (m < len(errors)) {

@@ -17,7 +17,7 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 40] = [
+const CLAIMED: [&str; 42] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -58,11 +58,13 @@ const CLAIMED: [&str; 40] = [
     "an_attribute_before_a_field_is_refused.yev",
     "an_attribute_before_a_statement_is_refused.yev",
     "an_attribute_before_an_import_is_refused.yev",
+    "text_is_not_a_number.yev",
+    "type_mismatch.yev",
 ];
 
 /// The codes the checker in YEV answers, pinned: thirteen of the twenty-two the list of forty names,
 /// and a fourteenth would be a code this test does not hold.
-const CODES: usize = 15;
+const CODES: usize = 16;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -110,10 +112,13 @@ fn form(path: &Path) -> Vec<String> {
 fn the_checker_answers_the_cases_it_claims() {
     let directory = common::scratch("bootstrap-checker");
     let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
     std::fs::write(
         &program,
-        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
     )
     .expect("the checker is written");
     let binary = directory.join("check");
@@ -137,6 +142,16 @@ fn the_checker_answers_the_cases_it_claims() {
             .join("../tests/conformance/cases")
             .join(name);
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream: a refusal it decides from the tree - a
+        // value in the wrong place - is decided from the file this writes, and a case run with a stale
+        // tree is a case run against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let answered_run = common::output(&binary, None).expect("the checker runs");
         let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
         let got: Vec<String> = written
