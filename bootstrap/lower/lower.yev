@@ -329,6 +329,41 @@ fn case_owner(lines: List < String >, name: String) -> String {
     return owner;
 }
 
+fn has_text(text: String, part: String) -> Bool {
+    if (text_length(part) == 0 || text_length(part) > text_length(text)) {
+        return false;
+    }
+    var i: Int64 = 0;
+    while (i + text_length(part) <= text_length(text)) {
+        if (text_slice(text, i, i + text_length(part)) == part) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// The `release` lines a scope emits for the handles it opened and still owns, last opened first.
+/// `released` names the handles an inner scope already released: a handle a block released is not
+/// the enclosing scope's to release, though its local stays declared.
+fn file_releases(before: String, after: String, span_s: Int64, span_e: Int64, released: String) -> String {
+    let old: List < String > = split_lines(before);
+    let now: List < String > = split_lines(after);
+    var out: String = "";
+    var i: Int64 = len(old);
+    if (text_length(before) == 0) {
+        i = 0;
+    }
+    while (i < len(now)) {
+        let f: List < String > = words(now [i]);
+        if (len(f) == 4 && f [2] == "46696c65" && has_text(released, "released " + f [3] + "\n") == false) {
+            out = "    release " + f [3] + " close true " + span_text(span_s, span_e) + "\n" + out;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
 /// The slot a field is read at, or -1 when the type is not a struct or has no such field.
 fn field_slot(lines: List < String >, name: String, field: String) -> Int64 {
     let fields: List < String > = struct_fields(lines, name);
@@ -495,6 +530,30 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " subsequence " + answer + args + " " + span_text(start, end) + "\n";
             return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        }
+        // A file is opened rather than called: `open <path> create <true|false>`, where `create` is
+        // the same instruction with `true`. A handle is read with `read_text <handle>`.
+        if (w [2] == "6f70656e" || w [2] == "637265617465") {
+            let held: List < String > = walk_expr(src, lines, i + 2, depth + 2, carry, table);
+            if (good_of(held) == false) {
+                return held;
+            }
+            var flag: String = "false";
+            if (w [2] == "637265617465") {
+                flag = "true";
+            }
+            let value: Int64 = text_int(held [1]);
+            let line: String = "    v" + int_text(value) + " open v" + held [0] + " create " + flag + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+        }
+        if (w [2] == "726561645f74657874") {
+            let held: List < String > = walk_expr(src, lines, i + 2, depth + 2, carry, table);
+            if (good_of(held) == false) {
+                return held;
+            }
+            let value: Int64 = text_int(held [1]);
+            let line: String = "    v" + int_text(value) + " read_text v" + held [0] + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
         }
         // A callee that names a case of an enum builds one: `case <enum> <case> (values)`. The case
         // does not carry its enum, so the declaration is what says which enum it belongs to.
@@ -1768,15 +1827,66 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (text_length(bound) == 0) {
             return failed(stepped);
         }
+        // A handle bound to another name is a move, and a move numbers the values differently from
+        // a copy: that half is not built, so a file bound from a name is refused.
+        if (bound == "46696c65") {
+            let value_head: List < String > = words(lines [i + 1]);
+            if (value_head [0] == "Expr::Var") {
+                return failed(stepped);
+            }
+        }
         let local: String = "  local " + w [4] + " " + bound + " v" + stepped [0] + "\n";
         let named: String = w [4] + " " + stepped [0] + "\n";
         return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + named);
+    }
+    if (w [0] == "Stmt::Block") {
+        // A bare block is its statements, in the block it is written in, and the handles it opened
+        // are released where it ends - last opened first, carrying its last statement's range.
+        let inner: List < String > = walk_body(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(inner) == false) {
+            return inner;
+        }
+        let releases: String = file_releases(carry [7], inner [7], text_int(inner [3]), text_int(inner [4]), carry [8]);
+        // A handle this block released is no longer the enclosing scope's to release, though its
+        // local stays declared: the marks say which ones are spoken for.
+        let before_lines: List < String > = split_lines(carry [7]);
+        var first_new: Int64 = len(before_lines);
+        if (text_length(carry [7]) == 0) {
+            first_new = 0;
+        }
+        let after_lines: List < String > = split_lines(inner [7]);
+        var marks: String = "";
+        var q: Int64 = first_new;
+        while (q < len(after_lines)) {
+            let f: List < String > = words(after_lines [q]);
+            if (len(f) == 4 && f [2] == "46696c65") {
+                marks = marks + "released " + f [3] + "\n";
+            }
+            q = q + 1;
+        }
+        return step(- 1, text_int(inner [1]), text_int(inner [2]), text_int(inner [3]), text_int(inner [4]), true, inner [6] + releases, inner [7], inner [8] + marks);
     }
     if (w [0] == "Stmt::Match") {
         return walk_match(src, lines, i, depth, carry, table);
     }
     if (w [0] == "Stmt::Expr") {
         let call: List < String > = words(lines [i + 1]);
+        if (call [0] == "Expr::Call" && call [2] == "77726974655f74657874") {
+            // `write_text` is a statement with no value of its own: the instruction carries the
+            // range of the text it writes, and the unit that follows carries the statement's.
+            let held: List < String > = walk_expr(src, lines, i + 3, depth + 3, carry, table);
+            if (good_of(held) == false) {
+                return held;
+            }
+            let text: List < String > = walk_expr(src, lines, text_int(held [2]) + 1, depth + 3, held, table);
+            if (good_of(text) == false) {
+                return text;
+            }
+            let line_out: String = "    write_text v" + held [0] + " v" + text [0] + " " + span_text(text_int(text [3]), text_int(text [4])) + "\n";
+            let unit: Int64 = text_int(text [1]);
+            let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
+            return step(- 1, unit + 1, text_int(text [2]), text_int(text [3]), text_int(text [4]), true, text [6] + line_out + unit_line, text [7], text [8]);
+        }
         if (call [0] == "Expr::Call" && call [2] == "7072696e74") {
             // One operand for each argument the call was written with, in order, comma separated:
             // a print of three values writes three operands, not the first and nothing else.
@@ -1815,6 +1925,12 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Assign") {
         // An assignment outside a loop emits nothing: the name holds the value the right-hand side
         // produced, and every later read of the name answers that value.
+        // A handle opened again into the same name leaves two handles in the scope, and the
+        // compiler releases both; this releases the one the local names, so that shape is refused.
+        let value_head: List < String > = words(lines [i + 1]);
+        if (value_head [0] == "Expr::Call" && (value_head [2] == "6f70656e" || value_head [2] == "637265617465")) {
+            return failed(carry);
+        }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;
@@ -2113,7 +2229,9 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         }
         // `main` answers nothing, so its last statement's `const unit` is its value and the `return`
         // carries no operand.
-        let insts: String = stepped [6];
+        // The scope `main` opens releases the handles it owns where it ends: last opened first,
+        // each carrying the range of the last thing it lowered.
+        let insts: String = stepped [6] + file_releases("", stepped [7], text_int(stepped [3]), text_int(stepped [4]), stepped [8]);
         let lines_of: List < String > = write_function("fn 6d61696e params () result Unit", stepped [7], insts + "    return " + span_text(text_int(stepped [3]), text_int(stepped [4])) + "\n");
         var m: Int64 = 0;
         while (m < len(lines_of)) {

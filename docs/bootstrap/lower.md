@@ -60,14 +60,24 @@ right line is exactly what a diff of two lowerings exists to show.
    wildcard arm are refused rather than written, except that a last arm that is a bare binding -
    which matches everything - writes its block as a plain `jump` to the body and binds the value
    itself as a local of the matched value's type.
-7. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+7. A bare block, and a file: `open <path> create <true|false>` (`create(p)` is the same
+   instruction with `true`), `read_text <handle>`, `write_text <handle> <text>` as a statement with
+   its own `const unit`, and `release <handle> close true` at the end of the scope that owns the
+   handle - last opened first, carrying the range of the last thing the scope lowered. A handle an
+   inner block released is not the enclosing scope's to release, though its local stays declared.
+   Phase 13. Held by `a_relative_path_is_written_in_the_directory_the_run_was_given` and
+   `a_scope_releases_the_file_it_opened`, and by `a_block_that_returns_leaves_the_function` for the
+   block itself. Refused rather than written: a handle bound from another name (a move) and a
+   handle opened again into the same name (a reassignment) - both change the numbering or the
+   number of releases, and neither is built.
+8. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-8. The range an empty list literal takes. A list of no values has no element type to read, so the
+9. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-9. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+10. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
@@ -155,7 +165,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 67 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 70 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -177,7 +187,9 @@ It claims 67 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `convert_a_whole_number_at_run_time_widens`, `convert_the_top_of_int64_is_out_of_range`,
 `a_subsequence_of_structs_copies_every_slot`, `a_type_that_asks_for_its_description_runs`,
 `pushing_a_struct_keeps_every_slot`, `destructuring_a_case_field`, `enum_and_match`,
-`enum_case_without_fields`, `match_binding_and_wildcard`.
+`enum_case_without_fields`, `match_binding_and_wildcard`, `a_block_that_returns_leaves_the_function`,
+`a_relative_path_is_written_in_the_directory_the_run_was_given`,
+`a_scope_releases_the_file_it_opened`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -188,14 +200,14 @@ three text builtins were, one when a `for` over a range was, one when a `for` ov
 when the lowering began to read the type table, three when a `for` began to carry the names
 its body assigns, four when a list began to be read by position, two when `push` and a
 `print` of several values were, seven when `as` was - five of them found by the second
-test rather than by me, three when a struct was, and four when a `match` was. Every time the second test found cases the author had not thought
+test rather than by me, three when a struct was, four when a `match` was, and three when a bare block and a file were. Every time the second test found cases the author had not thought
 of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 67 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 70 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

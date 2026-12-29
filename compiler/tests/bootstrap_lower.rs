@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - sixty-seven of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - seventy of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,8 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 67] = [
+const CLAIMED: [&str; 70] = [
+    "a_block_that_returns_leaves_the_function.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -37,7 +38,9 @@ const CLAIMED: [&str; 67] = [
     "a_range_a_loop_was_given_does_not_change.yev",
     "a_range_is_a_value.yev",
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
+    "a_relative_path_is_written_in_the_directory_the_run_was_given.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
+    "a_scope_releases_the_file_it_opened.yev",
     "a_statement_after_a_return_never_runs.yev",
     "a_subsequence_of_structs_copies_every_slot.yev",
     "a_type_that_asks_for_its_description_runs.yev",
