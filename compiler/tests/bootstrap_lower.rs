@@ -371,6 +371,31 @@ fn a_for_is_written() {
 }
 
 #[test]
+fn an_enum_is_written() {
+    let (tree, source, binary) = built("enum");
+    let programs = [
+        // The module line counts it and one line names its cases in declaration order, each with
+        // its field types - a case with no field is `()`.
+        "enum Shape {\n    Circle(radius: Int64),\n    Dot,\n}\n\nprint(1);\n",
+        // A call whose callee names a case builds one: `case <enum> <case> (values)`, and the case
+        // does not carry its enum, so the declaration is what says which one it belongs to.
+        "enum Shape {\n    Circle(radius: Int64),\n    Dot,\n}\n\nfn take(s: Shape) -> Int64 {\n    return 1;\n}\n\nprint(take(Circle(2)));\n",
+        "enum Shape {\n    Circle(radius: Int64),\n    Dot,\n}\n\nfn take(s: Shape) -> Int64 {\n    return 2;\n}\n\nprint(take(Dot));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("enum.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
 fn a_struct_is_written() {
     let (tree, source, binary) = built("struct");
     let programs = [

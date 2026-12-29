@@ -42,14 +42,21 @@ right line is exactly what a diff of two lowerings exists to show.
    numbers the slots itself and needs no layout pass. The corpus is full of a shape the walk did
    not build; what made structs a small patch rather than a second wall is that the tree already
    carries the answer.
-5. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+5. An enum's declaration line and a case built: `enum <name> cases (<case>:(<types>),...)` in
+   declaration order, `case <enum> <case> (values)` for a case with fields, and the same with `()`
+   for a case written as its bare name. Phase 13. Held by `an_enum_is_written`, whose three
+   programs are an enum alone, a case with a field, and a bare case. This claims no corpus case:
+   every case that declares an enum also contains a `match`, and a `match` is not built, so those
+   files still come out `uncovered` - a correct header on a body the walk could not lower would be
+   the wrong answer, and the claim test's second half is what keeps saying so.
+6. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-6. The range an empty list literal takes. A list of no values has no element type to read, so the
+7. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-7. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+8. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
