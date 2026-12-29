@@ -59,7 +59,7 @@ of `let` of a literal or a binary expression, and a call to one of four builtins
 `text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
 for a file whose tree is anything else rather than guessing at a form it does not build.
 
-It claims 29 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 31 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -67,7 +67,8 @@ It claims 29 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `text_slice_past_the_end`, `text_slice_that_ends_before_it_starts`,
 `a_remainder_at_the_edge_of_the_range`, `an_overflowing_division_stops`,
 `a_float_division_by_zero_stops`, `a_float_that_leaves_its_range_stops`, `a_zero_over_zero_stops`,
-`exponent_forms`, `float_forms`, `number_ordering`.
+`exponent_forms`, `float_forms`, `number_ordering`, `a_negative_float_division_by_zero_stops`,
+`a_negative_float_is_the_number_it_writes`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -151,5 +152,6 @@ one with its operands swapped, and it keeps the range of the whole expression:
                        v6 const int 0 199..200     <- the zero, at the operand's range
                        v7 bin - v6 v5 198..200     <- the subtraction, at the `-`'s range
 
-Only an `Int64` operand is built. A negated `Float64` would need the zero written `0.0`, which the
-form writes with its own float rule; it says `uncovered` until that is measured.
+The zero has the operand's type: `const int 0` for an `Int64`, `const float 0.0` for a `Float64`,
+and the type of a name is the type it was bound with. A negated operand of any other type - a text,
+say - is not built.

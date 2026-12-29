@@ -207,15 +207,28 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
         // the compiler gives them: the zero the range of the operand, the subtraction the range of
         // the `-`. Only an Int64 is built here - a negated Float64 needs the renderer the literals
         // do not have yet.
-        if (w [1] != "-" || type_of(lines, i + 1) != "496e743634") {
+        if (w [1] != "-") {
             return failed(carry);
+        }
+        var kind: String = type_of(lines, i + 1);
+        if (words(lines [i + 1]) [0] == "Expr::Var") {
+            kind = bound_type(carry [7], words(lines [i + 1]) [2]);
+        }
+        if (kind != "496e743634" && kind != "466c6f61743634") {
+            return failed(carry);
+        }
+        var zero_kind: String = "int";
+        var zero_text: String = "0";
+        if (kind == "466c6f61743634") {
+            zero_kind = "float";
+            zero_text = "0.0";
         }
         let inner: List < String > = walk_expr(lines, i + 1, depth + 1, carry);
         if (good_of(inner) == false) {
             return inner;
         }
         let zero: Int64 = text_int(inner [1]);
-        let zero_line: String = "    v" + int_text(zero) + " const int 0 " + inner [3] + ".." + inner [4] + "\n";
+        let zero_line: String = "    v" + int_text(zero) + " const " + zero_kind + " " + zero_text + " " + inner [3] + ".." + inner [4] + "\n";
         let value: Int64 = zero + 1;
         let line: String = "    v" + int_text(value) + " bin - v" + int_text(zero) + " v" + inner [0] + " " + span_text(start, end) + "\n";
         return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8]);
@@ -275,6 +288,20 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
     return failed(carry);
 }
 /// The type a name holds, from the shape of the expression it is bound to.
+/// The type a name is bound with, from the local lines the walk has written so far.
+fn bound_type(locals: String, key: String) -> String {
+    let lines: List < String > = split_lines(locals);
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 4 && w [1] == key) {
+            return w [2];
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
 fn type_of(lines: List < String >, i: Int64) -> String {
     var j: Int64 = i;
     var w: List < String > = words(lines [j]);

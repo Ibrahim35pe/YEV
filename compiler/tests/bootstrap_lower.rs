@@ -2,7 +2,7 @@
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - twenty-nine of the corpus's 548 -
+//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-one of the corpus's 548 -
 //! and says `uncovered` for
 //! every other file rather than guessing at a form it does not build.
 //!
@@ -23,9 +23,11 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 29] = [
+const CLAIMED: [&str; 31] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
+    "a_negative_float_division_by_zero_stops.yev",
+    "a_negative_float_is_the_number_it_writes.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
     "a_zero_over_zero_stops.yev",
     "an_overflowing_division_stops.yev",
