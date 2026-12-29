@@ -55,6 +55,7 @@ pub mod span;
 pub mod test_runner;
 pub mod token;
 pub mod types;
+pub mod unique;
 pub mod value;
 pub mod ydi;
 pub mod yir;
