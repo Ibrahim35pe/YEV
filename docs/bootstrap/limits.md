@@ -38,3 +38,12 @@ written down where a reader can find it.
 The lowering in YEV, run over its own source, is the measurement these parameters exist for. It is
 recorded here when it is made, with the numbers it used: statements against the budget, bytes against
 the arena, and which of the two was raised to get there.
+
+## The two routes have different cost laws for a list
+
+A `push` whose list is uniquely owned grows that list where it is in a compiled program, and copies
+in the interpreter: the instruction carries the decision (`compiler/src/unique.rs`,
+`Inst::Append`'s `in_place`), and only the back end acts on it. So the same program is linear in the
+arena when compiled and quadratic when interpreted, which is a divergence and not an intention. The
+interpreter's share is a named follow-on; until it lands, a measurement of what a list costs has to
+say which route it was taken on.
