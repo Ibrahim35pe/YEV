@@ -237,6 +237,14 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     if (kind_at(tokens, i) == "Import") {
         return import_at(tokens, i, item_start, attributes);
     }
+    var is_sealed: Bool = false;
+    if (kind_at(tokens, i) == "Sealed" && kind_at(tokens, i + 1) == "Trait") {
+        is_sealed = true;
+        i = i + 1;
+    }
+    if (kind_at(tokens, i) == "Trait") {
+        return trait_at(alphabet, tokens, i, item_start, public, is_sealed, attributes);
+    }
     if (kind_at(tokens, i) == "Macro") {
         return macro_at(alphabet, tokens, i, item_start, attributes);
     }
@@ -336,6 +344,89 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     }
     print(result);
     return statements_at(alphabet, tokens, i + 1, depth + 1);
+}
+
+// The index past a `trait` written at `keyword`, with its line, the attributes in front of it, and
+// each of its methods.
+//
+// A trait's method is not a function item in the form: it is a `Method` line carrying its name and
+// its span, then its parameters one level further in, and the form prints neither a result nor the
+// body of a method written with one. A parameter's type is printed as the text written, not in hex,
+// which is the opposite of a function's parameter - that is the form's rule for a trait, not mine.
+fn trait_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: Int64, public: Bool, is_sealed: Bool, attributes: List<String>) -> Int64 {
+    let open: Int64 = open_brace(tokens, keyword + 1);
+    let close: Int64 = brace_end(tokens, open);
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, keyword);
+    }
+    print(indent_text(0) + "Item::Trait name " + payload_at(tokens, keyword + 1) + " public " + bool_text(public) + " sealed " + bool_text(is_sealed) + " " + span_text(beginning, end_at(tokens, close)));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    var i: Int64 = open + 1;
+    while (i < close) {
+        if (kind_at(tokens, i) != "Fn") {
+            panic("a member of a trait that is not a function is not covered yet");
+        }
+        i = trait_method_at(alphabet, tokens, i, 1);
+    }
+    return close + 1;
+}
+
+// The index past a trait's method written at `keyword`, with its `Method` line and its parameters.
+fn trait_method_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int64) -> Int64 {
+    var i: Int64 = keyword + 1;
+    if (kind_at(tokens, i) != "Ident") {
+        panic("a method whose name is not a plain identifier is not covered yet");
+    }
+    let name: String = payload_at(tokens, i);
+    i = i + 1;
+    if (kind_at(tokens, i) != "LParen") {
+        panic("a method without its `(` is not covered yet");
+    }
+    let shut: Int64 = close_of(tokens, i);
+    var after: Int64 = shut + 1;
+    var finish: Int64 = end_at(tokens, shut);
+    if (kind_at(tokens, after) == "Arrow") {
+        if (kind_at(tokens, after + 1) != "Ident") {
+            panic("a method whose result is not a plain name is not covered yet");
+        }
+        finish = end_at(tokens, after + 1);
+        after = after + 2;
+    }
+    if (kind_at(tokens, after) == "LBrace") {
+        finish = end_at(tokens, brace_end(tokens, after));
+        after = brace_end(tokens, after) + 1;
+    } else if (kind_at(tokens, after) == "Semi") {
+        finish = end_at(tokens, after);
+        after = after + 1;
+    }
+    print(indent_text(depth) + "Method name " + name + " " + span_text(start_at(tokens, keyword), finish));
+    var p: Int64 = i + 1;
+    while (p < shut) {
+        if (kind_at(tokens, p) != "Ident") {
+            panic("a parameter whose name is not a plain identifier is not covered yet");
+        }
+        let pname: String = payload_at(tokens, p);
+        let pspan: String = span_text(start_at(tokens, p), end_at(tokens, p));
+        p = p + 1;
+        if (kind_at(tokens, p) != "Colon") {
+            panic("a parameter without its `:` is not covered yet");
+        }
+        p = p + 1;
+        if (kind_at(tokens, p) != "Ident") {
+            panic("a parameter whose type is not a plain name is not covered yet");
+        }
+        print(indent_text(depth + 1) + "Param name " + pname + " type " + hex_text(alphabet, payload_at(tokens, p)) + " " + pspan);
+        p = p + 1;
+        if (kind_at(tokens, p) == "Comma") {
+            p = p + 1;
+        }
+    }
+    return after;
 }
 
 // The index past a `macro` written at `keyword`, with its line and the expression that is its body.
