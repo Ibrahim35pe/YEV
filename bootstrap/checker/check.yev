@@ -541,12 +541,122 @@ fn params_of(names: List<String>, counts: List<Int64>, name: String) -> Int64 {
     return 0 - 1;
 }
 
+// A byte of a text, read back from the two hex digits a payload writes it as.
+fn byte_of_hex(digits: String, hexed: String, i: Int64) -> Int64 {
+    return digit_of(digits, text_byte(hexed, i)) * 16 + digit_of(digits, text_byte(hexed, i + 1));
+}
+
+fn digit_of(digits: String, b: Int64) -> Int64 {
+    var k: Int64 = 0;
+    while (k < 16) {
+        if (text_byte(digits, k) == b) {
+            return k;
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
+// A name as the form writes it, decoded from the payload a token carries.
+fn text_of(alphabet: String, hexed: String) -> String {
+    let digits: String = "0123456789abcdef";
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i + 1 < text_length(hexed)) {
+        out = out + character(alphabet, byte_of_hex(digits, hexed, i));
+        i = i + 2;
+    }
+    return out;
+}
+
+// Whether a name is one of the builtins: a function, a type or a case with that name would be the
+// same name in the same call, so the compiler refuses the collision instead of choosing one reading.
+fn is_builtin(functions: List<String>, types: List<String>, name: String) -> Bool {
+    return has_name(functions, name) || has_name(types, name);
+}
+
 fn begins_an_item(kind: String) -> Bool {
     if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Record" || kind == "Extension" || kind == "Macro" || kind == "Import") {
         return true;
     }
     return false;
 }
+
+// builtin-functions-begin: the names, one per line, so a test can read them back and compare them to the compiler's own tables.
+var builtin_functions: List<String> = [
+    "print",
+    "some",
+    "ok",
+    "err",
+    "range",
+    "len",
+    "get",
+    "has",
+    "keys",
+    "values",
+    "subsequence",
+    "panic",
+    "assert",
+    "open",
+    "create",
+    "read_text",
+    "text_length",
+    "text_slice",
+    "text_byte",
+    "int_text",
+    "float_text",
+    "float_parse",
+    "spawn",
+    "join",
+    "cancel",
+    "await",
+    "sleep",
+    "channel",
+    "send",
+    "receive",
+    "close",
+    "stream",
+    "next",
+    "with_timeout",
+    "group",
+    "spawn_in",
+    "join_group",
+    "cancel_group",
+    "group_live",
+    "write_text",
+    "read_bytes",
+    "push"
+];
+// builtin-functions-end
+
+// builtin-types-begin: the names, one per line, so a test can read them back and compare them to the compiler's own tables.
+var builtin_types: List<String> = [
+    "Bool",
+    "String",
+    "Unit",
+    "Option",
+    "Result",
+    "List",
+    "Array",
+    "Range",
+    "File",
+    "Task",
+    "TaskGroup",
+    "Int8",
+    "Int16",
+    "Int32",
+    "Int64",
+    "Int128",
+    "UInt8",
+    "UInt16",
+    "UInt32",
+    "UInt64",
+    "UInt128",
+    "Float16",
+    "Float32",
+    "Float64"
+];
+// builtin-types-end
 
 // The token form the checker reads.
 let path: String = "/yev/checker/tokens.txt";
@@ -560,8 +670,9 @@ let tokens: List<Token> = tokens_of(ALPHABET, bytes);
 
 // The items at the top of the file, in the order they are written, and the refusals they carry: a
 // program that declares `main`, a macro declared twice, an attribute written twice on one
-// declaration, an `import` in a file on its own, a macro call naming a name no macro declares, and a
-// macro call that passes a number of arguments its macro does not take.
+// declaration, an `import` in a file on its own, a macro call naming a name no macro declares, a macro
+// call that passes a number of arguments its macro does not take, and a declaration or a case that
+// takes a builtin's name.
 var depth: Int64 = 0;
 var at_start: Bool = true;
 var attributes: List<String> = [];
@@ -607,6 +718,12 @@ while (i < len(tokens)) {
                     errors = push(errors, "error " + hex("YEV3167") + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)));
                 }
             }
+            if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Type" || kind == "Trait") {
+                // A declaration cannot take a builtin's name: the two would be one name in one call.
+                if (is_builtin(builtin_functions, builtin_types, text_of(ALPHABET, payload_at(tokens, i + 1)))) {
+                    errors = push(errors, "error " + hex("YEV3043") + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)));
+                }
+            }
             if (kind == "Macro") {
                 let name: String = payload_at(tokens, i + 1);
                 if (has_name(macros, name)) {
@@ -639,6 +756,45 @@ while (i < len(tokens)) {
         at_start = true;
     }
     i = i + 1;
+}
+
+// A case cannot take a builtin's name either. A case is an identifier written at the top of an
+// enum's body, after its `{` or after a comma at that depth.
+var n: Int64 = 0;
+while (n < len(tokens)) {
+    if (kind_at(tokens, n) == "Enum") {
+        var b: Int64 = n + 1;
+        while (b < len(tokens) && kind_at(tokens, b) != "LBrace") {
+            b = b + 1;
+        }
+        var k: Int64 = b + 1;
+        var inner: Int64 = 0;
+        var separator: Bool = true;
+        while (k < len(tokens) && !(kind_at(tokens, k) == "RBrace" && inner == 0)) {
+            let kind: String = kind_at(tokens, k);
+            if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+                inner = inner + 1;
+            }
+            if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+                inner = inner - 1;
+            }
+            if (inner == 0) {
+                if (kind == "Comma") {
+                    separator = true;
+                } else if (kind == "Ident" && separator) {
+                    if (is_builtin(builtin_functions, builtin_types, text_of(ALPHABET, payload_at(tokens, k)))) {
+                        errors = push(errors, "error " + hex("YEV3043") + " " + span_text(start_at(tokens, k), end_at(tokens, k)));
+                    }
+                    separator = false;
+                } else if (kind != "At" && kind != "Ident") {
+                    separator = false;
+                }
+            }
+            k = k + 1;
+        }
+        n = k;
+    }
+    n = n + 1;
 }
 
 // A macro call names a macro this program declares, and a name the program does not declare is

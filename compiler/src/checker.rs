@@ -165,6 +165,60 @@ pub const READ_BYTES: &str = "read_bytes";
 pub const PUSH: &str = "push";
 
 /// The builtins that are not declared in the program, with their arity.
+/// The names `builtin_arity` answers for, in one place a test can read.
+///
+/// The checker written in YEV keeps its own copy of these names, because a program in YEV cannot call
+/// into this file. A copy is a claim until something compares the two, so
+/// `compiler/tests/bootstrap_checker.rs` reads this list and the checker's list and holds them equal
+/// in both directions. A name added to `builtin_arity` and not to this list is not caught here; a test
+/// below pins the count so that adding one is a change to a number rather than a silent widening.
+pub fn builtin_function_names() -> &'static [&'static str] {
+    &[
+        "print",
+        "some",
+        "ok",
+        "err",
+        "range",
+        "len",
+        "get",
+        "has",
+        "keys",
+        "values",
+        "subsequence",
+        "panic",
+        "assert",
+        "open",
+        "create",
+        "read_text",
+        "text_length",
+        "text_slice",
+        "text_byte",
+        "int_text",
+        "float_text",
+        "float_parse",
+        "spawn",
+        "join",
+        "cancel",
+        "await",
+        "sleep",
+        "channel",
+        "send",
+        "receive",
+        "close",
+        "stream",
+        "next",
+        "with_timeout",
+        "group",
+        "spawn_in",
+        "join_group",
+        "cancel_group",
+        "group_live",
+        "write_text",
+        "read_bytes",
+        "push",
+    ]
+}
+
 pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
     match name {
         PRINT => Some(None),
@@ -4894,4 +4948,28 @@ fn cannot_infer(what: &str, span: Span) -> Diagnostic {
         format!("the type of {what} has to come from somewhere: write the type it is"),
         span,
     )
+}
+
+#[cfg(test)]
+mod builtin_names_tests {
+    use super::*;
+
+    /// Every name the list holds is a builtin, and the list is the size it was measured at.
+    ///
+    /// The first half is the guard: a name that this file lists and `builtin_arity` does not answer for
+    /// would be a name the checker in YEV refuses and the compiler accepts.
+    #[test]
+    fn every_listed_builtin_function_has_an_arity() {
+        for name in builtin_function_names() {
+            assert!(
+                builtin_arity(name).is_some(),
+                "`{name}` is listed as a builtin function and `builtin_arity` does not answer for it"
+            );
+        }
+        assert_eq!(
+            builtin_function_names().len(),
+            42,
+            "the list of builtin function names moved; a builtin added to `builtin_arity` belongs here too"
+        );
+    }
 }

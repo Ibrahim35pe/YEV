@@ -17,7 +17,7 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 9] = [
+const CLAIMED: [&str; 13] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -25,13 +25,17 @@ const CLAIMED: [&str; 9] = [
     "a_main_function_beside_statements_is_refused.yev",
     "a_main_function_nothing_calls_is_refused.yev",
     "a_type_carries_one_derive_for_each_comparison.yev",
+    "builtin_case_collision.yev",
+    "builtin_function_collision.yev",
+    "builtin_struct_collision.yev",
+    "builtin_type_name_collision.yev",
     "a_type_is_reflected_once.yev",
     "deprecated_is_written_once_on_a_declaration.yev",
 ];
 
-/// The codes the checker in YEV answers, pinned: six of the twenty-two the list of forty names, and
-/// a seventh would be a code this test does not hold.
-const CODES: usize = 6;
+/// The codes the checker in YEV answers, pinned: seven of the twenty-two the list of forty names, and
+/// an eighth would be a code this test does not hold.
+const CODES: usize = 7;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -195,4 +199,90 @@ fn the_checker_raises_nothing_where_the_compiler_accepts() {
         accepted, 289,
         "the cases the compiler accepts moved, so this guard covers a different set"
     );
+}
+
+/// The names in a marked block of the checker's source, one per line.
+fn names_in(marker: &str) -> Vec<String> {
+    let text = checker();
+    let begin = format!("// {marker}-begin");
+    let end = format!("// {marker}-end");
+    let mut inside = false;
+    let mut names = Vec::new();
+    for line in text.lines() {
+        if line.contains(&begin) {
+            inside = true;
+            continue;
+        }
+        if line.contains(&end) {
+            break;
+        }
+        if !inside {
+            continue;
+        }
+        let trimmed = line.trim().trim_end_matches(',');
+        if let Some(rest) = trimmed.strip_prefix('"') {
+            let name = rest.strip_suffix('"').unwrap_or_else(|| {
+                panic!("a name in the {marker} block is not a quoted string: {trimmed}")
+            });
+            names.push(name.to_string());
+        }
+    }
+    assert!(!names.is_empty(), "the {marker} block holds no names");
+    names
+}
+
+/// The checker's copy of the builtin names is the compiler's, in both directions.
+///
+/// The checker in YEV cannot call `builtin_arity` or `is_builtin_type_name`, so it carries the names
+/// itself, and a copy that drifts is the checker refusing a name the compiler accepts or the other way
+/// round. This compares the two lists name by name, both ways, with the counts pinned: a name added on
+/// one side and not the other fails here rather than in a case nobody wrote.
+#[test]
+fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
+    let functions = names_in("builtin-functions");
+    let types = names_in("builtin-types");
+    let compiled_functions: Vec<String> = yev::checker::builtin_function_names()
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    let compiled_types: Vec<String> = yev::resolver::builtin_type_names()
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(
+        functions.len(),
+        42,
+        "the checker lists {} builtin function names where the compiler answers for 42",
+        functions.len()
+    );
+    assert_eq!(
+        types.len(),
+        24,
+        "the checker lists {} builtin type names where the compiler answers for 24",
+        types.len()
+    );
+    for name in &compiled_functions {
+        assert!(
+            functions.contains(name),
+            "the compiler answers for the builtin `{name}` and the checker does not list it"
+        );
+    }
+    for name in &functions {
+        assert!(
+            compiled_functions.contains(name),
+            "the checker lists `{name}` as a builtin and the compiler does not answer for it"
+        );
+    }
+    for name in &compiled_types {
+        assert!(
+            types.contains(name),
+            "the compiler treats `{name}` as a builtin type and the checker does not list it"
+        );
+    }
+    for name in &types {
+        assert!(
+            compiled_types.contains(name),
+            "the checker lists `{name}` as a builtin type and the compiler does not treat it as one"
+        );
+    }
 }

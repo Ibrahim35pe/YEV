@@ -1520,6 +1520,41 @@ fn does_not_fit<T: std::fmt::Display>(
 
 /// The type names the language owns: a type or a case cannot take one of them, or a
 /// program could write a declaration the checker reads as the builtin.
+/// The type names a declaration may not take, in one place a test can read.
+///
+/// `is_builtin_type_name` is the authority; this list is the same names written out so that the
+/// checker in YEV, which cannot call into this file, can be held to them. The test below checks every
+/// name here against the predicate, and `compiler/tests/bootstrap_checker.rs` compares this list to the
+/// checker's copy in both directions.
+pub fn builtin_type_names() -> &'static [&'static str] {
+    &[
+        "Bool",
+        "String",
+        "Unit",
+        "Option",
+        "Result",
+        "List",
+        "Array",
+        "Range",
+        "File",
+        "Task",
+        "TaskGroup",
+        "Int8",
+        "Int16",
+        "Int32",
+        "Int64",
+        "Int128",
+        "UInt8",
+        "UInt16",
+        "UInt32",
+        "UInt64",
+        "UInt128",
+        "Float16",
+        "Float32",
+        "Float64",
+    ]
+}
+
 fn is_builtin_type_name(name: &str) -> bool {
     matches!(
         name,
@@ -1743,5 +1778,26 @@ mod tests {
                 "a binding's declaration is where the source writes the name"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod builtin_type_name_tests {
+    use super::*;
+
+    /// Every name the list holds is a builtin type name, and the list is the size it was measured at.
+    #[test]
+    fn every_listed_builtin_type_name_is_a_builtin() {
+        for name in builtin_type_names() {
+            assert!(
+                is_builtin_type_name(name),
+                "`{name}` is listed as a builtin type name and `is_builtin_type_name` says it is not"
+            );
+        }
+        assert_eq!(
+            builtin_type_names().len(),
+            24,
+            "the list of builtin type names moved; a type added to `is_builtin_type_name` belongs here too"
+        );
     }
 }

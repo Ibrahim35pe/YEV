@@ -65,15 +65,16 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers six of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers seven of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
 declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
-(`YEV3161`). Over the corpus that is nine cases,
+(`YEV3161`), and a declaration or a case that takes a builtin's name (`YEV3043`). Over the corpus that
+is thirteen cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 
-Two guards come with the list. A case that is not on it is not claimed, so the thirty-one other cases
+Two guards come with the list. A case that is not on it is not claimed, so the twenty-seven other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
 elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
@@ -89,6 +90,15 @@ The spans the form writes are not all the declaration's. A name declared twice s
 first declared to where it is declared again, because the two declarations are the fact; an attribute
 written twice spans the second attribute alone, from its `@` to the end of its argument when it has
 one. Both were read off the form rather than chosen.
+
+The builtin names are the one table in the checker that the compiler also holds. A program in YEV
+cannot call `builtin_arity` or `is_builtin_type_name`, so the checker carries the names itself, and a
+copy that drifts would have it refusing a name the compiler accepts. The two lists are therefore
+written in the checker in marked blocks a test can read, and `compiler/tests/bootstrap_checker.rs`
+compares them to `builtin_function_names` and `builtin_type_names` name by name, both ways, with the
+counts pinned at 42 and 24. A name added on one side and not the other fails the suite. What that
+equality cannot see is a builtin the compiler gains without the list here gaining it; the Rust side
+pins its own count so that is a change to a number, not a silent widening.
 
 ## A richer table is a named follow-on, not a gap here
 
