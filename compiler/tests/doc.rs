@@ -64,10 +64,21 @@ fn root() -> PathBuf {
 fn tree(root: &Path) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
+    let mut entered: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     while let Some(directory) = pending.pop() {
+        let resolved = std::fs::canonicalize(&directory).unwrap_or_else(|_| directory.clone());
+        if !entered.insert(resolved) {
+            continue;
+        }
         for entry in std::fs::read_dir(&directory).expect("a directory of the output") {
             let path = entry.expect("an entry").path();
             if path.is_dir() {
+                let linked = std::fs::symlink_metadata(&path)
+                    .map(|metadata| metadata.file_type().is_symlink())
+                    .unwrap_or(false);
+                if linked {
+                    continue;
+                }
                 pending.push(path);
             } else {
                 let name = path

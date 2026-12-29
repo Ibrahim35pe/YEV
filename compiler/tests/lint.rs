@@ -253,3 +253,43 @@ fn the_walk_does_not_lint_a_cache_and_does_lint_a_folder_called_target() {
         "a file inside a marked cache was linted: {text}"
     );
 }
+
+/// A directory symlink that points at its own parent does not make `yev lint` run forever.
+///
+/// This is the shape that hangs the walk on a real repository: a vendored checkout linked into
+/// `src/`, a `latest -> ..` shortcut, anything that names an ancestor. The walk does not descend
+/// into a symlinked directory, and it keeps the set of directories it has entered, so the command
+/// finishes and answers instead of looping. Without the two guards it does not return at all, which
+/// is what the deadline on the command turns into a failed test rather than a run that never comes
+/// back.
+#[test]
+fn a_symlink_to_its_own_parent_does_not_make_the_walk_run_forever() {
+    let directory = common::scratch("lint-symlink");
+    std::fs::create_dir_all(directory.join("sub")).expect("a directory");
+    std::fs::write(directory.join("sub").join("loud.yev"), LOUD).expect("a file");
+    std::os::unix::fs::symlink("..", directory.join("sub").join("loop"))
+        .expect("a symlink to the parent");
+    let run = common::output_within(
+        Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("lint")
+            .arg(&directory),
+    );
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the walk did not finish, or the linter refused the program: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    // One file, one report. Following the link reports the same file again under another path, and
+    // again, until the path is too long for the filesystem to answer: forty-one times on this box
+    // before the walk stops on that error rather than on a rule.
+    let reported = String::from_utf8_lossy(&run.stderr)
+        .matches("YEV7001")
+        .count();
+    assert_eq!(
+        reported,
+        1,
+        "the same file was reported {reported} times: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}

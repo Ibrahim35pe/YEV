@@ -1304,7 +1304,17 @@ fn refused_exit(refused: &[String]) -> ExitCode {
 fn source_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut found: Vec<std::path::PathBuf> = Vec::new();
     let mut pending = vec![root.to_path_buf()];
+    // Every directory the walk has entered, by the path it resolves to. A symlink that points at an
+    // ancestor, or a bind mount of one, is the same directory under another name: entering it again
+    // is a walk with no end, and a person with a vendored checkout linked into `src/` would watch
+    // `yev doc` never return. The set is what makes the walk terminate whatever the filesystem says.
+    let mut entered: std::collections::HashSet<std::path::PathBuf> =
+        std::collections::HashSet::new();
     while let Some(directory) = pending.pop() {
+        let resolved = std::fs::canonicalize(&directory).unwrap_or_else(|_| directory.clone());
+        if !entered.insert(resolved) {
+            continue;
+        }
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) => {
@@ -1321,6 +1331,17 @@ fn source_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
                 }
             };
             if path.is_dir() {
+                // A symlinked directory is not descended into at all: a link is a name for a
+                // directory that is either already in this tree, where it will be walked under its
+                // own name, or outside it, where it is not this repository's source. The rule is
+                // the walk's answer to a link, and the set above is its answer to everything else
+                // that can point a directory at another.
+                let linked = std::fs::symlink_metadata(&path)
+                    .map(|metadata| metadata.file_type().is_symlink())
+                    .unwrap_or(false);
+                if linked {
+                    continue;
+                }
                 if path != root && path.join("CACHEDIR.TAG").is_file() {
                     continue;
                 }
