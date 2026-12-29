@@ -55,28 +55,38 @@ failed 92 times in 44 of the 141 lowered cases before this fix and passes after 
 ## The lowering in YEV, as far as it goes
 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
-of `let` of a literal or a binary expression, and `print` of a literal, a binary expression or a
-bound name, and says `uncovered` for a file whose tree is anything else rather than guessing at a
-form it does not build.
+of `let` of a literal or a binary expression, and a call to one of four builtins - `print`,
+`text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
+for a file whose tree is anything else rather than guessing at a form it does not build.
 
-It claims 14 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 21 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
-`precedence`, `print_text`, `reserved_word_neighbours`, `text_equality_reads_every_byte`,
-`text_keeps_whitespace`. `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on
-those, and a second test runs every case in the corpus and requires that the program either answers
-exactly the form the compiler answers or says `uncovered` - so a case cannot be claimed by accident.
+`precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
+`text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
+`text_length_counts_bytes`, `text_slice_inside_a_character`, `text_slice_is_a_range_of_bytes`,
+`text_slice_past_the_end`, `text_slice_that_ends_before_it_starts`.
+`compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
+runs every case in the corpus and requires that the program either answers exactly the form the
+compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 
 The number is a measurement of the program, not of the subset it was written for. Nine were found
-when the program was written for four, and five more when `Expr::Binary` was added and the program
-was written for the nine. Both times the second test found cases the author had not thought of, which
+when the program was written for four, five more when `Expr::Binary` was added, and seven when the
+three text builtins were. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
-A rule the binary work added, read off a case rather than inferred: a binary is lowered left then
-right and the instruction that combines them carries the range of the whole expression. A second,
-found when a case was checked against the sentence above rather than against the compiler: a `print`
-carries the range of the call it was emitted from and a `return` the range of its statement. Before
-that fix a `print` carried its last argument's range and a `return` the range of the expression it
-returned - 271 print instructions and 100 of 101 `return`s disagreed with the sentence, which is what
-`a_print_and_a_return_carry_the_range_of_the_construct_they_lower` in `compiler/tests/lower_form.rs`
-now holds. A text literal written as the empty text prints as `Expr::Str  1..2` with the payload
-missing rather than empty, so its node has two words and not three.
+### How a callee becomes an instruction
+
+A call is an instruction named after its callee, with one operand per argument and the range of the
+call. Read off real cases:
+
+    print(1 + 2 * 3);            v4 bin + v0 v3 91..100
+                                print (v4) 99..100          <- its own instruction, one operand
+    print(text_byte("abc", 3)); v2 text_byte v0 v1 79..98
+    print(text_length("yev"));  v1 text_length v0 99..117
+    print(text_slice("é", 0, 1)); v3 text_slice v0 v1 v2 104..126
+
+`print` is the one callee whose form is its own: it writes `print (v)` with the operand in
+parentheses and is followed by the `const unit` every statement ends with. The three text builtins
+write their name and their operands like any other instruction, and the value they answer is
+stamped with the call's range like any other value. A callee that is not one of the four is not
+built: the program says `uncovered` rather than writing an instruction it cannot vouch for.

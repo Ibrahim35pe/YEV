@@ -142,6 +142,20 @@ fn step(value: Int64, next: Int64, line_at: Int64, last_start: Int64, last_end: 
 fn good_of(carry: List < String >) -> Bool {
     return carry [5] == "1";
 }
+/// The name a callee is written with in the form, or nothing when it is a callee this lowering does
+/// not build. The form names an instruction's callee in text, while the tree names it in hex.
+fn builtin_name(callee: String) -> String {
+    if (callee == "746578745f736c696365") {
+        return "text_slice";
+    }
+    if (callee == "746578745f62797465") {
+        return "text_byte";
+    }
+    if (callee == "746578745f6c656e677468") {
+        return "text_length";
+    }
+    return "";
+}
 
 fn failed(carry: List < String >) -> List < String > {
     return step(- 1, text_int(carry [1]), text_int(carry [2]), 0, 0, false, carry [6], carry [7], carry [8]);
@@ -175,6 +189,30 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
             return failed(carry);
         }
         return step(value, text_int(carry [1]), i + 1, start, end, true, carry [6], carry [7], carry [8]);
+    }
+    if (w [0] == "Expr::Call") {
+        let built: String = builtin_name(w [2]);
+        if (text_length(built) == 0) {
+            return failed(carry);
+        }
+        var inner: List < String > = carry;
+        var at: Int64 = i + 1;
+        var args: String = "";
+        while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+            let head: List < String > = words(lines [at]);
+            if (head [0] != "Arg") {
+                return failed(inner);
+            }
+            inner = walk_expr(lines, at + 1, depth + 2, inner);
+            if (good_of(inner) == false) {
+                return inner;
+            }
+            args = args + " v" + inner [0];
+            at = text_int(inner [2]);
+        }
+        let value: Int64 = text_int(inner [1]);
+        let line: String = "    v" + int_text(value) + " " + built + args + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(lines, i + 1, depth + 1, carry);

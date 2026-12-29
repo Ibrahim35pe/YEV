@@ -2,7 +2,8 @@
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a `print` of a literal or a bound name - fourteen of the corpus's 548 - and says `uncovered` for
+//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - twenty-one of the corpus's 548 -
+//! and says `uncovered` for
 //! every other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -22,7 +23,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 14] = [
+const CLAIMED: [&str; 21] = [
     "arabic_identifiers.yev",
     "case_sensitive.yev",
     "comments.yev",
@@ -35,8 +36,15 @@ const CLAIMED: [&str; 14] = [
     "precedence.yev",
     "print_text.yev",
     "reserved_word_neighbours.yev",
+    "text_byte_past_the_end.yev",
+    "text_byte_reads_one_byte.yev",
     "text_equality_reads_every_byte.yev",
     "text_keeps_whitespace.yev",
+    "text_length_counts_bytes.yev",
+    "text_slice_inside_a_character.yev",
+    "text_slice_is_a_range_of_bytes.yev",
+    "text_slice_past_the_end.yev",
+    "text_slice_that_ends_before_it_starts.yev",
 ];
 
 fn directory() -> PathBuf {
