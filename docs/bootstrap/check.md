@@ -50,9 +50,27 @@ Over the corpus: 289 cases are accepted, 97 of them carry a type line, and the l
 nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `Int32` 4, `Int16` 2,
 `Int128`, `Float16` and `Float32` once each. Those five numbers are pinned in the test.
 
-## What the form does not carry yet
+## What the checker in YEV claims first, and what it does not
 
-The type of every other expression, and the type of a binding: the checker computes them and does not
-keep them, so there is nothing to write. A form that wrote what the checker does not keep would be a
-form of the specification rather than of the compiler, and the comparison the bootstrap needs is
-against what the compiler answers.
+The checker in YEV is held first to the refusals a walk with names, scopes, signatures and the item
+table can decide: 40 of the corpus's 259 refusals, over 22 codes, named one by one in the test. The
+other 180 of the checker's 220 are not claimed - most of them need types, and the top of that tail says
+so: a value that does not fit its type in 24 cases, an expected type and a found one in 16, then
+operators, keys, traits, comparisons and the ownership family. The remaining 39 refusals are the front
+end's: 23 the lexer and 16 the parser, which the lexer and the parser in YEV already answer.
+
+Those four numbers are held by the test - 40 claimed, 180 unclaimed, 39 the front end's, 259 refused -
+so that the first 40 cannot later be read as the checker being done. A document that says how much is
+claimed and a test that holds only a floor is the defect this phase has spent the night on.
+
+## A richer table is a named follow-on, not a gap here
+
+The form carries the types the checker answers with, and no more: the type of every other expression
+and the type of a binding are computed and not kept, so there is nothing to write. A form that wrote
+what the compiler does not answer would be a form of the specification rather than of the compiler, and
+the comparison the bootstrap needs is against what the compiler answers.
+
+A wider table is therefore its own item, with its own decision: after this phase closes, and after the
+lowering and Stage 2's fixed point, which prove more about the compiler than a wider table would. The
+reference implementation is the thing being matched, and it is not widened while the match against it
+is being built - a target that moves while it is being hit is not a target.

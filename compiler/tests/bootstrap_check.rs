@@ -252,3 +252,109 @@ fn the_form_writes_a_type_for_every_expression_the_checker_typed() {
     assert_eq!(lines, TYPES, "the type lines the form writes moved");
     assert_eq!(distinct.len(), DISTINCT_TYPES, "the distinct types moved");
 }
+
+/// The codes a walk with names, scopes, signatures and the item table can decide: the checker in YEV
+/// answers these first, and every other code waits for types.
+const REACHED: [&str; 22] = [
+    "YEV3005", "YEV3010", "YEV3011", "YEV3037", "YEV3043", "YEV3045", "YEV3049", "YEV3059",
+    "YEV3064", "YEV3066", "YEV3086", "YEV3092", "YEV3094", "YEV3098", "YEV3125", "YEV3152",
+    "YEV3153", "YEV3160", "YEV3161", "YEV3165", "YEV3166", "YEV3167",
+];
+
+/// The cases whose every code is one of those, pinned by name: the list the checker in YEV is held to
+/// first, and the one the document counts.
+const FIRST: [&str; 40] = [
+    "a_call_to_a_deprecated_function_is_refused.yev",
+    "a_clause_names_the_traits_argument.yev",
+    "a_closure_parameter_is_bound_once.yev",
+    "a_file_on_its_own_cannot_import.yev",
+    "a_guard_whose_else_falls_through_is_refused.yev",
+    "a_macro_call_names_a_macro_the_program_declares.yev",
+    "a_macro_is_declared_once.yev",
+    "a_macro_takes_the_arguments_its_template_uses.yev",
+    "a_main_function_beside_statements_is_refused.yev",
+    "a_main_function_nothing_calls_is_refused.yev",
+    "a_map_literal_of_pairs.yev",
+    "a_named_argument_is_refused.yev",
+    "a_negative_position_is_refused_when_compiled.yev",
+    "a_range_held_by_let_cannot_be_rebound.yev",
+    "a_type_carries_one_derive_for_each_comparison.yev",
+    "a_type_is_reflected_once.yev",
+    "a_type_parameter_without_a_clause_has_no_method.yev",
+    "a_use_of_the_deprecated_name_beside_a_shadowing_one_is_refused.yev",
+    "an_implementation_of_a_generic_trait_writes_the_element_type.yev",
+    "array_position_out_of_range.yev",
+    "builtin_case_collision.yev",
+    "builtin_function_collision.yev",
+    "builtin_struct_collision.yev",
+    "builtin_type_name_collision.yev",
+    "call_through_a_value_arity_mismatch.yev",
+    "case_sensitive_negative.yev",
+    "deprecated_is_written_once_on_a_declaration.yev",
+    "field_of_a_case.yev",
+    "field_of_a_number.yev",
+    "let_reassignment.yev",
+    "list_held_by_let_cannot_be_rebound.yev",
+    "match_on_a_number.yev",
+    "match_unknown_case.yev",
+    "method_arity_mismatch.yev",
+    "method_on_a_value_that_has_no_method.yev",
+    "parameter_is_bound_once.yev",
+    "the_name_of_a_deprecated_function_may_not_be_passed.yev",
+    "trait_method_wrong_signature.yev",
+    "tuple_position_out_of_range.yev",
+    "undefined_variable.yev",
+];
+
+/// The refusals the front end answers before the checker sees the program, pinned: 23 the lexer and
+/// 16 the parser.
+const FRONT_END: usize = 39;
+
+/// The checker's refusals the checker in YEV does not claim, pinned: 180 of its 220, which is what
+/// keeps the first 40 from being read as the checker being done.
+const UNCLAIMED: usize = 180;
+
+#[test]
+fn the_refusals_the_checker_in_yev_claims_first_are_the_ones_named() {
+    let mut first: Vec<String> = Vec::new();
+    let mut unclaimed = 0usize;
+    let mut front_end = 0usize;
+    for path in cases() {
+        let codes = reported(&path);
+        if codes.is_empty() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        // A refusal the lexer or the parser makes never reaches the checker, so it is neither claimed
+        // nor unclaimed here: the two implementations in YEV already answer those.
+        if codes
+            .iter()
+            .all(|code| code.starts_with("YEV1") || code.starts_with("YEV2"))
+        {
+            front_end += 1;
+        } else if codes.iter().all(|code| REACHED.contains(&code.as_str())) {
+            first.push(name);
+        } else {
+            unclaimed += 1;
+        }
+    }
+    let mut named: Vec<String> = FIRST.iter().map(|name| name.to_string()).collect();
+    named.sort();
+    let mut found = first.clone();
+    found.sort();
+    assert_eq!(
+        found, named,
+        "the cases whose codes a name-and-scope walk can decide are not the ones named"
+    );
+    assert_eq!(
+        front_end, FRONT_END,
+        "the refusals the front end makes moved"
+    );
+    assert_eq!(
+        unclaimed, UNCLAIMED,
+        "the refusals the checker in YEV does not claim moved"
+    );
+}
