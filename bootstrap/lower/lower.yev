@@ -779,7 +779,7 @@ fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
     var at: Int64 = i;
     var moved: Bool = true;
     while (moved) {
-        if (at < len(lines) && indent_of(lines [at]) == depth * 2) {
+        if (at < len(lines) && indent_of(lines [at]) == depth * 2 && words(lines [at]) [0] != "Item::Fn") {
             let ends: Bool = words(lines [at]) [0] == "Stmt::Return";
             let stepped: List < String > = walk_statement(src, lines, at, depth, held);
             if (good_of(stepped) == false) {
