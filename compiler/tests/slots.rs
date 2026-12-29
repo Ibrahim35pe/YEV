@@ -582,12 +582,17 @@ fn the_slots_cover_the_function_with_no_gap_and_no_overlap() {
     }
 }
 
-/// Every slot of every program in the corpus is where the assembler put it.
+/// Every slot of every program the back end accepts is where the assembler put it.
 ///
 /// This is the check the whole increment rests on: the file's offsets come from the object's
 /// symbols, and this reads the same symbols back and compares them slot by slot, for every function
-/// of every case the conformance suite runs. One program would be a sample; the corpus is a
-/// measurement.
+/// of every case the back end accepts. One program would be a sample; the corpus is a measurement.
+///
+/// The set is held rather than floored. A case the back end does not accept is outside this check by
+/// construction, and a case it does accept is measured or named: the number of programs measured is
+/// held to the number of cases the back end accepted, so a case that stops being measured - because
+/// the host assembler refused it or its object could not be read - fails here with its name instead
+/// of leaving the sweep under a floor.
 #[test]
 fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
     let directory = directory("corpus");
@@ -595,6 +600,9 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
     let mut slots = 0usize;
     let mut functions = 0usize;
     let mut programs = 0usize;
+    // The cases the back end accepted, which is the set this check claims: every one of them is
+    // measured, and the count below is what says so.
+    let mut accepted = 0usize;
     let mut disagreements: Vec<String> = Vec::new();
     let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases)
         .expect("the corpus is there")
@@ -625,6 +633,7 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
             Ok(assembly) => assembly,
             Err(_) => continue,
         };
+        accepted += 1;
         let source_path = directory.join(format!("{name}.s"));
         let object_path = directory.join(format!("{name}.o"));
         std::fs::write(&source_path, &assembly).expect("the text is written");
@@ -636,11 +645,21 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
             .output()
             .expect("as runs");
         if !assembled.status.success() {
+            disagreements.push(format!(
+                "{name}: the host assembler refused the text: {}",
+                String::from_utf8_lossy(&assembled.stderr)
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+            ));
             continue;
         }
         let bytes = match std::fs::read(&object_path) {
             Ok(bytes) => bytes,
-            Err(_) => continue,
+            Err(reason) => {
+                disagreements.push(format!("{name}: the object could not be read: {reason}"));
+                continue;
+            }
         };
         let symbols = match yev::elf::symbols(&bytes) {
             Ok(symbols) => symbols,
@@ -714,9 +733,10 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
         }
     }
     let _ = std::fs::remove_dir_all(&directory);
-    assert!(
-        programs > 100,
-        "the check reached {programs} programs, {functions} functions and {slots} slots"
+    assert_eq!(
+        programs, accepted,
+        "every case the back end accepts is measured: {accepted} were accepted and {programs} were \
+         measured, over {functions} functions and {slots} slots"
     );
     assert!(
         disagreements.is_empty(),
