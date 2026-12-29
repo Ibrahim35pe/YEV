@@ -47,3 +47,19 @@ in the interpreter: the instruction carries the decision (`compiler/src/unique.r
 arena when compiled and quadratic when interpreted, which is a divergence and not an intention. The
 interpreter's share is a named follow-on; until it lands, a measurement of what a list costs has to
 say which route it was taken on.
+
+## The arena is addressed PC-relative, so 1.5 GiB is the ceiling
+
+Every line the back end writes that touches the arena names it as `yev_arena+<bytes>(%rip)`. A
+PC-relative reference reaches 2 GiB and no further, so a build asked for more than that does not
+link: the linker stops with `relocation truncated to fit: R_X86_64_PC32 against .bss`. Measured on
+this machine: `--arena-bytes 2147483648` fails at the link, `--arena-bytes 1610612736` links and
+runs. So 1,610,612,736 bytes is the most a build can be given today, and no bisection above it is
+worth running - the ceiling is the instruction encoding, not the machine's memory, and no flag can
+raise it. Raising it means addressing the arena through a base register instead, which is a change
+to every line that names it.
+
+What the lowering in YEV needs to run over its own tree, measured with that ceiling in reach:
+1,207,959,552 bytes (1,152 MiB) stops with `YEV5029`; 1,342,177,280 bytes (1,280 MiB) runs to the
+end of the walk and prints its refusal (`uncovered fn walk_expr`). The need is therefore between
+those two, and it was above 1.5 GiB before a `push` could grow its list where it is.

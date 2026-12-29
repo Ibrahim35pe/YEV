@@ -35,17 +35,25 @@ fn probe(names: i64, lookups: i64) -> String {
 /// Builds the probe at one size and runs it, answering its exit code, what it printed and how long
 /// the run took.
 fn run(names: i64, lookups: i64) -> (Option<i32>, String, std::time::Duration) {
+    run_with_arena(names, lookups, None)
+}
+
+/// The same run, with the arena named rather than defaulted.
+fn run_with_arena(
+    names: i64,
+    lookups: i64,
+    arena: Option<&str>,
+) -> (Option<i32>, String, std::time::Duration) {
     let directory = common::scratch(&format!("cost-{names}-{lookups}"));
     let source = directory.join("lookup.yev");
     std::fs::write(&source, probe(names, lookups)).expect("the probe is written");
     let binary = directory.join("program");
-    let built = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&source)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_yev"));
+    command.arg("build").arg(&source).arg("-o").arg(&binary);
+    if let Some(arena) = arena {
+        command.arg("--arena-bytes").arg(arena);
+    }
+    let built = command.output().expect("the compiler runs");
     assert!(
         built.status.success(),
         "the probe builds: {}",
@@ -81,9 +89,17 @@ fn a_table_of_seven_hundred_and_fifty_names_is_scanned_and_answers_the_sum() {
 /// the table used to stop at 1,000 entries for that reason. A push whose list is uniquely owned now
 /// grows it where it is (`compiler/src/unique.rs`), so the same table is linear: measured on this
 /// machine with the default 8,388,608-byte arena, 2,000 entries build and scan (twice the size that
-/// used to stop), 200,000 build and scan (3.2 MB of entries), and 400,000 stop with `YEV5029` - the
-/// ceiling moved from a thousand to a few hundred thousand, and the shape of the curve changed from
-/// quadratic to linear rather than the constant moving.
+/// used to stop), 130,000 build and scan, and 140,000 stop with `YEV5029` - the ceiling moved from a
+/// thousand to a hundred and thirty thousand, and the shape of the curve changed from quadratic to
+/// linear rather than the constant moving.
+///
+/// Growing where it is costs a reserve: a list keeps a capacity word and reserves room to grow, and
+/// the copy that first gives it room reserves twice the length, so a table of n entries holds up to
+/// 2n entries' worth of room at the end of the build. That is why the ceiling is 130,000 and not the
+/// 400,000 the same build reached before the reserve existed: the run is still linear, and the
+/// constant doubled. The 200,000 case is measured with the arena that reserve needs named on the
+/// command line, because at the default arena that size now stops - and that it stops there is the
+/// law, not a regression to hide by raising the default.
 ///
 /// Two sizes, because one size cannot tell a law from a constant: 2,000 is twice the old stop and
 /// 200,000 is a hundred times it, and both fit an arena the old law filled at a thousand.
@@ -97,8 +113,31 @@ fn a_table_of_two_thousand_names_is_built_and_scanned() {
 
 #[test]
 fn a_table_of_two_hundred_thousand_names_is_built_and_scanned() {
-    let (code, printed, elapsed) = run(200_000, 10);
+    // 200,000 entries reserve up to twice that while the build runs - 400,000 x 24 bytes is 9.6 MB -
+    // and the ten scans each read the table rather than copy it, so 32 MiB is the arena this size
+    // is measured in rather than the 8 MiB default, which it no longer fits (see the stop test).
+    let (code, printed, elapsed) = run_with_arena(200_000, 10, Some("33554432"));
     assert_eq!(code, Some(0), "the run finished: {printed}");
     assert_eq!(printed.trim(), "90", "10 scans of 200,000 names");
     eprintln!("200000 names, 10 lookups: {} ms", elapsed.as_millis());
+}
+
+/// Where the build stops at the default arena, measured on both sides of the line.
+///
+/// The ceiling is a fact about the reserve as much as about the law: the build is linear, and the
+/// room it reserves at its last copy is up to twice its length, so the arena it needs is twice the
+/// table's own bytes. 130,000 entries answer and 140,000 stop, which is what the capacity word and
+/// the doubling in `Inst::Append`'s copying path predict for a 24-byte entry at 8,388,608 bytes.
+#[test]
+fn the_build_stops_at_a_hundred_and_forty_thousand_names_at_the_default_arena() {
+    let (code, printed, _) = run(130_000, 7);
+    assert_eq!(code, Some(0), "130,000 entries fit: {printed}");
+    assert_eq!(printed.trim(), "42", "7 scans of 130,000 names");
+
+    let (code, printed, _) = run(140_000, 7);
+    assert_eq!(code, Some(1), "140,000 entries stop: {printed}");
+    assert!(
+        printed.contains("YEV5029"),
+        "the stop is the arena, not something else: {printed}"
+    );
 }

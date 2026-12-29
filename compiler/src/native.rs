@@ -2084,9 +2084,13 @@ fn emit_inst(
                 ));
             };
             let size = slots_of(module, element);
-            let bytes = 8 * (1 + size * values.len());
+            // Two words are reserved in front of the length: the capacity sits at `-16` from the
+            // handle, and `-8` is reserved and written by nothing, so every reader of a list - the
+            // length at `(%ptr)` and the elements at `8(%ptr)` - reads what it always read, and a
+            // text value's length at `-8` stays a text value's alone (part 16 §16.5).
+            let bytes = 8 * (3 + size * values.len());
             out.push_str(&format!(
-                "    mov ${bytes}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq ${}, (%rax)\n",
+                "    mov ${bytes}, %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    movq ${}, (%rax)\n",
                 layout.slot(*dst),
                 values.len()
             ));
@@ -2169,7 +2173,7 @@ fn emit_inst(
             // anything, and a run that asks for a range the list does not have stops in the
             // interpreter's words rather than copying something else (part 16 §16.5).
             out.push_str(&format!(
-                "    mov {}, %rcx\n    mov (%rcx), %r8\n    mov {}, %r9\n    mov {}, %r10\n    cmp %r10, %r9\n    ja 1f\n    cmp %r8, %r10\n    ja 1f\n    mov %r10, %rax\n    sub %r9, %rax\n    imul ${stride}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov %r10, %rcx\n    sub %r9, %rcx\n    mov %rcx, (%rax)\n    mov {}, %rsi\n    mov %r9, %rdi\n    imul ${stride}, %rdi\n    add $8, %rdi\n    mov %rcx, %rdx\n    imul ${stride}, %rdx\n    xor %r11, %r11\n2:\n    cmp %rdx, %r11\n    jae 3f\n    mov (%rsi,%rdi,1), %rbx\n    mov %rbx, 8(%rax,%r11,1)\n    add $8, %rdi\n    add $8, %r11\n    jmp 2b\n3:\n    jmp 4f\n1:\n    mov %r8, %rdi\n    mov %r9, %rsi\n    mov %r10, %rdx\n    call yev_fault_subsequence\n4:\n",
+                "    mov {}, %rcx\n    mov (%rcx), %r8\n    mov {}, %r9\n    mov {}, %r10\n    cmp %r10, %r9\n    ja 1f\n    cmp %r8, %r10\n    ja 1f\n    mov %r10, %rax\n    sub %r9, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    mov %r10, %rcx\n    sub %r9, %rcx\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    mov %rcx, (%rax)\n    mov {}, %rsi\n    mov %r9, %rdi\n    imul ${stride}, %rdi\n    add $8, %rdi\n    mov %rcx, %rdx\n    imul ${stride}, %rdx\n    xor %r11, %r11\n2:\n    cmp %rdx, %r11\n    jae 3f\n    mov (%rsi,%rdi,1), %rbx\n    mov %rbx, 8(%rax,%r11,1)\n    add $8, %rdi\n    add $8, %r11\n    jmp 2b\n3:\n    jmp 4f\n1:\n    mov %r8, %rdi\n    mov %r9, %rsi\n    mov %r10, %rdx\n    call yev_fault_subsequence\n4:\n",
                 layout.slot(*list),
                 layout.slot(*from),
                 layout.slot(*to),
@@ -2202,8 +2206,8 @@ fn emit_inst(
             // A set is a map whose values take no slots: the same run, the same scan, and a value
             // written twice keeping the place it was first written in (part 10 §10.3).
             out.push_str(&format!(
-                "    mov ${}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq $0, (%rax)\n",
-                (1 + values.len() * size) * 8,
+                "    mov ${}, %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    movq $0, (%rax)\n",
+                (3 + values.len() * size) * 8,
                 layout.slot(*dst)
             ));
             for value in values {
@@ -2245,11 +2249,11 @@ fn emit_inst(
             // A set's values are the run itself, so the list is a copy of it, in the order the
             // values were first written (part 10 §10.3).
             out.push_str(&format!(
-                "    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, %rdx\n    imul ${}, %rdx\n    lea 8(%rdx), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n",
+                "    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, %rdx\n    imul ${}, %rdx\n    lea 24(%rdx), %rdi\n    call yev_alloc\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n",
                 layout.slot(*set),
                 8 * size,
-                layout.slot(*dst),
                 layout.slot(*set),
+                layout.slot(*dst),
                 8 * size
             ));
             for slot in 0..size {
@@ -2296,8 +2300,8 @@ fn emit_inst(
             // written. A key written twice keeps its place and takes the last value, so the run is
             // as long as the number of pairs written (part 10 §10.3, part 16 §16.5).
             out.push_str(&format!(
-                "    mov ${}, %rdi\n    call yev_alloc\n    mov %rax, {}\n    movq $0, (%rax)\n",
-                (1 + keys.len() * (sk + sv)) * 8,
+                "    mov ${}, %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    movq $0, (%rax)\n",
+                (3 + keys.len() * (sk + sv)) * 8,
                 layout.slot(*dst)
             ));
             for (key_value, value_value) in keys.iter().zip(values.iter()) {
@@ -2410,11 +2414,11 @@ fn emit_inst(
             // it comes from is walked by its entries, and each entry's key or value is copied whole
             // (part 10 §10.3).
             out.push_str(&format!(
-                "    mov {}, %rsi\n    mov (%rsi), %rax\n    imul ${}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n    mov %rdx, %r9\n    imul ${}, %r9\n",
+                "    mov {}, %rsi\n    mov (%rsi), %rax\n    imul ${}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    mov {}, %rsi\n    mov (%rsi), %rcx\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    mov %rcx, (%rax)\n    xor %rdx, %rdx\n1:\n    cmp %rcx, %rdx\n    jae 2f\n    mov %rdx, %r8\n    imul ${}, %r8\n    mov %rdx, %r9\n    imul ${}, %r9\n",
                 layout.slot(*map),
                 8 * size,
-                layout.slot(*dst),
                 layout.slot(*map),
+                layout.slot(*dst),
                 8 * stride,
                 8 * size
             ));
@@ -2453,7 +2457,7 @@ fn emit_inst(
             // operand names is untouched (part 16 §16.5). This is the path taken whenever the list
             // cannot be grown where it is.
             let mut copy_path: String = format!(
-                "    mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%rdx), %rax\n    imul ${stride}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
+                "    mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%r8,%r8), %r11\n    mov %r11, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
                 layout.slot(*value),
                 layout.slot(*dst)
             );
@@ -2482,9 +2486,8 @@ fn emit_inst(
                 // check says it is possible, and a list that fails the check takes the copying
                 // path, which is always correct.
                 out.push_str(&format!(
-                    "    mov {}, %r9\n    mov (%r9), %r8\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    cmp yev_heap(%rip), %rcx\n    jne 7f\n    lea {stride}(%rcx), %rdx\n    lea yev_arena+{arena}(%rip), %rsi\n    cmp %rsi, %rdx\n    ja yev_fault_memory\n    mov %rdx, yev_heap(%rip)\n    inc %r8\n    mov %r8, (%r9)\n",
-                    layout.slot(*value),
-                    arena = ARENA
+                    "    mov {}, %r9\n    mov (%r9), %r8\n    mov -16(%r9), %rdx\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    lea {stride}(%rcx), %rsi\n    cmp %rdx, %rsi\n    ja 7f\n    inc %r8\n    mov %r8, (%r9)\n",
+                    layout.slot(*value)
                 ));
                 for slot in 0..size {
                     let from = if slot == 0 {
@@ -2536,7 +2539,7 @@ fn emit_inst(
             // values out of, and %r9 and %r10 carry the run and the count across the allocation.
             let at = format!("{}_{}", label(&function.name), dst.0);
             out.push_str(&format!(
-                "    mov {path}, %rdi\n    mov -8(%rdi), %rsi\n    call yev_read_file\n    test %rax, %rax\n    jz {none}\n    mov %rax, %r9\n    mov (%r9), %r10\n    mov %r10, %rdi\n    imul $8, %rdi\n    add $8, %rdi\n    call yev_alloc\n    mov %r10, (%rax)\n    xor %rdx, %rdx\n{copy}:\n    cmp %r10, %rdx\n    jae {copied}\n    movzbl 8(%r9,%rdx), %esi\n    mov %rsi, 8(%rax,%rdx,8)\n    inc %rdx\n    jmp {copy}\n{copied}:\n    movq $1, {dst}\n    mov %rax, {field}\n    jmp {done}\n{none}:\n    movq $0, {dst}\n{done}:\n",
+                "    mov {path}, %rdi\n    mov -8(%rdi), %rsi\n    call yev_read_file\n    test %rax, %rax\n    jz {none}\n    mov %rax, %r9\n    mov (%r9), %r10\n    mov %r10, %rdi\n    imul $8, %rdi\n    add $24, %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %r10, (%rax)\n    xor %rdx, %rdx\n{copy}:\n    cmp %r10, %rdx\n    jae {copied}\n    movzbl 8(%r9,%rdx), %esi\n    mov %rsi, 8(%rax,%rdx,8)\n    inc %rdx\n    jmp {copy}\n{copied}:\n    movq $1, {dst}\n    mov %rax, {field}\n    jmp {done}\n{none}:\n    movq $0, {dst}\n{done}:\n",
                 path = layout.slot(*path),
                 dst = layout.slot(*dst),
                 field = layout.field(*dst, 0),
