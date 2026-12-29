@@ -483,7 +483,7 @@ const SCOPED: [&str; 450] = [
 ];
 
 /// The reads the resolver writes over the cases on that list, pinned.
-const READS: usize = 3419;
+const READS: usize = 3424;
 
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
@@ -491,7 +491,7 @@ const ITEMS: usize = 339;
 /// The cases whose reads are compared, by name: the ones where the resolver writes the same reads, in
 /// the same order, as the form. A case joins when that has been watched, and a case that is not on the
 /// list is not claimed.
-const USED: [&str; 439] = [
+const USED: [&str; 442] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -747,6 +747,7 @@ const USED: [&str; 439] = [
     "construction_in_a_list.yev",
     "construction_in_equality.yev",
     "construction_type_mismatch.yev",
+    "convert_a_fraction_fallible.yev",
     "convert_a_fraction_out_of_range.yev",
     "convert_a_fraction_truncates.yev",
     "convert_a_negative_fraction_below_the_range_stops.yev",
@@ -754,6 +755,7 @@ const USED: [&str; 439] = [
     "convert_a_value_at_run_time_truncates.yev",
     "convert_a_whole_number.yev",
     "convert_a_whole_number_at_run_time_widens.yev",
+    "convert_a_whole_number_fallible.yev",
     "convert_text.yev",
     "convert_the_top_of_int64_is_out_of_range.yev",
     "convert_to_a_float_out_of_range.yev",
@@ -845,6 +847,7 @@ const USED: [&str; 439] = [
     "null_and_equality.yev",
     "number_bases.yev",
     "number_ordering.yev",
+    "numeric_conversion.yev",
     "ok_of_a_file_is_refused.yev",
     "only_a_resource_is_borrowed.yev",
     "option_type_arguments.yev",
