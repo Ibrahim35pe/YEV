@@ -371,22 +371,31 @@ fn a_case_the_back_end_accepts_but_answers_differently_is_a_defect_not_a_gap() {
 fn every_case_the_back_end_compiles_answers_what_the_interpreter_answers() {
     // Set B, as strict as it has always been: a case that builds is executed, and its output, its
     // exit status and its stop message are the interpreter's.
+    //
+    // The set is held rather than floored: a case that builds is counted, and the count of cases
+    // executed is held to it, so a case that builds and is not run - the survey has a build and no
+    // answer for it - fails here with its name instead of leaving the comparison under a floor.
+    let mut built = 0;
     let mut ran = 0;
     let mut wrong = Vec::new();
     for case in survey() {
         let Some(expected) = &case.accepted else {
             continue;
         };
-        if let Some(answer) = &case.ran {
-            ran += 1;
-            if answer != expected {
-                wrong.push(case.name.clone());
+        built += 1;
+        match &case.ran {
+            Some(answer) => {
+                ran += 1;
+                if answer != expected {
+                    wrong.push(case.name.clone());
+                }
             }
+            None => wrong.push(format!("{}: built and was not run", case.name)),
         }
     }
-    assert!(
-        ran > 0,
-        "no case was built at all, so this test would pass on nothing"
+    assert_eq!(
+        ran, built,
+        "every case that builds is executed: {built} built and {ran} ran"
     );
     assert!(
         wrong.is_empty(),
