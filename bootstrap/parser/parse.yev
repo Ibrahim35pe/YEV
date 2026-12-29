@@ -251,6 +251,17 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     if (item_start < 0) {
         item_start = start_at(tokens, i);
     }
+    return function_at(alphabet, tokens, i, 0, item_start, public, asynchronous, hints, attributes);
+}
+
+// The index past a function written at `keyword`, with its line and everything under it, printed at
+// `depth`: the attributes in front of it, its parameters, its result and the statements of its body.
+//
+// It is one function because two things in the grammar are functions: the item at the top of a
+// program, at depth zero, and a method inside an extension, one level in. A method of a trait is
+// not: the form writes those as a `Method` line with their parameters and nothing else.
+fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int64, item_start: Int64, public: Bool, asynchronous: Bool, hints: List<String>, attributes: List<String>) -> Int64 {
+    var i: Int64 = keyword;
     let name: String = payload_at(tokens, i + 1);
     let name_span: String = span_text(start_at(tokens, i + 1), end_at(tokens, i + 1));
     i = i + 2;
@@ -275,7 +286,7 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         }
         let param_type: String = payload_at(tokens, i);
         i = i + 1;
-        params = push(params, "  Param name " + param_name + " type " + param_type + " " + param_span);
+        params = push(params, indent_text(depth + 1) + "Param name " + param_name + " type " + param_type + " " + param_span);
         if (kind_at(tokens, i) == "Comma") {
             i = i + 1;
         }
@@ -287,10 +298,10 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         if (kind_at(tokens, i) != "Ident") {
             panic("a result whose type is not a plain name is not covered yet");
         }
-        result = "  Result type " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i));
+        result = indent_text(depth + 1) + "Result type " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i));
         i = i + 1;
     } else {
-        result = "  Result type none " + name_span;
+        result = indent_text(depth + 1) + "Result type none " + name_span;
     }
     if (kind_at(tokens, i) != "LBrace") {
         panic("a function body that does not begin with `{` is not covered yet");
@@ -312,7 +323,7 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         }
         header = header + " hints " + listed;
     }
-    print(header + " " + span_text(item_start, item_end));
+    print(indent_text(depth) + header + " " + span_text(item_start, item_end));
     var a: Int64 = 0;
     while (a < len(attributes)) {
         print(attributes[a]);
@@ -324,7 +335,7 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         p = p + 1;
     }
     print(result);
-    return statements_at(alphabet, tokens, i + 1, 1);
+    return statements_at(alphabet, tokens, i + 1, depth + 1);
 }
 
 // The index past a `macro` written at `keyword`, with its line and the expression that is its body.
