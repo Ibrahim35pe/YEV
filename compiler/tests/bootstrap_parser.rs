@@ -21,7 +21,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 231;
+const COVERED: usize = 262;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -77,6 +77,15 @@ fn header_lines(tree: &str) -> Vec<String> {
                 "Arm ",
                 "Guard ",
                 "Pattern::",
+                "Item::Struct",
+                "Item::Enum",
+                "Field ",
+                "Case ",
+                "Item::Trait",
+                "Method ",
+                "Item::Extension",
+                "Item::Macro",
+                "Item::Import",
             ] {
                 if trimmed_line.starts_with(family) {
                     return true;

@@ -231,6 +231,9 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         asynchronous = true;
         i = i + 1;
     }
+    if (kind_at(tokens, i) == "Struct" || kind_at(tokens, i) == "Enum") {
+        return record_at(alphabet, tokens, i, item_start, public, attributes);
+    }
     if (kind_at(tokens, i) != "Fn") {
         if (is_item_start(kind_at(tokens, i))) {
             panic("an item that is not a function is not covered yet");
@@ -316,6 +319,57 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     }
     print(result);
     return statements_at(alphabet, tokens, i + 1, 1);
+}
+
+// The index past a `struct` or an `enum` written at `keyword`, with its line, the attributes written
+// in front of it, and its fields or cases.
+//
+// The item's span runs from its first attribute, or its keyword, to the `}` that closes its body. A
+// field's span is its name's - not its type's - and a case's span is its name's. A field's type is
+// printed the way the form prints a type - the name's bytes in hex - so a field whose type is more
+// than a plain name stops here rather than printing a type that is not the one written.
+fn record_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: Int64, public: Bool, attributes: List<String>) -> Int64 {
+    let is_struct: Bool = kind_at(tokens, keyword) == "Struct";
+    let open: Int64 = open_brace(tokens, keyword + 1);
+    let close: Int64 = brace_end(tokens, open);
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, keyword);
+    }
+    var header: String = "Item::Struct";
+    if (!is_struct) {
+        header = "Item::Enum";
+    }
+    header = header + " name " + payload_at(tokens, keyword + 1) + " public " + bool_text(public);
+    print(header + " " + span_text(beginning, end_at(tokens, close)));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    var i: Int64 = open + 1;
+    while (i < close) {
+        if (kind_at(tokens, i) != "Ident") {
+            panic("a member whose name is not a plain identifier is not covered yet");
+        }
+        if (is_struct) {
+            if (kind_at(tokens, i + 1) != "Colon") {
+                panic("a field without its `:` is not covered yet");
+            }
+            if (kind_at(tokens, i + 2) != "Ident") {
+                panic("a field whose type is not a plain name is not covered yet");
+            }
+            print(indent_text(1) + "Field name " + payload_at(tokens, i) + " type " + payload_at(tokens, i + 2) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            i = i + 3;
+        } else {
+            print(indent_text(1) + "Case name " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            i = i + 1;
+        }
+        if (kind_at(tokens, i) == "Comma") {
+            i = i + 1;
+        }
+    }
+    return close + 1;
 }
 
 // Whether a token begins the function a hint is written in front of.
@@ -677,6 +731,12 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         if (dot >= 0) {
             if (kind_at(tokens, dot + 1) != "Ident") {
                 panic("a field whose name is not a plain identifier is not covered yet");
+            }
+            if (kind_at(tokens, dot + 2) == "LParen" && close_of(tokens, dot + 2) == stop - 1) {
+                // `a.b(...)` is a call whose callee is a value, which the form writes as a node of
+                // its own. Printing it as a field would be printing a tree the program does not
+                // have, so it stops here instead.
+                panic("a call through a value is not covered yet");
             }
             print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
             expr_at(alphabet, tokens, start, dot, depth + 1);
