@@ -505,9 +505,9 @@ if (len(bytes) == 0) {
 }
 let tokens: List<Token> = tokens_of(ALPHABET, bytes);
 
-// The items at the top of the file, in the order they are written, and the refusals four of them
-// carry: a program that declares `main`, a macro declared twice, an attribute written twice on one
-// declaration, and an `import` in a file on its own.
+// The items at the top of the file, in the order they are written, and the refusals they carry: a
+// program that declares `main`, a macro declared twice, an attribute written twice on one
+// declaration, an `import` in a file on its own, and a macro call naming a name no macro declares.
 var depth: Int64 = 0;
 var at_start: Bool = true;
 var attributes: List<String> = [];
@@ -581,6 +581,19 @@ while (i < len(tokens)) {
         at_start = true;
     }
     i = i + 1;
+}
+
+// A macro call names a macro this program declares, and a name the program does not declare is
+// refused where it is written. The call is an identifier written before `!` and `(`; the refusal
+// spans the name alone, because the name is the thing that is not a macro.
+var c: Int64 = 0;
+while (c + 2 < len(tokens)) {
+    if (kind_at(tokens, c) == "Ident" && kind_at(tokens, c + 1) == "Bang" && kind_at(tokens, c + 2) == "LParen") {
+        if (!has_name(macros, payload_at(tokens, c))) {
+            errors = push(errors, "error " + hex("YEV3160") + " " + span_text(start_at(tokens, c), end_at(tokens, c)));
+        }
+    }
+    c = c + 1;
 }
 
 var e: Int64 = 0;
