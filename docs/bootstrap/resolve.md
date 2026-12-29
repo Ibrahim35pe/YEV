@@ -48,3 +48,26 @@ scope holds.
 What it does not check, and why: a binding's declaration is not required to lie inside the range of
 the scope that binds it. A parameter is bound by a scope whose range is the body, and its declaration
 is written before that range begins; the record is right and the invariant I first wrote was not.
+
+## The resolver in YEV, as far as it goes
+
+`bootstrap/resolver/resolve.yev` is the first piece: the items a file declares. Its reader is the
+parser's, unchanged - the resolver is handed the same token form the parser is, and reading it is the
+same problem - and what it adds is a walk over the top-level tokens that prints one `item` line for
+every function, struct, enum, trait and record.
+
+`compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus: for every case
+`yev resolve` answers - 450 of the 548 - the `item` lines the resolver in YEV writes are Stage 0's
+`item` lines, in the same order. That is 339 lines, the same 339 the form's own test pins.
+
+Two rules the corpus taught, and both are about what an item is rather than where it is written:
+
+- A `fn` that does not begin a statement is a lambda. `let f = fn () { .. }` declares no item, and a
+  scan that emitted one would be answering a question the form does not ask.
+- `pub`, `sealed`, `async` and the attribute in front of an item are not the item's own token: the
+  keyword still begins the statement after them, which is why `sealed trait Shape` is one item and not
+  none.
+
+What it does not do yet: the scopes and their bindings, the uses, and every item that is not one of
+those five keywords - an `extension`, a `macro` and an `import` declare no item in the form, so their
+absence is not a gap.
