@@ -31,7 +31,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "over all 450 cases the pass answers",
         "339 item lines",
         "838 binding lines",
-        "339 of those cases",
+        "375 of those cases",
     ] {
         assert!(
             cell.contains(claim),

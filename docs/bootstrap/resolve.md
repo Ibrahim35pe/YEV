@@ -123,12 +123,15 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for 339 of the 450 cases, 2755 reads, on a list of their own.
+The reads are written by name and span for 375 of the 450 cases, 2991 reads, on a list of their own.
 A read is a name in value position or a name a written type mentions. A function's header is read - its
 parameters' types and its result type, before any statement, which is why they come first in the form -
-while a method's header and a struct's field types are not, and neither is a lambda's header. The name a
+while a method's header is not, and neither is a lambda's. An item's declaration is read before any
+statement: the type an `extension` names and the type of each field a `struct`, a `record` or an `enum`
+declares. A type parameter in `<..>` is a name the item declares, not one it reads, and `requires` and
+`ensures` are words of the language written as identifiers. The name a
 statement assigns to is written rather than read, and a lambda's body is stepped over where it is
 written so its reads are recorded once, in its own scope.
 
 What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and the reads of the other 111 cases.
+to - and the reads of the other 75 cases.

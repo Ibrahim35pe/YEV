@@ -789,6 +789,11 @@ fn is_read(tokens: List<Token>, i: Int64) -> Bool {
     if (after == "Colon") {
         return false;
     }
+    // `requires` and `ensures` are words of the language written as identifiers, not names a program
+    // reads.
+    if (payload_at(tokens, i) == "7265717569726573" || payload_at(tokens, i) == "656e7375726573") {
+        return false;
+    }
     return true;
 }
 
@@ -852,6 +857,39 @@ fn text_int(text: String) -> Int64 {
     return value;
 }
 
+// The reads written in an item's declaration outside its body: the type an `extension` names, and the
+// type of each field a `struct`, a `record` or an `enum` declares. The pass records these before it
+// checks a statement, which is why they come first in the form - and it records nothing for a method's
+// parameters, which is the asymmetry a case taught.
+fn declaration_reads(tokens: List<Token>, keyword: Int64, kind: String, uses: List<String>) -> List<String> {
+    var out: List<String> = uses;
+    if (kind == "Extension") {
+        var i: Int64 = keyword + 1;
+        while (i < len(tokens) && kind_at(tokens, i) != "LBrace" && kind_at(tokens, i) != "Colon") {
+            if (is_read(tokens, i)) {
+                out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+    if (kind == "Struct" || kind == "Record" || kind == "Enum") {
+        let open: Int64 = open_brace(tokens, keyword);
+        let close: Int64 = close_of(tokens, open);
+        var i: Int64 = open + 1;
+        while (i < close) {
+            // A field's name is followed by `:`; its type is what comes after, and a case's fields are
+            // written the same way.
+            if (kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) != "Colon") {
+                out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+    return out;
+}
+
 fn bool_text(value: Bool) -> String {
     if (value) {
         return "true";
@@ -891,6 +929,9 @@ var bare_cases: List<String> = [];
 // The statements written at the top of the file. The pass checks them before it checks any function,
 // so the scopes they open come between the file's scope and the first function's.
 var top_statements: List<Int64> = [];
+// Every item at the top of the file, in the order it is written: the pass records the reads in an item's
+// declaration before it checks a statement.
+var item_tokens: List<Int64> = [];
 // The `fn` declarations inside an `extension`: the pass opens one scope per method after it has walked
 // every function, so they are collected here and written after the functions.
 var method_tokens: List<Int64> = [];
@@ -933,6 +974,7 @@ while (i < len(tokens)) {
             if (kind == "Extension") {
                 method_tokens = extension_methods(tokens, i, method_tokens);
             }
+            item_tokens = push(item_tokens, i);
             if (kind == "Macro" || kind == "Import") {
                 if (first_begin < 0) {
                     first_begin = 0;
@@ -1006,10 +1048,18 @@ var reads: List<String> = [];
 // A function's HEADER is read: its parameters' types and its result type are names the pass records
 // before it checks any statement, which is why they come first in the form. A method's header is not,
 // and neither is a struct's field type - the pass records no read for those.
+var d: Int64 = 0;
+while (d < len(item_tokens)) {
+    let at: Int64 = item_tokens[d];
+    reads = declaration_reads(tokens, at, kind_at(tokens, at), reads);
+    d = d + 1;
+}
 var h: Int64 = 0;
 while (h < len(function_tokens)) {
     let at: Int64 = function_tokens[h];
-    reads = collect_reads(tokens, at, start_at(tokens, open_brace(tokens, at + 1)), reads);
+    // From the parameter list on: the type parameters in `<..>` are names the function DECLARES, and a
+    // name declared is not a name read.
+    reads = collect_reads(tokens, params_open(tokens, at), start_at(tokens, open_brace(tokens, at + 1)), reads);
     h = h + 1;
 }
 var t: Int64 = 0;
