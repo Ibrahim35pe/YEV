@@ -237,6 +237,9 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     if (kind_at(tokens, i) == "Import") {
         return import_at(tokens, i, item_start, attributes);
     }
+    if (kind_at(tokens, i) == "Macro") {
+        return macro_at(alphabet, tokens, i, item_start, attributes);
+    }
     if (kind_at(tokens, i) != "Fn") {
         if (is_item_start(kind_at(tokens, i))) {
             panic("an item that is not a function is not covered yet");
@@ -322,6 +325,45 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     }
     print(result);
     return statements_at(alphabet, tokens, i + 1, 1);
+}
+
+// The index past a `macro` written at `keyword`, with its line and the expression that is its body.
+//
+// `macro name($a, $b) { <expression> }`: the parameters are the names written with `$`, printed as a
+// comma-separated list of hex names because that is how the form prints a list of names, and the
+// body is one expression one level in. The item's span runs from its first attribute, or its
+// `macro`, to the `}` that closes the body.
+fn macro_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: Int64, attributes: List<String>) -> Int64 {
+    let open: Int64 = open_brace(tokens, keyword + 1);
+    let close: Int64 = brace_end(tokens, open);
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, keyword);
+    }
+    if (kind_at(tokens, keyword + 2) != "LParen") {
+        panic("a macro without its `(` is not covered yet");
+    }
+    let shut: Int64 = close_of(tokens, keyword + 2);
+    var params: String = "";
+    var i: Int64 = keyword + 3;
+    while (i < shut) {
+        if (kind_at(tokens, i) != "MacroParam") {
+            panic("a macro parameter that is not `$name` is not covered yet");
+        }
+        if (i > keyword + 3) {
+            params = params + ",";
+        }
+        params = params + payload_at(tokens, i);
+        i = i + 2;
+    }
+    print("Item::Macro name " + payload_at(tokens, keyword + 1) + " params " + params + " " + span_text(beginning, end_at(tokens, close)));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    expr_at(alphabet, tokens, open + 1, close, 1);
+    return close + 1;
 }
 
 // The index past an `import` written at `keyword`, with its line and the attributes in front of it.
@@ -724,6 +766,10 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
     }
     if (first == "None") {
         print(indent_text(depth) + "Expr::None " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "MacroParam") {
+        print(indent_text(depth) + "Expr::MacroParam name " + payload_at(tokens, start) + " " + span_text(start_at(tokens, start), end_at(tokens, start)));
         return;
     }
     if (first == "LParen") {
