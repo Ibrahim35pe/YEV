@@ -75,17 +75,25 @@ right line is exactly what a diff of two lowerings exists to show.
    and `a ?? b` as `is_some` on the left, a `branch`, `unwrap` in the some-branch, the right's own
    instructions and a `copy` in the none-branch, and a `phi` at the join whose type the table has
    at the fallback's range. Phase 13. Held by `an_optional_is_written` and by `optional_fallback`,
-   `a_key_written_twice_keeps_its_place` and `an_empty_option_of_a_handle_holds_no_handle`.
+   `a_key_written_twice_keeps_its_place` and `an_empty_option_of_a_handle_holds_no_handle`,
+`a_loop_that_cannot_leave_still_stops_at_the_depth_limit`,
+`a_loop_that_cannot_leave_still_stops_on_a_division`,
+`a_loop_that_cannot_leave_still_stops_on_an_overflow`, `float_arithmetic_and_comparisons`.
    The ranges are the left value's tail, not its own: `is_some`/`unwrap` carry what the left
    lowered last, which is why a `get(m, k) ?? 0` carries the key's range rather than the call's.
-9. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+9. A boolean literal, `const bool <true|false>`. Phase 13. Held by `a_boolean_is_written` and by
+   the four cases it unlocked. It was missing outright: the walk had no `Expr::Bool` branch, so any
+   program with a `true` or a `false` was refused - and every case that had one also had a shape the
+   walk could not write, so the corpus never showed it. The fixed point found it because lower.yev's
+   own source is full of them.
+10. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-10. The range an empty list literal takes. A list of no values has no element type to read, so the
+11. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-11. The form's spelling of a type an annotation wrote, and of a type a signature names. A function's
+12. The form's spelling of a type an annotation wrote, and of a type a signature names. A function's
    parameters and its result are written in the form's spelling too - `List<String>` is `[String]`
    in the header and in the parameter's own local. Phase 13. Held by `a_signature_is_written`. No
    corpus case had a generic in a signature until the fixed point found this: every claimed
@@ -178,7 +186,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 73 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 77 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -203,7 +211,10 @@ It claims 73 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `enum_case_without_fields`, `match_binding_and_wildcard`, `a_block_that_returns_leaves_the_function`,
 `a_relative_path_is_written_in_the_directory_the_run_was_given`,
 `a_scope_releases_the_file_it_opened`, `optional_fallback`, `a_key_written_twice_keeps_its_place`,
-`an_empty_option_of_a_handle_holds_no_handle`.
+`an_empty_option_of_a_handle_holds_no_handle`,
+`a_loop_that_cannot_leave_still_stops_at_the_depth_limit`,
+`a_loop_that_cannot_leave_still_stops_on_a_division`,
+`a_loop_that_cannot_leave_still_stops_on_an_overflow`, `float_arithmetic_and_comparisons`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -214,14 +225,14 @@ three text builtins were, one when a `for` over a range was, one when a `for` ov
 when the lowering began to read the type table, three when a `for` began to carry the names
 its body assigns, four when a list began to be read by position, two when `push` and a
 `print` of several values were, seven when `as` was - five of them found by the second
-test rather than by me, three when a struct was, four when a `match` was, three when a bare block and a file were, and three when an optional was. Every time the second test found cases the author had not thought
+test rather than by me, three when a struct was, four when a `match` was, three when a bare block and a file were, three when an optional was, and four when a boolean literal was. Every time the second test found cases the author had not thought
 of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 73 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 77 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

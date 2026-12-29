@@ -858,6 +858,12 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " convert v" + held [0] + " " + w [4] + " " + span_text(start, end) + "\n";
         return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
     }
+    if (w [0] == "Expr::Bool") {
+        // A boolean literal is a constant, and the tree prints the value itself.
+        let value: Int64 = text_int(carry [1]);
+        let line: String = "    v" + int_text(value) + " const bool " + w [1] + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+    }
     if (w [0] == "Expr::Index") {
         // A list read by position: `at <list> <index>`, the index expression's own instruction,
         // written where the whole `items[i]` is. It carries no type, so the table is not asked.
@@ -1148,6 +1154,11 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]), table);
     if (good_of(body) == false) {
         return body;
+    }
+    // A loop with nothing in its body has no statement to take the back edge's range from, and the
+    // compiler takes the braces'; that span is not in the tree, so the shape is refused.
+    if (text_int(body [3]) == 0 && text_int(body [4]) == 0) {
+        return failed(body);
     }
     // The value the name holds at the end of the body, copied on the edge back: that is the phi's
     // second incoming.
@@ -1792,9 +1803,20 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var else_block: Int64 = first + 1;
     var join: Int64 = first + 2;
     var at: Int64 = text_int(condition [2]);
+    // The arms are marked `Then` and `Else` at the `if`'s own depth plus one, and the `Else` comes
+    // after the then arm rather than beside the condition.
     var has_else: Bool = false;
-    if (at + 1 < len(lines) && words(lines [at + 1]) [0] == "Else") {
-        has_else = true;
+    var scan_else: Int64 = at;
+    while (scan_else < len(lines) && indent_of(lines [scan_else]) > depth * 2) {
+        if (words(lines [scan_else]) [0] == "Else") {
+            has_else = true;
+        }
+        scan_else = scan_else + 1;
+    }
+    // An arm that assigns needs the name carried - a copy at each arm's end and a `phi` at the
+    // join - and that is not built, so a program with one is refused rather than written.
+    if (len(carried_names(lines, at, len(lines))) > 0) {
+        return failed(condition);
     }
     if (has_else == false) {
         join = first + 1;

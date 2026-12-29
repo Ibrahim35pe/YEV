@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - seventy-three of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - seventy-seven of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,11 +24,14 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 73] = [
+const CLAIMED: [&str; 77] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_key_written_twice_keeps_its_place.yev",
+    "a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev",
+    "a_loop_that_cannot_leave_still_stops_on_a_division.yev",
+    "a_loop_that_cannot_leave_still_stops_on_an_overflow.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
     "a_map_is_walked_over_its_keys.yev",
     "a_negative_float_division_by_zero_stops.yev",
@@ -66,6 +69,7 @@ const CLAIMED: [&str; 73] = [
     "enum_case_without_fields.yev",
     "escapes.yev",
     "exponent_forms.yev",
+    "float_arithmetic_and_comparisons.yev",
     "float_forms.yev",
     "for_over_list.yev",
     "for_over_range.yev",
@@ -442,6 +446,28 @@ fn a_struct_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("struct.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn a_boolean_is_written() {
+    let (tree, source, binary) = built("boolean");
+    let programs = [
+        // A boolean literal is a constant and the tree prints its value itself.
+        "let b = true;\nprint(b);\n",
+        "let b = false;\nprint(b);\n",
+        "fn f(c: Bool) -> Int64 {\n    if (c) { return 1; }\n    return 0;\n}\n\nprint(f(true), f(false));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("boolean.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");
