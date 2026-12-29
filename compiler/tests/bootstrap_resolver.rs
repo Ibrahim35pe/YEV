@@ -485,6 +485,10 @@ const SCOPED: [&str; 450] = [
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
 
+/// The `binding` lines the resolver writes over those cases, pinned: the same number the form's own
+/// test pins, because a scope that binds a name and a resolver that writes it are the same fact.
+const BINDINGS: usize = 838;
+
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
@@ -546,6 +550,7 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
     let mut scoped = 0usize;
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut items = 0usize;
+    let mut bindings = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
         let Some(form) = run("resolve", &path) else {
@@ -585,22 +590,40 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         if got_items != want_items {
             defects.push(difference(&name, "item", &want_items, &got_items));
         }
-        // The scopes are compared for the cases whose form has no scope inside a function. The
-        // boundary is the form's own count against the file's top-level functions, so a case is
-        // excluded because of what it contains and not because the resolver got it wrong.
-        let want_scopes = lines(&form, "scope ");
         if !SCOPED.contains(&name.as_str()) {
             continue;
         }
         scoped += 1;
         seen.insert(name.clone());
-        let got_scopes = lines(&written, "scope ");
-        let mut want_all = want_scopes.clone();
+        // A scope and the names it binds are one thing, in one order: the bindings follow the scope
+        // they belong to and come before the scopes written inside it. A comparison that collected the
+        // scope lines and the item lines and left the bindings out would pass on a form with no
+        // bindings at all, which is what it did until a `let` was written.
+        let want_named: Vec<String> = form
+            .lines()
+            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
+            .map(|line| line.to_string())
+            .collect();
+        let got_named: Vec<String> = written
+            .lines()
+            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
+            .map(|line| line.to_string())
+            .collect();
+        bindings += got_named
+            .iter()
+            .filter(|line| line.starts_with("  binding "))
+            .count();
+        let mut want_all = want_named.clone();
         want_all.extend(want_items.iter().cloned());
-        let mut got_all = got_scopes.clone();
+        let mut got_all = got_named.clone();
         got_all.extend(got_items.iter().cloned());
         if got_all != want_all {
-            defects.push(difference(&name, "scope and item", &want_all, &got_all));
+            defects.push(difference(
+                &name,
+                "scope, binding and item",
+                &want_all,
+                &got_all,
+            ));
         }
     }
     assert!(
@@ -626,6 +649,10 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         );
     }
     assert_eq!(items, ITEMS, "the item lines the resolver writes moved");
+    assert_eq!(
+        bindings, BINDINGS,
+        "the binding lines the resolver writes moved"
+    );
 }
 
 /// The first line that differs, named by the section it is in: a comparison that collected nothing

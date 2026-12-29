@@ -71,7 +71,7 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
 compared for every case `yev resolve` answers - 450 of the 548 - and they are 339 lines, the same 339
-the form's own test pins. The scopes are compared for all 450 of those cases, named in the test.
+the form's own test pins. The scopes and the names they bind are compared for all 450 of those cases, named in the test, and they are 838 binding lines - the same number the form's own test pins.
 
 The list is names and not a count, because a count moves with the work and cannot tell a wrong scope
 from a shape the resolver does not write yet: both make it smaller in the same direction. A name on the

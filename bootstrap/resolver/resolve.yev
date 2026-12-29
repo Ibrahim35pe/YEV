@@ -475,6 +475,7 @@ fn walk_body(tokens: List<Token>, open: Int64, close: Int64, fallback_start: Int
         last = fallback_end;
     }
     print("scope " + int_text(scope) + " " + span_text(first, last));
+    write_lines(body_bindings(tokens, open, close));
     return walk_statements(tokens, open, close, scope + 1, cases);
 }
 
@@ -524,6 +525,7 @@ fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, 
         print("  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
         scope = scope + 1;
         let body: Int64 = open_brace(tokens, j);
+        write_lines(body_bindings(tokens, body, close_of(tokens, body)));
         scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
     }
     if (kind == "Match") {
@@ -535,6 +537,7 @@ fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, 
         print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
         scope = scope + 1;
         let body: Int64 = open_brace(tokens, j);
+        write_lines(body_bindings(tokens, body, close_of(tokens, body)));
         scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
     }
     return scope;
@@ -640,6 +643,7 @@ fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<
             print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
             arm_bindings(tokens, i + 1, cases);
+            write_lines(body_bindings(tokens, body, body_close));
             scope = walk_statements(tokens, body, body_close, scope, cases);
             i = body_close + 1;
         } else {
@@ -673,6 +677,7 @@ fn walk_lambdas(tokens: List<Token>, begin: Int64, stop: Int64, next_scope: Int6
                 print(bound[b]);
                 b = b + 1;
             }
+            write_lines(body_bindings(tokens, body, body_close));
             scope = walk_statements(tokens, body, body_close, scope, cases);
             i = body_close + 1;
         } else {
@@ -699,6 +704,35 @@ fn extension_methods(tokens: List<Token>, keyword: Int64, methods: List<Int64>) 
         }
     }
     return out;
+}
+
+// The names a body binds at its own level: a `let`, a `var` and a `const` written directly in it, in
+// the order they are written. A binding written inside a block or a loop belongs to that scope, and the
+// walk reaches it there because a statement is stepped over as a whole.
+//
+// A scope's bindings are written before the scopes written inside it, because that is what the record
+// holds: the names a scope binds are part of the scope, and a nested scope is a scope of its own.
+fn body_bindings(tokens: List<Token>, open: Int64, close: Int64) -> List<String> {
+    var lines: List<String> = [];
+    var j: Int64 = open + 1;
+    while (j < close) {
+        let kind: String = kind_at(tokens, j);
+        let end: Int64 = statement_end(tokens, j);
+        if (kind == "Let" || kind == "Var" || kind == "Const") {
+            lines = push(lines, "  binding " + payload_at(tokens, j + 1) + " " + span_text(start_at(tokens, j + 1), end_at(tokens, j + 1)));
+        }
+        j = next_statement(tokens, j + 1, end);
+    }
+    return lines;
+}
+
+// One line of the form for each name, in the order they are written.
+fn write_lines(lines: List<String>) {
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        print(lines[i]);
+        i = i + 1;
+    }
 }
 
 fn bool_text(value: Bool) -> String {
@@ -839,6 +873,17 @@ if (first_begin < 0) {
 } else {
     print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
 }
+// The file's own scope binds the names the statements at the top of the file declare, in the order
+// they are written, and the scopes those statements open are written after them.
+var t0: Int64 = 0;
+while (t0 < len(top_statements)) {
+    let at: Int64 = top_statements[t0];
+    let kind: String = kind_at(tokens, at);
+    if (kind == "Let" || kind == "Var" || kind == "Const") {
+        print("  binding " + payload_at(tokens, at + 1) + " " + span_text(start_at(tokens, at + 1), end_at(tokens, at + 1)));
+    }
+    t0 = t0 + 1;
+}
 var next_scope: Int64 = 1;
 var t: Int64 = 0;
 while (t < len(top_statements)) {
@@ -858,6 +903,7 @@ while (f < len(function_tokens)) {
         b = b + 1;
     }
     let body: Int64 = open_brace(tokens, at + 1);
+    write_lines(body_bindings(tokens, body, close_of(tokens, body)));
     next_scope = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases);
     f = f + 1;
 }
@@ -873,6 +919,7 @@ while (m < len(method_tokens)) {
         b = b + 1;
     }
     let body: Int64 = open_brace(tokens, at + 1);
+    write_lines(body_bindings(tokens, body, close_of(tokens, body)));
     next_scope = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases);
     m = m + 1;
 }
