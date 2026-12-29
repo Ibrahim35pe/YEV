@@ -1297,7 +1297,7 @@ fn last_word(line: String) -> String {
 
 // The type of the expression a line records: a literal's own, a typed literal's suffix, a name's from
 // the bindings the tree wrote, a negation's from what it negates.
-fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>) -> String {
+fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
     }
@@ -1312,7 +1312,20 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
         return last_word(line);
     }
     if (begins_with(line, "Expr::Unary ")) {
-        return tree_operand(lines, i, 1, names, types);
+        return tree_operand(lines, i, 1, names, types, results_names, results_types);
+    }
+    if (begins_with(line, "Expr::Call callee ")) {
+        let w: List<String> = words(line);
+        if (len(w) > 2) {
+            var k: Int64 = 0;
+            while (k < len(results_names)) {
+                if (results_names[k] == w[2]) {
+                    return results_types[k];
+                }
+                k = k + 1;
+            }
+        }
+        return "";
     }
     if (begins_with(line, "Expr::Var ")) {
         let w: List<String> = words(line);
@@ -1338,7 +1351,7 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
 
 // The n-th expression written inside a node, at its own depth: the operands of a binary operation, and
 // what a negation negates.
-fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, types: List<String>) -> String {
+fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     let depth: Int64 = indentation(lines[i]);
     var seen: Int64 = 0;
     var k: Int64 = i + 1;
@@ -1349,7 +1362,7 @@ fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, ty
         if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::")) {
             seen = seen + 1;
             if (seen == n) {
-                return tree_expr_type(lines, k, names, types);
+                return tree_expr_type(lines, k, names, types, results_names, results_types);
             }
         }
         k = k + 1;
@@ -2079,6 +2092,35 @@ if (len(tree_bytes) > 0) {
         li = li + 1;
     }
 }
+// The result type each function of the file declares: a call to one has that type.
+var fn_names: List<String> = [];
+var fn_results: List<String> = [];
+var fl: Int64 = 0;
+while (fl < len(tree_lines)) {
+    let line: String = trimmed(tree_lines[fl]);
+    if (begins_with(line, "Item::Fn ")) {
+        let w: List<String> = words(line);
+        var name: String = "";
+        var k: Int64 = 0;
+        while (k < len(w)) {
+            if (w[k] == "name" && k + 1 < len(w)) {
+                name = w[k + 1];
+            }
+            k = k + 1;
+        }
+        if (name != "" && fl + 2 < len(tree_lines)) {
+            let child: String = trimmed(tree_lines[fl + 2]);
+            if (begins_with(child, "Result type ")) {
+                let cw: List<String> = words(child);
+                if (len(cw) > 2) {
+                    fn_names = push(fn_names, name);
+                    fn_results = push(fn_results, text_of(ALPHABET, cw[2]));
+                }
+            }
+        }
+    }
+    fl = fl + 1;
+}
 // The type each name is bound with: a `let`'s declared type, a parameter's type, or the type of the
 // expression the binding was given.
 var tree_names: List<String> = [];
@@ -2106,7 +2148,7 @@ while (tl < len(tree_lines)) {
                 tree_types = push(tree_types, text_of(ALPHABET, declared));
             } else if (tl + 1 < len(tree_lines) && indentation(tree_lines[tl + 1]) == indentation(tree_lines[tl]) + 1) {
                 let child: String = trimmed(tree_lines[tl + 1]);
-                let child_type: String = tree_expr_type(tree_lines, tl + 1, tree_names, tree_types);
+                let child_type: String = tree_expr_type(tree_lines, tl + 1, tree_names, tree_types, fn_names, fn_results);
                 if (child_type != "") {
                     tree_names = push(tree_names, name);
                     tree_types = push(tree_types, child_type);
@@ -2130,15 +2172,15 @@ while (tb < len(tree_lines)) {
         }
         let arithmetic: Bool = op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
         if (arithmetic) {
-            let left: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types);
-            let right: String = tree_operand(tree_lines, tb, 2, tree_names, tree_types);
+            let left: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types, fn_names, fn_results);
+            let right: String = tree_operand(tree_lines, tb, 2, tree_names, tree_types, fn_names, fn_results);
             if (left != "" && left == right) {
                 tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(left));
             }
         }
     }
     if (begins_with(line, "Expr::Unary - ")) {
-        let operand: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types);
+        let operand: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types, fn_names, fn_results);
         if (operand != "") {
             tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(operand));
         }

@@ -165,13 +165,28 @@ From the tree it writes the type of every arithmetic expression whose operands i
 own type, a typed literal's suffix, a name's from the binding the tree records for it - a `let`'s
 declared type, a parameter's type, or the type of the expression the binding was given - and a
 negation's from what it negates. The comparison is against the `type` lines of `yev types`, in order, over
-the 45 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 62 of the form's 143 lines.
+the 46 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 65 of the form's 143 lines. A
+call to a function the file declares has that function's declared result type, which the tree carries on
+the item.
 
 The other 52 cases carrying a type table are not claimed, and the reason is measured: the form's span for
 an expression is the AST's, and this reads it from the tree, so a line that differs differs in its span
-or in an operand the tree does not type - an operand that is a call's result or a `??` fallback. Two
-things this does not yet do: a large tree can exhaust the memory this back end gives a run (24 of the 548
-cases stop that way), and the type of a call's result is not computed at all.
+or in an operand the tree does not type - an operand that is a call's result or a `??` fallback. One
+thing this does not do: a call to a function outside the file - a builtin, or a method - has no type
+here, and a line whose operand is one is not written.
+
+## The memory a run has, which is a product item and not a limit of the harness
+
+Twenty-four of the corpus's 548 cases stop the checker in YEV on `YEV5029`, "this run reached the end of
+the memory this back end gives it", because the tree of a large file is more than one run holds. That is
+not a fact about the test harness: Stage 2's fixed point and the suite run by the Stage-2 binary both run
+on this back end, so a case that stops on memory is a case the language cannot compile.
+
+The ceiling is 8 MiB. It is stated in three places and they can drift: `native::ARENA` (8 * 1024 * 1024),
+the `.bss` block the back end emits (`yev_arena: .space 8388608`), and part 16 §16.5, which states the
+number as a property of the back end. Raising it is a change to all three, and the cost is the memory
+image every compiled program reserves whether it needs it or not. That is the item, with its number: 24
+of 548 cases, 8 MiB, three places.
 
 ## A richer table is a named follow-on, not a gap here
 
