@@ -1,10 +1,11 @@
 //! The lowering in YEV, held to `yev lower` case by case.
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
-//! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - forty-one of the corpus's 548 -
-//! and says `uncovered` for
-//! every other file rather than guessing at a form it does not build.
+//! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
+//! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
+//! `text_length` and `range`, a function the file declares, a `let`, an assignment, an `if`, a
+//! `while` and a `for` over a range - forty-two of the corpus's 548, and says `uncovered` for every
+//! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
 //! keeps a case from being claimed by accident - it runs every case in the corpus and requires that
@@ -23,13 +24,14 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 41] = [
+const CLAIMED: [&str; 42] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
     "a_parameter_change_declares_a_var.yev",
     "a_pub_declaration_is_callable_in_its_own_module.yev",
+    "a_range_is_a_value.yev",
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
     "a_statement_after_a_return_never_runs.yev",
@@ -281,6 +283,29 @@ fn the_harness_reports_a_source_from_another_case() {
 /// there carry more than a name or use a `break`. Two programs, because they are two forms - one whose
 /// body assigns nothing, one that carries a name through a `phi`, one that carries two, and one that
 /// leaves through a `break`.
+/// A `for` over a range, written here for the shapes the corpus does not have: the loop head's own
+/// `range(..)`, and two loops in one function, which is where `#for1` and the second loop's blocks
+/// come from.
+#[test]
+fn a_for_is_written() {
+    let (tree, source, binary) = built();
+    let programs = [
+        "for (i in range(0, 2)) {\n  print(i);\n}\n",
+        "for (i in range(0, 2)) {\n  print(1);\n}\nfor (j in range(0, 2)) {\n  print(j);\n}\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
 #[test]
 fn a_while_is_written() {
     let (tree, source, binary) = built();

@@ -55,11 +55,12 @@ failed 92 times in 44 of the 141 lowered cases before this fix and passes after 
 ## The lowering in YEV, as far as it goes
 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
-of `let` of a literal or a binary expression, and a call to one of four builtins - `print`,
-`text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
-for a file whose tree is anything else rather than guessing at a form it does not build.
+of literals, names, arithmetic and a comparison; a call to one of five builtins - `print`,
+`text_slice`, `text_byte`, `text_length`, `range` - or to a function the file declares; a `let`, an
+assignment, an `if`, a `while` and a `for` over a range. It says `uncovered` for a file whose tree is
+anything else rather than guessing at a form it does not build.
 
-It claims 40 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 42 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -71,14 +72,14 @@ It claims 40 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `a_pub_declaration_is_callable_in_its_own_module`, `a_statement_after_a_return_never_runs`,
 `runaway_recursion`, `text_equality_through_a_parameter`, `a_recursion_at_the_depth_the_language_allows_answers`,
 `text_equality_after_a_choice`, `whitespace_free`, `a_parameter_change_declares_a_var`,
-`var_reassignment`.
+`var_reassignment`, `a_range_is_a_value`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 
 The number is a measurement of the program, not of the subset it was written for. Nine were found
-when the program was written for four, five more when `Expr::Binary` was added, and seven when the
-three text builtins were. Every time the second test found cases the author had not thought of, which
+when the program was written for four, five more when `Expr::Binary` was added, seven when the
+three text builtins were, and one when a `for` over a range was. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 ### How a callee becomes an instruction
@@ -95,7 +96,7 @@ call. Read off real cases:
 `print` is the one callee whose form is its own: it writes `print (v)` with the operand in
 parentheses and is followed by the `const unit` every statement ends with. The three text builtins
 write their name and their operands like any other instruction, and the value they answer is
-stamped with the call's range like any other value. A callee that is not one of the four is not
+stamped with the call's range like any other value. A callee that is not one of the five is not
 built: the program says `uncovered` rather than writing an instruction it cannot vouch for.
 
 ### How a float is written in the form, and why it is not how `print` writes one
@@ -138,6 +139,7 @@ found.
 | `jump` | the end of a block that falls through | the construct that ends it - the same `for` writes `jump b1 0..33` | same |
 | `branch` | a test and two edges | the construct that branches - `branch v12 b2 b3 15..169` | same |
 | `length`, `- 1`, the index arithmetic | the iterator protocol of a `for` | the statement that runs the loop | the protocol is the statement's, not the source's |
+| `range_from`, `range_to` | the two bounds of a range, read out of the value | the last expression of the loop head's subtree - `for (i in range(0, 3))` writes both at `19..20`, where the `3` is | the compiler writes them where it was looking last, which is the end of the value it read, not the head |
 | `const unit` | the value a statement answers | the statement's range - `v1 const unit 73..86` | the statement is what answers it |
 | the zero of a negation | `-x` as `0 - x` | the operand's range - `v6 const int 0 199..200` | the zero is the operand's value, written where the operand is |
 
@@ -178,6 +180,54 @@ after its parent's.
 - an arm that ends with a `return` has already left, and no `jump` is written after it;
 - the last statement of the arm that runs last is what the construct leaves behind: `main`'s implicit
   `return` carries that range, not the range of the `if`.
+
+### How a `for` is written
+
+`for (item in <range>) { .. }` is not a construct of its own: the compiler writes the loop a `while`
+has - the preheader, the header, the body, the exit - with a counter one behind the item and the item
+bound at the top of the body.
+
+    for (i in range(0, 3)) { print(i); }
+      block 0 0..40                  <- the preheader: the range, its two bounds, the counter
+        v2 range v0 v1 10..21
+        v3 range_from v2 19..20      <- the bounds, at the range the compiler was looking at last
+        v4 range_to v2 19..20
+        v5 const int 1 0..40
+        v6 bin - v3 v5 0..40         <- the counter starts one behind the first item
+        v7 copy v6 0..40
+        jump b1 0..40
+      block 1 0..40                  <- the header: the counter named again, the test, the two edges
+        v8 phi 496e743634 (b0:v7,b2:v16) 0..40
+        v9 const int 1 0..40
+        v10 bin + v8 v9 0..40
+        v11 bin < v10 v4 0..40
+        v12 copy v8 0..40
+        branch v11 b2 b3 0..40
+      block 2 0..40                  <- the body: the step, the item, the statements, the edge back
+        v13 const int 1 0..40
+        v14 bin + v8 v13 0..40
+        print (v14) 29..37
+        v15 const unit 29..37
+        v16 copy v14 29..37
+        jump b1 29..37
+      block 3 29..37
+        v17 phi 496e743634 (b1:v12) 29..37
+        return 29..37
+
+- the loop is named `#for<k>`, and `k` counts the loops the function has written so far, so two loops
+  in one function are `#for0` and `#for1`; `#for0.from`, `#for0.to` and `#for0.index` each get a
+  `local` line of their own, at the value they are bound to;
+- the counter is the only name the loop carries: the header's `phi` takes the preheader's `copy` and
+  the body's, and the exit's takes the header's;
+- the counter's next value is the item just computed, so the body's `copy` names the item's value;
+- the loop head's value is read once, before the counter starts, so a range walked twice is walked
+  from the same value both times (`a_range_is_a_value`);
+- what the loop leaves behind is the last statement of its body, which is the range `main`'s implicit
+  `return` carries.
+
+A `for` over a list, a map or a set walks through a different protocol - `length` and `at`, or the
+keys a map was written with - and is a named follow-on, not a limitation of this shape: the blocks
+and the markers are the same, and what differs is the preheader's setup and the item's value.
 
 ### How a function is written
 

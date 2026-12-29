@@ -218,6 +218,9 @@ fn builtin_name(callee: String) -> String {
     if (callee == "746578745f6c656e677468") {
         return "text_length";
     }
+    if (callee == "72616e6765") {
+        return "range";
+    }
     return "";
 }
 
@@ -424,6 +427,9 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     if (w [0] == "Expr::Float") {
         return "466c6f61743634";
+    }
+    if (w [0] == "Expr::Call" && len(w) > 2 && w [2] == "72616e6765") {
+        return "52616e6765";
     }
     return "496e743634";
 }
@@ -691,6 +697,141 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     out = out + "#block " + int_text(exit) + "\n" + exit_phis;
     return step(- 1, next, text_int(body [2]), start, end, true, out, locals, bind);
 }
+/// Whether the loop head walks a range: a `range(..)` written there, or a name bound to one.
+fn range_iterable(lines: List < String >, locals: String, i: Int64) -> Bool {
+    let w: List < String > = words(lines [i]);
+    if (len(w) > 2 && w [0] == "Expr::Call" && w [2] == "72616e6765") {
+        return true;
+    }
+    if (len(w) > 2 && w [0] == "Expr::Var" && bound_type(locals, w [2]) == "52616e6765") {
+        return true;
+    }
+    return false;
+}
+/// How many loops this function has written: each one binds `#for<k>.from`, so the count of those
+/// locals is the number the next loop is written with.
+fn for_number(locals: String) -> Int64 {
+    let lines: List < String > = split_lines(locals);
+    var n: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 4 && text_length(w [1]) >= 20 && text_slice(w [1], 0, 8) == "23666f72" && text_slice(w [1], text_length(w [1]) - 10, text_length(w [1])) == "2e66726f6d") {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+/// The line after a body written at `depth`: the first line that is not inside it.
+fn body_end(lines: List < String >, begin: Int64, depth: Int64) -> Int64 {
+    var at: Int64 = begin;
+    while (at < len(lines) && text_length(lines [at]) > 0 && indent_of(lines [at]) > depth * 2) {
+        at = at + 1;
+    }
+    return at;
+}
+/// `for (item in <a range>) { .. }`, for a body that assigns nothing: the range's two bounds read out
+/// of the value, a counter one behind the item, a test against the end, and the item bound at the top
+/// of the body. A list, a map or a set walks through another protocol and is not built here.
+fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+    let w: List < String > = words(lines [i]);
+    let start: Int64 = span_start(last_word(lines [i]));
+    let end: Int64 = span_end(last_word(lines [i]));
+    let body_at: Int64 = after_expr(lines, i + 1, depth + 1);
+    if (range_iterable(lines, carry [7], i + 1) == false) {
+        return failed(carry);
+    }
+    if (assigns_inside(lines, body_at, body_end(lines, body_at, depth)) == false) {
+        // The only name the loop carries is its own counter; a body that assigns another name needs
+        // a `phi` per name, which this does not build.
+    } else {
+        return failed(carry);
+    }
+    let iterable: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+    if (good_of(iterable) == false) {
+        return iterable;
+    }
+    let first: Int64 = count_blocks(iterable [6]) + 1;
+    let header: Int64 = first;
+    let body_block: Int64 = first + 1;
+    let exit: Int64 = first + 2;
+    let tag: String = "#for" + int_text(for_number(carry [7]));
+    let for_span: String = span_text(start, end);
+    // The two bounds carry the range the compiler was looking at last, which is the last expression
+    // of the iterable's own subtree, not the range of the iterable.
+    let last: String = last_word(lines [body_at - 1]);
+    let bounds_span: String = span_text(span_start(last), span_end(last));
+    var next: Int64 = text_int(iterable [1]);
+    let from_value: Int64 = next;
+    next = next + 1;
+    let to_value: Int64 = next;
+    next = next + 1;
+    var locals: String = iterable [7] + "  local " + to_hex(tag + ".from") + " 496e743634 v" + int_text(from_value) + "\n" + "  local " + to_hex(tag + ".to") + " 496e743634 v" + int_text(to_value) + "\n";
+    let one: Int64 = next;
+    next = next + 1;
+    let counter: Int64 = next;
+    next = next + 1;
+    var bind: String = carry [8] + tag + ".index " + int_text(counter) + "\n";
+    locals = locals + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(counter) + "\n";
+    let pre_copy: Int64 = next;
+    next = next + 1;
+    var preheader: String = iterable [6];
+    preheader = preheader + "    v" + int_text(from_value) + " range_from v" + iterable [0] + " " + bounds_span + "\n";
+    preheader = preheader + "    v" + int_text(to_value) + " range_to v" + iterable [0] + " " + bounds_span + "\n";
+    preheader = preheader + "    v" + int_text(one) + " const int 1 " + for_span + "\n";
+    preheader = preheader + "    v" + int_text(counter) + " bin - v" + int_text(from_value) + " v" + int_text(one) + " " + for_span + "\n";
+    preheader = preheader + "    v" + int_text(pre_copy) + " copy v" + int_text(counter) + " " + for_span + "\n";
+    preheader = preheader + "    jump b" + int_text(header) + " " + for_span + "\n";
+    // The counter is the name the loop carries, so the header names it again in a `phi` whose second
+    // incoming is the value the body copies on the edge back: the line is written once the body is.
+    let phi: Int64 = next;
+    next = next + 1;
+    locals = locals + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(phi) + "\n";
+    let test_one: Int64 = next;
+    next = next + 1;
+    let sum: Int64 = next;
+    next = next + 1;
+    let test: Int64 = next;
+    next = next + 1;
+    let test_copy: Int64 = next;
+    next = next + 1;
+    var header_text: String = "    v" + int_text(test_one) + " const int 1 " + for_span + "\n";
+    header_text = header_text + "    v" + int_text(sum) + " bin + v" + int_text(phi) + " v" + int_text(test_one) + " " + for_span + "\n";
+    header_text = header_text + "    v" + int_text(test) + " bin < v" + int_text(sum) + " v" + int_text(to_value) + " " + for_span + "\n";
+    header_text = header_text + "    v" + int_text(test_copy) + " copy v" + int_text(phi) + " " + for_span + "\n";
+    header_text = header_text + "    branch v" + int_text(test) + " b" + int_text(body_block) + " b" + int_text(exit) + " " + for_span + "\n";
+    // The body opens with the counter's step and the item it names on this turn.
+    let body_one: Int64 = next;
+    next = next + 1;
+    let item_value: Int64 = next;
+    next = next + 1;
+    locals = locals + "  local " + to_hex(w [2]) + " 496e743634 v" + int_text(item_value) + "\n";
+    var body_head: String = "    v" + int_text(body_one) + " const int 1 " + for_span + "\n";
+    body_head = body_head + "    v" + int_text(item_value) + " bin + v" + int_text(phi) + " v" + int_text(body_one) + " " + for_span + "\n";
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n"));
+    if (good_of(body) == false) {
+        return body;
+    }
+    next = text_int(body [1]);
+    let back_copy: Int64 = next;
+    next = next + 1;
+    let body_span: String = span_text(text_int(body [3]), text_int(body [4]));
+    var body_text: String = body_head + body [6];
+    body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(item_value) + " " + body_span + "\n";
+    body_text = body_text + "    jump b" + int_text(header) + " " + body_span + "\n";
+    let exit_value: Int64 = next;
+    next = next + 1;
+    let phi_line: String = "    v" + int_text(phi) + " phi 496e743634 (b" + int_text(first - 1) + ":v" + int_text(pre_copy) + ",b" + int_text(body_block) + ":v" + int_text(back_copy) + ") " + for_span + "\n";
+    let exit_text: String = "    v" + int_text(exit_value) + " phi 496e743634 (b" + int_text(header) + ":v" + int_text(test_copy) + ") " + body_span + "\n";
+    var out: String = preheader + "#block " + int_text(header) + "\n" + phi_line + header_text;
+    out = out + "#block " + int_text(body_block) + "\n" + body_text;
+    out = out + "#block " + int_text(exit) + "\n" + exit_text;
+    let out_locals: String = body [7] + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(exit_value) + "\n";
+    // What the loop leaves behind is the last statement of its body, which is what the statement
+    // after it starts from.
+    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, body [8] + tag + ".index " + int_text(exit_value) + "\n");
+}
 /// The line a name is on in a text that holds one word per line.
 fn kinds_index(text: String, at: Int64) -> String {
     let lines: List < String > = split_lines(text);
@@ -816,6 +957,9 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     }
     if (w [0] == "Stmt::If") {
         return walk_if(src, lines, i, depth, carry);
+    }
+    if (w [0] == "Stmt::For") {
+        return walk_for(src, lines, i, depth, carry);
     }
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
