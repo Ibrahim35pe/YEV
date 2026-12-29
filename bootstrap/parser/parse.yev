@@ -234,6 +234,9 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     if (kind_at(tokens, i) == "Struct" || kind_at(tokens, i) == "Enum") {
         return record_at(alphabet, tokens, i, item_start, public, attributes);
     }
+    if (kind_at(tokens, i) == "Import") {
+        return import_at(tokens, i, item_start, attributes);
+    }
     if (kind_at(tokens, i) != "Fn") {
         if (is_item_start(kind_at(tokens, i))) {
             panic("an item that is not a function is not covered yet");
@@ -319,6 +322,41 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
     }
     print(result);
     return statements_at(alphabet, tokens, i + 1, 1);
+}
+
+// The index past an `import` written at `keyword`, with its line and the attributes in front of it.
+//
+// The module is the dotted path as one text, and the form prints a text as its bytes in hex, so the
+// path is the hex of each name with the hex of the dot between them: `domain.User` is the bytes of
+// `domain.User` and not a list of names.
+fn import_at(tokens: List<Token>, keyword: Int64, item_start: Int64, attributes: List<String>) -> Int64 {
+    let semi: Int64 = semi_after(tokens, keyword + 1);
+    var beginning: Int64 = item_start;
+    if (beginning < 0) {
+        beginning = start_at(tokens, keyword);
+    }
+    if (kind_at(tokens, keyword + 1) != "Ident") {
+        panic("an import that does not begin with a name is not covered yet");
+    }
+    var path: String = payload_at(tokens, keyword + 1);
+    var i: Int64 = keyword + 2;
+    while (i < semi) {
+        if (kind_at(tokens, i) != "Dot") {
+            panic("an import that is not a dotted path is not covered yet");
+        }
+        if (kind_at(tokens, i + 1) != "Ident") {
+            panic("an import whose path has a part that is not a name is not covered yet");
+        }
+        path = path + "2e" + payload_at(tokens, i + 1);
+        i = i + 2;
+    }
+    print("Item::Import module " + path + " " + span_text(beginning, end_at(tokens, semi)));
+    var a: Int64 = 0;
+    while (a < len(attributes)) {
+        print(attributes[a]);
+        a = a + 1;
+    }
+    return semi + 1;
 }
 
 // The index past a `struct` or an `enum` written at `keyword`, with its line, the attributes written

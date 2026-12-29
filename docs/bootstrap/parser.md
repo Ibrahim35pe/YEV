@@ -93,6 +93,10 @@ A struct whose field has a type that is more than a plain name - `List<Int64>`, 
 stops here, because the form prints a type this parser does not read yet and printing it as a name
 would be printing a tree the program does not have.
 
+An `import` is read too: one line, `Item::Import module <hex>`, where the module is the dotted path
+as one text - the form prints a text as its bytes in hex, so `domain.User` is the bytes of that
+whole path and not a list of names - and the span runs from the `import` to its `;`.
+
 ## The patterns
 
 An arm is `when <pattern> [if (<expression>)] { <statements> }`, and the form writes it as an `Arm`
@@ -125,12 +129,12 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the two item kinds included. It covers 262 of the 545 cases,
+lines for the same case, patterns and the item kinds it reads included. It covers 263 of the 545
+cases,
 fewer than the header alone covered, because every case it covers now has to match everything under
 its header too.
 The ones it does not cover are not skipped silently: the test requires that each stops at something
-it can see in Stage 0's tree - an item it does not read (a `trait`, `extension`, `macro` or
-`import`), a struct whose field has a type that is not a plain name, a type that is not a plain name,
+it can see in Stage 0's tree - an item it does not read (a `trait`, `extension` or `macro`), a struct whose field has a type that is not a plain name, a type that is not a plain name,
 a `where` clause, a contract, a generic function, a call through a value (`Expr::CallValue`), or a
 statement written inside an expression (a lambda's body, a `spawn`, a `with_timeout`). A case its
 grammar covers that it stops on is a defect and the test says so.
@@ -145,7 +149,7 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: the items that are not functions, structs or enums - `trait`, `extension`,
-`macro` and `import`; the expression nodes listed above, which is also what brings in the statements
+The rest of the grammar: the items that are not functions, structs, enums or imports - `trait`,
+`extension` and `macro`; the expression nodes listed above, which is also what brings in the statements
 written inside a `spawn` or a `with_timeout`; and the types that are not a plain name. Each is the next piece, compared the same way:
 against the form, over the cases it covers, with the uncovered ones named.
