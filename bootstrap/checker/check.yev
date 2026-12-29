@@ -1188,6 +1188,21 @@ fn is_a_type_position(tokens: List<Token>, at: Int64) -> Bool {
     return before == "Colon" || before == "Arrow" || before == "Lt" || before == "Comma" || before == "Amp";
 }
 
+// The start of the innermost anonymous function whose span contains a position.
+fn start_of_lambda(spans: List<String>, at: Int64) -> Int64 {
+    var best: Int64 = 0 - 1;
+    var i: Int64 = 0;
+    while (i < len(spans)) {
+        if (span_start(spans[i]) <= at && at <= span_end(spans[i])) {
+            if (best < 0 || span_start(spans[i]) > best) {
+                best = span_start(spans[i]);
+            }
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
 fn inside_a_function(spans: List<String>, at: Int64) -> Bool {
     var i: Int64 = 0;
     while (i < len(spans)) {
@@ -1514,6 +1529,12 @@ var case_names: List<String> = [];
 // The type parameters the file's items declare: a name written in `<..>` is a name in scope, and a
 // read of it inside the item's body names the parameter and not a variable.
 var type_parameters: List<String> = [];
+// The names `let` and `const` bind: a name bound once cannot be assigned again, and the refusal names
+// the name that is assigned.
+var immutable_names: List<String> = [];
+// The spans of the anonymous functions: a name bound outside one is a copy inside it, so an assignment
+// to it there is lost and the compiler refuses it with its own code.
+var lambda_spans: List<String> = [];
 // The spans of the functions and methods: a read inside one of them resolves against the file's whole
 // scope, because a function body is not read in the order it is written - the compiler checks the
 // file's statements first and the bodies after, so a top-level `let` below a body still binds it.
@@ -1541,6 +1562,17 @@ while (i2 < len(tokens)) {
     }
     if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
         item_depth = item_depth - 1;
+    }
+    if (kind == "Fn" && item_start == false) {
+        // A `fn` written inside an expression has a body; one written in a trait's declaration does
+        // not, and its `;` is where its declaration ends.
+        var body: Int64 = i2 + 1;
+        while (body < len(tokens) && kind_at(tokens, body) != "LBrace" && kind_at(tokens, body) != "Semi") {
+            body = body + 1;
+        }
+        if (body < len(tokens) && kind_at(tokens, body) == "LBrace") {
+            lambda_spans = push(lambda_spans, span_text(start_at(tokens, i2), end_at(tokens, close_of(tokens, body))));
+        }
     }
     if (item_depth == 0) {
         if (kind == "Fn" || is_item_start(kind)) {
@@ -1628,6 +1660,16 @@ while (i2 < len(tokens)) {
     i2 = i2 + 1;
 }
 
+// Every name `let` or `const` binds, at any depth: the walk below is about scopes, and this rule is
+// about a name that was bound once and is assigned again.
+var u: Int64 = 0;
+while (u < len(tokens)) {
+    let kind: String = kind_at(tokens, u);
+    if (kind == "Let" || kind == "Const") {
+        immutable_names = push(immutable_names, payload_at(tokens, u + 1));
+    }
+    u = u + 1;
+}
 var lines: List<String> = [];
 if (first_begin < 0) {
     lines = push(lines, "scope 0 0..0");
@@ -1741,6 +1783,30 @@ while (s < len(scope_lines)) {
     }
     s = s + 1;
 }
+// The kind of each binding: the token written before the name says whether it was declared with
+// `let`, with `const` or with `var`, and a name with none of those in front of it is a parameter, a
+// pattern binding or a `for` variable.
+var binding_kinds: List<String> = [];
+var k2: Int64 = 0;
+while (k2 < len(binding_starts)) {
+    let idx: Int64 = index_at(tokens, binding_starts[k2]);
+    var kind: String = "other";
+    if (idx > 0) {
+        let before: String = kind_at(tokens, idx - 1);
+        if (before == "Let") {
+            kind = "let";
+        }
+        if (before == "Const") {
+            kind = "const";
+        }
+        if (before == "Var") {
+            kind = "var";
+        }
+    }
+    binding_kinds = push(binding_kinds, kind);
+    k2 = k2 + 1;
+}
+
 var r: Int64 = 0;
 while (r < len(read_lines)) {
     let w: List<String> = words(read_lines[r]);
@@ -1809,6 +1875,70 @@ while (r < len(read_lines)) {
     }
     print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail_text);
     r = r + 1;
+}
+
+// An assignment to a name bound once is refused where the name is written, and which code says so is
+// the kind of the binding the name resolves to: `let` and a parameter bind once, `const` binds to one
+// value, and a name bound outside an anonymous function is a copy inside it.
+var a: Int64 = 0;
+while (a + 1 < len(tokens)) {
+    let before: String = kind_at(tokens, a - 1);
+    let declares: Bool = before == "Let" || before == "Var" || before == "Const";
+    if (kind_at(tokens, a) == "Ident" && kind_at(tokens, a + 1) == "Assign" && before != "Dot" && declares == false) {
+        let name: String = payload_at(tokens, a);
+        let at: Int64 = start_at(tokens, a);
+        let stop: Int64 = end_at(tokens, a);
+        // The name resolves the way a read does: the innermost scope that holds it, then outward,
+        // because a name assigned inside a body may be bound by a scope around that body.
+        var found: Int64 = 0 - 1;
+        var tried: Int64 = 0 - 1;
+        var tried_scope: Int64 = 0 - 1;
+        while (found < 0 && tried >= 0 - 1) {
+            var best: Int64 = 0 - 1;
+            var best_size: Int64 = 0;
+            var k: Int64 = 0;
+            while (k < len(scope_numbers)) {
+                if (scope_firsts[k] <= at && stop <= scope_lasts[k]) {
+                    let size: Int64 = scope_lasts[k] - scope_firsts[k];
+                    let after: Bool = tried < 0 || size > tried || (size == tried && scope_numbers[k] > tried_scope);
+                    if (after && (best < 0 || size < best_size || (size == best_size && scope_numbers[k] < scope_numbers[best]))) {
+                        best = k;
+                        best_size = size;
+                    }
+                }
+                k = k + 1;
+            }
+            if (best < 0) {
+                tried = 0 - 2;
+            } else {
+                tried = best_size;
+                tried_scope = scope_numbers[best];
+                var j: Int64 = 0;
+                while (j < len(binding_names) && found < 0) {
+                    if (binding_scopes[j] == scope_numbers[best] && binding_names[j] == name && binding_starts[j] <= at) {
+                        found = j;
+                    }
+                    j = j + 1;
+                }
+            }
+        }
+        if (found >= 0) {
+            let kind: String = binding_kinds[found];
+            let inside: Bool = inside_a_function(lambda_spans, at);
+            if (inside && binding_starts[found] < start_of_lambda(lambda_spans, at)) {
+                errors = push(errors, "error " + hex("YEV3093") + " " + span_text(at, stop));
+            } else if (kind == "const") {
+                errors = push(errors, "error " + hex("YEV3012") + " " + span_text(at, stop));
+            } else if (kind == "let") {
+                errors = push(errors, "error " + hex("YEV3010") + " " + span_text(at, stop));
+            } else if (kind == "other") {
+                // A parameter, a pattern binding and a `for` variable are bound once too, and the
+                // compiler names that case its own way.
+                errors = push(errors, "error " + hex("YEV3011") + " " + span_text(at, stop));
+            }
+        }
+    }
+    a = a + 1;
 }
 
 var e: Int64 = 0;

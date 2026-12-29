@@ -65,16 +65,18 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers eight of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers twelve of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
 declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
-(`YEV3161`), a declaration or a case that takes a builtin's name (`YEV3043`), and a name read where no scope binds
-it (`YEV3005`). Over the corpus that is fifteen cases,
+(`YEV3161`), a declaration or a case that takes a builtin's name (`YEV3043`), a name read where no scope binds it
+(`YEV3005`), and four ways of assigning to a name that is bound once (`YEV3010` for `let`, `YEV3011`
+for a parameter, `YEV3012` for `const`, `YEV3093` for a name a closure captured as a copy). Over the
+corpus that is twenty-two cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 
-Two guards come with the list. A case that is not on it is not claimed, so the twenty-five other cases
+Two guards come with the list. A case that is not on it is not claimed, so the eighteen other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
 elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
@@ -130,7 +132,12 @@ the checker writes a diagnostic the form does not are named one by one, and a se
 the guard a list of claimed cases cannot be - a false refusal of a program the compiler accepts would
 never appear on such a list.
 
-`YEV3010` is the code after this one.
+The four assignment codes are one rule with the binding's kind deciding the code, and the kind is read
+from the token written before the binding's name - `let`, `const`, `var`, or none of those for a
+parameter, a pattern binding or a `for` variable - which keeps the walk's own lines unchanged. The name
+an assignment writes is resolved the way a read is, outward through the enclosing scopes, and a name
+bound outside an anonymous function is refused with `YEV3093` before its binding's kind is asked,
+because the assignment is lost rather than refused for being written twice.
 
 The walk is the resolver's, with the scopes and the reads taken out: the resolver threads a scope
 number through its returns because its form carries one, and a checker that needs the names alone
