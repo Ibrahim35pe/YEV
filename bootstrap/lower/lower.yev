@@ -1045,46 +1045,6 @@ fn last_was_return(fact: String) -> Bool {
     return fact == "return";
 }
 
-/// Whether the text ends with a `break` marker.
-fn ends_with_break(insts: String) -> Bool {
-    let lines: List < String > = split_lines(insts);
-    var i: Int64 = len(lines);
-    while (i > 0) {
-        i = i - 1;
-        if (text_length(lines [i]) > 0) {
-            let w: List < String > = words(lines [i]);
-            return len(w) == 2 && w [0] == "#break";
-        }
-    }
-    return false;
-}
-/// The range a `break` in the text was written at, or nothing when there is none.
-fn break_span(insts: String) -> String {
-    let lines: List < String > = split_lines(insts);
-    var i: Int64 = 0;
-    while (i < len(lines)) {
-        let w: List < String > = words(lines [i]);
-        if (len(w) == 2 && w [0] == "#break") {
-            return w [1];
-        }
-        i = i + 1;
-    }
-    return "";
-}
-/// The text without its `#break` marker, which the loop writes its own jump in place of.
-fn without_break(insts: String) -> String {
-    let lines: List < String > = split_lines(insts);
-    var out: String = "";
-    var i: Int64 = 0;
-    while (i < len(lines)) {
-        let w: List < String > = words(lines [i]);
-        if (!(len(w) == 2 && w [0] == "#break")) {
-            out = out + lines [i] + "\n";
-        }
-        i = i + 1;
-    }
-    return out;
-}
 /// Whether the last instruction written is a `return`: a block that ends with one has already left,
 /// so no `jump` is written after it.
 fn ends_with_return(insts: String) -> Bool {
@@ -1302,7 +1262,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         if (last_was_break(body [12]) == false) {
             return failed(carry);
         }
-        body_text = without_break(body [6]) + back_copies;
+        body_text = body [6] + back_copies;
         exit_from_body = ",b" + int_text(edge_block) + ":v" + kinds_index(back_ids, 0);
         body_text = body_text + "    jump b" + int_text(exit) + " " + broken + "\n";
     } else {
@@ -2308,7 +2268,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
         // exit's phi takes are written where the jump is, once the loop knows its exit.
-        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), first_break(carry [11], span_text(start, end)), "break " + span_text(start, end));
+        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6], carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), first_break(carry [11], span_text(start, end)), "break " + span_text(start, end));
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
