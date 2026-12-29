@@ -24,6 +24,9 @@
 // The path below is replaced by the test with the file holding the `yev ast` form of the case.
 //
 let TREE: String = "/yev/lower/tree.txt";
+// The source the tree was made from: a call to a function the file declares names the line it is
+// written on, and a line is a property of the source, not of the tree.
+let SOURCE: String = "/yev/lower/source.txt";
 // What a walk has produced so far, carried from one step to the next because a function cannot reach
 // a binding outside it. It is eight texts in a list - the value, the next value, the range of the
 // last expression lowered (two), whether the walk is still good, then the instructions, the locals
@@ -73,6 +76,40 @@ fn words(text: String) -> List < String > {
     }
     return out;
 }
+fn hex_digit(c: Int64) -> Int64 {
+    if (c >= 48 && c <= 57) {
+        return c - 48;
+    }
+    if (c >= 97 && c <= 102) {
+        return c - 87;
+    }
+    return - 1;
+}
+
+fn unhex(text: String) -> String {
+    // The printable alphabet, so a byte can be turned back into the one character it is. A function
+    // cannot read a top-level binding, so it is written here.
+    let ALPHABET: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i + 1 < text_length(text)) {
+        let high: Int64 = hex_digit(text_byte(text, i));
+        let low: Int64 = hex_digit(text_byte(text, i + 1));
+        if (high < 0 || low < 0) {
+            return "";
+        }
+        let byte: Int64 = high * 16 + low;
+        // The alphabet covers the printable characters. A type name with a byte outside them - an
+        // Arabic identifier, say - is not written back: the caller answers `uncovered` rather than a
+        // header that names the wrong type.
+        if (byte < 32 || byte > 126) {
+            return "";
+        }
+        out = out + text_slice(ALPHABET, byte - 32, byte - 31);
+        i = i + 2;
+    }
+    return out;
+}
 
 fn digit_value(b: Int64) -> Int64 {
     return b - 48;
@@ -106,6 +143,19 @@ fn span_end(span: String) -> Int64 {
 
 fn span_text(start: Int64, end: Int64) -> String {
     return int_text(start) + ".." + int_text(end);
+}
+/// The line a byte offset is on: lines are counted from 1, and a `\r\n` is one line ending because
+/// only the `\n` is counted.
+fn line_of(src: String, offset: Int64) -> Int64 {
+    var i: Int64 = 0;
+    var line: Int64 = 1;
+    while (i < offset && i < text_length(src)) {
+        if (text_byte(src, i) == 10) {
+            line = line + 1;
+        }
+        i = i + 1;
+    }
+    return line;
 }
 
 fn last_word(line: String) -> String {
@@ -160,8 +210,21 @@ fn builtin_name(callee: String) -> String {
 fn failed(carry: List < String >) -> List < String > {
     return step(- 1, text_int(carry [1]), text_int(carry [2]), 0, 0, false, carry [6], carry [7], carry [8]);
 }
+/// Whether the file declares a function with this name: a call to anything else is not a call this
+/// lowering builds.
+fn declared(lines: List < String >, callee: String) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) >= 3 && w [0] == "Item::Fn" && w [1] == "name" && w [2] == callee) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
 
-fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
     if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
         return failed(carry);
     }
@@ -223,7 +286,7 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
             zero_kind = "float";
             zero_text = "0.0";
         }
-        let inner: List < String > = walk_expr(lines, i + 1, depth + 1, carry);
+        let inner: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
         if (good_of(inner) == false) {
             return inner;
         }
@@ -234,9 +297,37 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
         return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::Call") {
+        if (w [2] == "7072696e74") {
+            return failed(carry);
+        }
         let built: String = builtin_name(w [2]);
         if (text_length(built) == 0) {
-            return failed(carry);
+            if (declared(lines, w [2]) == false) {
+                return failed(carry);
+            }
+            // A call to a function the file declares: its operands, the offset of the call's first
+            // byte, the line that offset is on, and the call's range.
+            var inner: List < String > = carry;
+            var at: Int64 = i + 1;
+            var args: String = "";
+            while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+                let head: List < String > = words(lines [at]);
+                if (head [0] != "Arg") {
+                    return failed(inner);
+                }
+                inner = walk_expr(src, lines, at + 1, depth + 2, inner);
+                if (good_of(inner) == false) {
+                    return inner;
+                }
+                if (text_length(args) > 0) {
+                    args = args + ",";
+                }
+                args = args + "v" + inner [0];
+                at = text_int(inner [2]);
+            }
+            let value: Int64 = text_int(inner [1]);
+            let line: String = "    v" + int_text(value) + " call " + w [2] + " (" + args + ") offset " + int_text(start) + " line " + int_text(line_of(src, start)) + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
         }
         var inner: List < String > = carry;
         var at: Int64 = i + 1;
@@ -246,7 +337,7 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
             if (head [0] != "Arg") {
                 return failed(inner);
             }
-            inner = walk_expr(lines, at + 1, depth + 2, inner);
+            inner = walk_expr(src, lines, at + 1, depth + 2, inner);
             if (good_of(inner) == false) {
                 return inner;
             }
@@ -258,11 +349,11 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::Binary") {
-        let left: List < String > = walk_expr(lines, i + 1, depth + 1, carry);
+        let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
         if (good_of(left) == false) {
             return left;
         }
-        let right: List < String > = walk_expr(lines, text_int(left [2]), depth + 1, left);
+        let right: List < String > = walk_expr(src, lines, text_int(left [2]), depth + 1, left);
         if (good_of(right) == false) {
             return right;
         }
@@ -322,103 +413,250 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     return "496e743634";
 }
-
-fn lower(lines: List < String >) -> List < String > {
-    var carry: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "");
-    var i: Int64 = 0;
-    var have: Bool = false;
-    var last_start: Int64 = 0;
-    var last_end: Int64 = 0;
-    while (i < len(lines)) {
-        let line: String = lines [i];
-        if (text_length(line) == 0) {
-            i = i + 1;
-        } else {
-            let w: List < String > = words(line);
-            let at_top: Bool = indent_of(line) == 0;
-            if (at_top && w [0] == "Stmt::Let") {
-                if (i + 1 >= len(lines)) {
-                    return uncovered();
-                }
-                let stepped: List < String > = walk_expr(lines, i + 1, 1, carry);
-                if (good_of(stepped) == false) {
-                    return uncovered();
-                }
-                let local: String = "  local " + w [4] + " " + type_of(lines, i + 1) + " v" + stepped [0] + "\n";
-                let bound: String = w [4] + " " + stepped [0] + "\n";
-                carry = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + bound);
-                i = text_int(stepped [2]);
-            } else if (at_top && w [0] == "Stmt::Expr") {
-                if (i + 3 >= len(lines)) {
-                    return uncovered();
-                }
-                let ss: Int64 = span_start(last_word(line));
-                let se: Int64 = span_end(last_word(line));
-                let call: List < String > = words(lines [i + 1]);
-                let arg: List < String > = words(lines [i + 2]);
-                if (call [0] != "Expr::Call" || call [2] != "7072696e74" || arg [0] != "Arg") {
-                    return uncovered();
-                }
-                let stepped: List < String > = walk_expr(lines, i + 3, 3, carry);
-                if (good_of(stepped) == false) {
-                    return uncovered();
-                }
-                let call_span: String = last_word(lines [i + 1]);
-                let printed: String = "    print (v" + stepped [0] + ") " + call_span + "\n";
-                let unit: Int64 = text_int(stepped [1]);
-                let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(ss, se) + "\n";
-                carry = step(- 1, unit + 1, text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6] + printed + unit_line, stepped [7], stepped [8]);
-                last_start = ss;
-                last_end = se;
-                have = true;
-                i = text_int(stepped [2]);
-            } else {
-                return uncovered();
+/// One statement at the depth it is written at. The step answers the next line in its third slot.
+fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+    if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
+        return failed(carry);
+    }
+    let line: String = lines [i];
+    let w: List < String > = words(line);
+    let start: Int64 = span_start(last_word(line));
+    let end: Int64 = span_end(last_word(line));
+    if (w [0] == "Stmt::Let") {
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        if (good_of(stepped) == false) {
+            return stepped;
+        }
+        let local: String = "  local " + w [4] + " " + type_of(lines, i + 1) + " v" + stepped [0] + "\n";
+        let bound: String = w [4] + " " + stepped [0] + "\n";
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + bound);
+    }
+    if (w [0] == "Stmt::Expr") {
+        let call: List < String > = words(lines [i + 1]);
+        if (call [0] == "Expr::Call" && call [2] == "7072696e74") {
+            let printed: List < String > = walk_expr(src, lines, i + 3, depth + 3, carry);
+            if (good_of(printed) == false) {
+                return printed;
             }
+            let call_span: String = last_word(lines [i + 1]);
+            let line_out: String = "    print (v" + printed [0] + ") " + call_span + "\n";
+            let unit: Int64 = text_int(printed [1]);
+            let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
+            return step(- 1, unit + 1, text_int(printed [2]), start, end, true, printed [6] + line_out + unit_line, printed [7], printed [8]);
+        }
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        if (good_of(stepped) == false) {
+            return stepped;
+        }
+        // A statement that answers a value ends with the `const unit` that value is.
+        let unit: Int64 = text_int(stepped [1]);
+        let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
+        return step(- 1, unit + 1, text_int(stepped [2]), start, end, true, stepped [6] + unit_line, stepped [7], stepped [8]);
+    }
+    if (w [0] == "Stmt::Return") {
+        // A `return` is one rule with a case: it carries a value when it has one and none when it
+        // has not, and its range is the statement's either way.
+        var stepped: List < String > = carry;
+        var value: String = "";
+        var next: Int64 = text_int(carry [1]);
+        var after: Int64 = i + 1;
+        if (i + 1 < len(lines) && indent_of(lines [i + 1]) == (depth + 1) * 2) {
+            stepped = walk_expr(src, lines, i + 1, depth + 1, carry);
+            if (good_of(stepped) == false) {
+                return stepped;
+            }
+            value = " v" + stepped [0];
+            next = text_int(stepped [1]);
+            after = text_int(stepped [2]);
+        }
+        let ret: String = "    return" + value + " " + span_text(start, end) + "\n";
+        return step(- 1, next, after, start, end, true, stepped [6] + ret, stepped [7], stepped [8]);
+    }
+    return failed(carry);
+}
+/// A body: every statement at `depth`, until a line that is not one.
+fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+    var held: List < String > = carry;
+    var at: Int64 = i;
+    var moved: Bool = true;
+    while (moved) {
+        if (at < len(lines) && indent_of(lines [at]) == depth * 2) {
+            let ends: Bool = words(lines [at]) [0] == "Stmt::Return";
+            let stepped: List < String > = walk_statement(src, lines, at, depth, held);
+            if (good_of(stepped) == false) {
+                return stepped;
+            }
+            held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8]);
+            at = text_int(stepped [2]);
+            if (ends) {
+                // A statement after a `return` cannot run: the interpreter stops at the return, so
+                // the lowering reaches nothing past it and neither does this.
+                while (at < len(lines) && text_length(lines [at]) > 0 && indent_of(lines [at]) >= depth * 2) {
+                    at = at + 1;
+                }
+                moved = false;
+            }
+        } else {
+            moved = false;
         }
     }
-    if (have == false) {
-        return uncovered();
+    return step(- 1, text_int(held [1]), at, text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8]);
+}
+/// The form lines of a function: its header, its locals, its block.
+fn write_function(header: String, locals: String, insts: String) -> List < String > {
+    var out: List < String > = [];
+    out = push(out, header);
+    let local_lines: List < String > = split_lines(locals);
+    var l: Int64 = 0;
+    while (l < len(local_lines)) {
+        out = push(out, local_lines [l]);
+        l = l + 1;
     }
-    var insts: List < String > = split_lines(carry [6]);
-    insts = push(insts, "    return " + span_text(last_start, last_end));
+    var body: List < String > = split_lines(insts);
     var min_start: Int64 = 1000000;
     var max_end: Int64 = 0;
     var k: Int64 = 0;
-    while (k < len(insts)) {
-        let ws: List < String > = words(insts [k]);
+    while (k < len(body)) {
+        let ws: List < String > = words(body [k]);
         let sp: String = ws [len(ws) - 1];
-        let s1: Int64 = span_start(sp);
-        let e1: Int64 = span_end(sp);
-        if (s1 < min_start) {
-            min_start = s1;
+        if (span_start(sp) < min_start) {
+            min_start = span_start(sp);
         }
-        if (e1 > max_end) {
-            max_end = e1;
+        if (span_end(sp) > max_end) {
+            max_end = span_end(sp);
         }
         k = k + 1;
     }
-    var out: List < String > = [];
-    out = push(out, "module structs 0 enums 0 functions 1");
-    out = push(out, "fn 6d61696e params () result Unit");
-    let locals: List < String > = split_lines(carry [7]);
-    var l: Int64 = 0;
-    while (l < len(locals)) {
-        out = push(out, locals [l]);
-        l = l + 1;
-    }
     out = push(out, "  block 0 " + span_text(min_start, max_end));
     var m: Int64 = 0;
-    while (m < len(insts)) {
-        out = push(out, insts [m]);
+    while (m < len(body)) {
+        out = push(out, body [m]);
         m = m + 1;
+    }
+    return out;
+}
+/// The type list a function's header names, from its `Param` lines.
+fn param_types(lines: List < String >, i: Int64) -> String {
+    var out: String = "";
+    var at: Int64 = i;
+    while (at < len(lines) && indent_of(lines [at]) == 2 && words(lines [at]) [0] == "Param") {
+        let w: List < String > = words(lines [at]);
+        if (text_length(out) > 0) {
+            out = out + ", ";
+        }
+        out = out + unhex(w [4]);
+        at = at + 1;
+    }
+    return out;
+}
+/// One `Item::Fn`, as the lines of its form. The first element is the line after it.
+fn lower_function(src: String, lines: List < String >, i: Int64) -> List < String > {
+    let w: List < String > = words(lines [i]);
+    var at: Int64 = i + 1;
+    var insts: String = "";
+    var locals: String = "";
+    var bind: String = "";
+    var next_value: Int64 = 0;
+    var index: Int64 = 0;
+    while (at < len(lines) && indent_of(lines [at]) == 2 && words(lines [at]) [0] == "Param") {
+        let param: List < String > = words(lines [at]);
+        insts = insts + "    v" + int_text(next_value) + " param " + int_text(index) + " 0..0\n";
+        locals = locals + "  local " + param [2] + " " + param [4] + " v" + int_text(next_value) + "\n";
+        bind = bind + param [2] + " " + int_text(next_value) + "\n";
+        next_value = next_value + 1;
+        index = index + 1;
+        at = at + 1;
+    }
+    var result: String = "556e6974";
+    if (at < len(lines) && indent_of(lines [at]) == 2 && words(lines [at]) [0] == "Result") {
+        result = words(lines [at]) [2];
+        at = at + 1;
+    }
+    let written_result: String = unhex(result);
+    if (text_length(written_result) == 0) {
+        return uncovered();
+    }
+    let header: String = "fn " + w [2] + " params (" + param_types(lines, i + 1) + ") result " + written_result;
+    let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind);
+    let stepped: List < String > = walk_body(src, lines, at, 1, opening);
+    if (good_of(stepped) == false) {
+        return uncovered();
+    }
+    var out: List < String > = write_function(header, stepped [7], stepped [6]);
+    var tagged: List < String > = push(out, int_text(text_int(stepped [2])));
+    return tagged;
+}
+/// The whole file: the module line, then each function, then the top-level statements, which are
+/// `main`'s body.
+fn lower(src: String, lines: List < String >) -> List < String > {
+    var functions: Int64 = 0;
+    var main: Bool = false;
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        if (text_length(lines [i]) > 0 && indent_of(lines [i]) == 0) {
+            if (words(lines [i]) [0] == "Item::Fn") {
+                functions = functions + 1;
+            } else {
+                main = true;
+            }
+        }
+        i = i + 1;
+    }
+    if (functions == 0 && main == false) {
+        return uncovered();
+    }
+    var total: Int64 = functions;
+    if (main) {
+        total = total + 1;
+    }
+    var out: List < String > = [];
+    out = push(out, "module structs 0 enums 0 functions " + int_text(total));
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
+            let written: List < String > = lower_function(src, lines, at);
+            if (len(written) == 1) {
+                return uncovered();
+            }
+            let next: Int64 = text_int(written [len(written) - 1]);
+            var k: Int64 = 0;
+            while (k < len(written) - 1) {
+                out = push(out, written [k]);
+                k = k + 1;
+            }
+            at = next;
+        } else {
+            at = at + 1;
+        }
+    }
+    if (main) {
+        let opening: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "");
+        var start_line: Int64 = 0;
+        while (start_line < len(lines) && !(text_length(lines [start_line]) > 0 && indent_of(lines [start_line]) == 0 && words(lines [start_line]) [0] != "Item::Fn")) {
+            start_line = start_line + 1;
+        }
+        let stepped: List < String > = walk_body(src, lines, start_line, 0, opening);
+        if (good_of(stepped) == false) {
+            return uncovered();
+        }
+        // `main` answers nothing, so its last statement's `const unit` is its value and the `return`
+        // carries no operand.
+        let insts: String = stepped [6];
+        let lines_of: List < String > = write_function("fn 6d61696e params () result Unit", stepped [7], insts + "    return " + span_text(text_int(stepped [3]), text_int(stepped [4])) + "\n");
+        var m: Int64 = 0;
+        while (m < len(lines_of)) {
+            out = push(out, lines_of [m]);
+            m = m + 1;
+        }
     }
     return out;
 }
 
 let handle: File = open(TREE);
-let text: String = read_text(handle);
-let form: List < String > = lower(split_lines(text));
+let tree_text: String = read_text(handle);
+let source_handle: File = open(SOURCE);
+let src: String = read_text(source_handle);
+let form: List < String > = lower(src, split_lines(tree_text));
 var i: Int64 = 0;
 while (i < len(form)) {
     print(form [i]);

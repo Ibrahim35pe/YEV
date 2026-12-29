@@ -2,7 +2,7 @@
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-one of the corpus's 548 -
+//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-five of the corpus's 548 -
 //! and says `uncovered` for
 //! every other file rather than guessing at a form it does not build.
 //!
@@ -23,12 +23,14 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 31] = [
+const CLAIMED: [&str; 35] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
+    "a_pub_declaration_is_callable_in_its_own_module.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
+    "a_statement_after_a_return_never_runs.yev",
     "a_zero_over_zero_stops.yev",
     "an_overflowing_division_stops.yev",
     "arabic_identifiers.yev",
@@ -46,9 +48,11 @@ const CLAIMED: [&str; 31] = [
     "precedence.yev",
     "print_text.yev",
     "reserved_word_neighbours.yev",
+    "runaway_recursion.yev",
     "text_byte_past_the_end.yev",
     "text_byte_reads_one_byte.yev",
     "text_equality_reads_every_byte.yev",
+    "text_equality_through_a_parameter.yev",
     "text_keeps_whitespace.yev",
     "text_length_counts_bytes.yev",
     "text_slice_inside_a_character.yev",
@@ -94,19 +98,22 @@ fn run(command: &str, path: &Path) -> Option<String> {
 }
 
 /// The lowering in YEV, built once with the path of the file it reads written into it.
-fn built() -> (PathBuf, PathBuf) {
+fn built() -> (PathBuf, PathBuf, PathBuf) {
     let directory = common::scratch("bootstrap-lower");
     let tree = directory.join("tree.txt");
-    let source = directory.join("lower.yev");
+    let source = directory.join("source.txt");
+    let program_path = directory.join("lower.yev");
     std::fs::write(
-        &source,
-        program().replace("/yev/lower/tree.txt", &tree.display().to_string()),
+        &program_path,
+        program()
+            .replace("/yev/lower/tree.txt", &tree.display().to_string())
+            .replace("/yev/lower/source.txt", &source.display().to_string()),
     )
     .expect("the lowering is written");
     let binary = directory.join("lower");
     let build = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
-        .arg(&source)
+        .arg(&program_path)
         .arg("-o")
         .arg(&binary)
         .output()
@@ -116,20 +123,21 @@ fn built() -> (PathBuf, PathBuf) {
         "the lowering builds: {}",
         String::from_utf8_lossy(&build.stderr)
     );
-    (tree, binary)
+    (tree, source, binary)
 }
 
 /// What the lowering in YEV writes for a case, with the tree of that case in front of it.
-fn lowered(tree: &Path, binary: &Path, path: &Path) -> String {
+fn lowered(tree: &Path, source: &Path, binary: &Path, path: &Path) -> String {
     let ast = run("ast", path).expect("a case the lowering is run on parses");
     std::fs::write(tree, ast).expect("the tree is written");
+    std::fs::copy(path, source).expect("the source is written");
     let run = common::output(binary, None).expect("the lowering runs");
     String::from_utf8_lossy(&run.stdout).to_string()
 }
 
 #[test]
 fn the_lowering_in_yev_answers_the_cases_it_claims() {
-    let (tree, binary) = built();
+    let (tree, source, binary) = built();
     let mut defects: Vec<String> = Vec::new();
     let mut answered = 0usize;
     for name in CLAIMED {
@@ -138,7 +146,7 @@ fn the_lowering_in_yev_answers_the_cases_it_claims() {
             defects.push(format!("{name}: the compiler does not lower it"));
             continue;
         };
-        let got = lowered(&tree, &binary, &path);
+        let got = lowered(&tree, &source, &binary, &path);
         if got == want {
             answered += 1;
         } else {
@@ -155,7 +163,7 @@ fn the_lowering_in_yev_answers_the_cases_it_claims() {
 
 #[test]
 fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
-    let (tree, binary) = built();
+    let (tree, source, binary) = built();
     let mut lowering = 0usize;
     let mut claimed: Vec<String> = Vec::new();
     for path in cases() {
@@ -163,7 +171,7 @@ fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
             continue;
         };
         lowering += 1;
-        let got = lowered(&tree, &binary, &path);
+        let got = lowered(&tree, &source, &binary, &path);
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().to_string())

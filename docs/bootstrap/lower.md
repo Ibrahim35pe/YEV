@@ -59,7 +59,7 @@ of `let` of a literal or a binary expression, and a call to one of four builtins
 `text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
 for a file whose tree is anything else rather than guessing at a form it does not build.
 
-It claims 31 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 35 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -67,8 +67,9 @@ It claims 31 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `text_slice_past_the_end`, `text_slice_that_ends_before_it_starts`,
 `a_remainder_at_the_edge_of_the_range`, `an_overflowing_division_stops`,
 `a_float_division_by_zero_stops`, `a_float_that_leaves_its_range_stops`, `a_zero_over_zero_stops`,
-`exponent_forms`, `float_forms`, `number_ordering`, `a_negative_float_division_by_zero_stops`,
-`a_negative_float_is_the_number_it_writes`.
+`exponent_forms`, `float_forms`, `number_ordering`, `a_negative_float_division_by_zero_stops`, `a_negative_float_is_the_number_it_writes`,
+`a_pub_declaration_is_callable_in_its_own_module`, `a_statement_after_a_return_never_runs`,
+`runaway_recursion`, `text_equality_through_a_parameter`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -141,6 +142,32 @@ found.
 A range in that table that is decided by something other than the sentence on line 32 is the
 exception written down, and a fourth kind of synthesised instruction belongs in the same table rather
 than in a comment.
+
+### How a function is written
+
+A function is a header, its locals, and block 0. Value numbers, locals and the block restart at each
+function, and the module line counts the functions, with a set of top-level statements counting as
+`main`.
+
+    fn 7477696365 params (Int64) result Int64      <- the types in the spelling the source used
+      local 6e 496e743634 v0                       <- the name and the type in hex
+      block 0 0..45
+        v0 param 0 0..0                            <- a parameter, at 0..0
+        v1 const int 2 43..44
+        v2 bin * v0 v1 39..44
+        return v2 32..45                           <- a return with a value
+
+- a parameter is `v<k> param <index> 0..0` and also a `local` line with its type;
+- `return` is one rule with a case: `return v<k> <statement range>` when it has a value,
+  `return <statement range>` when it has not, and `main`'s implicit return is the second case;
+- a statement after a `return` cannot run and is not lowered, so the body ends at the return;
+- a call to a function the file declares is
+  `v<k> call <hex> (v0,v1) offset <call start> line <line> <call span>`, where `line` is the source
+  line of the offset: lines count from 1 and a `\r\n` is one line ending. The line is a property of
+  the source, not of the tree, so the program reads both - which is also what the compiler itself
+  has when it lowers its own source;
+- a call to a name the file does not declare and this lowering does not build (`assert`, `panic`,
+  `len`, ...) is not built: the program says `uncovered`.
 
 ### How a comparison is written
 
