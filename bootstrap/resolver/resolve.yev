@@ -429,6 +429,99 @@ fn param_lines(tokens: List<Token>, open: Int64) -> List<String> {
     return lines;
 }
 
+// The index of the statement after the one that begins at `from` and ends at the byte offset `end`.
+//
+// A statement ends at an offset and the next one begins at a token that starts at or after it, but the
+// `;` after an expression statement starts exactly at that offset: it is the end of the statement, not
+// the beginning of another, so it is stepped over. And a step that does not advance is not a step -
+// a walk whose step can be zero spins until something else stops it, and the failure we want is a
+// sentence naming the token the walk did not understand. Every walk over statements in this file steps
+// with this function for both reasons.
+fn next_statement(tokens: List<Token>, at: Int64, end: Int64) -> Int64 {
+    var i: Int64 = at;
+    while (i < len(tokens)) {
+        if (start_at(tokens, i) >= end && kind_at(tokens, i) != "Semi") {
+            return i;
+        }
+        i = i + 1;
+    }
+    if (i <= at) {
+        panic("a statement of the token stream ends where it begins");
+    }
+    return i;
+}
+
+// The scope a body opens: from the first statement's start to the last statement's end, and the
+// statement's own span when the body is empty. A block, a branch, a `while` and a `loop` all take
+// their range this way, which is why it is one function.
+//
+// The scopes a statement inside the body opens are written after it, so the walk is depth first in
+// source order: that is the order the pass opens them in, and the order is what a scope's index means.
+fn walk_body(tokens: List<Token>, open: Int64, close: Int64, fallback_start: Int64, fallback_end: Int64, next_scope: Int64) -> Int64 {
+    var scope: Int64 = next_scope;
+    var first: Int64 = -1;
+    var last: Int64 = -1;
+    var i: Int64 = open + 1;
+    while (i < close) {
+        let end: Int64 = statement_end(tokens, i);
+        if (first < 0) {
+            first = start_at(tokens, i);
+        }
+        last = end;
+        i = next_statement(tokens, i + 1, end);
+    }
+    if (first < 0) {
+        first = fallback_start;
+        last = fallback_end;
+    }
+    print("scope " + int_text(scope) + " " + span_text(first, last));
+    return walk_statements(tokens, open, close, scope + 1);
+}
+
+// The scopes the statements between two braces open, in source order. It writes no scope of its own:
+// a function's body is not a scope inside the function's scope, and a branch, a loop and a block each
+// write theirs through `walk_body` before they come here.
+fn walk_statements(tokens: List<Token>, open: Int64, close: Int64, next_scope: Int64) -> Int64 {
+    var scope: Int64 = next_scope;
+    var j: Int64 = open + 1;
+    while (j < close) {
+        let kind: String = kind_at(tokens, j);
+        let end: Int64 = statement_end(tokens, j);
+        if (kind == "If") {
+            scope = walk_if(tokens, j, scope);
+        }
+        if (kind == "While" || kind == "Loop") {
+            let body: Int64 = open_brace(tokens, j);
+            scope = walk_body(tokens, body, close_of(tokens, body), start_at(tokens, j), end, scope);
+        }
+        if (kind == "LBrace") {
+            scope = walk_body(tokens, j, close_of(tokens, j), start_at(tokens, j), end, scope);
+        }
+        j = next_statement(tokens, j + 1, end);
+    }
+    return scope;
+}
+
+// The scopes an `if` opens: one for its then-branch, then one for its else-branch, and an `else if`
+// is the next `if` rather than a branch of its own.
+fn walk_if(tokens: List<Token>, start: Int64, next_scope: Int64) -> Int64 {
+    var scope: Int64 = next_scope;
+    let span_end: Int64 = if_end(tokens, start);
+    let branch: Int64 = open_brace(tokens, start);
+    scope = walk_body(tokens, branch, close_of(tokens, branch), start_at(tokens, start), span_end, scope);
+    let after: Int64 = close_of(tokens, branch) + 1;
+    if (kind_at(tokens, after) == "Else") {
+        if (kind_at(tokens, after + 1) == "If") {
+            return walk_if(tokens, after + 1, scope);
+        }
+        if (kind_at(tokens, after + 1) == "LBrace") {
+            return walk_body(tokens, after + 1, close_of(tokens, after + 1), start_at(tokens, start), span_end, scope);
+        }
+        panic("an `else` whose block is not `{` is not covered yet");
+    }
+    return scope;
+}
+
 fn bool_text(value: Bool) -> String {
     if (value) {
         return "true";
@@ -461,8 +554,7 @@ var last_end: Int64 = -1;
 var items: List<String> = [];
 // The scope each function's body opens: the pass opens one per function, covering the whole
 // declaration and binding the parameters in the order they are written.
-var function_scopes: List<String> = [];
-var next_scope: Int64 = 1;
+var function_tokens: List<Int64> = [];
 var i: Int64 = 0;
 while (i < len(tokens)) {
     let kind: String = kind_at(tokens, i);
@@ -511,14 +603,7 @@ while (i < len(tokens)) {
             // the name's, not the item's.
             items = push(items, "item " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)) + " public " + bool_text(pending_public));
             if (kind == "Fn") {
-                function_scopes = push(function_scopes, "scope " + int_text(next_scope) + " " + span_text(start_at(tokens, i), item_end(tokens, i)));
-                let bound: List<String> = param_lines(tokens, params_open(tokens, i));
-                var b: Int64 = 0;
-                while (b < len(bound)) {
-                    function_scopes = push(function_scopes, bound[b]);
-                    b = b + 1;
-                }
-                next_scope = next_scope + 1;
+                function_tokens = push(function_tokens, i);
             }
             pending_public = false;
             at_start = false;
@@ -546,9 +631,20 @@ if (first_begin < 0) {
 } else {
     print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
 }
+var next_scope: Int64 = 1;
 var f: Int64 = 0;
-while (f < len(function_scopes)) {
-    print(function_scopes[f]);
+while (f < len(function_tokens)) {
+    let at: Int64 = function_tokens[f];
+    print("scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
+    next_scope = next_scope + 1;
+    let bound: List<String> = param_lines(tokens, params_open(tokens, at));
+    var b: Int64 = 0;
+    while (b < len(bound)) {
+        print(bound[b]);
+        b = b + 1;
+    }
+    let body: Int64 = open_brace(tokens, at + 1);
+    next_scope = walk_statements(tokens, body, close_of(tokens, body), next_scope);
     f = f + 1;
 }
 var k: Int64 = 0;
