@@ -518,7 +518,7 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
 /// it negates - and these are the cases where that answer is the form's answer. A case not named is not
 /// claimed: its table differs, and the difference is a span this does not compute or an operand it
 /// cannot type.
-const TYPED: [&str; 61] = [
+const TYPED: [&str; 65] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_break_ends_a_while_that_can_only_end_that_way.yev",
     "a_break_in_a_while_leaves_the_inner_loop_only.yev",
@@ -580,10 +580,14 @@ const TYPED: [&str; 61] = [
     "int64_minimum.yev",
     "literal_suffixes.yev",
     "negative_bounds.yev",
+    "a_closed_mailbox_ends_an_actors_loop.yev",
+    "a_task_spawned_by_an_actor_reads_a_copy_of_its_state.yev",
+    "an_actor_reads_its_mailbox_through_a_stream.yev",
+    "two_senders_change_an_actors_state_once_per_message.yev",
 ];
 
 /// The type lines over those cases, pinned.
-const TYPE_LINES: usize = 84;
+const TYPE_LINES: usize = 89;
 
 /// The checker's type table is the form's, over the cases it claims.
 ///

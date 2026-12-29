@@ -1344,6 +1344,16 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
     if (begins_with(line, "Expr::Unary ")) {
         return tree_operand(lines, i, 1, names, types, results_names, results_types);
     }
+    if (begins_with(line, "Expr::Fallback ")) {
+        // `a ?? b` is the `a` an optional holds, or `b` when it holds none: the type is the one inside
+        // the optional, and the right side when the left is not an optional this can name.
+        let left: String = tree_operand(lines, i, 1, names, types, results_names, results_types);
+        let right: String = tree_operand(lines, i, 2, names, types, results_names, results_types);
+        if (begins_with(left, "?")) {
+            return text_slice(left, 1, text_length(left));
+        }
+        return right;
+    }
     if (begins_with(line, "Expr::Call callee ")) {
         let w: List<String> = words(line);
         if (len(w) > 2) {
