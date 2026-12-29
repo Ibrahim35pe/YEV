@@ -63,8 +63,9 @@ bindings over the corpus were recorded in a scope that does not contain them.
 
 ## The resolver in YEV, as far as it goes
 
-`bootstrap/resolver/resolve.yev` is the first piece: the file's own scope, the scope each function's
-body opens with the parameters it binds, and the items it declares. Its reader is the parser's,
+`bootstrap/resolver/resolve.yev` answers the whole form: the file's own scope, the scope each function's
+body opens with the parameters it binds, the scopes inside them, the items it declares, and every read
+with the scope it was found in and the binding it resolved to. Its reader is the parser's,
 unchanged - the resolver is handed the same token form the parser is, and reading it is the same
 problem - and what it adds is a walk over the top-level tokens that prints the scopes and then one
 `item` line for every function, struct, enum, trait and record.
@@ -73,11 +74,13 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 compared for every case `yev resolve` answers - 450 of the 548 - and they are 339 lines, the same 339
 the form's own test pins. The scopes and the names they bind are compared for all 450 of those cases, named in the test, and they are 838 binding lines - the same number the form's own test pins.
 
-The list is names and not a count, because a count moves with the work and cannot tell a wrong scope
-from a shape the resolver does not write yet: both make it smaller in the same direction. A name on the
-list means the resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case
-joins the list only when that has been watched. A listed case that stops matching is a defect, and a
-case that is not listed is not claimed - `for`, Every case the pass answers is on the list, so the scopes section is the resolver's whole answer; a case that joins the corpus joins the list only when its scopes have been watched.
+The scopes are held by a list of names rather than by a count, because a count moves with the work and
+cannot tell a wrong scope from a shape the resolver does not write yet: both make it smaller in the
+same direction. A name on the list means the resolver wrote exactly the scopes Stage 0 wrote for that
+case, in order, and a case joins the list only when that has been watched. The list holds all 450 of
+the cases the pass answers, so the scopes section is the resolver's whole answer rather than a part of
+it. The reads need no list: every case the pass answers is compared on them, so a case that stops
+agreeing stops the suite, and the count is what says none was skipped.
 
 A case whose scope line is missing is a defect and not a line the comparison skips: the resolver writes
 one line for the file's scope, and a version of it with that line removed reports every case as "wrote
