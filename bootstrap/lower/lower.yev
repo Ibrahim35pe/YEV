@@ -1658,7 +1658,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
         body_head = body_head + "    v" + int_text(item_value) + " at v" + int_text(items_value) + " v" + int_text(step_value) + " " + item_span(src, start, w [2]) + "\n";
     }
     locals = locals + "  local " + to_hex(w [2]) + " " + item_type + " v" + int_text(item_value) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n", exit + 1, body_block, "", ""), table);
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, body_head, locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n", exit + 1, body_block, "", ""), table);
     if (good_of(body) == false) {
         return body;
     }
@@ -1685,7 +1685,10 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
         back_ids = back_ids + int_text(value) + "\n";
         at_back = at_back + 1;
     }
-    var body_text: String = body_head + body [6];
+    // The head of the body is handed to the body's walk rather than put in front of what it
+    // answered: a construct that prepends is a construct a file cannot be written by, and the head
+    // is known before the body is walked, so the order it is produced in is the order it belongs in.
+    var body_text: String = body [6];
     body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(step_value) + " " + body_span + "\n" + back_copies;
     body_text = body_text + "    jump b" + int_text(header) + " " + body_span + "\n";
     let exit_value: Int64 = next;
