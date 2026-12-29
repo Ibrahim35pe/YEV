@@ -681,16 +681,6 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
     );
 }
 
-/// The inputs the corpus cannot reach, because a case is one program and these are one line each.
-///
-/// Each was a defect the reviewer found by running the scan on a line the corpus has no case for:
-/// a letter run right after a number with no `#`, an exponent after a position, and the spellings
-/// `Int` and `UInt`, whose written name is `Int64` and `UInt64`.
-/// The whitespace a source may separate its tokens with, the ASCII controls and the byte order mark.
-///
-/// The set is not a list of the cases that happen to exist: it is every codepoint Rust calls
-/// whitespace, every control below 0x20, DEL, and U+FEFF, and each is held against `yev tokens` -
-/// both sides lex it to the same stream, or both refuse it.
 /// A source that is not valid UTF-8, with the bad byte in each place a lexer can be looking.
 ///
 /// Stage 0 refuses the file wherever the byte sits (`YEV1009`), so the scan refuses it too, and a
@@ -1053,6 +1043,11 @@ fn every_codepoint_is_the_one_unicode_calls_alphabetic() {
     );
 }
 
+/// The whitespace a source may separate its tokens with, the ASCII controls and the byte order mark.
+///
+/// The set is not a list of the cases that happen to exist: it is every codepoint Rust calls
+/// whitespace, every control below 0x20, DEL, and U+FEFF, and each is held against `yev tokens` -
+/// both sides lex it to the same stream, or both refuse it.
 #[test]
 fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
     let directory = common::scratch("bootstrap-whitespace");
@@ -1153,6 +1148,11 @@ fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
     );
 }
 
+/// The inputs the corpus cannot reach, because a case is one program and these are one line each.
+///
+/// Each was a defect the reviewer found by running the scan on a line the corpus has no case for:
+/// a letter run right after a number with no `#`, an exponent after a position, and the spellings
+/// `Int` and `UInt`, whose written name is `Int64` and `UInt64`.
 #[test]
 fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     let directory = common::scratch("bootstrap-lines");
