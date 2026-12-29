@@ -1088,7 +1088,11 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     let exit: Int64 = first + 2;
     // The body's first line is the one after the condition's subtree.
     let body_at: Int64 = after_expr(lines, i + 1, depth + 1);
-    let carried: List < String > = carried_names(lines, body_at, len(lines));
+    // The names the loop carries are the ones its own body assigns, so the scan stops where the body
+    // does. Scanning to the end of the file carried every name assigned anywhere below the loop, and
+    // `held_value` then had no value for the first of them and refused the loop.
+    let body_stop: Int64 = body_end(lines, body_at, depth);
+    let carried: List < String > = carried_names(lines, body_at, body_stop);
     // The pieces are built apart and put together at the end: a block's own lines are one text, so
     // a line that belongs at the front of a block can be written once the rest of it is known.
     var preheader: String = carry [6];
@@ -1217,7 +1221,10 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         if (text_length(broken) > 0) {
             around = "";
         }
-        phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(first - 1) + ":v" + kinds_index(copy_ids, p) + around + ") " + span_text(start, end) + "\n";
+        // The header's phi takes its first incoming from the block the loop is entered from, which
+        // is the block the walk is in - not `header - 1`, which is the same number only when the
+        // loop is the first construct to open a block in its function.
+        phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(text_int(carry [10])) + ":v" + kinds_index(copy_ids, p) + around + ") " + span_text(start, end) + "\n";
         let out_value: Int64 = next;
         next = next + 1;
         var incoming: String = "b" + int_text(header) + ":v" + kinds_index(test_ids, p);
@@ -1896,7 +1903,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var free_after: Int64 = join + 1;
     var insts: String = entry_insts + "    branch v" + condition [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
     insts = insts + "#block " + int_text(then_block) + "\n";
-    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, entry_next, at, 0, 0, true, insts, condition [7] + declared_carried, condition [8], join + 1, then_block), table);
+    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, entry_next, at, 0, 0, true, insts, condition [7], condition [8], join + 1, then_block), table);
     if (good_of(then_body) == false) {
         return then_body;
     }
@@ -1927,6 +1934,8 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var locals: String = then_body [7];
     var bind: String = then_body [8];
     var else_ids: String = "";
+    // The block each arm ended in, which is where the join's `phi` takes its value from.
+    var else_end_block: Int64 = else_block;
     if (has_else) {
         out = out + "#block " + int_text(else_block) + "\n";
         // The else arm starts from the names as they were before the `if`: what the then arm assigned
@@ -1946,6 +1955,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         bind = else_body [8];
         out = else_body [6];
         copies_next = text_int(else_body [1]);
+        else_end_block = text_int(else_body [10]);
         var at_e: Int64 = 0;
         while (at_e < len(carried)) {
             let held: Int64 = held_value(else_body [8], carried [at_e]);
@@ -1971,17 +1981,19 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         phi_s = else_start;
         phi_e = else_end;
     }
+    locals = locals + declared_carried;
+    let then_end_block: Int64 = text_int(then_body [10]);
     var at_p: Int64 = 0;
     while (at_p < len(carried)) {
         var from_else: String = kinds_index(else_ids, at_p);
-        var else_block_id: Int64 = else_block;
+        var else_block_id: Int64 = else_end_block;
         if (has_else == false) {
             from_else = kinds_index(pre_ids, at_p);
             else_block_id = text_int(condition [10]);
         }
         let phi_value: Int64 = copies_next;
         copies_next = copies_next + 1;
-        out = out + "    v" + int_text(phi_value) + " phi " + kinds_index(carried_kinds, at_p) + " (b" + int_text(then_block) + ":v" + int_text(text_int(kinds_index(then_ids, at_p))) + ",b" + int_text(else_block_id) + ":v" + int_text(text_int(from_else)) + ") " + span_text(phi_s, phi_e) + "\n";
+        out = out + "    v" + int_text(phi_value) + " phi " + kinds_index(carried_kinds, at_p) + " (b" + int_text(then_end_block) + ":v" + int_text(text_int(kinds_index(then_ids, at_p))) + ",b" + int_text(else_block_id) + ":v" + int_text(text_int(from_else)) + ") " + span_text(phi_s, phi_e) + "\n";
         locals = locals + "  local " + carried [at_p] + " " + kinds_index(carried_kinds, at_p) + " v" + int_text(phi_value) + "\n";
         bind = bind + carried [at_p] + " " + int_text(phi_value) + "\n";
         at_p = at_p + 1;

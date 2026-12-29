@@ -125,6 +125,18 @@ right line is exactly what a diff of two lowerings exists to show.
    where the compiler numbers them `b4` and `b5`, and every `phi` that named the back edge named
    the wrong block. Phase 13. Held by `an_if_carry_is_written`'s fourth and fifth programs. The
    same field answers where a `break` leaves from and where the statement after a loop is written.
+16. Where a declaration line lands, and which block a `phi` names. A construct writes the
+   declarations for the names it carries when it closes, not when it opens, so a construct nested in
+   an arm or a body closes first and its declarations come first: in a `while` inside an `if`, the
+   loop's header and exit declarations, then the `if`'s incoming declarations, then the `if`'s join
+   phis. The values are numbered when the construct is walked, which is why the values match even
+   when the lines move. And a `phi` names the block its arm or body actually ended in: a loop inside
+   an `if` leaves through the loop's exit block, not through the `if`'s arm block, and a loop is
+   entered from the block the walk is in - the state's `block`, not `header - 1`, which is the same
+   number only when the loop is the first thing in its function to open a block. A `for` keeps
+   `header - 1` because it writes a preheader block of its own and is entered from it. Phase 13.
+   Held by `a_loop_carry_is_written`, four programs that differ only in where the second assignment
+   sits, and by `an_if_carry_is_written`.
 
 ## The form
 

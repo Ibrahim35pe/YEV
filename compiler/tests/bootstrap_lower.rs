@@ -665,6 +665,39 @@ fn an_if_carry_is_written() {
     }
 }
 
+/// A name a loop carries, and where its declaration lines land.
+///
+/// The loop's carried names are declared at its header, and a construct nested in the loop closes
+/// before the loop does - so a `phi`'s incoming names the block the arm or body actually ended in,
+/// and the declarations are written in the order the constructs close rather than the order they
+/// are walked. Every one of these programs differs from the others only in where the second
+/// assignment sits, which is what makes a wrong bound visible: the first carries a name the loop
+/// assigns, the second a name assigned after the loop, the third a loop inside an `if` with the
+/// assignment after the loop, the fourth an `if` inside a loop with the assignment after the `if`.
+#[test]
+fn a_loop_carry_is_written() {
+    let (tree, source, binary) = built("loopcarry");
+    let programs = [
+        "fn f() -> Int64 {\n    var x = 0;\n    var y = 0;\n    var i = 0;\n    while (i < 3) {\n        x = x + 1;\n        i = i + 1;\n    }\n    y = x + 1;\n    return y;\n}\n\nprint(f());\n",
+        "fn f(c: Bool) -> Int64 {\n    var x = 0;\n    var y = 0;\n    var i = 0;\n    if (c) {\n        while (i < 3) {\n            x = x + 1;\n            i = i + 1;\n        }\n        y = x + 1;\n    }\n    return y;\n}\n\nprint(f(true), f(false));\n",
+        "fn f(c: Bool) -> Int64 {\n    var x = 0;\n    var y = 0;\n    var i = 0;\n    while (i < 3) {\n        if (c) {\n            x = x + 1;\n        }\n        y = y + 1;\n        i = i + 1;\n    }\n    return y;\n}\n\nprint(f(true), f(false));\n",
+        // Two loops in one function: the second is entered from the block the first left through,
+        // which is not `header - 1` once the first loop has opened blocks.
+        "fn f() -> Int64 {\n    var x = 0;\n    var i = 0;\n    while (i < 2) {\n        x = x + 1;\n        i = i + 1;\n    }\n    var j = 0;\n    while (j < 2) {\n        x = x + 2;\n        j = j + 1;\n    }\n    return x;\n}\n\nprint(f());\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("loopcarry.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
 #[test]
 fn a_while_is_written() {
     let (tree, source, binary) = built("while");
