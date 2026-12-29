@@ -318,14 +318,15 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
     );
 }
 
-/// The patterns the corpus does not carry.
+/// The programs the corpus does not carry.
 ///
 /// The only `match` the corpus covers is one wildcard arm in a program of statements, so a guard, a
 /// binding and a case with fields would be read by this parser and printed by it with nothing
-/// watching. These are that evidence, compared the way the corpus is compared: the parser's lines
-/// against the form's own lines for the same program.
+/// watching; and the only macro it covers takes one parameter, so the comma between two names would
+/// be written and never compared. These are that evidence, compared the way the corpus is compared:
+/// the parser's lines against the form's own lines for the same program.
 #[test]
-fn the_patterns_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them() {
+fn the_programs_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them() {
     let directory = common::scratch("bootstrap-patterns");
     let stream = directory.join("tokens.txt");
     let program = directory.join("parse.yev");
@@ -360,6 +361,16 @@ fn the_patterns_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them(
         (
             "a case with one field",
             "let p = 1;\nmatch (p) {\n    when Point(x) { print(x); }\n    when _ { print(\"none\"); }\n}\n",
+        ),
+        // The corpus covers a macro of one parameter and no other, so the comma between two names
+        // would be written and never compared: these two are what hold it.
+        (
+            "a macro of two parameters",
+            "macro sum2($a, $b) {\n    $a + $b\n}\n",
+        ),
+        (
+            "a macro of three parameters",
+            "macro first3($a, $b, $c) {\n    $a\n}\n",
         ),
     ];
     let mut defects: Vec<String> = Vec::new();
@@ -420,7 +431,7 @@ fn the_patterns_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them(
     }
     assert!(
         defects.is_empty(),
-        "the parser does not answer what Stage 0 answers for these patterns:\n{}",
+        "the parser does not answer what Stage 0 answers for these programs:\n{}",
         defects.join("\n")
     );
 }
