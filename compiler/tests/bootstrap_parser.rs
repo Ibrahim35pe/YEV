@@ -8,8 +8,9 @@
 //! same case.
 //!
 //! A case the parser does not cover is not skipped silently: it is named, and the test requires that
-//! the reason it is not covered is one it can see in Stage 0's tree - an item that is not a function,
-//! or a type that is not a plain name - rather than a construct it happened to fail on.
+//! the reason it is not covered is a boundary it can see in Stage 0's tree and one the parser states -
+//! an expression node it does not read, a `where` clause, a case's field written with a name - rather
+//! than a construct it happened to fail on.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,7 +22,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 308;
+const COVERED: usize = 352;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -106,20 +107,28 @@ fn header_lines(tree: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether Stage 0's tree holds something outside what the parser covers: an item that is not a
-/// function, or a type that is not a plain name.
-fn outside_the_grammar(tree: &str) -> Option<String> {
+/// Why Stage 0's tree holds something this parser does not read, or nothing when everything in it
+/// is inside the grammar. A case the parser does not cover has to give one of these, and it has to be
+/// a boundary the tree shows - a node the parser stops on by name - rather than a construct it
+/// happened to fail on.
+///
+/// Every boundary named here is one the parser states: a `where` clause and a contract are the two
+/// things it stops on after a header, a generic function is one whose name carries type parameters,
+/// a struct's field and an enum case's field are the two shapes `record_at` refuses, and the rest are
+/// the expression nodes and the statements inside an expression that `expr_at` and `statement_at`
+/// do not read. A boundary that stops being true is a defect here as much as in the parser: the
+/// reasons a case is not covered are part of what this test reports.
+fn outside_the_grammar(tree: &str, source: &str) -> Option<String> {
+    // A `record` is written by the form as a struct - `Item::Struct`, field for field - so the tree
+    // cannot tell the two apart and the source is what names this one.
+    if source.lines().any(|line| line.starts_with("record ")) {
+        return Some("a `record` item".to_string());
+    }
     let mut last_at_depth: std::collections::HashMap<usize, String> =
         std::collections::HashMap::new();
     for line in tree.lines() {
-        // A line at the top of the tree is a top-level item. The form writes a statement written at
-        // the top level as `Stmt::..`, because that is the node the parser answered with, and the
-        // parser steps over those - they carry no header. Any other item is outside the grammar,
-        // and that is the reason a case it does not cover has to give.
-        if !line.starts_with(' ') && line.starts_with("Item::") && !line.starts_with("Item::Fn") {
-            return Some(line.split(' ').next().unwrap_or_default().to_string());
-        }
         let trimmed = line.trim_start();
+        let depth = (line.len() - trimmed.len()) / 2;
         // A `where` clause is part of the header and not of the grammar yet: the parser reads a
         // function whose header is its attributes, `pub`, `async`, its name, its parameters and its
         // result, and a clause after the result stops it.
@@ -132,7 +141,29 @@ fn outside_the_grammar(tree: &str) -> Option<String> {
         if line.starts_with("Item::Fn") && line.contains(" types ") {
             return Some("a generic function".to_string());
         }
-        let depth = (line.len() - line.trim_start().len()) / 2;
+        // A struct's field is read as a name and a type, and the type is read as a name: one that is
+        // more than that - `List<Int64>`, `Task<Group>`, a function type - stops the parser. A field
+        // inside a `Case` is a case's field, and a case's field written with a name is a different
+        // shape the parser refuses, so the two are told apart by the line above them.
+        if trimmed.starts_with("Field ") {
+            let inside_a_case = last_at_depth
+                .get(&depth.saturating_sub(1))
+                .is_some_and(|parent| parent.trim_start().starts_with("Case "));
+            if inside_a_case {
+                return Some("an enum case whose field has a name".to_string());
+            }
+            if let Some(hex) = trimmed
+                .split("type ")
+                .nth(1)
+                .and_then(|rest| rest.split(' ').next())
+            {
+                if let Some(text) = from_hex(hex) {
+                    if !text.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+                        return Some("a struct field whose type is not a plain name".to_string());
+                    }
+                }
+            }
+        }
         if trimmed.starts_with("Stmt::") && depth > 1 {
             if let Some(parent) = last_at_depth.get(&(depth - 1)) {
                 let parent = parent.trim_start();
@@ -146,54 +177,33 @@ fn outside_the_grammar(tree: &str) -> Option<String> {
         // grammar for a reason the tree shows, because the node's own name is the reason.
         if let Some(kind) = trimmed.split(' ').next() {
             if let Some(name) = kind.strip_prefix("Expr::") {
+                // Every node `parse.yev` prints, and nothing else: a node named here is one the
+                // parser reads, so a case it does not cover cannot give one of them as its reason.
                 let read = [
-                    "Int", "Float", "Str", "Bool", "None", "Var", "List", "Tuple", "Map", "Unary",
-                    "Binary", "Call", "Lambda", "Field",
+                    "Int",
+                    "IntTyped",
+                    "Float",
+                    "FloatTyped",
+                    "Str",
+                    "Bool",
+                    "None",
+                    "Var",
+                    "List",
+                    "Tuple",
+                    "Map",
+                    "Unary",
+                    "Binary",
+                    "Call",
+                    "Lambda",
+                    "Field",
+                    "Index",
+                    "MacroParam",
                 ];
                 if !read.contains(&name) {
                     return Some(format!(
                         "an expression this increment does not read: Expr::{name}"
                     ));
                 }
-            }
-        }
-        // A binding whose written type is more than a plain name is the same boundary as a
-        // parameter's: the parser reads a name and stops at the `<`, the `&` or the tuple.
-        if trimmed.starts_with("Stmt::Let") {
-            if let Some(rest) = trimmed.split("type ").nth(1) {
-                if let Some(hex) = rest.split(' ').next() {
-                    if hex != "none" {
-                        if let Some(text) = from_hex(hex) {
-                            if !text.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                                return Some(
-                                    "a binding whose written type is not a plain name".to_string(),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if trimmed.starts_with("Param ") || trimmed.starts_with("Result ") {
-            let Some(rest) = trimmed.split("type ").nth(1) else {
-                continue;
-            };
-            let Some(hex) = rest.split(' ').next() else {
-                continue;
-            };
-            if hex == "none" {
-                continue;
-            }
-            let Some(text) = from_hex(hex) else {
-                return Some("a type that is not hex".to_string());
-            };
-            if !text
-                .chars()
-                .next()
-                .is_some_and(|first| first.is_alphabetic() || first == '_')
-                || !text.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
-            {
-                return Some(format!("the type `{text}`"));
             }
         }
     }
@@ -257,7 +267,8 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
         if !answered.status.success() {
             // Not covered, and the reason has to be one the test can see in Stage 0's tree.
-            match outside_the_grammar(&tree) {
+            let source = std::fs::read_to_string(&path).unwrap_or_default();
+            match outside_the_grammar(&tree, &source) {
                 Some(reason) => uncovered.push(format!("{name}: {reason}")),
                 None => defects.push(format!(
                     "{name}: the parser stopped on a case its grammar covers: {}",

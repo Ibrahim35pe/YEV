@@ -369,8 +369,8 @@ fn extension_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_star
     }
     var type_hex: String = payload_at(tokens, keyword + 1);
     var trait_hex: String = "";
-    if (kind_at(tokens, keyword + 2) == "Less") {
-        panic("an extension of a trait that takes arguments is not covered yet");
+    if (kind_at(tokens, keyword + 2) == "Lt") {
+        panic("an extension whose type takes arguments is not covered yet");
     }
     if (kind_at(tokens, keyword + 2) == "Colon") {
         if (kind_at(tokens, keyword + 3) != "Ident") {
@@ -1087,7 +1087,7 @@ fn type_end(tokens: List<Token>, after: Int64, stop: Int64) -> Int64 {
         if (inside == 0 && (kind == "Comma" || kind == "RParen" || kind == "Assign" || kind == "Semi" || kind == "LBrace" || kind == "RBrace")) {
             return i;
         }
-        if (kind == "Less" || kind == "LParen" || kind == "LBracket") {
+        if (kind == "Lt" || kind == "LParen" || kind == "LBracket") {
             inside = inside + 1;
         }
         if (kind == "Gt" || kind == "GtEq" || kind == "RParen" || kind == "RBracket") {
@@ -1101,16 +1101,57 @@ fn type_end(tokens: List<Token>, after: Int64, stop: Int64) -> Int64 {
 // The type written between `start` and `stop`, in the hex the form prints a type in: the bytes of
 // each name, and the bytes of the punctuation between them. `List<Int64>` is the hex of `List`, then
 // `3c`, then the hex of `Int64`, then `3e` - the text of the type, which is what the form writes.
+// A decimal length as the bytes of its digits in hex: `0` is 0x30 and `9` is 0x39, so a digit is
+// written `3` and itself.
+fn digits_hex(text: String) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        out = out + "3" + text_slice(text, i, i + 1);
+        i = i + 1;
+    }
+    return out;
+}
+
+// An array type is written `Array<Int64>;3`: the element type inside the angle brackets and the
+// length after a semicolon, because the length is a number and not a type
+// (`compiler/src/ast_form.rs`, `written_type`).
+fn array_type_hex(tokens: List<Token>, start: Int64, stop: Int64) -> String {
+    let close: Int64 = close_of(tokens, start + 1);
+    let comma: Int64 = last_of_kind(tokens, start + 1, close, "Comma");
+    if (comma <= start) {
+        return "";
+    }
+    var rendered: String = "41727261793c" + type_hex_at(tokens, start + 2, comma) + "3e3b";
+    rendered = rendered + digits_hex(payload_at(tokens, comma + 1));
+    if (close + 1 < stop && kind_at(tokens, close + 1) == "Question") {
+        rendered = rendered + "3f";
+    }
+    return rendered;
+}
+
 fn type_hex_at(tokens: List<Token>, start: Int64, stop: Int64) -> String {
     var out: String = "";
     var in_parameters: Bool = false;
     var skip_close: Bool = false;
+    // `?Int64` is written `Int64?` by the form: the question mark goes at the end of the type, not
+    // in front of it, so it is taken off the front and put back at the end.
+    var optional_first: Bool = kind_at(tokens, start) == "Question";
+    if (payload_at(tokens, start) == "4172726179" && kind_at(tokens, start + 1) == "Lt") {
+        let array: String = array_type_hex(tokens, start, stop);
+        if (array != "") {
+            return array;
+        }
+    }
     var i: Int64 = start;
+    if (optional_first) {
+        i = i + 1;
+    }
     while (i < stop) {
         let kind: String = kind_at(tokens, i);
         if (kind == "Ident") {
             out = out + payload_at(tokens, i);
-        } else if (kind == "Less") {
+        } else if (kind == "Lt") {
             out = out + "3c";
         } else if (kind == "Gt") {
             out = out + "3e";
@@ -1153,6 +1194,9 @@ fn type_hex_at(tokens: List<Token>, start: Int64, stop: Int64) -> String {
             panic("a type written with a symbol this parser does not know is not covered yet");
         }
         i = i + 1;
+    }
+    if (optional_first) {
+        out = out + "3f";
     }
     return out;
 }
@@ -1462,17 +1506,15 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
         var j: Int64 = start + 2;
         var written: String = "none";
         if (kind_at(tokens, j) == "Colon") {
-            if (kind_at(tokens, j + 1) != "Ident") {
-                panic("a binding whose written type is not a plain name is not covered yet");
-            }
-            written = payload_at(tokens, j + 1);
-            j = j + 2;
+            let type_stop: Int64 = type_end(tokens, j + 1, len(tokens));
+            written = type_hex_at(tokens, j + 1, type_stop);
+            j = type_stop;
         }
         if (kind_at(tokens, j) != "Assign") {
-            // The name was read and the token after it is not `=`, which means the type is more
-            // than a plain name: `Channel<Int64>`, `&File`, `List<T>`. Saying "without its `=`"
-            // would name a cause the program does not have.
-            panic("a binding whose written type is more than a plain name is not covered yet");
+            // The name and the type were read and the token after them is not `=`: the statement is
+            // not a binding with an initialiser, and saying "without its `=`" would name a cause the
+            // program does not have.
+            panic("a binding without an initialiser is not covered yet");
         }
         let semi: Int64 = semi_after(tokens, j);
         print(indent + "Stmt::Let kind " + word + " name " + name + " type " + written + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));

@@ -62,7 +62,7 @@ and the functions written after it are still reached.
 
 After the header, the parser walks the body and prints one line for every statement it reaches, in
 the form's own words and at the form's own depth: `Stmt::Let` with its kind, its name and its written
-type or `none`, `Stmt::Assign` with the name it assigns, `Stmt::For` with its item, and
+type or `none` - the type read the same way a parameter's is, `Stmt::Assign` with the name it assigns, `Stmt::For` with its item, and
 `Stmt::Return`, `Stmt::Break`, `Stmt::Continue`, `Stmt::Expr`, `Stmt::Block`, `Stmt::If`,
 `Stmt::While`, `Stmt::Loop`, `Stmt::Guard` and `Stmt::Defer` with their spans. The spans are the
 form's: a `let`, an assignment, a `return`, a `break` and a `continue` end at their `;`, an `if` runs
@@ -97,13 +97,25 @@ An `import` is read too: one line, `Item::Import module <hex>`, where the module
 as one text - the form prints a text as its bytes in hex, so `domain.User` is the bytes of that
 whole path and not a list of names - and the span runs from the `import` to its `;`.
 
-A parameter's type and a function's result are read as a written type rather than as one name:
-`List<Int64>`, `Int64?`, `&File`, `Result<Int64,String>`, and a function type. The form prints a
-type as the text of it in hex, so the parser builds the hex of the type it read - the bytes of each
-name and the bytes of the punctuation between them - and two rules of the form are the ones a
-reader would not guess: a function type's parameters are written in angle brackets where the source
-writes parentheses (`(Int64) -> Int64` is `<Int64> -> Int64`), and a function that takes nothing
-writes no brackets at all (`() -> Int64` is ` -> Int64`), with a space on each side of the arrow.
+A parameter's type, a function's result and a binding's written type are read as a written type
+rather than as one name: `List<Int64>`, `Int64?`, `&File`, `Result<Int64,String>`, `Array<Int64, 3>`,
+and a function type. One reader answers all three - `type_end` finds where the type stops, at the
+`=`, the `,` or the `)` that follows it, and `type_hex_at` prints what is between - so a type is
+read the same way wherever it is written.
+
+The form prints a type as the text of it in hex, so the parser builds the hex of the type it read -
+the bytes of each name and the bytes of the punctuation between them - and four rules of the form
+are the ones a reader would not guess:
+
+- A function type's parameters are written in angle brackets where the source writes parentheses:
+  `(Int64) -> Int64` is `<Int64> -> Int64`, and a function that takes nothing writes no brackets at
+  all, so `() -> Int64` is ` -> Int64`, with a space on each side of the arrow.
+- An optional is written with its `?` at the end where the source writes it in front: `?Int64` is
+  `Int64?`.
+- An array's length is written after a semicolon that follows the angle brackets, because the length
+  is a number and not a type: `Array<Int64, 3>` is `Array<Int64>;3`.
+- The arguments of a type are joined with a comma and no space, so `Map<String, Int64>` is
+  `Map<String,Int64>`.
 
 A literal with its type written after it is an atom of its own: `Expr::IntTyped 128 Int8` and
 `Expr::FloatTyped <value> Float16`. The token carries the value and the type name in one text, so
@@ -163,15 +175,21 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 308 of the 545
-cases,
-fewer than the header alone covered, because every case it covers now has to match everything under
-its header too.
-The ones it does not cover are not skipped silently: the test requires that each stops at something
-it can see in Stage 0's tree - an item it does not read (an `extension`), a struct whose field has a type that is not a plain name, a type that is not a plain name,
-a `where` clause, a contract, a generic function, a call through a value (`Expr::CallValue`), or a
-statement written inside an expression (a lambda's body, a `spawn`, a `with_timeout`). A case its
-grammar covers that it stops on is a defect and the test says so.
+lines for the same case, patterns and the item kinds it reads included. It covers 352 of the 545
+cases, fewer than the header alone covered, because every case it covers now has to match everything
+under its header too.
+
+The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
+it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
+Over this corpus there are thirteen of them: a statement written inside an expression (59 cases), a
+generic function (19), an expression this increment does not read - `Fallback` (14), `Cast` (11),
+`MacroCall` (10), `Borrow` (8), `CallValue` (7), `Element` (4), `Try` (3) - an enum case whose field
+has a name (10), a struct field whose type is not a plain name (5), a contract (3), and a `record`
+item (1). A case its grammar covers that it stops on is a defect and the test says so.
+
+The reasons are counted over the cases the parser does not cover, so they are the shape of what is
+left rather than a count of constructs: one case stops at the first boundary in its tree, and a case
+that holds two of them is counted once.
 
 The corpus covers one `match` and it is a wildcard arm, so the corpus alone would let a guard, a
 binding and a case with fields go unread and unwatched: a second test in the same file holds those
@@ -183,6 +201,10 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: `extension`; the expression nodes listed above, which is also what brings in the statements
-written inside a `spawn` or a `with_timeout`; and the types that are not a plain name. Each is the next piece, compared the same way:
-against the form, over the cases it covers, with the uncovered ones named.
+The rest of the grammar: a `record` item, which the form writes as a struct and the parser does not
+dispatch on its keyword; a struct field's type that is more than a plain name, and an enum case's
+field written with a name, which are the two shapes `record_at` refuses; the expression nodes listed
+above, which is also what brings in the statements written inside a `spawn` or a `with_timeout`; and
+the `where` clauses, the contracts and the type parameters of a generic function. Each is the next
+piece, compared the same way: against the form, over the cases it covers, with the uncovered ones
+named.
