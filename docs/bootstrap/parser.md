@@ -226,11 +226,29 @@ text and its arguments as expressions with no `Arg` line over them.
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
 lines for the same case, patterns and the item kinds it reads included. It covers every case Stage 0
-answers - 506 of the 545 - and each of them matches everything under its header, not only the header.
+answers - 509 of the 548 - and each of them matches everything under its header, not only the header.
 
-Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The other 506 are all
+Thirty-nine of the 548 cases are not measured at all: Stage 0 refuses them, so there is no stream or
+no tree to compare against, and the comparison has nothing to say about them. The other 509 are all
 covered - every one of them matches `yev ast` line for line.
+
+Three of those cases were added after the grammar was done, to turn stated boundaries into watched
+ones: a trait with two type parameters, a conversion to a type that takes arguments, and a call
+through a parenthesised value. A fourth boundary - a case's field written without a name - could not
+be watched, because the language has no such shape: Stage 0 refuses `Circle(Int64)` with `expected :`
+and the field's type, so the parser's refusal of it is a guard against a program the language does not
+have rather than a gap in the parser.
+
+A cast's type is the one place in an expression where a `>` is a bracket and not an operator, so the
+split at every binary level is looked for on both sides of it and not inside it: `xs as List<Int64>`
+would otherwise split at the `<` of its own type.
+
+Two guards hold the comparison itself. One is that every case the parser does not answer stops at a
+boundary visible in Stage 0's tree; the other, added after a line filter silently dropped the `Where`,
+`Requires` and `Ensures` lines and shifted every case holding one, is that every family of line the
+parser writes is a family the comparison collects. The second reads the parser's own source for the
+lines it prints and fails by name when one of them is not in the list, which is what a filter that
+drops a line should cost instead of a case failing on a line that was right.
 
 A case that stops is not skipped silently, and the guard for that is still in the test: it requires
 that every case the parser does not answer stops at a boundary it can see in Stage 0's tree, and that

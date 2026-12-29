@@ -323,12 +323,12 @@ at 3 62 18
   is 0, and a program that queues more tasks than the queue holds stops with `YEV5040` instead of
   writing past the arrays. The refusal was emitted and unexercised before those tests: with the
   bound taken out, the same program ends with status 0 and says nothing.
-- Why the file reads the object at all, in one number that says what it counts: of the 2124 slot
-  labels in the 139 corpus programs the cross-check reaches, 955 sit at a different distance from
+- Why the file reads the object at all, in one number that says what it counts: of the 2133 slot
+  labels in the 140 corpus programs the cross-check reaches, 957 sit at a different distance from
   their function's first slot under `as` than under the compiler's own encoder. The count is of slot
   labels — a name ending in `_s` and a number — in the programs that reach a module, and it grew from
   1935 in 123 programs to 1978 in 128 because five cases stopped being skipped the day `spawn`
-  stopped being refused, and to 2124 in 139 because eleven stopped being refused the day a handle was
+  stopped being refused, and to 2133 in 140 because twelve stopped being refused the day a handle was
   compiled. A label's distance is counted from its function's first slot under both
   assemblers, so the prologue, which each counts from a different label, cancels.
 - every function's table opens with slot 0 at line 0, and no other entry is at line 0, so a writer

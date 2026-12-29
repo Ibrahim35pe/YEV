@@ -9,6 +9,7 @@ case a_borrow_reads_a_handle_without_moving_it.yev exit=0 out="read through a bo
 case a_break_ends_a_while_that_can_only_end_that_way.yev exit=0 out="4\n" err=""
 case a_break_in_a_while_leaves_the_inner_loop_only.yev exit=0 out="4\n" err=""
 case a_break_stops_a_bounded_while_at_once.yev exit=0 out="1\n2\n" err=""
+case a_call_through_a_parenthesised_value.yev exit=0 out="6\n" err=""
 case a_closure_captures_a_copy.yev exit=0 out="3\n11\n" err=""
 case a_closure_is_a_function_value.yev exit=0 out="12\n" err=""
 case a_deprecated_function_that_is_never_called_runs.yev exit=0 out="2\n" err=""

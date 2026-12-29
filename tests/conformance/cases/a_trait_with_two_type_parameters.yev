@@ -1,0 +1,5 @@
+// A trait may take two type parameters, and a clause may name it with both.
+trait Pair<A, B> {
+    fn first(value: Self) -> A;
+}
+print(1);

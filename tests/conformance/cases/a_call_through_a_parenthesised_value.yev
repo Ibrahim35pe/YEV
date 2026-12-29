@@ -1,0 +1,3 @@
+// A function held in a value is called through a parenthesised name.
+let double = fn (x: Int64) -> Int64 { return x * 2; };
+print((double)(3));

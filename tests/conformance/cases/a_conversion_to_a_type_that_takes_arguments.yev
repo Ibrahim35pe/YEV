@@ -1,0 +1,2 @@
+let xs: List<Int64> = [1, 2];
+print(xs as List<Int64>);

@@ -19,11 +19,11 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 545;
+const CASES: usize = 548;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 506;
+const COVERED: usize = 509;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -68,30 +68,7 @@ fn header_lines(tree: &str) -> Vec<String> {
             // every node it reaches, in the form's own words. `Then` and `Else` are not printed by
             // it, so they are not expected here either.
             let trimmed_line = line.trim_start();
-            for family in [
-                "Stmt::",
-                "Expr::",
-                "Arg ",
-                "Entry ",
-                "Position ",
-                "Param ",
-                "Result ",
-                "Arm ",
-                "Guard ",
-                "Where ",
-                "Requires ",
-                "Ensures ",
-                "Pattern::",
-                "Item::Struct",
-                "Item::Enum",
-                "Field ",
-                "Case ",
-                "Item::Trait",
-                "Method ",
-                "Item::Extension",
-                "Item::Macro",
-                "Item::Import",
-            ] {
+            for family in FAMILIES {
                 if trimmed_line.starts_with(family) {
                     return true;
                 }
@@ -239,6 +216,115 @@ fn from_hex(hex: &str) -> Option<String> {
         index += 2;
     }
     String::from_utf8(bytes).ok()
+}
+
+/// The families of line the comparison collects, as `header_lines` matches them.
+const FAMILIES: [&str; 23] = [
+    "Stmt::",
+    "Expr::",
+    "Arg ",
+    "Entry ",
+    "Position ",
+    "Param ",
+    "Result ",
+    "Arm ",
+    "Guard ",
+    "Where ",
+    "Requires ",
+    "Ensures ",
+    "Pattern::",
+    "Item::Struct",
+    "Item::Enum",
+    "Field ",
+    "Case ",
+    "Item::Trait",
+    "Method ",
+    "Item::Macro",
+    "Item::Import",
+    "Item::Extension",
+    "Item::Fn",
+];
+
+#[test]
+fn every_line_the_parser_writes_is_a_line_the_comparison_collects() {
+    // The comparison keeps a line of Stage 0's tree only when it begins with one of the families it
+    // knows. A family it does not know is a line dropped from the expected answer, which shifts every
+    // line after it and fails a case on a line that was right - so a family that is missing has to
+    // fail here, by name, rather than somewhere inside a case.
+    //
+    // Two places are scanned: the literal a `print` begins a line with, and any literal that names a
+    // node family, which is how a line built from its facts - an item's header - is written.
+    let source = parser();
+    let mut checked = 0usize;
+    let mut missing: Vec<String> = Vec::new();
+    let mut literals: Vec<String> = Vec::new();
+    let chars: Vec<char> = source.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] != '"' {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        while end < chars.len() && chars[end] != '"' {
+            // An escaped quote is part of the literal and not its end.
+            if chars[end] == '\\' {
+                end += 1;
+            }
+            end += 1;
+        }
+        literals.push(chars[start..end].iter().collect());
+        i = end + 1;
+    }
+    for line in source.lines() {
+        if let Some(at) = line.find("print(") {
+            let rest = &line[at..];
+            if let Some(open) = rest.find('"') {
+                if let Some(close) = rest[open + 1..].find('"') {
+                    literals.push(rest[open + 1..open + 1 + close].trim_start().to_string());
+                }
+            }
+        }
+    }
+    for literal in literals {
+        let begins_a_family = literal.starts_with("Item::")
+            || literal.starts_with("Expr::")
+            || literal.starts_with("Stmt::");
+        let begins_a_print = literal.starts_with("Where ")
+            || literal.starts_with("Requires ")
+            || literal.starts_with("Ensures ")
+            || literal.starts_with("Param ")
+            || literal.starts_with("Result ")
+            || literal.starts_with("Arg ")
+            || literal.starts_with("Entry ")
+            || literal.starts_with("Position ")
+            || literal.starts_with("Arm ")
+            || literal.starts_with("Guard ")
+            || literal.starts_with("Pattern::")
+            || literal.starts_with("Method ")
+            || literal.starts_with("Field ")
+            || literal.starts_with("Case ")
+            || literal.starts_with("Attribute ");
+        if !begins_a_family && !begins_a_print {
+            continue;
+        }
+        checked += 1;
+        if !FAMILIES
+            .iter()
+            .any(|family| literal.starts_with(family.trim_end()))
+        {
+            missing.push(literal);
+        }
+    }
+    assert!(
+        checked > 20,
+        "the scan found only {checked} lines to check, which is fewer than the parser writes"
+    );
+    assert!(
+        missing.is_empty(),
+        "the comparison would drop these lines the parser writes: {missing:?}"
+    );
 }
 
 #[test]

@@ -26,7 +26,7 @@ const SCAN: &str = include_str!("../../bootstrap/lexer/scan.yev");
 /// Stage 0 lexes except the ones with a number in them. A count would have to be reverse-engineered
 /// when it moves; the names say which case changed, and a case that gains a number, appears or
 /// disappears is named here rather than counted.
-const COVERED: [&str; 522] = [
+const COVERED: [&str; 525] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -36,6 +36,7 @@ const COVERED: [&str; 522] = [
     "a_break_stops_a_bounded_while_at_once.yev",
     "a_call_that_may_suspend_inside_a_block_is_refused.yev",
     "a_call_that_may_suspend_is_a_statement_of_its_own.yev",
+    "a_call_through_a_parenthesised_value.yev",
     "a_call_to_a_deprecated_function_is_refused.yev",
     "a_cancelled_group_leaves_no_live_member.yev",
     "a_cancelled_group_takes_a_member_and_stops_it.yev",
@@ -56,6 +57,7 @@ const COVERED: [&str; 522] = [
     "a_collection_answers_the_iterable_protocol.yev",
     "a_collection_satisfies_an_iterable_clause.yev",
     "a_contract_that_holds_lets_the_call_run.yev",
+    "a_conversion_to_a_type_that_takes_arguments.yev",
     "a_declared_type_is_walked_through_its_items.yev",
     "a_deprecated_function_that_is_never_called_runs.yev",
     "a_derived_comparison_needs_fields_it_can_compare.yev",
@@ -211,6 +213,7 @@ const COVERED: [&str; 522] = [
     "a_timed_out_operation_is_stopped_rather_than_left_waiting.yev",
     "a_trailing_attribute_is_refused_inside_a_block.yev",
     "a_trait_implemented_for_text.yev",
+    "a_trait_with_two_type_parameters.yev",
     "a_type_carries_one_derive_for_each_comparison.yev",
     "a_type_is_reflected_once.yev",
     "a_type_parameter_cannot_be_a_type_the_language_has.yev",
