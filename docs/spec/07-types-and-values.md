@@ -360,6 +360,12 @@ An enum case's fields are named, as a struct's are: `Circle(radius: Int64)`, bui
 `when Circle(radius)` binds the one field the case carries. A field name is part of
 the declaration, not of the construction.
 
+A struct value is built once, by the call that constructs it - `Point(1, 2)` - and its
+fields are read afterwards and not assigned. A field is set where the value is built,
+and nothing sets it again: a name whose value changes as the program runs is a `var`,
+and a collection that grows is a list. A program that needs to carry several values and
+change one of them carries them in a list or in separate names, not in a struct.
+
 What does not exist, and is not claimed here: `Decimal`, which is refused as a type
 with `YEV3026` until its exact arithmetic exists; `Char`, `StringView`, `Byte`,
 `Bytes` and `Buffer`; the composite types of §7.2 that neither phase built, which
