@@ -50,6 +50,9 @@ fn main() -> ExitCode {
             }
         }
     }
+    if args.iter().any(|arg| arg == "--count-pushes") {
+        yev::native::set_count_pushes(true);
+    }
     if let Some(asked) = limit(&args, "--arena-bytes") {
         match asked.parse::<usize>() {
             Ok(bytes) if bytes > 0 => yev::native::set_arena_bytes(Some(bytes)),
@@ -524,6 +527,8 @@ fn main() -> ExitCode {
                     "--arena-bytes" | "--max-steps" => {
                         position += 1;
                     }
+                    // A switch with no value: the build counts its pushes and prints both counts.
+                    "--count-pushes" => {}
                     "-o" | "--output" => {
                         position += 1;
                         match args.get(position) {

@@ -24,7 +24,7 @@
 //! value is the allocation this stage has.
 
 use crate::yir::{Constant, Function, Inst, Module, Op, Type, ValueId};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The target this back end emits for, as part 31 §31.2 and §31.7 name it: the architecture, the
 /// system and the ABI, because an architecture alone does not say how a call is made.
@@ -94,6 +94,22 @@ pub fn arena_bytes() -> usize {
 /// Ask for an arena. `None` puts the default back.
 pub fn set_arena_bytes(asked: Option<usize>) {
     ARENA_ASKED.store(asked.unwrap_or(0), Ordering::Relaxed);
+}
+
+/// Whether a build counts the pushes it makes: one count for the pushes that grew a list where it
+/// was, one for the pushes that copied. A build that asks for them prints both when the program
+/// ends, which is how a list that never grows is found - a site that never got the end word takes
+/// the copying path silently, and the design makes that safe rather than visible.
+static COUNT_PUSHES: AtomicBool = AtomicBool::new(false);
+
+/// Whether this build counts its pushes.
+pub fn count_pushes() -> bool {
+    COUNT_PUSHES.load(Ordering::Relaxed)
+}
+
+/// Ask a build to count its pushes, or stop asking.
+pub fn set_count_pushes(asked: bool) {
+    COUNT_PUSHES.store(asked, Ordering::Relaxed);
 }
 
 /// The most bytes one `read_bytes` call will hold: a file larger than this stops the run rather than
@@ -2457,9 +2473,14 @@ fn emit_inst(
             // operand names is untouched (part 16 §16.5). This is the path taken whenever the list
             // cannot be grown where it is.
             let mut copy_path: String = format!(
-                "    mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%r8,%r8), %r11\n    mov %r11, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
+                "    {count}mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%r8,%r8), %r11\n    mov %r11, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
                 layout.slot(*value),
-                layout.slot(*dst)
+                layout.slot(*dst),
+                count = if count_pushes() {
+                    "incq yev_push_copy(%rip)\n    "
+                } else {
+                    ""
+                }
             );
             copy_path.push_str(&format!(
                 "    mov %r8, %rcx\n    imul ${stride}, %rcx\n    xor %rsi, %rsi\n1:\n    cmp %rcx, %rsi\n    jae 2f\n    mov 8(%r9,%rsi), %rdi\n    mov %rdi, 8(%rax,%rsi)\n    add $8, %rsi\n    jmp 1b\n2:\n    mov %r8, %rdx\n    imul ${stride}, %rdx\n    add $8, %rdx\n"
@@ -2486,8 +2507,13 @@ fn emit_inst(
                 // check says it is possible, and a list that fails the check takes the copying
                 // path, which is always correct.
                 out.push_str(&format!(
-                    "    mov {}, %r9\n    mov (%r9), %r8\n    mov -16(%r9), %rdx\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    lea {stride}(%rcx), %rsi\n    cmp %rdx, %rsi\n    ja 7f\n    inc %r8\n    mov %r8, (%r9)\n",
-                    layout.slot(*value)
+                    "    {count}mov {}, %r9\n    mov (%r9), %r8\n    mov -16(%r9), %rdx\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    lea {stride}(%rcx), %rsi\n    cmp %rdx, %rsi\n    ja 7f\n    inc %r8\n    mov %r8, (%r9)\n",
+                    layout.slot(*value),
+                    count = if count_pushes() {
+                        "incq yev_push_in_place(%rip)\n    "
+                    } else {
+                        ""
+                    }
                 ));
                 for slot in 0..size {
                     let from = if slot == 0 {
@@ -2504,6 +2530,9 @@ fn emit_inst(
                     "    mov %r9, {}\n    jmp 8f\n7:\n",
                     layout.slot(*dst)
                 ));
+                if count_pushes() {
+                    out.push_str("    incq yev_push_unique_copy(%rip)\n");
+                }
                 out.push_str(&copy_path);
                 out.push_str("8:\n");
             }
@@ -3598,7 +3627,7 @@ yev_false:
             }
         }
     }
-    out.push_str("    .data\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
+    out.push_str("    .data\nyev_push_in_place:\n    .quad 0\nyev_push_copy:\n    .quad 0\nyev_push_unique_copy:\n    .quad 0\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
     // The task a frame runs in, and the counter that names the next one: the program itself is 0,
     // the identity no spawn is ever given, and the first task a `spawn` starts is 1 (`docs/ydi.md`).
     out.push_str("yev_task:\n    .quad 0\n");
@@ -3737,12 +3766,19 @@ yev_false:
     out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
+    // A build that counts its pushes prints both counts when the program ends: one line each, the
+    // pushes that grew a list where it was and the pushes that copied.
+    let counts = if count_pushes() {
+        "    mov yev_push_in_place(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_unique_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n"
+    } else {
+        ""
+    };
     out.push_str(&format!(
         r#"
 {code_section}    .globl _start
 _start:
     call yev_main
-    # The tasks a program never joined run before it ends (part 13 §13.4).
+{counts}    # The tasks a program never joined run before it ends (part 13 §13.4).
     xor %rdi, %rdi
     call yev_drain
     mov $60, %rax
