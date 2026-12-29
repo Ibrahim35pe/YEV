@@ -114,6 +114,13 @@ answer. The form is a debugging view of the IR, and it answers the other questio
 value, exactly and briefly. A reader who unifies the two changes what a program prints, so they are
 kept apart deliberately, and a lowering written in YEV has to reproduce the form's rule, not `print`'s.
 
+Infinity and NaN cannot reach the form from a literal, so the form has no text of its own for either.
+`1e400` in a source file is refused by the lexer (`YEV1003`, "not a number this compiler can
+represent"), and `float_parse` answers `none` for `1e400`, `nan` and `-inf` alike - a literal cannot
+parse to either value. A runtime value cannot be one either, because a division by zero stops rather
+than answering an infinity. What the form would write for them is therefore a question no source file
+can ask, and the float rule above is complete for what one can write.
+
 ### Instructions with no source text of their own
 
 Some instructions the lowering writes are not written anywhere in the source. Each takes a range

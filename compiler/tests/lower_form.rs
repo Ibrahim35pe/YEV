@@ -260,12 +260,55 @@ fn a_print_and_a_return_carry_the_range_of_the_construct_they_lower() {
     println!("{prints} print instructions and {returns} return statements checked");
 }
 
-/// The form writes no comparison the IR does not have.
+/// The comparisons a form writes that the IR does not have.
 ///
 /// `YIR` has `<` and `<=` and no `>` or `>=`: a comparison written the other way round is the mirrored
-/// instruction with its operands swapped, and `number_ordering.yev` is the case that says so. A
-/// widening that wrote `bin >` would still agree with itself on every case that has no `>`, which is
-/// why this is a guard over the whole corpus rather than one case.
+/// instruction with its operands swapped, and `number_ordering.yev` is the case that says so.
+fn comparisons_the_ir_does_not_have(written: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in written.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if words.len() > 2 && words[1] == "bin" && (words[2] == ">" || words[2] == ">=") {
+            found.push(line.trim().to_string());
+        }
+    }
+    found
+}
+
+/// The guard rejects what it is for, on forms written here rather than on a case the compiler would
+/// have to be able to produce. Without this the guard is a claimed list: it would pass whatever the
+/// corpus happened to contain.
+#[test]
+fn the_guard_rejects_a_comparison_the_ir_does_not_have() {
+    let less = "    v2 bin < v0 v1 6..11";
+    let greater = "    v2 bin > v0 v1 6..11";
+    let at_least = "    v2 bin >= v0 v1 6..11";
+    let at_most = "    v2 bin <= v0 v1 6..11";
+    assert!(
+        comparisons_the_ir_does_not_have(less).is_empty(),
+        "`<` is an instruction the IR has"
+    );
+    assert!(
+        comparisons_the_ir_does_not_have(at_most).is_empty(),
+        "`<=` is an instruction the IR has"
+    );
+    assert_eq!(
+        comparisons_the_ir_does_not_have(greater),
+        vec![greater.trim().to_string()]
+    );
+    assert_eq!(
+        comparisons_the_ir_does_not_have(at_least),
+        vec![at_least.trim().to_string()]
+    );
+    let mixed = format!("{less}\n{greater}\n{at_least}\n");
+    assert_eq!(
+        comparisons_the_ir_does_not_have(&mixed).len(),
+        2,
+        "both are found, and only those"
+    );
+}
+
+/// And the corpus has no such form today.
 #[test]
 fn the_form_writes_no_comparison_the_ir_does_not_have() {
     let mut comparisons = 0usize;
@@ -279,14 +322,15 @@ fn the_form_writes_no_comparison_the_ir_does_not_have() {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        for line in written.lines() {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            if words.len() > 2 && words[1] == "bin" {
-                comparisons += 1;
-                if words[2] == ">" || words[2] == ">=" {
-                    defects.push(format!("{name}: `{}`", line.trim()));
-                }
-            }
+        comparisons += written
+            .lines()
+            .filter(|line| {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                words.len() > 2 && words[1] == "bin"
+            })
+            .count();
+        for found in comparisons_the_ir_does_not_have(&written) {
+            defects.push(format!("{name}: `{found}`"));
         }
     }
     assert!(defects.is_empty(), "{}", defects.join("\n"));
