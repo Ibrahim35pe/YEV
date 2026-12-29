@@ -40,6 +40,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "thirteen of the twenty-two codes over the twenty-three cases",
         "1010 scopes, 838 bindings and 3517 reads",
+        "62 of the form's 143 lines",
     ] {
         assert!(
             cell.contains(claim),

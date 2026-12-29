@@ -1257,6 +1257,117 @@ fn enum_all_cases(tokens: List<Token>, keyword: Int64) -> List<String> {
     return out;
 }
 
+// The tree form the parser writes: one line a node, its depth the spaces in front of it, and the span
+// the node covers the last word of the line. The checker reads it rather than parsing expressions a
+// second time - the parser in YEV is already held to Stage 0's trees, and a second grammar would be a
+// second thing to keep right.
+let tree_path: String = "/yev/checker/tree.txt";
+let tree_read: ?List<Int64> = read_bytes(tree_path);
+var no_tree: List<Int64> = [];
+let tree_bytes: List<Int64> = tree_read ?? no_tree;
+
+fn indentation(line: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(line) && text_byte(line, i) == 32) {
+        i = i + 1;
+    }
+    return i / 2;
+}
+
+fn trimmed(line: String) -> String {
+    let start: Int64 = indentation(line) * 2;
+    return text_slice(line, start, text_length(line));
+}
+
+fn begins_with(text: String, prefix: String) -> Bool {
+    if (text_length(text) < text_length(prefix)) {
+        return false;
+    }
+    return text_slice(text, 0, text_length(prefix)) == prefix;
+}
+
+// The last word of a line: the span a node covers, and the type a typed literal carries.
+fn last_word(line: String) -> String {
+    var i: Int64 = text_length(line) - 1;
+    while (i >= 0 && text_byte(line, i) != 32) {
+        i = i - 1;
+    }
+    return text_slice(line, i + 1, text_length(line));
+}
+
+// The type of the expression a line records: a literal's own, a typed literal's suffix, a name's from
+// the bindings the tree wrote, a negation's from what it negates.
+fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>) -> String {
+    if (i >= len(lines)) {
+        return "";
+    }
+    let line: String = trimmed(lines[i]);
+    if (begins_with(line, "Expr::Int ")) {
+        return "Int64";
+    }
+    if (begins_with(line, "Expr::Float ")) {
+        return "Float64";
+    }
+    if (begins_with(line, "Expr::IntTyped ") || begins_with(line, "Expr::FloatTyped ")) {
+        return last_word(line);
+    }
+    if (begins_with(line, "Expr::Unary ")) {
+        return tree_operand(lines, i, 1, names, types);
+    }
+    if (begins_with(line, "Expr::Var ")) {
+        let w: List<String> = words(line);
+        var k: Int64 = 0;
+        while (k < len(w)) {
+            if (w[k] == "name" && k + 1 < len(w)) {
+                let name: String = w[k + 1];
+                var j: Int64 = 0;
+                while (j < len(names)) {
+                    if (names[j] == name) {
+                        return types[j];
+                    }
+                    j = j + 1;
+                }
+                return "";
+            }
+            k = k + 1;
+        }
+        return "";
+    }
+    return "";
+}
+
+// The n-th expression written inside a node, at its own depth: the operands of a binary operation, and
+// what a negation negates.
+fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, types: List<String>) -> String {
+    let depth: Int64 = indentation(lines[i]);
+    var seen: Int64 = 0;
+    var k: Int64 = i + 1;
+    while (k < len(lines)) {
+        if (indentation(lines[k]) <= depth) {
+            return "";
+        }
+        if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::")) {
+            seen = seen + 1;
+            if (seen == n) {
+                return tree_expr_type(lines, k, names, types);
+            }
+        }
+        k = k + 1;
+    }
+    return "";
+}
+
+fn has_number(items: List<Int64>, value: Int64) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(items)) {
+        if (items[i] == value) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
 fn begins_an_item(kind: String) -> Bool {
     if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Record" || kind == "Extension" || kind == "Macro" || kind == "Import") {
         return true;
@@ -1951,6 +2062,124 @@ while (w + 2 < len(tokens)) {
         }
     }
     w = w + 1;
+}
+
+
+// The lines of the tree, and the type of every arithmetic expression whose operands the tree types:
+// a literal's own type, and a name's type from the binding the tree records for it.
+var tree_lines: List<String> = [];
+if (len(tree_bytes) > 0) {
+    var line_start: Int64 = 0;
+    var li: Int64 = 0;
+    while (li < len(tree_bytes)) {
+        if (tree_bytes[li] == 10) {
+            tree_lines = push(tree_lines, text_between(ALPHABET, tree_bytes, line_start, li));
+            line_start = li + 1;
+        }
+        li = li + 1;
+    }
+}
+// The type each name is bound with: a `let`'s declared type, a parameter's type, or the type of the
+// expression the binding was given.
+var tree_names: List<String> = [];
+var tree_types: List<String> = [];
+var tl: Int64 = 0;
+while (tl < len(tree_lines)) {
+    let line: String = trimmed(tree_lines[tl]);
+    if (begins_with(line, "Stmt::Let ") || begins_with(line, "Stmt::Var ") || begins_with(line, "Param ")) {
+        let w: List<String> = words(line);
+        var name: String = "";
+        var declared: String = "";
+        var k: Int64 = 0;
+        while (k < len(w)) {
+            if (w[k] == "name" && k + 1 < len(w)) {
+                name = w[k + 1];
+            }
+            if (w[k] == "type" && k + 1 < len(w)) {
+                declared = w[k + 1];
+            }
+            k = k + 1;
+        }
+        if (name != "") {
+            if (declared != "" && declared != "none") {
+                tree_names = push(tree_names, name);
+                tree_types = push(tree_types, text_of(ALPHABET, declared));
+            } else if (tl + 1 < len(tree_lines) && indentation(tree_lines[tl + 1]) == indentation(tree_lines[tl]) + 1) {
+                let child: String = trimmed(tree_lines[tl + 1]);
+                let child_type: String = tree_expr_type(tree_lines, tl + 1, tree_names, tree_types);
+                if (child_type != "") {
+                    tree_names = push(tree_names, name);
+                    tree_types = push(tree_types, child_type);
+                }
+            }
+        }
+    }
+    tl = tl + 1;
+}
+var tree_typed: List<String> = [];
+var tb: Int64 = 0;
+while (tb < len(tree_lines)) {
+    let line: String = trimmed(tree_lines[tb]);
+    if (begins_with(line, "Expr::Binary ")) {
+        let w: List<String> = words(line);
+        // The table holds the arithmetic the checker types: `+`, `-`, `*`, `/` and `%`. A comparison
+        // and a boolean operation are not in it.
+        var op: String = "";
+        if (len(w) > 1) {
+            op = w[1];
+        }
+        let arithmetic: Bool = op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
+        if (arithmetic) {
+            let left: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types);
+            let right: String = tree_operand(tree_lines, tb, 2, tree_names, tree_types);
+            if (left != "" && left == right) {
+                tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(left));
+            }
+        }
+    }
+    if (begins_with(line, "Expr::Unary - ")) {
+        let operand: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types);
+        if (operand != "") {
+            tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(operand));
+        }
+    }
+    tb = tb + 1;
+}
+// The form writes the table in the source's order: by the start of the span, then by its end. The tree
+// is a pre-order walk, so a binary written inside another is written after it - this reads the pairs
+// out in span order rather than sorting a list, which a run of the checker has no room for.
+var done: List<Int64> = [];
+var last_start: Int64 = 0 - 1;
+var last_end: Int64 = 0 - 1;
+var emitted: Int64 = 0;
+while (emitted < len(tree_typed)) {
+    var best: Int64 = 0 - 1;
+    var best_start: Int64 = 0;
+    var best_end: Int64 = 0;
+    var q2: Int64 = 0;
+    while (q2 < len(tree_typed)) {
+        if (!has_number(done, q2)) {
+            let w: List<String> = words(tree_typed[q2]);
+            let a: Int64 = span_start(w[1]);
+            let b: Int64 = span_end(w[1]);
+            let after: Bool = a > last_start || (a == last_start && b > last_end);
+            if (after && (best < 0 || a < best_start || (a == best_start && b < best_end))) {
+                best = q2;
+                best_start = a;
+                best_end = b;
+            }
+        }
+        q2 = q2 + 1;
+    }
+    if (best < 0) {
+        emitted = len(tree_typed);
+    } else {
+        print(tree_typed[best]);
+        done = push(done, best);
+        last_start = best_start;
+        last_end = best_end;
+        emitted = emitted + 1;
+    }
 }
 
 var e: Int64 = 0;

@@ -396,6 +396,7 @@ fn the_checkers_walk_is_the_resolvers_walk() {
             })
             .map(|line| line.to_string())
             .collect();
+        // The type table is a third section and it is compared by its own test.
         scopes += got.iter().filter(|line| line.starts_with("scope ")).count();
         bindings += got
             .iter()
@@ -406,6 +407,7 @@ fn the_checkers_walk_is_the_resolvers_walk() {
             if !line.starts_with("scope ")
                 && !line.starts_with("  binding ")
                 && !line.starts_with("use ")
+                && !line.starts_with("type ")
                 && !line.starts_with("error ")
             {
                 defects.push(format!("{}: the checker wrote {line:?}", path.display()));
@@ -505,4 +507,147 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
         vec!["an_attribute_before_an_import_is_refused.yev".to_string()],
         "the cases where the checker writes a diagnostic the form does not, or a different one"
     );
+}
+/// The cases whose type table the checker writes as the form writes it, by name.
+///
+/// The table is the type of every arithmetic expression whose operands this can type - a literal's own,
+/// a typed literal's suffix, a name's from the binding the tree records for it, a negation's from what
+/// it negates - and these are the cases where that answer is the form's answer. A case not named is not
+/// claimed: its table differs, and the difference is a span this does not compute or an operand it
+/// cannot type.
+const TYPED: [&str; 45] = [
+    "a_block_that_returns_leaves_the_function.yev",
+    "a_break_ends_a_while_that_can_only_end_that_way.yev",
+    "a_break_in_a_while_leaves_the_inner_loop_only.yev",
+    "a_break_stops_a_bounded_while_at_once.yev",
+    "a_call_through_a_parenthesised_value.yev",
+    "a_clause_is_discharged_on_every_call_in_a_loop.yev",
+    "a_closure_captures_a_copy.yev",
+    "a_closure_is_a_function_value.yev",
+    "a_divisor_that_propagation_makes_zero.yev",
+    "a_float_division_by_zero_stops.yev",
+    "a_float_that_leaves_its_range_stops.yev",
+    "a_hint_does_not_change_what_a_program_does.yev",
+    "a_lambda_in_a_block_in_a_lambda_reads_outside_both.yev",
+    "a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev",
+    "a_loop_that_cannot_leave_still_stops_on_a_division.yev",
+    "a_loop_that_cannot_leave_still_stops_on_an_overflow.yev",
+    "a_map_written_in_yev_runs_once_per_element.yev",
+    "a_parameter_change_declares_a_var.yev",
+    "a_pub_declaration_is_callable_in_its_own_module.yev",
+    "a_recursion_at_the_depth_the_language_allows_answers.yev",
+    "a_recursive_panic_names_every_frame_it_passed.yev",
+    "a_result_is_propagated_with_the_question_mark.yev",
+    "a_sum_that_propagation_makes_overflow.yev",
+    "a_task_answers_the_value_its_body_returns.yev",
+    "a_wait_inside_a_nested_loop_resumes.yev",
+    "a_wait_inside_a_while_in_a_task_body_resumes.yev",
+    "a_zero_over_zero_stops.yev",
+    "an_anonymous_function_changes_its_own_names.yev",
+    "an_optional_of_a_function_type.yev",
+    "an_overload_set_is_told_apart_by_arity.yev",
+    "break_and_continue_are_at_home_in_a_while.yev",
+    "call_through_a_field.yev",
+    "call_through_a_position.yev",
+    "convert_a_whole_number_at_run_time_widens.yev",
+    "division_by_zero.yev",
+    "field_wins_over_a_method_of_the_same_name.yev",
+    "float_arithmetic_and_comparisons.yev",
+    "float_forms.yev",
+    "function_values.yev",
+    "loop_break_continue.yev",
+    "range_is_lazy.yev",
+    "reserved_word_neighbours.yev",
+    "runaway_recursion.yev",
+    "var_reassignment.yev",
+    "whitespace_free.yev",
+];
+
+/// The type lines over those cases, pinned.
+const TYPE_LINES: usize = 62;
+
+/// The checker's type table is the form's, over the cases it claims.
+///
+/// The checker reads the tree the parser writes - one line a node, its depth the spaces in front of it,
+/// and the span it covers the last word - rather than parsing expressions a second time: the parser in
+/// YEV is already held to Stage 0's trees, and a second grammar would be a second thing to keep right.
+/// The type lines it writes for a case are compared to the `type` lines of `yev types` for that case,
+/// in order, and the cases are the ones named above.
+#[test]
+fn the_checkers_type_table_is_the_forms_over_the_cases_it_claims() {
+    let directory = common::scratch("bootstrap-checker-types");
+    let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut compared = 0usize;
+    let mut lines = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for name in TYPED {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases")
+            .join(name);
+        let form = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("types")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        let want: Vec<String> = format!(
+            "{}{}",
+            String::from_utf8_lossy(&form.stdout),
+            String::from_utf8_lossy(&form.stderr)
+        )
+        .lines()
+        .filter(|line| line.starts_with("type "))
+        .map(|line| line.to_string())
+        .collect();
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
+        let answered = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        let got: Vec<String> = written
+            .lines()
+            .filter(|line| line.starts_with("type "))
+            .map(|line| line.to_string())
+            .collect();
+        compared += 1;
+        lines += got.len();
+        if got != want {
+            defects.push(format!(
+                "{name}: the checker wrote {got:?} and the form says {want:?}"
+            ));
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the checker's type table is not the form's:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(compared, TYPED.len(), "a case on the list was not compared");
+    assert_eq!(lines, TYPE_LINES, "the type lines over those cases moved");
 }

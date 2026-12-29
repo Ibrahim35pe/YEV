@@ -153,6 +153,26 @@ counts pinned at 42 and 24. A name added on one side and not the other fails the
 equality cannot see is a builtin the compiler gains without the list here gaining it; the Rust side
 pins its own count so that is a change to a number, not a silent widening.
 
+## The type table in YEV, as far as it goes
+
+The checker reads the tree the parser writes - one line a node, its depth the spaces in front of it, and
+the span it covers the last word - rather than parsing expressions a second time. That is the smaller of
+the two routes and the one that keeps one grammar: `bootstrap/parser/parse.yev` is already held to Stage
+0's trees by `compiler/tests/bootstrap_parser.rs`, and a second parser inside the checker would be a
+second thing to keep right.
+
+From the tree it writes the type of every arithmetic expression whose operands it can type: a literal's
+own type, a typed literal's suffix, a name's from the binding the tree records for it - a `let`'s
+declared type, a parameter's type, or the type of the expression the binding was given - and a
+negation's from what it negates. The comparison is against the `type` lines of `yev types`, in order, over
+the 45 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 62 of the form's 143 lines.
+
+The other 52 cases carrying a type table are not claimed, and the reason is measured: the form's span for
+an expression is the AST's, and this reads it from the tree, so a line that differs differs in its span
+or in an operand the tree does not type - an operand that is a call's result or a `??` fallback. Two
+things this does not yet do: a large tree can exhaust the memory this back end gives a run (24 of the 548
+cases stop that way), and the type of a call's result is not computed at all.
+
 ## A richer table is a named follow-on, not a gap here
 
 The form carries the types the checker answers with, and no more: the type of every other expression
