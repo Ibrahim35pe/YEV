@@ -22,9 +22,308 @@ const CASES: usize = 548;
 /// The cases `yev resolve` answers and this comparison covers, pinned.
 const COMPARED: usize = 450;
 
-/// The cases whose scopes this comparison covers: the form has no scope inside a function in them,
-/// so the file's scope and one scope per function are all of them. Pinned.
-const SCOPED: usize = 278;
+/// The cases whose scopes this comparison covers, by name: the ones somebody checked.
+///
+/// A count would move with the work and could not tell a wrong scope from a shape the resolver does
+/// not write yet - both make the count smaller in the same direction. A name on this list means the
+/// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
+/// only when that has been watched. A listed case that stops matching is a defect; a case that is not
+/// listed is not claimed.
+const SCOPED: [&str; 293] = [
+    "a_block_that_returns_leaves_the_function.yev",
+    "a_borrow_is_not_bound_to_a_name.yev",
+    "a_borrow_of_a_borrow_is_refused.yev",
+    "a_call_that_may_suspend_inside_a_block_is_refused.yev",
+    "a_call_that_may_suspend_is_a_statement_of_its_own.yev",
+    "a_call_to_a_deprecated_function_is_refused.yev",
+    "a_cancelled_group_leaves_no_live_member.yev",
+    "a_cancelled_group_takes_a_member_and_stops_it.yev",
+    "a_channel_needs_a_capacity_of_at_least_one.yev",
+    "a_channel_needs_the_type_of_its_values_written.yev",
+    "a_child_that_awaits_its_parent_cannot_finish.yev",
+    "a_clause_names_the_traits_argument.yev",
+    "a_contract_that_holds_lets_the_call_run.yev",
+    "a_conversion_to_a_type_that_takes_arguments.yev",
+    "a_deprecated_function_that_is_never_called_runs.yev",
+    "a_derived_comparison_needs_fields_it_can_compare.yev",
+    "a_derived_equal_compares_every_field.yev",
+    "a_derived_equal_is_a_method_of_the_type_that_asked.yev",
+    "a_divisor_that_propagation_makes_zero.yev",
+    "a_file_on_its_own_cannot_import.yev",
+    "a_file_that_is_not_there_is_none.yev",
+    "a_float_division_by_zero_stops.yev",
+    "a_float_that_leaves_its_range_stops.yev",
+    "a_generic_function_is_not_a_value.yev",
+    "a_group_cannot_be_compared.yev",
+    "a_group_counts_its_live_members.yev",
+    "a_group_is_not_a_field.yev",
+    "a_group_is_not_a_parameter.yev",
+    "a_group_is_not_a_return_type.yev",
+    "a_group_is_not_a_type_argument.yev",
+    "a_group_is_not_an_element.yev",
+    "a_group_whose_members_wait_cannot_finish.yev",
+    "a_local_shadows_a_deprecated_function.yev",
+    "a_macro_argument_keeps_the_names_around_it.yev",
+    "a_macro_call_names_a_macro_the_program_declares.yev",
+    "a_macro_is_declared_once.yev",
+    "a_macro_is_replaced_by_its_template.yev",
+    "a_macro_may_not_carry_a_handle_or_a_wait.yev",
+    "a_macro_takes_the_arguments_its_template_uses.yev",
+    "a_macro_that_expands_into_itself_is_stopped.yev",
+    "a_main_function_beside_statements_is_refused.yev",
+    "a_main_function_nothing_calls_is_refused.yev",
+    "a_map_and_a_set_are_compared_by_what_they_hold.yev",
+    "a_map_literal_of_pairs.yev",
+    "a_may_suspend_function_called_from_the_program_is_refused.yev",
+    "a_may_suspend_function_called_through_a_binding_from_the_program.yev",
+    "a_may_suspend_function_passed_where_the_type_does_not_say_so.yev",
+    "a_moved_handle_cannot_be_used.yev",
+    "a_negative_float_division_by_zero_stops.yev",
+    "a_negative_float_is_the_number_it_writes.yev",
+    "a_negative_position_is_refused_when_compiled.yev",
+    "a_panic_reports_the_calls_that_led_to_it.yev",
+    "a_panic_through_a_value_names_the_call.yev",
+    "a_parameter_change_declares_a_var.yev",
+    "a_parameter_has_one_where_clause.yev",
+    "a_parameter_shadows_a_deprecated_function.yev",
+    "a_parent_does_not_finish_before_the_child_it_spawned.yev",
+    "a_plain_struct_before_a_derived_one.yev",
+    "a_plain_struct_between_two_derived_ones.yev",
+    "a_position_at_the_length_is_past_the_last_value.yev",
+    "a_postcondition_is_checked_when_it_returns.yev",
+    "a_precondition_is_checked_when_the_function_is_called.yev",
+    "a_pub_declaration_is_callable_in_its_own_module.yev",
+    "a_question_mark_needs_a_result.yev",
+    "a_question_mark_needs_a_result_returning_function.yev",
+    "a_question_mark_needs_the_same_error_type.yev",
+    "a_queue_where_every_task_waits_cannot_finish.yev",
+    "a_recursion_at_the_depth_the_language_allows_answers.yev",
+    "a_recursive_panic_names_every_frame_it_passed.yev",
+    "a_remainder_at_the_edge_of_the_range.yev",
+    "a_resource_has_no_equality.yev",
+    "a_resource_is_not_printed.yev",
+    "a_resource_is_not_stored_in_a_container.yev",
+    "a_resource_stays_in_the_scope_that_opened_it.yev",
+    "a_result_is_propagated_with_the_question_mark.yev",
+    "a_return_before_an_await_ends_the_body.yev",
+    "a_return_ends_a_task_body.yev",
+    "a_ring_of_three_tasks_that_wait_cannot_finish.yev",
+    "a_spawned_task_runs_before_the_run_ends.yev",
+    "a_statement_after_a_return_never_runs.yev",
+    "a_stream_carries_the_type_its_channel_carries.yev",
+    "a_stream_needs_the_type_of_its_values_written.yev",
+    "a_subsequence_of_structs_copies_every_slot.yev",
+    "a_sum_that_propagation_makes_overflow.yev",
+    "a_task_answers_the_value_its_body_returns.yev",
+    "a_task_awaits_another_and_the_queue_carries_on.yev",
+    "a_task_body_does_not_answer_a_file.yev",
+    "a_task_body_does_not_read_a_file_the_program_opened.yev",
+    "a_task_body_does_not_read_the_programs_group.yev",
+    "a_task_opens_its_own_file.yev",
+    "a_task_that_fails_names_itself_and_its_parent.yev",
+    "a_task_type_does_not_hold_a_file.yev",
+    "a_task_type_names_its_result.yev",
+    "a_template_forwards_an_expression_that_contains_its_parameter.yev",
+    "a_template_forwards_its_parameter_to_another_macro.yev",
+    "a_template_forwards_three_levels_deep.yev",
+    "a_trait_with_two_type_parameters.yev",
+    "a_type_carries_one_derive_for_each_comparison.yev",
+    "a_type_is_reflected_once.yev",
+    "a_type_parameter_cannot_be_a_type_the_language_has.yev",
+    "a_type_parameter_is_declared_once.yev",
+    "a_type_parameter_without_a_clause_has_no_method.yev",
+    "a_type_that_asks_for_its_description_runs.yev",
+    "a_use_of_the_deprecated_name_beside_a_shadowing_one_is_refused.yev",
+    "a_where_clause_does_not_grant_arithmetic.yev",
+    "a_where_clause_names_a_trait.yev",
+    "a_where_clause_on_an_undeclared_parameter_is_refused.yev",
+    "a_zero_over_zero_stops.yev",
+    "add_text_and_number.yev",
+    "ambiguous_case.yev",
+    "an_assertion_stops_the_run.yev",
+    "an_assertion_that_holds_does_nothing.yev",
+    "an_async_call_in_a_function_that_cannot_suspend_is_refused.yev",
+    "an_async_function_suspends_where_it_awaits.yev",
+    "an_attribute_the_language_does_not_have_is_refused.yev",
+    "an_empty_bracket_is_a_map_of_no_entries.yev",
+    "an_empty_option_of_a_handle_holds_no_handle.yev",
+    "an_exclusive_borrow_is_not_taken_beside_another.yev",
+    "an_index_that_propagation_puts_past_the_end.yev",
+    "an_optional_of_a_function_type.yev",
+    "an_overflowing_division_stops.yev",
+    "an_overload_set_is_told_apart_by_arity.yev",
+    "an_overloaded_name_is_not_a_value.yev",
+    "arabic_identifiers.yev",
+    "array_length_mismatch.yev",
+    "array_needs_a_length.yev",
+    "array_position_out_of_range.yev",
+    "await_as_the_last_statement_still_waits.yev",
+    "await_inside_a_bigger_statement.yev",
+    "await_inside_a_called_function.yev",
+    "await_needs_a_task.yev",
+    "await_of_a_finished_task_does_not_suspend.yev",
+    "await_of_a_task_that_waits_back_is_refused.yev",
+    "await_outside_a_task_body.yev",
+    "booleans.yev",
+    "call_a_field_that_is_not_a_function.yev",
+    "call_a_value_that_is_not_a_function.yev",
+    "call_through_a_field.yev",
+    "call_through_a_position.yev",
+    "call_through_a_value_arity_mismatch.yev",
+    "cancel_needs_a_task.yev",
+    "cancel_stops_a_task_that_has_not_started.yev",
+    "case_sensitive.yev",
+    "comments.yev",
+    "const_binding.yev",
+    "construction_as_argument.yev",
+    "construction_as_return.yev",
+    "construction_in_a_list.yev",
+    "construction_in_assignment.yev",
+    "construction_in_equality.yev",
+    "construction_type_mismatch.yev",
+    "convert_a_fraction_fallible.yev",
+    "convert_a_fraction_out_of_range.yev",
+    "convert_a_fraction_truncates.yev",
+    "convert_a_negative_fraction_below_the_range_stops.yev",
+    "convert_a_negative_value_computed_at_run_time_stops.yev",
+    "convert_a_whole_number.yev",
+    "convert_a_whole_number_fallible.yev",
+    "convert_text.yev",
+    "convert_the_top_of_int64_is_out_of_range.yev",
+    "convert_to_a_float_out_of_range.yev",
+    "decimal_not_implemented.yev",
+    "deprecated_is_written_once_on_a_declaration.yev",
+    "deprecated_needs_the_message_it_carries.yev",
+    "derive_names_the_comparison_it_generates.yev",
+    "division_by_zero.yev",
+    "doc_comments.yev",
+    "equality_across_types.yev",
+    "err_of_a_file_is_refused.yev",
+    "escapes.yev",
+    "exponent_forms.yev",
+    "fallback_needs_optional.yev",
+    "field_less_case_annotation.yev",
+    "field_of_a_case.yev",
+    "field_of_a_number.yev",
+    "float32_precision.yev",
+    "float_arithmetic_and_comparisons.yev",
+    "float_cannot_be_a_key.yev",
+    "float_forms.yev",
+    "function_argument_mismatch.yev",
+    "function_arity_mismatch.yev",
+    "function_cannot_be_a_key.yev",
+    "function_cannot_be_compared.yev",
+    "function_ending_in_loop.yev",
+    "function_type_mismatch.yev",
+    "function_types.yev",
+    "function_values.yev",
+    "generic_arguments_disagree.yev",
+    "generic_body_is_rigid.yev",
+    "generic_first.yev",
+    "generic_identity.yev",
+    "generic_parameter_in_no_parameter.yev",
+    "get_needs_a_map.yev",
+    "group_live_needs_a_group.yev",
+    "has_needs_a_container.yev",
+    "index_of_a_number.yev",
+    "int128_below_int64.yev",
+    "int128_maximum.yev",
+    "int16_negation_overflow.yev",
+    "int32_negation_overflow.yev",
+    "int64_minimum.yev",
+    "int64_negation_overflow.yev",
+    "int8_negation_overflow.yev",
+    "int8_overflow.yev",
+    "integer_bounds.yev",
+    "integer_too_large.yev",
+    "join_of_a_cancelled_task_is_refused.yev",
+    "join_waits_for_a_task.yev",
+    "len_of_a_number.yev",
+    "list_cannot_be_a_key.yev",
+    "list_index.yev",
+    "list_is_a_value.yev",
+    "list_literal.yev",
+    "list_position_out_of_range.yev",
+    "list_type_mismatch.yev",
+    "literal_either_side.yev",
+    "literal_suffixes.yev",
+    "map_key_types.yev",
+    "map_literal_and_lookup.yev",
+    "missing_return.yev",
+    "multiline_text.yev",
+    "negate_unsigned.yev",
+    "negative_bounds.yev",
+    "none_needs_a_type.yev",
+    "null_and_equality.yev",
+    "number_bases.yev",
+    "number_ordering.yev",
+    "numeric_conversion.yev",
+    "ok_of_a_file_is_refused.yev",
+    "only_a_resource_is_borrowed.yev",
+    "option_type_arguments.yev",
+    "optional_fallback.yev",
+    "optional_type_syntax.yev",
+    "precedence.yev",
+    "print_a_tuple.yev",
+    "print_an_optional.yev",
+    "print_needs_a_printable_type.yev",
+    "print_text.yev",
+    "push_needs_a_list.yev",
+    "pushing_a_struct_keeps_every_slot.yev",
+    "record_declaration.yev",
+    "recursion_before_declaration.yev",
+    "reflect_carries_nothing_between_its_parentheses.yev",
+    "reflect_is_written_on_a_type.yev",
+    "remainder_on_floats.yev",
+    "reserved_word_neighbours.yev",
+    "result_construction.yev",
+    "runaway_recursion.yev",
+    "set_of_floats.yev",
+    "some_of_a_file_is_refused.yev",
+    "spawn_in_needs_a_function_that_takes_nothing.yev",
+    "spawn_needs_a_function_that_takes_nothing.yev",
+    "spawn_puts_a_task_on_the_queue_and_join_drains_it.yev",
+    "stream_needs_a_channel.yev",
+    "string_ordering.yev",
+    "struct_declaration_and_fields.yev",
+    "struct_field_given_twice.yev",
+    "struct_holding_a_function_cannot_be_compared.yev",
+    "struct_missing_field.yev",
+    "struct_unknown_field.yev",
+    "struct_wrong_value_count.yev",
+    "structural_equality.yev",
+    "subsequence_of_a_non_sequence.yev",
+    "text_byte_needs_a_string.yev",
+    "text_byte_past_the_end.yev",
+    "text_byte_reads_one_byte.yev",
+    "text_equality_after_a_choice.yev",
+    "text_equality_reads_every_byte.yev",
+    "text_equality_through_a_parameter.yev",
+    "text_is_not_a_number.yev",
+    "text_keeps_whitespace.yev",
+    "text_length_counts_bytes.yev",
+    "text_length_of_a_number.yev",
+    "text_slice_inside_a_character.yev",
+    "text_slice_is_a_range_of_bytes.yev",
+    "text_slice_needs_a_string.yev",
+    "text_slice_past_the_end.yev",
+    "text_slice_that_ends_before_it_starts.yev",
+    "the_name_of_a_deprecated_function_may_not_be_bound.yev",
+    "the_name_of_a_deprecated_function_may_not_be_passed.yev",
+    "tuple_literal_and_elements.yev",
+    "tuple_position_out_of_range.yev",
+    "tuple_type_mismatch.yev",
+    "two_positions_in_a_row.yev",
+    "two_templates_forward_to_each_other_and_terminate.yev",
+    "type_mismatch.yev",
+    "type_parameter_has_no_equality_yet.yev",
+    "typed_declarations.yev",
+    "uint128_above_int64.yev",
+    "unknown_type.yev",
+    "var_reassignment.yev",
+    "vector_is_a_list.yev",
+    "wide_integer_suffix.yev",
+];
 
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
@@ -62,43 +361,6 @@ fn run(compiler: &str, path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// The functions written at the top of the file that declare an item, and whether the file has a
-/// lambda at the top level.
-///
-/// A `fn` at bracket depth zero is either an item or a lambda written in a statement - `let f = fn ()
-/// { .. }` - and a lambda opens a scope of its own that this resolver does not write yet. An item is
-/// recognised by its name: the token after the keyword is the name the item line carries, and the item
-/// lines are compared for every case, so this reads a fact about the file that Stage 0 already agrees
-/// with rather than an opinion of the resolver's.
-fn functions_at_the_top(tokens: &str, item_spans: &[String]) -> (usize, bool) {
-    let lines: Vec<&str> = tokens.lines().collect();
-    let mut depth = 0i64;
-    let mut items = 0usize;
-    let mut lambda = false;
-    for (index, line) in lines.iter().enumerate() {
-        let mut fields = line.split(' ');
-        let kind = fields.next().unwrap_or_default();
-        match kind {
-            "LParen" | "LBracket" | "LBrace" => depth += 1,
-            "RParen" | "RBracket" | "RBrace" => depth -= 1,
-            "Fn" if depth == 0 => {
-                let next = lines.get(index + 1).copied().unwrap_or_default();
-                let mut next_fields = next.split(' ');
-                let _ = next_fields.next();
-                let _ = next_fields.next();
-                let span = next_fields.next().unwrap_or_default();
-                if item_spans.iter().any(|item| item == span) {
-                    items += 1;
-                } else {
-                    lambda = true;
-                }
-            }
-            _ => {}
-        }
-    }
-    (items, lambda)
-}
-
 #[test]
 fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
     let directory = common::scratch("bootstrap-resolve");
@@ -125,6 +387,7 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
 
     let mut compared = 0usize;
     let mut scoped = 0usize;
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut items = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
@@ -169,15 +432,11 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         // boundary is the form's own count against the file's top-level functions, so a case is
         // excluded because of what it contains and not because the resolver got it wrong.
         let want_scopes = lines(&form, "scope ");
-        let item_spans: Vec<String> = want_items
-            .iter()
-            .filter_map(|line| line.split(' ').nth(2).map(|span| span.to_string()))
-            .collect();
-        let (functions, lambda) = functions_at_the_top(&tokens, &item_spans);
-        if lambda || want_scopes.len() != functions + 1 {
+        if !SCOPED.contains(&name.as_str()) {
             continue;
         }
         scoped += 1;
+        seen.insert(name.clone());
         let got_scopes = lines(&written, "scope ");
         let mut want_all = want_scopes.clone();
         want_all.extend(want_items.iter().cloned());
@@ -199,9 +458,16 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
     );
     assert_eq!(compared, COMPARED, "the cases this comparison covers moved");
     assert_eq!(
-        scoped, SCOPED,
-        "the cases whose scopes are compared moved, which means the corpus or the pass's scopes did"
+        scoped,
+        SCOPED.len(),
+        "a case on the list was not compared, which means it is not a case the pass answers"
     );
+    for name in SCOPED {
+        assert!(
+            seen.contains(name),
+            "`{name}` is on the list of cases whose scopes are compared and the corpus does not have it"
+        );
+    }
     assert_eq!(items, ITEMS, "the item lines the resolver writes moved");
 }
 
