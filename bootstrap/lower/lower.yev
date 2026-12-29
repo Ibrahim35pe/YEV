@@ -471,16 +471,15 @@ fn assigns_inside(lines: List < String >, begin: Int64, until: Int64) -> Bool {
 /// `while (cond) { .. }`, for a body that assigns nothing: a jump into the header, the condition and
 /// a branch, the body and a jump back, and the block the loop leaves through.
 fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
-    let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
     let first: Int64 = count_blocks(carry [6]) + 1;
     let header: Int64 = first;
     let body_block: Int64 = first + 1;
     let exit: Int64 = first + 2;
-    var insts: String = carry [6] + "    jump b" + int_text(header) + " " + span_text(start, end) + "\n";
-    insts = insts + "#block " + int_text(header) + "\n";
-    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, text_int(carry [1]), i + 1, 0, 0, true, insts, carry [7], carry [8]));
+    // The pieces are built apart and put together at the end: a block's own lines are one text, so
+    // a line that belongs at the front of a block can be written once the rest of it is known.
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, text_int(carry [1]), i + 1, 0, 0, true, "", carry [7], carry [8]));
     if (good_of(condition) == false) {
         return condition;
     }
@@ -488,18 +487,20 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     if (assigns_inside(lines, body_at, len(lines))) {
         return failed(carry);
     }
-    var out: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
-    out = out + "#block " + int_text(body_block) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, text_int(condition [1]), body_at, 0, 0, true, out, condition [7], condition [8]));
+    let header_text: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, text_int(condition [1]), body_at, 0, 0, true, "", condition [7], condition [8]));
     if (good_of(body) == false) {
         return body;
     }
-    var after: String = body [6];
-    if (ends_with_return(after) == false) {
-        after = after + "    jump b" + int_text(header) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+    var body_text: String = body [6];
+    if (ends_with_return(body_text) == false) {
+        body_text = body_text + "    jump b" + int_text(header) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
     }
-    after = after + "#block " + int_text(exit) + "\n";
-    return step(- 1, text_int(body [1]), text_int(body [2]), start, end, true, after, body [7], body [8]);
+    var out: String = carry [6] + "    jump b" + int_text(header) + " " + span_text(start, end) + "\n";
+    out = out + "#block " + int_text(header) + "\n" + header_text;
+    out = out + "#block " + int_text(body_block) + "\n" + body_text;
+    out = out + "#block " + int_text(exit) + "\n";
+    return step(- 1, text_int(body [1]), text_int(body [2]), start, end, true, out, body [7], body [8]);
 }
 /// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
 fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
