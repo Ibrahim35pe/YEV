@@ -170,7 +170,7 @@ values (`Expr::Int`, `Float`, `Str`, `Bool`, `None`, `Var`), containers (`List`,
 its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` line per argument,
 `Expr::Field`, `Expr::Index` - of a name, of a list literal or of a bracket, all the same node -
 `Expr::Element` with its `Position` line, `Expr::Borrow`,
-`Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, and `Expr::Lambda` with its `Param` and `Result`
+`Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, `Expr::CallValue`, and `Expr::Lambda` with its `Param` and `Result`
 lines and its body's statements one level in. A lambda's parameter and result are written types, read
 the same way a function's are, and a lambda written without `->` writes `Result type none` with the
 lambda's own span and not its body's: the absence of a result is a fact about the lambda. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
@@ -199,6 +199,11 @@ refusing a plausible guess:
   begins a value: `get(map, "a") ?? -1` is a fallback whose right side is `-1`. Without that, the
   `-` splits the fallback in two and leaves its right side empty.
 
+A call through a value - `holder.f(3)`, `steps[0](5)`, `(5).doubled()` - is `Expr::CallValue`: the
+callee one level in, which is the same `Field` or `Index` node it would be on its own, then the
+arguments as `Arg` lines beside it. Its span and its callee's begin at the receiver and not at a
+bracket around it, which is the same rule that governs every other node here.
+
 A cast, a fallback, a position, a borrow and a macro call each have their own shape in the form: a
 cast carries `fallible` and its target type in hex and reads tighter than every binary level, so
 `a < b as T` is `a < (b as T)`; a position carries its number and a `Position` line with the
@@ -207,21 +212,21 @@ text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 435 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 451 of the 545
 cases, fewer than the header alone covered, because every case it covers now has to match everything
 under its header too.
 
 Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The 435 covered and the
-71 below are the 506 cases Stage 0 answers both halves for.
+no tree to compare against, and the comparison has nothing to say about them. The 451 covered and the
+55 below are the 506 cases Stage 0 answers both halves for.
 
 The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
 it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over the 71 there are nine of them: a generic function (25 cases), an expression this increment does
-not read - `CallValue` (16) and `Try` (4) - an enum case whose field has a name (10), a generic trait
-(6), a struct field whose type is not a plain name (5), a contract (3), a statement written inside an
-expression (1), and a `record` item (1). A case its grammar covers that it stops on is a defect and
-the test says so.
+Over the 55 there are eight of them: a generic function (25 cases), an enum case whose field has a
+name (10), a generic trait (6), a struct field whose type is not a plain name (5), an expression this
+increment does not read - `Try` (4) - a contract (3), a statement written inside an expression (1),
+and a `record` item (1). A case its grammar covers that it stops on is a defect and the test says
+so.
 
 The reason that read "a statement written inside an expression" for twenty-five cases was wrong for
 twenty-four of them. It was given to any statement whose parent node was not a `Stmt::`, a `Then` or
@@ -246,8 +251,8 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: a generic function and a generic trait, which is the largest group left; a
-`record` item, which the form writes as a struct
+The rest of the grammar: a generic function and a generic trait, which is the largest group left and
+the two that need type parameters read rather than skipped; a `record` item, which the form writes as a struct
 and the parser does not dispatch on its keyword; a struct field's type that is more than a plain
 name, and an enum case's field written with a name, which are the two shapes `record_at` refuses; the
 two expression nodes it does not read, `Expr::CallValue` and `Expr::Try`; and the `where` clauses, the

@@ -1051,12 +1051,14 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
             panic("a field whose name is not a plain identifier is not covered yet");
         }
         if (kind_at(tokens, dot + 2) == "LParen" && close_of(tokens, dot + 2) == stop - 1) {
-            // `a.b(...)` is a call whose callee is a value, which the form writes as a node of
-            // its own. Printing it as a field would be printing a tree the program does not
-            // have, so it stops here instead.
-            panic("a call through a value is not covered yet");
+            // `a.b(...)` is a call whose callee is a value, and the form writes it as a node of its
+            // own: the callee one level in, then the arguments as `Arg` lines beside it.
+            print(indent_text(depth) + "Expr::CallValue " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+            expr_at(alphabet, tokens, start, dot + 2, depth + 1);
+            arguments_at(alphabet, tokens, dot + 3, stop - 1, depth + 1);
+            return;
         }
-        print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
         expr_at(alphabet, tokens, start, dot, depth + 1);
         return;
     }
@@ -1184,6 +1186,15 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         if (kind_at(tokens, start + 1) == "LParen" && close_of(tokens, start + 1) == stop - 1) {
             print(indent_text(depth) + "Expr::Call callee " + name + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
             arguments_at(alphabet, tokens, start + 2, stop - 1, depth + 1);
+            return;
+        }
+        let indexed: Int64 = close_of(tokens, start + 1);
+        if (kind_at(tokens, start + 1) == "LBracket" && indexed < stop - 1 && kind_at(tokens, indexed + 1) == "LParen" && close_of(tokens, indexed + 1) == stop - 1) {
+            // `steps[0](5)` is a call whose callee is an index, and it is the same node as a call
+            // through a field.
+            print(indent_text(depth) + "Expr::CallValue " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+            expr_at(alphabet, tokens, start, indexed + 1, depth + 1);
+            arguments_at(alphabet, tokens, indexed + 2, stop - 1, depth + 1);
             return;
         }
         if (kind_at(tokens, start + 1) == "LBracket" && close_of(tokens, start + 1) == stop - 1) {
