@@ -168,10 +168,13 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
     let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
-    if (w [0] == "Expr::Int" || w [0] == "Expr::Str") {
+    if (w [0] == "Expr::Int" || w [0] == "Expr::Str" || w [0] == "Expr::Float") {
         var kind: String = "int";
         if (w [0] == "Expr::Str") {
             kind = "str";
+        }
+        if (w [0] == "Expr::Float") {
+            kind = "float";
         }
         let value: Int64 = text_int(carry [1]);
         // A text literal written as the empty text prints as `Expr::Str  1..2`, with the payload
@@ -179,6 +182,15 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
         var payload: String = "";
         if (len(w) > 2) {
             payload = w [1];
+        }
+        // A float is written the way the form writes one - the shortest text that reads back as the
+        // value, with an exponent when the value is small or large enough for one and `.0` kept on an
+        // integral value. That is `float_text`, the same rule the lexer reads a literal with, and it
+        // is not `print`'s rule (`docs/bootstrap/lower.md`).
+        if (w [0] == "Expr::Float") {
+            let parsed:? Float64 = float_parse(payload);
+            let number: Float64 = parsed ?? 0.0;
+            payload = float_text(number);
         }
         let line: String = "    v" + int_text(value) + " const " + kind + " " + payload + " " + span_text(start, end) + "\n";
         return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
@@ -242,16 +254,44 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
             return right;
         }
         let value: Int64 = text_int(right [1]);
-        let line: String = "    v" + int_text(value) + " bin " + w [1] + " v" + left [0] + " v" + right [0] + " " + span_text(start, end) + "\n";
+        // The IR has `<` and `<=` and no `>` or `>=`: a comparison written the other way round is
+        // the mirrored one with its operands swapped, and it keeps the range of the whole expression.
+        var op: String = w [1];
+        var first: String = left [0];
+        var second: String = right [0];
+        if (op == ">") {
+            op = "<";
+            first = right [0];
+            second = left [0];
+        }
+        if (op == ">=") {
+            op = "<=";
+            first = right [0];
+            second = left [0];
+        }
+        let line: String = "    v" + int_text(value) + " bin " + op + " v" + first + " v" + second + " " + span_text(start, end) + "\n";
         return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, right [6] + line, right [7], right [8]);
     }
     return failed(carry);
 }
 /// The type a name holds, from the shape of the expression it is bound to.
 fn type_of(lines: List < String >, i: Int64) -> String {
-    let w: List < String > = words(lines [i]);
+    var j: Int64 = i;
+    var w: List < String > = words(lines [j]);
+    // A binary expression and a negation have the type of their leftmost operand: the lowering's
+    // arithmetic is on one type at a time.
+    while (w [0] == "Expr::Binary" || w [0] == "Expr::Unary") {
+        j = j + 1;
+        if (j >= len(lines)) {
+            return "496e743634";
+        }
+        w = words(lines [j]);
+    }
     if (w [0] == "Expr::Str") {
         return "537472696e67";
+    }
+    if (w [0] == "Expr::Float") {
+        return "466c6f61743634";
     }
     return "496e743634";
 }
