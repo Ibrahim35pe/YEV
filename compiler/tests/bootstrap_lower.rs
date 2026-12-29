@@ -725,6 +725,32 @@ fn an_int_text_is_written() {
     }
 }
 
+/// A call to `float_parse` and a call to `float_text`, the two builtins that turn text into a float
+/// and a float into text. Written here because no corpus case calls either, and the lowering's own
+/// `Expr::Float` does - which is where the fixed point would have stopped next. Both are one
+/// instruction carrying the call's range.
+#[test]
+fn a_float_builtin_is_written() {
+    let (tree, source, binary) = built("floatbuiltin");
+    let programs = [
+        "fn f(t: String) -> Float64 {\n    let n:? Float64 = float_parse(t);\n    return 1.5;\n}\n\nprint(f(\"2.5\"));\n",
+        "fn f(n: Float64) -> String {\n    return float_text(n);\n}\n\nprint(f(1.5));\n",
+        // The pair as the lowering's own `Expr::Float` uses them: parse the payload, write it back.
+        "fn f(payload: String) -> String {\n    let parsed:? Float64 = float_parse(payload);\n    return float_text(1.5);\n}\n\nprint(f(\"1.5\"));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("floatbuiltin.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
 #[test]
 fn a_while_is_written() {
     let (tree, source, binary) = built("while");

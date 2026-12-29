@@ -225,6 +225,12 @@ fn builtin_name(callee: String) -> String {
     if (callee == "696e745f74657874") {
         return "int_text";
     }
+    if (callee == "666c6f61745f7061727365") {
+        return "float_parse";
+    }
+    if (callee == "666c6f61745f74657874") {
+        return "float_text";
+    }
     if (callee == "72616e6765") {
         return "range";
     }

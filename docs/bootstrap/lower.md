@@ -142,6 +142,12 @@ right line is exactly what a diff of two lowerings exists to show.
    does, which is where the fixed point stopped after the loop carry went in - the stop was a
    missing builtin, not text concatenation: `+` over `String` was already written, and the
    concatenation case answers once `int_text` does.
+18. A call to `float_parse` or to `float_text`, one instruction each carrying the call's range - the
+   two builtins that turn text into a float and back. Phase 13. Held by
+   `a_float_builtin_is_written`. Found the same way `int_text` was, by diffing every name lower.yev
+   calls against the names `builtin_name` answers rather than by a run: no corpus case calls either,
+   and the lowering's own `Expr::Float` calls both, so the fixed point would have stopped in its own
+   float handling.
 
 ## The form
 
