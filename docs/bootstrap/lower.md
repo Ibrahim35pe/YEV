@@ -92,6 +92,25 @@ write their name and their operands like any other instruction, and the value th
 stamped with the call's range like any other value. A callee that is not one of the four is not
 built: the program says `uncovered` rather than writing an instruction it cannot vouch for.
 
+### How a float is written in the form, and why it is not how `print` writes one
+
+The form writes a `Float64` the way Rust's `Debug` writes one: the shortest text that reads back as
+the same value, with an exponent when the value is small or large enough for one, and a trailing
+`.0` kept on an integral value.
+
+    0.1                    0.1          1e-4                 0.0001
+    1e15                   1000000000000000.0                 1e-5                 1e-5
+    1e16                   1e16         5e-324               5e-324
+    100.0                  100.0        1e308                1e308
+    123456789012345678.0   1.2345678901234568e17
+
+`print` does not write one that way, and that is not a defect in either. `compiler/src/float_text.rs`
+is the language's rule for a value a program prints - the shortest decimal written out in full, no
+exponent, no trailing `.0`, and `-0.0` as `0` - and it is what the interpreter and the back ends
+answer. The form is a debugging view of the IR, and it answers the other question: what is this
+value, exactly and briefly. A reader who unifies the two changes what a program prints, so they are
+kept apart deliberately, and a lowering written in YEV has to reproduce the form's rule, not `print`'s.
+
 ### Instructions with no source text of their own
 
 Some instructions the lowering writes are not written anywhere in the source. Each takes a range
