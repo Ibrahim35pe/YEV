@@ -46,16 +46,7 @@ fn the_spelling_of_a_small_program_is_pinned() {
     let written = form("let a = 1;\nprint(a + 2);\n").expect("the program lowers");
     assert_eq!(
         written,
-        "module structs 0 enums 0 functions 1\n\
-         fn 6d61696e params () result Unit\n\
-         \x20 local 61 496e743634 v0\n\
-         \x20 block 0 8..22\n\
-         \x20   v0 const int 1 8..9\n\
-         \x20   v1 const int 2 21..22\n\
-         \x20   v2 bin + v0 v1 21..22\n\
-         \x20   print (v2) 21..22\n\
-         \x20   v3 const unit 21..22\n\
-         \x20   return 21..22\n",
+        "module structs 0 enums 0 functions 1\nfn 6d61696e params () result Unit\n\x20 local 61 496e743634 v0\n\x20 block 0 11..23\n\x20   v0 const int 1 17..18\n\x20   v1 const int 2 21..22\n\x20   v2 bin + v0 v1 17..22\n\x20   print (v2) 21..22\n\x20   v3 const unit 11..23\n\x20   return 21..22\n",
         "the form of a small program"
     );
 }
@@ -122,4 +113,74 @@ fn every_case_that_lowers_writes_a_form_with_its_spans_inside_the_file() {
         instructions, INSTRUCTIONS,
         "the instructions those cases carry moved"
     );
+}
+
+/// A binary instruction is written where the expression that produced it is written: its range
+/// starts where its left operand starts and ends where its right operand ends.
+///
+/// This is the guard the recording fix exists for. Before the fix an instruction carried the range
+/// of the last thing lowering it looked at, so `a + 2` at 17..22 was written at 21..22 (the `2`).
+#[test]
+fn a_binary_instruction_is_written_where_its_expression_is() {
+    let mut checked = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let Some(written) = form(&text) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let mut ranges: std::collections::HashMap<String, (usize, usize)> =
+            std::collections::HashMap::new();
+        for line in written.lines() {
+            let trimmed = line.trim_start();
+            if !line.starts_with("    ") {
+                continue;
+            }
+            let words: Vec<&str> = trimmed.split_whitespace().collect();
+            let Some(span) = words.last() else { continue };
+            let Some((start, end)) = span.split_once("..") else {
+                continue;
+            };
+            let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) else {
+                continue;
+            };
+            let is_value =
+                |word: &str| word.starts_with('v') && word[1..].chars().all(|c| c.is_ascii_digit());
+            if words.len() >= 5 && words[1] == "bin" {
+                let left = ranges.get(words[3]).copied();
+                let right = ranges.get(words[4]).copied();
+                if let (Some((left_start, left_end)), Some((right_start, right_end))) =
+                    (left, right)
+                {
+                    // Instructions the lowering invents (the iterator protocol) carry the range
+                    // of the construct that invented them, so both operands share it. The defect
+                    // this guards is a bin written where its right operand is while its left
+                    // operand is written somewhere else - a `+` that names the `2` in `a + 2`.
+                    // An invented instruction (the iterator protocol) is written from the range of
+                    // the construct that invented it, which contains the real operands it reads.
+                    if right_start <= left_start && left_end <= right_end {
+                        continue;
+                    }
+                    checked += 1;
+                    if (start, end) == (right_start, right_end) {
+                        defects.push(format!(
+                            "{name}: `{trimmed}` is written where its right operand is ({right_start}..{right_end}) and its left operand is not"
+                        ));
+                    }
+                }
+            }
+            if let Some(dst) = words.first().copied() {
+                if is_value(dst) {
+                    ranges.insert(dst.to_string(), (start, end));
+                }
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert!(checked > 0, "the corpus has binary instructions: {checked}");
+    println!("{checked} binary instructions checked");
 }

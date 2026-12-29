@@ -84,7 +84,7 @@ impl Type {
 
 /// The number of a value. Values are numbered per function, in the order they are defined, so a
 /// use that names a number not yet defined is a use before the definition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ValueId(pub u32);
 
 /// The number of a block, in the function's order.

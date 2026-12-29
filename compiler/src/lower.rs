@@ -433,6 +433,10 @@ struct Body<'a> {
     /// The source range the instruction being emitted was written from, which is what a form of the
     /// lowering prints (`docs/bootstrap/lower.md`).
     span: Span,
+    /// How many instructions this body has emitted, and which one defines each value, so a rule
+    /// can tell whether the instruction behind a value was the one an expression just emitted.
+    emitted: usize,
+    defined_at: std::collections::HashMap<ValueId, usize>,
     /// Names a lambda written in this body needs and this body does not bind itself: it has to
     /// capture them, so the lambda inside it can read them from this body's own scope.
     needs: Vec<(String, Type)>,
@@ -464,6 +468,8 @@ impl<'a> Body<'a> {
                 scopes: Vec::new(),
             }],
             span: Span::default(),
+            emitted: 0,
+            defined_at: std::collections::HashMap::new(),
             next_block: 1,
             next_value: 0,
             locals: vec![HashMap::new()],
@@ -727,6 +733,10 @@ impl<'a> Body<'a> {
 
     /// Add an instruction to the block being written.
     fn emit(&mut self, inst: Inst) {
+        self.emitted += 1;
+        if let Some(dst) = inst.defined() {
+            self.defined_at.insert(dst, self.emitted);
+        }
         let line = self.line;
         let scope = self.scope();
         let span = self.span;
@@ -1994,7 +2004,35 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// The instruction an expression produced carries the expression's own range, not the range of
+    /// the last thing lowering it looked at: a `+` is written where the `+` is, and its operands are
+    /// written inside it.
     fn lower_expression(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
+        let value = self.lower_expression_inner(expression)?;
+        // Only the instruction this expression itself emitted is written where the expression is.
+        // A name read answers a value it did not make, and a block answers the value its last
+        // expression made; stamping either would move an earlier instruction's range here.
+        if self.defined_at.get(&value) == Some(&self.emitted) {
+            self.stamp(value, expression.span());
+        }
+        Ok(value)
+    }
+
+    /// Give the instruction that defines `value` the range it was written from.
+    fn stamp(&mut self, value: ValueId, span: Span) {
+        for block in &mut self.blocks {
+            for (position, inst) in block.insts.iter().enumerate() {
+                if inst.defined() == Some(value) {
+                    if let Some(slot) = block.spans.get_mut(position) {
+                        *slot = span;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn lower_expression_inner(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
         self.span = expression.span();
         self.line = self
             .source

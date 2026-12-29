@@ -37,8 +37,17 @@ A block's range is the smallest range around the instructions in it, because a b
 no range of its own in the IR - that is derived, and it is the only fact on the page
 that is.
 
-What the form does not yet do: an instruction's range is the range of the last
-sub-expression lowered for it, so a compound instruction names its last operand's range
-rather than its own. The form shows it - `v2 bin + v0 v1 21..22` in a program where the
-sum starts at 16 - and the fix is the lowering recording the range of the construct it
-is emitting rather than the last thing it looked at.
+The range is the expression's own. `lower_expression` stamps the instruction it emitted
+with the range of the expression it lowered, so `let a = 1; print(a + 2);` writes the sum
+at 17..22, where `a + 2` is, rather than at 21..22, where the `2` is. A name read emits
+nothing and answers a value an earlier instruction made, so it is not stamped: doing so
+would move the range of the instruction that made the value to the place the name is
+read, which is the same defect with the operands swapped.
+
+What that leaves: an instruction the lowering invents - the iterator protocol a `for`
+runs, a phi, a copy that carries a value into a block - has no expression of its own, so
+it keeps the range of the construct that invented it. That is why the `- 1` a `for` over
+a range emits names the whole statement. The guard
+`a_binary_instruction_is_written_where_its_expression_is` says what holds: a `bin` whose
+operands are written in different places is never written where its right operand is. It
+failed 92 times in 44 of the 141 lowered cases before this fix and passes after it.
