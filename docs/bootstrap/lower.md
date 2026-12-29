@@ -55,14 +55,24 @@ failed 92 times in 44 of the 141 lowered cases before this fix and passes after 
 ## The lowering in YEV, as far as it goes
 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
-of `let` of a literal and `print` of a literal or a bound name, and says `uncovered` for a file
-whose tree is anything else rather than guessing at a form it does not build.
+of `let` of a literal or a binary expression, and `print` of a literal, a binary expression or a
+bound name, and says `uncovered` for a file whose tree is anything else rather than guessing at a
+form it does not build.
 
-It claims 9 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `const_binding`,
-`doc_comments`, `escapes`, `multiline_text`, `number_bases`, `print_text`, `text_keeps_whitespace`.
-`compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
-runs every case in the corpus and requires that the program either answers exactly the form the
-compiler answers or says `uncovered` - so a case cannot be claimed by accident. The nine is a
-measurement of the program, not of the subset it was written for: five of the nine were found by that
-second test after the program was written, which is the same floor-in-a-claim shape the checker's
-corpus guard exists for.
+It claims 14 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+`const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
+`precedence`, `print_text`, `reserved_word_neighbours`, `text_equality_reads_every_byte`,
+`text_keeps_whitespace`. `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on
+those, and a second test runs every case in the corpus and requires that the program either answers
+exactly the form the compiler answers or says `uncovered` - so a case cannot be claimed by accident.
+
+The number is a measurement of the program, not of the subset it was written for. Nine were found
+when the program was written for four, and five more when `Expr::Binary` was added and the program
+was written for the nine. Both times the second test found cases the author had not thought of, which
+is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
+
+Two rules the binary work added, each read off a case rather than inferred: a binary is lowered left
+then right and the instruction that combines them carries the range of the whole expression, while
+`print` and `return` keep the range of the last expression lowered, which inside a binary is its
+right operand; and a text literal written as the empty text prints as `Expr::Str  1..2` with the
+payload missing rather than empty, so its node has two words and not three.
