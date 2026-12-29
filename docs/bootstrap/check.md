@@ -91,6 +91,26 @@ first declared to where it is declared again, because the two declarations are t
 written twice spans the second attribute alone, from its `@` to the end of its argument when it has
 one. Both were read off the form rather than chosen.
 
+## The walk the checker carries
+
+The checker walks every statement the way the resolver does: it opens a scope for each body, binds the
+names the body declares, binds a function's parameters, a `for`'s variable, a match arm's pattern and a
+lambda's parameters, and it reaches the bodies written inside a statement. It writes those names before
+its diagnostics, in the resolver's own form, and `compiler/tests/bootstrap_checker.rs` compares them
+line for line, in order, to the `binding` lines of `yev resolve` over the 450 cases the resolver
+answers: 838 lines, pinned. A binding rule the walk misses is a missing line there, and an order that
+differs is a different line at the same position, so the walk is held to the resolver's record rather
+than to a count of its own.
+
+This patch adds no diagnostic. The walk is the base the next two stand on: an undefined name
+(`YEV3005`) and a binding assigned again (`YEV3010`) are both questions about the names a scope holds,
+and neither can be asked before the names are there.
+
+The walk is the resolver's, with the scopes and the reads taken out: the resolver threads a scope
+number through its returns because its form carries one, and a checker that needs the names alone
+carries none. What that costs is one thing the comparison cannot show - a rule both walks miss is a
+line both are missing - so the cases it is held over are the resolver's, not a wider set.
+
 The builtin names are the one table in the checker that the compiler also holds. A program in YEV
 cannot call `builtin_arity` or `is_builtin_type_name`, so the checker carries the names itself, and a
 copy that drifts would have it refusing a name the compiler accepts. The two lists are therefore

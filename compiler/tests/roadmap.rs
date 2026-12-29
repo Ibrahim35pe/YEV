@@ -39,6 +39,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "the 40 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "seven of the twenty-two codes over the thirteen cases",
+        "838 of them",
     ] {
         assert!(
             cell.contains(claim),

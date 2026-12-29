@@ -114,7 +114,7 @@ fn the_checker_answers_the_cases_it_claims() {
         let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
         let got: Vec<String> = written
             .lines()
-            .filter(|line| !line.is_empty())
+            .filter(|line| line.starts_with("error "))
             .map(|line| line.to_string())
             .collect();
         let want = form(&path);
@@ -183,9 +183,13 @@ fn the_checker_raises_nothing_where_the_compiler_accepts() {
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
         let answered = common::output(&binary, None).expect("the checker runs");
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
-        if !written.trim().is_empty() {
+        let refused: Vec<&str> = written
+            .lines()
+            .filter(|line| line.starts_with("error "))
+            .collect();
+        if !refused.is_empty() {
             wrong.push(format!(
-                "{}: the compiler accepts it and the checker wrote {written:?}",
+                "{}: the compiler accepts it and the checker wrote {refused:?}",
                 path.display()
             ));
         }
@@ -285,4 +289,102 @@ fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
             "the checker lists `{name}` as a builtin type and the compiler does not treat it as one"
         );
     }
+}
+
+/// The binding lines of `yev resolve` for a case, in order.
+fn resolver_bindings(path: &Path) -> Option<Vec<String>> {
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("resolve")
+        .arg(path)
+        .output()
+        .expect("the compiler runs");
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.starts_with("  binding "))
+            .map(|line| line.to_string())
+            .collect()
+    })
+}
+
+/// The checker's walk binds the names the resolver's walk binds, in the same order.
+///
+/// The checker prints its binding lines before its diagnostics, in the resolver's own form, so this
+/// compares the two lists line for line over every case the resolver answers. A binding rule the walk
+/// misses is a missing line here, not a smaller number, and an order that differs is a different line
+/// at the same position. Every line the checker writes has to be one of the two kinds, so a stray line
+/// cannot pass as something else.
+#[test]
+fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
+    let directory = common::scratch("bootstrap-checker-bindings");
+    let stream = directory.join("tokens.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut answered = 0usize;
+    let mut bindings = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let Some(want) = resolver_bindings(&path) else {
+            continue;
+        };
+        answered += 1;
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let answered_run = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
+        let got: Vec<String> = written
+            .lines()
+            .filter(|line| line.starts_with("  binding "))
+            .map(|line| line.to_string())
+            .collect();
+        bindings += got.len();
+        for line in written.lines().filter(|line| !line.is_empty()) {
+            if !line.starts_with("  binding ") && !line.starts_with("error ") {
+                defects.push(format!("{}: the checker wrote {line:?}", path.display()));
+            }
+        }
+        if got != want {
+            let at = got
+                .iter()
+                .zip(want.iter())
+                .position(|(a, b)| a != b)
+                .unwrap_or(got.len().min(want.len()));
+            defects.push(format!(
+                "{}: the checker's binding lines differ at line {} - it wrote {:?} where the resolver writes {:?}",
+                path.display(),
+                at + 1,
+                got.get(at),
+                want.get(at)
+            ));
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the checker's walk does not bind what the resolver binds:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(
+        answered, 450,
+        "the cases the resolver answers moved, so this comparison covers a different set"
+    );
+    assert_eq!(
+        bindings, 838,
+        "the binding lines over those cases moved: the resolver's record names 838"
+    );
 }
