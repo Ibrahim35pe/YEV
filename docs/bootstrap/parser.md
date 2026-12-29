@@ -143,6 +143,16 @@ ends the method. The form prints neither the result nor the body, so neither is 
 same `Item::Fn` line, parameters, result and body as a function at the top of a program, one level
 further in.
 
+A function that takes type parameters carries them as `types <hex,hex>` before its span, and a
+`where` clause after the result is one `Where` line per clause, carrying the parameter's name, the
+trait's name - the name alone, not its arguments - and the trait's span. A contract is
+`requires <expression>;` or `ensures <expression>;` written between the header and the body: the form
+writes a `Requires` or `Ensures` line with the expression's span and the expression one level further
+in, before the body's statements.
+
+A `record` is read by the same code as a `struct`, because the form writes it as one: the keyword is
+the only difference between them.
+
 A `macro` is `macro name($a, $b) { <expression> }`: `Item::Macro name <hex> params <hex,hex>`, with
 the parameters printed as the comma-separated list of hex names the form uses for a list of names,
 and the body as one expression one level in. A `$name` inside that body is `Expr::MacroParam`, an
@@ -172,7 +182,10 @@ its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` li
 `Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, `Expr::CallValue`, and `Expr::Lambda` with its `Param` and `Result`
 lines and its body's statements one level in. A lambda's parameter and result are written types, read
 the same way a function's are, and a lambda written without `->` writes `Result type none` with the
-lambda's own span and not its body's: the absence of a result is a fact about the lambda. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
+lambda's own span and not its body's: the absence of a result is a fact about the lambda. A lambda is
+read as one node before any operator is looked for, and an argument that begins with one runs to the
+brace that closes its body: a comma inside a result type such as `Result<File, String>` is part of the
+lambda and not a separator between two arguments. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
 addition, multiplication - and each is split at its last operator at that level, which is what makes
 the tree lean left the way Stage 0's does: `a * b % c` is `(a * b) % c`.
 
@@ -212,20 +225,19 @@ text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 466 of the 545
-cases, fewer than the header alone covered, because every case it covers now has to match everything
-under its header too.
+lines for the same case, patterns and the item kinds it reads included. It covers every case Stage 0
+answers - 506 of the 545 - and each of them matches everything under its header, not only the header.
 
 Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The 466 covered and the
-40 below are the 506 cases Stage 0 answers both halves for.
+no tree to compare against, and the comparison has nothing to say about them. The other 506 are all
+covered - every one of them matches `yev ast` line for line.
 
-The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
-it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over the 40 there are six of them: a generic function (25 cases), a generic trait (6), an expression
-this increment does not read - `Try` (4) - a contract (3), a statement written inside an expression
-(1), and a `record` item (1). A case its grammar covers that it stops on is a defect and the test
-says so.
+A case that stops is not skipped silently, and the guard for that is still in the test: it requires
+that every case the parser does not answer stops at a boundary it can see in Stage 0's tree, and that
+every boundary it names is one the parser actually stops on. Nothing exercises that guard now - there
+is no uncovered case left to explain - so it is a rule waiting for the first case that fails rather
+than a rule that has been run. It was run for the last four increments, and it is what caught the
+reason that was wrong for twenty-four cases.
 
 The reason that read "a statement written inside an expression" for twenty-five cases was wrong for
 twenty-four of them. It was given to any statement whose parent node was not a `Stmt::`, a `Then` or
@@ -250,10 +262,12 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: a generic function and a generic trait, which is the largest group left and
-the two that need type parameters read rather than skipped; a `record` item, which the form writes as a struct
-and the parser does not dispatch on its keyword; a struct field's type that is more than a plain
-name, and an enum case's field written with a name, which are the two shapes `record_at` refuses; the
-two expression nodes it does not read, `Expr::CallValue` and `Expr::Try`; and the `where` clauses, the
-contracts and the type parameters of a generic function. Each is the next piece, compared the same
-way: against the form, over the cases it covers, with the uncovered ones named.
+Nothing of the grammar the corpus holds. Every case Stage 0 answers is read, and the pieces this
+document walked through are the whole of it: the item header, the statements, the items, the patterns
+and the expressions.
+
+What that does not mean: a shape the corpus does not carry is not read, and the parser says so when it
+meets one. A case with a positional field, `Circle(Int64)`; a trait with two type parameters; a cast to
+a type that takes arguments; a call through a parenthesised function value - each stops with a message
+that names what it could not read. Those are stated boundaries rather than watched ones, and the
+increment that reads one of them will bring the case that watches it.

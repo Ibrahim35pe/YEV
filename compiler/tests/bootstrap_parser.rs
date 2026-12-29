@@ -10,7 +10,8 @@
 //! A case the parser does not cover is not skipped silently: it is named, and the test requires that
 //! the reason it is not covered is a boundary it can see in Stage 0's tree and one the parser states -
 //! an expression node it does not read, a `where` clause, a case's field written with a name - rather
-//! than a construct it happened to fail on.
+//! than a construct it happened to fail on. Every case Stage 0 answers is covered now, so that rule
+//! waits for the first case that fails rather than having been run.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,7 +23,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 466;
+const COVERED: usize = 506;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -77,6 +78,9 @@ fn header_lines(tree: &str) -> Vec<String> {
                 "Result ",
                 "Arm ",
                 "Guard ",
+                "Where ",
+                "Requires ",
+                "Ensures ",
                 "Pattern::",
                 "Item::Struct",
                 "Item::Enum",

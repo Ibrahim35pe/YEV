@@ -231,7 +231,9 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
         asynchronous = true;
         i = i + 1;
     }
-    if (kind_at(tokens, i) == "Struct" || kind_at(tokens, i) == "Enum") {
+    // A `record` is declared like a struct and written by the form as one, so it is read by the same
+    // code: the only difference between them is the keyword.
+    if (kind_at(tokens, i) == "Struct" || kind_at(tokens, i) == "Enum" || kind_at(tokens, i) == "Record") {
         return record_at(alphabet, tokens, i, item_start, public, attributes);
     }
     if (kind_at(tokens, i) == "Import") {
@@ -280,6 +282,39 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     let name: String = payload_at(tokens, i + 1);
     let name_span: String = span_text(start_at(tokens, i + 1), end_at(tokens, i + 1));
     i = i + 2;
+    // A function that takes type parameters writes them between its name and its `(`, and the form
+    // prints them as `types <hex,hex>` before the span. The list is closed by a `>` and `close_of`
+    // counts only parentheses, brackets and braces, so the `>` is counted here.
+    var types: String = "";
+    if (kind_at(tokens, i) == "Lt") {
+        var depth_count: Int64 = 0;
+        var scan: Int64 = i;
+        var shut: Int64 = -1;
+        while (scan < len(tokens) && shut < 0) {
+            let k: String = kind_at(tokens, scan);
+            if (k == "Lt") {
+                depth_count = depth_count + 1;
+            }
+            if (k == "Gt") {
+                depth_count = depth_count - 1;
+                if (depth_count == 0) {
+                    shut = scan;
+                }
+            }
+            scan = scan + 1;
+        }
+        var t: Int64 = i + 1;
+        while (t < shut) {
+            if (kind_at(tokens, t) == "Ident") {
+                if (types != "") {
+                    types = types + ",";
+                }
+                types = types + payload_at(tokens, t);
+            }
+            t = t + 1;
+        }
+        i = shut + 1;
+    }
     if (kind_at(tokens, i) != "LParen") {
         panic("a function without its `(` is not covered yet");
     }
@@ -314,6 +349,53 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     } else {
         result = indent_text(depth + 1) + "Result type none " + name_span;
     }
+    // A `where` clause comes after the result and before the body, and the form writes one `Where`
+    // line per clause with the parameter's name, the trait and the trait's span.
+    var clauses: List<String> = [];
+    if (kind_at(tokens, i) == "Where") {
+        i = i + 1;
+        while (kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) == "Colon") {
+            let clause_parameter: String = payload_at(tokens, i);
+            let trait_start: Int64 = i + 2;
+            // The form writes the trait's name and the name's span, not its arguments: a clause that
+            // names `Iterable<Int64>` is written `trait Iterable` with the span of `Iterable`.
+            var trait_stop: Int64 = trait_start + 1;
+            if (kind_at(tokens, trait_start + 1) == "Lt") {
+                var depth_count: Int64 = 0;
+                var scan: Int64 = trait_start + 1;
+                var shut: Int64 = -1;
+                while (scan < len(tokens) && shut < 0) {
+                    let k: String = kind_at(tokens, scan);
+                    if (k == "Lt") {
+                        depth_count = depth_count + 1;
+                    }
+                    if (k == "Gt") {
+                        depth_count = depth_count - 1;
+                        if (depth_count == 0) {
+                            shut = scan;
+                        }
+                    }
+                    scan = scan + 1;
+                }
+                trait_stop = shut + 1;
+            }
+            clauses = push(clauses, indent_text(depth + 1) + "Where parameter " + clause_parameter + " trait " + payload_at(tokens, trait_start) + " " + span_text(start_at(tokens, trait_start), end_at(tokens, trait_start)));
+            i = trait_stop;
+            if (kind_at(tokens, i) == "Comma") {
+                i = i + 1;
+            }
+        }
+    }
+    // A contract is `requires <expression>;` or `ensures <expression>;` written between the header
+    // and the body. The form writes the line with the expression's span and then the expression one
+    // level further in, so the region is remembered here and walked after the header is printed.
+    let contracts_from: Int64 = i;
+    while (payload_at(tokens, i) == "7265717569726573" || payload_at(tokens, i) == "656e7375726573") {
+        i = semi_after(tokens, i + 1);
+        if (kind_at(tokens, i) == "Semi") {
+            i = i + 1;
+        }
+    }
     if (kind_at(tokens, i) != "LBrace") {
         panic("a function body that does not begin with `{` is not covered yet");
     }
@@ -322,6 +404,9 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     // statements: a second scan costs a pass over the tokens and keeps the order the form writes.
     let item_end: Int64 = end_at(tokens, brace_end(tokens, i));
     var header: String = "Item::Fn name " + name + " public " + bool_text(public) + " async " + bool_text(asynchronous);
+    if (types != "") {
+        header = header + " types " + types;
+    }
     if (len(hints) > 0) {
         var listed: String = "";
         var h: Int64 = 0;
@@ -335,6 +420,11 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
         header = header + " hints " + listed;
     }
     print(indent_text(depth) + header + " " + span_text(beginning, item_end));
+    var c: Int64 = 0;
+    while (c < len(clauses)) {
+        print(clauses[c]);
+        c = c + 1;
+    }
     var a: Int64 = 0;
     while (a < len(attributes)) {
         print(attributes[a]);
@@ -346,6 +436,18 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
         p = p + 1;
     }
     print(result);
+    var c2: Int64 = contracts_from;
+    while (payload_at(tokens, c2) == "7265717569726573" || payload_at(tokens, c2) == "656e7375726573") {
+        var contract_name: String = "Ensures";
+        if (payload_at(tokens, c2) == "7265717569726573") {
+            contract_name = "Requires";
+        }
+        let contract_start: Int64 = c2 + 1;
+        let semi: Int64 = semi_after(tokens, contract_start);
+        print(indent_text(depth + 1) + contract_name + " " + span_text(start_at(tokens, contract_start), end_at(tokens, value_end(tokens, contract_start, semi))));
+        expr_at(alphabet, tokens, contract_start, semi, depth + 2);
+        c2 = semi + 1;
+    }
     return statements_at(alphabet, tokens, i + 1, depth + 1);
 }
 
@@ -641,7 +743,7 @@ fn import_at(tokens: List<Token>, keyword: Int64, item_start: Int64, attributes:
 // printed the way the form prints a type - the name's bytes in hex - so a field whose type is more
 // than a plain name stops here rather than printing a type that is not the one written.
 fn record_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: Int64, public: Bool, attributes: List<String>) -> Int64 {
-    let is_struct: Bool = kind_at(tokens, keyword) == "Struct";
+    let is_struct: Bool = kind_at(tokens, keyword) == "Struct" || kind_at(tokens, keyword) == "Record";
     let open: Int64 = open_brace(tokens, keyword + 1);
     let close: Int64 = brace_end(tokens, open);
     var beginning: Int64 = item_start;
@@ -721,7 +823,7 @@ fn begins_a_function(kind: String) -> Bool {
 // Whether a token begins an item that is not a function: the kinds whose header this parser would
 // have to answer, and therefore the ones it stops on rather than stepping over.
 fn is_item_start(kind: String) -> Bool {
-    if (kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Extension") {
+    if (kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Extension" || kind == "Record") {
         return true;
     }
     if (kind == "Macro" || kind == "Import") {
@@ -912,6 +1014,12 @@ fn arguments_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64
     var i: Int64 = start;
     var brackets: Int64 = 0;
     while (i <= stop) {
+        // A lambda argument runs to the brace that closes its body, and a comma inside it - in a
+        // result type such as `Result<File, String>` - is part of the lambda and not a separator
+        // between two arguments.
+        if (kind_at(tokens, i) == "Fn" && i == piece_start) {
+            i = brace_end(tokens, open_brace(tokens, i));
+        }
         let k: String = kind_at(tokens, i);
         if (k == "LParen" || k == "LBracket" || k == "LBrace") {
             brackets = brackets + 1;
@@ -1012,6 +1120,19 @@ fn lambda_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, d
 // it, at the depth the form gives. The levels are the parser's own, loosest first, and each is
 // split at its last operator so the tree leans left the way the parser's does.
 fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64) {
+    // A lambda is read as one node whatever it holds: its body is a block, and the `<` and `>` of a
+    // result type such as `Result<File, String>` are not comparisons inside it.
+    if (kind_at(tokens, start) == "Fn") {
+        lambda_at(alphabet, tokens, start, stop, depth);
+        return;
+    }
+    // A `?` at the end of an expression propagates the error inside it, and it binds tighter than
+    // any operator: `f(x)? + 1` is `(f(x)?) + 1`. Its span covers the value and the `?`.
+    if (stop - start > 1 && kind_at(tokens, stop - 1) == "Question") {
+        print(indent_text(depth) + "Expr::Try " + span_text(value_start(tokens, start), end_at(tokens, stop - 1)));
+        expr_at(alphabet, tokens, start, stop - 1, depth + 1);
+        return;
+    }
     // A fallback, `a ?? b`, is the loosest level of all: `a ?? b + c` is `a ?? (b + c)`, so the split
     // is looked for before the `||` one.
     var split: Int64 = last_of_kind(tokens, start, stop, "QuestionQuestion");
@@ -1322,7 +1443,14 @@ fn type_end(tokens: List<Token>, after: Int64, stop: Int64) -> Int64 {
     var inside: Int64 = 0;
     while (i < stop) {
         let kind: String = kind_at(tokens, i);
-        if (inside == 0 && (kind == "Comma" || kind == "RParen" || kind == "Assign" || kind == "Semi" || kind == "LBrace" || kind == "RBrace")) {
+        // A `where` clause follows a function's result and is not part of it, so the type stops
+        // there as well as at the punctuation that ends a type in the other places one is written.
+        if (inside == 0 && (kind == "Comma" || kind == "RParen" || kind == "Assign" || kind == "Semi" || kind == "LBrace" || kind == "RBrace" || kind == "Where")) {
+            return i;
+        }
+        // A contract follows a function's result and is not part of it. `requires` and `ensures` are
+        // words rather than punctuation, so they are recognised by what they say.
+        if (inside == 0 && kind == "Ident" && (payload_at(tokens, i) == "7265717569726573" || payload_at(tokens, i) == "656e7375726573")) {
             return i;
         }
         if (kind == "Lt" || kind == "LParen" || kind == "LBracket") {
@@ -1452,7 +1580,7 @@ fn type_hex_at(tokens: List<Token>, start: Int64, stop: Int64) -> String {
         } else if (kind == "Dot") {
             out = out + "2e";
         } else {
-            panic("a type written with a symbol this parser does not know is not covered yet");
+            panic("a type written with a symbol this parser does not know is not covered yet: " + kind);
         }
         i = i + 1;
     }
