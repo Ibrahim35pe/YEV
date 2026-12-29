@@ -122,6 +122,7 @@ fn the_index_lists_the_pages_in_the_order_they_were_made() {
 /// file it cannot compile is refused with nothing written at all.
 #[test]
 fn the_command_writes_pages_and_checks_them_without_writing() {
+    let _lock = common::compiler_lock();
     use std::process::Command;
 
     let directory = common::scratch("doc-command");
@@ -232,6 +233,7 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// page and 40 refused for not parsing, plus the index - 522 files written, and 521 + 40 = 561.
 #[test]
 fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
+    let _lock = common::compiler_lock();
     use std::process::Command;
 
     let directory = common::scratch("doc-repository");
@@ -299,6 +301,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
 /// command and reads the index it wrote.
 #[test]
 fn the_command_writes_the_index_in_its_stated_order() {
+    let _lock = common::compiler_lock();
     use std::process::Command;
 
     let directory = common::scratch("doc-order");
@@ -411,6 +414,7 @@ fn prose_is_read_the_way_it_is_written() {
 /// drifting apart.
 #[test]
 fn a_function_type_prints_as_the_source_writes_it_in_both_tools() {
+    let _lock = common::compiler_lock();
     use std::process::Command;
 
     let directory = common::scratch("doc-function-type");
@@ -509,6 +513,7 @@ fn pages_under(directory: &std::path::Path) -> Vec<String> {
 /// documented: the rule is the marker, not the name.
 #[test]
 fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
+    let _lock = common::compiler_lock();
     use std::process::Command;
 
     let directory = common::scratch("doc-cache-tag");

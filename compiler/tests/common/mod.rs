@@ -219,11 +219,17 @@ pub fn output_within_for(
     loop {
         match child.try_wait().expect("the command is waited for") {
             Some(status) => {
-                return Output {
+                let output = Output {
                     status,
                     stdout: std::fs::read(&out_path).unwrap_or_default(),
                     stderr: std::fs::read(&err_path).unwrap_or_default(),
-                }
+                };
+                // The command finished, so the files were only ever a way to read its output without
+                // a pipe: the directory goes. Left behind, one per command, they filled `/tmp` with
+                // eleven thousand directories in a day of runs, and a full disk fails tests in ways
+                // that look like something else entirely.
+                let _ = std::fs::remove_dir_all(&directory);
+                return output;
             }
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
