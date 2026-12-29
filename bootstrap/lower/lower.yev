@@ -1032,6 +1032,19 @@ fn first_break(held: String, just: String) -> String {
     return just;
 }
 
+/// Whether the last thing a construct emitted was a `break`.
+fn last_was_break(fact: String) -> Bool {
+    if (text_length(fact) == 0) {
+        return false;
+    }
+    return words(fact) [0] == "break";
+}
+
+/// Whether the last thing a construct emitted was a `return`.
+fn last_was_return(fact: String) -> Bool {
+    return fact == "return";
+}
+
 /// Whether the text ends with a `break` marker.
 fn ends_with_break(insts: String) -> Bool {
     let lines: List < String > = split_lines(insts);
@@ -1286,7 +1299,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         // A `break` that ends the body: the copies the exit's phi takes are written where the jump
         // is, and the jump leaves the loop rather than going round it. A break anywhere else needs a
         // block of its own, which is not built here.
-        if (text_length(body [12]) == 0) {
+        if (last_was_break(body [12]) == false) {
             return failed(carry);
         }
         body_text = without_break(body [6]) + back_copies;
@@ -1883,7 +1896,7 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         }
         // Every arm has to leave by a `return` for now: an arm that falls through needs the block
         // after the match, and there is none here.
-        if (ends_with_return(walked [6]) == false) {
+        if (last_was_return(walked [12]) == false) {
             return failed(walked);
         }
         out = walked [6];
@@ -2017,7 +2030,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         copies_next = copies_next + 1;
         at_t = at_t + 1;
     }
-    if (ends_with_return(then_body [6]) == false) {
+    if (last_was_return(then_body [12]) == false) {
         out = out + "    jump b" + int_text(join) + " " + span_text(text_int(then_body [3]), text_int(then_body [4])) + "\n";
     }
     var next: Int64 = text_int(then_body [1]);
@@ -2061,7 +2074,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
             copies_next = copies_next + 1;
             at_e = at_e + 1;
         }
-        if (ends_with_return(else_body [6]) == false) {
+        if (last_was_return(else_body [12]) == false) {
             out = out + "    jump b" + int_text(join) + " " + span_text(text_int(else_body [3]), text_int(else_body [4])) + "\n";
         }
     }
@@ -2295,7 +2308,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
         // exit's phi takes are written where the jump is, once the loop knows its exit.
-        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), first_break(carry [11], span_text(start, end)), span_text(start, end));
+        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), first_break(carry [11], span_text(start, end)), "break " + span_text(start, end));
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
@@ -2314,7 +2327,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             after = text_int(stepped [2]);
         }
         let ret: String = "    return" + value + " " + span_text(start, end) + "\n";
-        return step(- 1, next, after, start, end, true, stepped [6] + ret, stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]), "", "");
+        return step(- 1, next, after, start, end, true, stepped [6] + ret, stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]), "", "return");
     }
     return failed(carry);
 }
