@@ -31,14 +31,25 @@ right line is exactly what a diff of two lowerings exists to show.
    the type the tree prints on the cast's own line, already in the form's spelling. Phase 13.
    Held by `a_conversion_is_written` and by the seven `convert_*` cases, which cover widening,
    truncation both sides of zero, and the four that stop because the value is out of range.
-4. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+4. A struct: the module line's count, one `struct <name> fields (<name>:<type>,...)` line per
+   struct in declaration order, `build <type> (values)` where a call writes `call`, and
+   `field <value> <slot>`, the slot being the field's place in that declaration. `subsequence`
+   came with it, `subsequence <type> <list> <from> <to>`, the type from the table the way
+   `map_get` takes its own. Phase 13. Held by `a_struct_is_written`, and by
+   `pushing_a_struct_keeps_every_slot`, `a_type_that_asks_for_its_description_runs` and
+   `a_subsequence_of_structs_copies_every_slot`. It was cheap for one reason: the layout is in
+   the tree - `Item::Struct` prints its `Field` children in declaration order - so the lowering
+   numbers the slots itself and needs no layout pass. The corpus is full of a shape the walk did
+   not build; what made structs a small patch rather than a second wall is that the tree already
+   carries the answer.
+5. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-5. The range an empty list literal takes. A list of no values has no element type to read, so the
+6. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-6. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+7. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
@@ -104,7 +115,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 60 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 63 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -123,7 +134,9 @@ It claims 60 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `list_is_a_value`, `push_answers_a_new_list`, `convert_a_fraction_out_of_range`,
 `convert_a_fraction_truncates`, `convert_a_negative_fraction_below_the_range_stops`,
 `convert_a_negative_value_computed_at_run_time_stops`, `convert_a_value_at_run_time_truncates`,
-`convert_a_whole_number_at_run_time_widens`, `convert_the_top_of_int64_is_out_of_range`.
+`convert_a_whole_number_at_run_time_widens`, `convert_the_top_of_int64_is_out_of_range`,
+`a_subsequence_of_structs_copies_every_slot`, `a_type_that_asks_for_its_description_runs`,
+`pushing_a_struct_keeps_every_slot`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -133,15 +146,15 @@ when the program was written for four, five more when `Expr::Binary` was added, 
 three text builtins were, one when a `for` over a range was, one when a `for` over a map was, two
 when the lowering began to read the type table, three when a `for` began to carry the names
 its body assigns, four when a list began to be read by position, two when `push` and a
-`print` of several values were, and seven when `as` was - five of them found by the second
-test rather than by me. Every time the second test found cases the author had not thought
+`print` of several values were, seven when `as` was - five of them found by the second
+test rather than by me - and three when a struct was. Every time the second test found cases the author had not thought
 of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 60 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 63 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

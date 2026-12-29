@@ -243,6 +243,51 @@ fn builtin_name(callee: String) -> String {
 fn failed(carry: List < String >) -> List < String > {
     return step(- 1, text_int(carry [1]), text_int(carry [2]), 0, 0, false, carry [6], carry [7], carry [8]);
 }
+/// The names of the fields of a struct the module declares, in declaration order, or nothing when
+/// the name is not one of them. The order is the slot order: the tree prints the fields in the
+/// order they are written, so the lowering numbers them itself and no layout pass is needed.
+fn struct_fields(lines: List < String >, name: String) -> List < String > {
+    var i: Int64 = 0;
+    var found: Int64 = -1;
+    while (i < len(lines) && found < 0) {
+        if (text_length(lines [i]) > 0 && indent_of(lines [i]) == 0) {
+            let w: List < String > = words(lines [i]);
+            if (len(w) >= 3 && w [0] == "Item::Struct" && w [2] == name) {
+                found = i;
+            }
+        }
+        i = i + 1;
+    }
+    var out: List < String > = [];
+    if (found < 0) {
+        return out;
+    }
+    var at: Int64 = found + 1;
+    while (at < len(lines) && indent_of(lines [at]) == 2) {
+        let f: List < String > = words(lines [at]);
+        if (f [0] == "Field" && len(f) >= 3) {
+            out = push(out, f [2]);
+        }
+        at = at + 1;
+    }
+    return out;
+}
+
+/// The slot a field is read at, or -1 when the type is not a struct or has no such field.
+fn field_slot(lines: List < String >, name: String, field: String) -> Int64 {
+    let fields: List < String > = struct_fields(lines, name);
+    var k: Int64 = 0;
+    while (k < len(fields)) {
+        // The tree writes a declaration's name in hex and a field read's name in the source's own
+        // spelling, so the two are compared as text as well as as written.
+        if (fields [k] == field || unhex(fields [k]) == field) {
+            return k;
+        }
+        k = k + 1;
+    }
+    return -1;
+}
+
 /// Whether the file declares a function with this name: a call to anything else is not a call this
 /// lowering builds.
 fn declared(lines: List < String >, callee: String) -> Bool {
@@ -359,6 +404,59 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " map_get " + answer + args + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        }
+        if (w [2] == "73756273657175656e6365") {
+            // `subsequence(xs, a, b)` carries the list's type the way `map_get` carries the map's:
+            // the table has it at the call's own range, and a range it does not record is refused.
+            var inner: List < String > = carry;
+            var at: Int64 = i + 1;
+            var args: String = "";
+            while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+                let head: List < String > = words(lines [at]);
+                if (head [0] != "Arg") {
+                    return failed(inner);
+                }
+                inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
+                if (good_of(inner) == false) {
+                    return inner;
+                }
+                args = args + " v" + inner [0];
+                at = text_int(inner [2]);
+            }
+            let answer: String = type_at(table, start, end);
+            if (text_length(answer) == 0) {
+                return failed(carry);
+            }
+            let value: Int64 = text_int(inner [1]);
+            let line: String = "    v" + int_text(value) + " subsequence " + answer + args + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        }
+        // A callee that names a struct the module declares builds one: `build <type> (values)`,
+        // where a call to a function writes `call <callee> (values) offset .. line ..`.
+        if (len(struct_fields(lines, w [2])) > 0) {
+            var inner: List < String > = carry;
+            var at: Int64 = i + 1;
+            var args: String = "";
+            var first: Bool = true;
+            while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+                let head: List < String > = words(lines [at]);
+                if (head [0] != "Arg") {
+                    return failed(inner);
+                }
+                inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
+                if (good_of(inner) == false) {
+                    return inner;
+                }
+                if (first == false) {
+                    args = args + ",";
+                }
+                args = args + "v" + inner [0];
+                first = false;
+                at = text_int(inner [2]);
+            }
+            let value: Int64 = text_int(inner [1]);
+            let line: String = "    v" + int_text(value) + " build " + w [2] + " (" + args + ") " + span_text(start, end) + "\n";
             return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
         }
         let built: String = builtin_name(w [2]);
@@ -510,6 +608,27 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+    }
+    if (w [0] == "Expr::Field") {
+        // A field read is `field <value> <slot>`, and the slot is the field's place in the struct's
+        // declaration. The base's type names the struct: the table answers it at the base's own
+        // range, and the declaration order answers the slot - the layout is in the tree.
+        let base: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(base) == false) {
+            return base;
+        }
+        let base_span: String = last_word(lines [i + 1]);
+        var owner: String = type_at(table, span_start(base_span), span_end(base_span));
+        if (text_length(owner) == 0) {
+            owner = type_of(lines, i + 1);
+        }
+        let slot: Int64 = field_slot(lines, owner, w [2]);
+        if (slot < 0) {
+            return failed(base);
+        }
+        let value: Int64 = text_int(base [1]);
+        let line: String = "    v" + int_text(value) + " field v" + base [0] + " " + int_text(slot) + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, text_int(base [2]), start, end, true, base [6] + line, base [7], base [8]);
     }
     if (w [0] == "Expr::Cast") {
         // A conversion is `convert <value> <type>`, written where the whole `x as T` is, and the
@@ -1656,12 +1775,19 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
 /// `main`'s body.
 fn lower(src: String, lines: List < String >, table: String) -> List < String > {
     var functions: Int64 = 0;
+    var structs: Int64 = 0;
+    var enums: Int64 = 0;
     var main: Bool = false;
     var i: Int64 = 0;
     while (i < len(lines)) {
         if (text_length(lines [i]) > 0 && indent_of(lines [i]) == 0) {
-            if (words(lines [i]) [0] == "Item::Fn") {
+            let head: String = words(lines [i]) [0];
+            if (head == "Item::Fn") {
                 functions = functions + 1;
+            } else if (head == "Item::Struct") {
+                structs = structs + 1;
+            } else if (head == "Item::Enum") {
+                enums = enums + 1;
             } else {
                 main = true;
             }
@@ -1671,12 +1797,41 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
     if (functions == 0 && main == false) {
         return uncovered();
     }
+    // An enum is a declaration whose form this lowering does not write yet: the module line would
+    // have to name it, so a file with one is refused rather than written with a wrong header.
+    if (enums > 0) {
+        return uncovered();
+    }
     var total: Int64 = functions;
     if (main) {
         total = total + 1;
     }
     var out: List < String > = [];
-    out = push(out, "module structs 0 enums 0 functions " + int_text(total));
+    out = push(out, "module structs " + int_text(structs) + " enums 0 functions " + int_text(total));
+    // One line per struct, in declaration order, each field with its type - the same order the
+    // slots are numbered in.
+    var declared_at: Int64 = 0;
+    while (declared_at < len(lines)) {
+        if (text_length(lines [declared_at]) > 0 && indent_of(lines [declared_at]) == 0) {
+            let head: List < String > = words(lines [declared_at]);
+            if (len(head) >= 3 && head [0] == "Item::Struct") {
+                var held: String = "";
+                var f: Int64 = declared_at + 1;
+                while (f < len(lines) && indent_of(lines [f]) == 2) {
+                    let field: List < String > = words(lines [f]);
+                    if (field [0] == "Field" && len(field) >= 5) {
+                        if (text_length(held) > 0) {
+                            held = held + ",";
+                        }
+                        held = held + field [2] + ":" + field [4];
+                    }
+                    f = f + 1;
+                }
+                out = push(out, "struct " + head [2] + " fields (" + held + ")");
+            }
+        }
+        declared_at = declared_at + 1;
+    }
     var at: Int64 = 0;
     while (at < len(lines)) {
         if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
@@ -1698,7 +1853,9 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
     if (main) {
         let opening: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "");
         var start_line: Int64 = 0;
-        while (start_line < len(lines) && !(text_length(lines [start_line]) > 0 && indent_of(lines [start_line]) == 0 && words(lines [start_line]) [0] != "Item::Fn")) {
+        // The first top-level statement, which is the first line at the left margin that is not a
+        // declaration: a struct or an enum is written on the module's own lines, not in `main`.
+        while (start_line < len(lines) && !(text_length(lines [start_line]) > 0 && indent_of(lines [start_line]) == 0 && words(lines [start_line]) [0] != "Item::Fn" && words(lines [start_line]) [0] != "Item::Struct" && words(lines [start_line]) [0] != "Item::Enum")) {
             start_line = start_line + 1;
         }
         let stepped: List < String > = walk_body(src, lines, start_line, 0, opening, table);

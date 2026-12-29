@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - sixty of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - sixty-three of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 60] = [
+const CLAIMED: [&str; 63] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -39,6 +39,8 @@ const CLAIMED: [&str; 60] = [
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
     "a_statement_after_a_return_never_runs.yev",
+    "a_subsequence_of_structs_copies_every_slot.yev",
+    "a_type_that_asks_for_its_description_runs.yev",
     "a_zero_over_zero_stops.yev",
     "an_overflowing_division_stops.yev",
     "arabic_identifiers.yev",
@@ -69,6 +71,7 @@ const CLAIMED: [&str; 60] = [
     "precedence.yev",
     "print_text.yev",
     "push_answers_a_new_list.yev",
+    "pushing_a_struct_keeps_every_slot.yev",
     "recursion_before_declaration.yev",
     "reserved_word_neighbours.yev",
     "runaway_recursion.yev",
@@ -356,6 +359,30 @@ fn a_for_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn a_struct_is_written() {
+    let (tree, source, binary) = built("struct");
+    let programs = [
+        // The module line counts it, its own line names its fields in declaration order, a
+        // construction is `build` and a field read is `field <value> <slot>`.
+        "struct P {\n    x: Int64,\n    y: Int64,\n}\n\nprint(P(1, 2).y);\n",
+        // The slot is the field's place in the declaration, not its name's: the second field of
+        // two is slot 1 whether it is called `y` or anything else.
+        "struct P {\n    y: Int64,\n    x: Int64,\n}\n\nprint(P(1, 2).x);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("struct.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");
