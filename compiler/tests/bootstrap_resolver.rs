@@ -711,3 +711,86 @@ fn difference(name: &str, section: &str, want: &[String], got: &[String]) -> Str
         ),
     }
 }
+
+/// A read marked `binding none` is not an undefined name, and the fourth class is measured.
+///
+/// The form resolves a read against the bindings that begin at or before it, so a name bound by a
+/// statement at the top of the file written after the function body that reads it is recorded as
+/// `binding none`. The compiler resolves it anyway. This counts that class over the corpus and holds
+/// the other half: no diagnostic lands on any of those reads, so the sentence in
+/// `docs/bootstrap/resolve.md` that says what `none` means is one the tree computes.
+#[test]
+fn a_read_marked_binding_none_is_not_an_undefined_name() {
+    let mut reads = 0usize;
+    let mut affected = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let Some(form) = run("resolve", &path) else {
+            continue;
+        };
+        let mut scope = -1i64;
+        let mut file_bindings: Vec<String> = Vec::new();
+        let mut unbound: Vec<(String, String)> = Vec::new();
+        for line in form.lines() {
+            if let Some(rest) = line.strip_prefix("scope ") {
+                scope = rest
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .parse()
+                    .unwrap_or(-1);
+            } else if let Some(rest) = line.strip_prefix("  binding ") {
+                if scope == 0 {
+                    file_bindings.push(rest.split_whitespace().next().unwrap_or("").to_string());
+                }
+            } else if let Some(rest) = line.strip_prefix("use ") {
+                if rest.ends_with("binding none") {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    unbound.push((words[0].to_string(), words[1].to_string()));
+                }
+            }
+        }
+        let hits: Vec<&(String, String)> = unbound
+            .iter()
+            .filter(|(name, _)| file_bindings.contains(name))
+            .collect();
+        if hits.is_empty() {
+            continue;
+        }
+        affected += 1;
+        reads += hits.len();
+        let types = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("types")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        let diagnostics = format!(
+            "{}{}",
+            String::from_utf8_lossy(&types.stdout),
+            String::from_utf8_lossy(&types.stderr)
+        );
+        for (_, span) in hits {
+            for line in diagnostics
+                .lines()
+                .filter(|line| line.starts_with("error "))
+            {
+                if line.ends_with(span.as_str()) {
+                    defects.push(format!(
+                        "{}: a diagnostic lands on the read at {span}, which the form marks `binding none`",
+                        path.display()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the compiler refuses a read the form records as unbound:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(
+        reads, 29,
+        "the reads marked `binding none` over a top-level name moved"
+    );
+    assert_eq!(affected, 21, "the cases carrying those reads moved");
+}

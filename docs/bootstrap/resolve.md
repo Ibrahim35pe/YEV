@@ -30,6 +30,14 @@ the binding it resolved to. Then the items the file declares.
 A use's binding is `none` when the name is a function, a builtin or a case: those are resolved, but no
 scope binds them, and a form that said `0` for them would be saying they are the first local.
 
+`none` is not the same as undefined, and there is a fourth class the corpus measures: a name bound by a
+statement at the top of the file written AFTER the function body that reads it. The pass resolves a
+read against the bindings that begin at or before it, so that read names no binding, while the compiler
+resolves the name - a function body is not read in the order it is written, and a top-level `let` below
+it still binds it. Twenty-nine reads over twenty-one cases are that class, and the compiler refuses
+none of them at the read's span. `compiler/tests/bootstrap_resolver.rs` holds both halves: the count,
+and that no diagnostic lands on those spans.
+
 Nothing is indented by what it belongs to beyond a scope's own bindings, and a use names its scope by
 index rather than by position: a reader that had to count indentation to know what a line meant would
 be a reader that could get it wrong.
