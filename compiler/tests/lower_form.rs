@@ -46,7 +46,7 @@ fn the_spelling_of_a_small_program_is_pinned() {
     let written = form("let a = 1;\nprint(a + 2);\n").expect("the program lowers");
     assert_eq!(
         written,
-        "module structs 0 enums 0 functions 1\nfn 6d61696e params () result Unit\n\x20 local 61 496e743634 v0\n\x20 block 0 8..23\n\x20   v0 const int 1 8..9\n\x20   v1 const int 2 21..22\n\x20   v2 bin + v0 v1 17..22\n\x20   print (v2) 21..22\n\x20   v3 const unit 11..23\n\x20   return 21..22\n",
+        "module structs 0 enums 0 functions 1\nfn 6d61696e params () result Unit\n\x20 local 61 496e743634 v0\n\x20 block 0 8..23\n\x20   v0 const int 1 8..9\n\x20   v1 const int 2 21..22\n\x20   v2 bin + v0 v1 17..22\n\x20   print (v2) 11..23\n\x20   v3 const unit 11..23\n\x20   return 11..23\n",
         "the form of a small program"
     );
 }
@@ -183,4 +183,79 @@ fn a_binary_instruction_is_written_where_its_expression_is() {
     assert!(defects.is_empty(), "{}", defects.join("\n"));
     assert!(checked > 0, "the corpus has binary instructions: {checked}");
     println!("{checked} binary instructions checked");
+}
+
+/// An instruction carries the range of the construct it was emitted from: a `print` the range of
+/// the call, a `return` the range of the statement.
+///
+/// Read against `yev ast`, which prints the range of every node: the ranges of the `print` calls and
+/// of the `return` statements are the ranges the instructions carry. Before the fix the print
+/// carried the range of its last argument - 271 of 271 disagreed - and a `return` the range of the
+/// expression it returned, 100 of 101.
+#[test]
+fn a_print_and_a_return_carry_the_range_of_the_construct_they_lower() {
+    let mut prints = 0usize;
+    let mut returns = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let source = Source::new("case.yev", &text);
+        let Some(tree) = yev::lexer::tokenize(&source)
+            .and_then(yev::parser::parse)
+            .ok()
+            .map(|program| yev::ast_form::write(&program.items))
+        else {
+            continue;
+        };
+        let Some(written) = form(&text) else { continue };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let mut calls: Vec<String> = Vec::new();
+        let mut statements: Vec<String> = Vec::new();
+        for line in tree.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if words.len() >= 4 && words[0] == "Expr::Call" && words[2] == "7072696e74" {
+                calls.push(words[words.len() - 1].to_string());
+            }
+            if words.first() == Some(&"Stmt::Return") {
+                statements.push(words[words.len() - 1].to_string());
+            }
+        }
+        let mut printed: Vec<String> = Vec::new();
+        let mut returned: Vec<String> = Vec::new();
+        for line in written.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            match words.first() {
+                Some(&"print") => printed.push(words[words.len() - 1].to_string()),
+                Some(&"return") => returned.push(words[words.len() - 1].to_string()),
+                _ => {}
+            }
+        }
+        // A call the lowering never reaches - a statement after a `return` - has no instruction,
+        // so the call's range need not appear; an instruction that appears must name a call.
+        for span in &printed {
+            prints += 1;
+            if !calls.contains(span) {
+                defects.push(format!(
+                    "{name}: `print` at {span} is not the range of a print call"
+                ));
+            }
+        }
+        for span in &statements {
+            returns += 1;
+            if !returned.contains(span) {
+                defects.push(format!(
+                    "{name}: a `return` at {span} carries another range"
+                ));
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert!(
+        prints > 0 && returns > 0,
+        "{prints} prints and {returns} returns checked"
+    );
+    println!("{prints} print instructions and {returns} return statements checked");
 }

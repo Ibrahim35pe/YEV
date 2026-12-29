@@ -71,8 +71,12 @@ when the program was written for four, and five more when `Expr::Binary` was add
 was written for the nine. Both times the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
-Two rules the binary work added, each read off a case rather than inferred: a binary is lowered left
-then right and the instruction that combines them carries the range of the whole expression, while
-`print` and `return` keep the range of the last expression lowered, which inside a binary is its
-right operand; and a text literal written as the empty text prints as `Expr::Str  1..2` with the
-payload missing rather than empty, so its node has two words and not three.
+A rule the binary work added, read off a case rather than inferred: a binary is lowered left then
+right and the instruction that combines them carries the range of the whole expression. A second,
+found when a case was checked against the sentence above rather than against the compiler: a `print`
+carries the range of the call it was emitted from and a `return` the range of its statement. Before
+that fix a `print` carried its last argument's range and a `return` the range of the expression it
+returned - 271 print instructions and 100 of 101 `return`s disagreed with the sentence, which is what
+`a_print_and_a_return_carry_the_range_of_the_construct_they_lower` in `compiler/tests/lower_form.rs`
+now holds. A text literal written as the empty text prints as `Expr::Str  1..2` with the payload
+missing rather than empty, so its node has two words and not three.

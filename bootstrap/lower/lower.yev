@@ -240,12 +240,13 @@ fn lower(lines: List < String >) -> List < String > {
                 if (good_of(stepped) == false) {
                     return uncovered();
                 }
-                let printed: String = "    print (v" + stepped [0] + ") " + stepped [3] + ".." + stepped [4] + "\n";
+                let call_span: String = last_word(lines [i + 1]);
+                let printed: String = "    print (v" + stepped [0] + ") " + call_span + "\n";
                 let unit: Int64 = text_int(stepped [1]);
                 let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(ss, se) + "\n";
                 carry = step(- 1, unit + 1, text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6] + printed + unit_line, stepped [7], stepped [8]);
-                last_start = text_int(stepped [3]);
-                last_end = text_int(stepped [4]);
+                last_start = ss;
+                last_end = se;
                 have = true;
                 i = text_int(stepped [2]);
             } else {

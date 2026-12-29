@@ -901,6 +901,9 @@ impl<'a> Body<'a> {
                 // The value is read before the deferred blocks run, and every scope between here
                 // and the function leaves, innermost first.
                 self.run_defers(0)?;
+                // The `return` is emitted from the statement, so it carries the statement's range
+                // rather than the range of the expression it returns.
+                self.span = statement.span();
                 self.terminate(Inst::Return { value });
                 Ok(())
             }
@@ -2368,6 +2371,9 @@ impl<'a> Body<'a> {
                 }
                 if callee == "print" {
                     let dst = self.value();
+                    // The instruction is emitted from the call, so it carries the call's range, not
+                    // the range of the last argument lowered for it.
+                    self.span = *span;
                     self.emit(Inst::Print { values: lowered });
                     self.emit(Inst::Const {
                         dst,
