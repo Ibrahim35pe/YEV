@@ -184,6 +184,38 @@ pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
 /// binary whose command grows into a repository walk should take the ceiling the way `doc.rs` does.
 pub const COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// What the kernel says a child was doing, read while it is still alive.
+///
+/// A child that is blocked, a child that is spinning, and a child that has already exited unseen all
+/// leave a wait loop asking the same question, so the ceiling alone cannot say which happened: it says
+/// only that the loop never got an answer. The line is what tells them apart - `S` asleep on a wchan is
+/// a wait and the wchan names the syscall, `R` with the CPU climbing is a spin, `Z` is a child that
+/// exited and was never collected - so the next occurrence arrives as a fact rather than as another
+/// 120s question about the box.
+fn child_state(pid: u32) -> String {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    // The command name is in parentheses and may hold spaces and parentheses of its own, so the fields
+    // after it begin at the last `)`: state is the first of those, and the user and system times are
+    // the eleventh and twelfth (`man 5 proc`, fields 14 and 15), in clock ticks.
+    let (state, utime, stime) = match stat.rfind(')') {
+        Some(end) => {
+            let fields: Vec<&str> = stat[end + 1..].split_whitespace().collect();
+            (
+                fields.first().copied().unwrap_or("?").to_string(),
+                fields.get(11).copied().unwrap_or("?").to_string(),
+                fields.get(12).copied().unwrap_or("?").to_string(),
+            )
+        }
+        None => (String::from("?"), String::from("?"), String::from("?")),
+    };
+    let wchan = std::fs::read_to_string(format!("/proc/{pid}/wchan"))
+        .map(|wchan| wchan.trim().to_string())
+        .ok()
+        .filter(|wchan| !wchan.is_empty())
+        .unwrap_or_else(|| String::from("?"));
+    format!("state {state}, {utime} ticks of user time and {stime} of system time, in `{wchan}`")
+}
+
 /// Run a command to completion, failing the test if it outlives [`COMMAND_TIMEOUT`].
 ///
 /// The child's output goes to files rather than pipes on purpose: a child that writes more than a pipe
@@ -232,10 +264,13 @@ pub fn output_within_for(
                 return output;
             }
             None if Instant::now() >= deadline => {
+                // Read before the kill: after it there is no process to ask.
+                let state = child_state(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
                 panic!(
-                    "the command did not finish within {limit:?}: {command:?} (what it wrote is in {})",
+                    "the command did not finish within {limit:?}: {command:?} (what it wrote is in {}); \
+                     when the ceiling fired the child was {state}",
                     directory.display()
                 );
             }
