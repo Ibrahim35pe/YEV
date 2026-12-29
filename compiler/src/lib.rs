@@ -46,6 +46,7 @@ pub mod parser;
 pub mod profile;
 pub mod project;
 pub mod reflect;
+pub mod resolve_form;
 pub mod resolver;
 pub mod source;
 pub mod span;

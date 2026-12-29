@@ -73,6 +73,14 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("resolve") => match args.get(1) {
+            Some(path) => print_resolve(path),
+            None => {
+                eprintln!("error: `yev resolve` needs a file to work on");
+                eprintln!("usage: yev resolve <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("metadata") => match args.get(1) {
             Some(path) => print_metadata(path),
             None => {
@@ -2023,6 +2031,32 @@ fn print_ast(path: &str) -> ExitCode {
     match parsed {
         Ok(program) => {
             print!("{}", yev::ast_form::write(&program.items));
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
+/// Prints what the resolve pass found about names, in the written form the bootstrap comparison
+/// reads (`docs/bootstrap/resolve.md`): the scopes and what each binds, then every place a name is
+/// read and the binding it resolved to, then the items the file declares.
+fn print_resolve(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let resolved = yev::lexer::tokenize(&source)
+        .and_then(yev::parser::parse)
+        .and_then(|program| yev::resolver::resolve_with_record(&program));
+    match resolved {
+        Ok(record) => {
+            print!("{}", yev::resolve_form::write(&record));
             ExitCode::from(EXIT_OK)
         }
         Err(diagnostic) => {

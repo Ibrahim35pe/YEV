@@ -1,0 +1,50 @@
+# The resolve pass's answer, as a form
+
+The third piece of the front end is the resolver: the pass that decides what every name in a program
+means before anything runs. Stage 0's pass is `compiler/src/resolver.rs`, and it already answers more
+than a yes or a no - it returns a record of the scopes it opened, the names each one binds, every place
+a name is read and the binding it resolved to, and the items the file declares. That record is what a
+language server reads to answer "where is this declared", so it is the compiler's own resolution
+rather than a second opinion about it.
+
+`yev resolve <file>` prints that record in a written form, and `compiler/tests/bootstrap_resolve.rs`
+holds it. This is the resolver's target in the same way `yev ast` is the parser's: the comparison is
+against a form, not against a second implementation of the pass, so the resolver written in YEV has
+something to be held to before it exists.
+
+## The form
+
+One line a fact. A name is a text, and a text is its bytes in lowercase hex - the rule the token form
+and the tree form both use, for the reason both give: two escaping rules that disagree would make two
+different texts read the same. A span is two byte offsets with `..` between them.
+
+    scope <index> <start>..<end>
+      binding <name> <start>..<end>
+    use <name> <start>..<end> scope <index> binding <index|none>
+    item <name> <start>..<end> public <bool>
+
+The scopes come first, in the order the pass opened them, each followed by the names it binds at one
+level in. Then every place a name is read, in source order, each naming the scope it was found in and
+the binding it resolved to. Then the items the file declares.
+
+A use's binding is `none` when the name is a function, a builtin or a case: those are resolved, but no
+scope binds them, and a form that said `0` for them would be saying they are the first local.
+
+Nothing is indented by what it belongs to beyond a scope's own bindings, and a use names its scope by
+index rather than by position: a reader that had to count indentation to know what a line meant would
+be a reader that could get it wrong.
+
+## What the test holds
+
+Over the corpus `yev resolve` answers 450 of the 548 cases - the rest are the ones Stage 0 refuses
+before the pass runs. Over those it prints 1010 scopes, 823 bindings, 3517 uses and 339 items, and
+those numbers are pinned: a form that stopped carrying one of them, or carried more than the pass
+found, moves them.
+
+Two things the test checks rather than pins, because they are what makes the form readable as an
+answer at all: every use names a scope that exists, and every use that names a binding names one that
+scope holds.
+
+What it does not check, and why: a binding's declaration is not required to lie inside the range of
+the scope that binds it. A parameter is bound by a scope whose range is the body, and its declaration
+is written before that range begins; the record is right and the invariant I first wrote was not.
