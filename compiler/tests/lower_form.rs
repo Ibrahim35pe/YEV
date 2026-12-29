@@ -259,3 +259,37 @@ fn a_print_and_a_return_carry_the_range_of_the_construct_they_lower() {
     );
     println!("{prints} print instructions and {returns} return statements checked");
 }
+
+/// The form writes no comparison the IR does not have.
+///
+/// `YIR` has `<` and `<=` and no `>` or `>=`: a comparison written the other way round is the mirrored
+/// instruction with its operands swapped, and `number_ordering.yev` is the case that says so. A
+/// widening that wrote `bin >` would still agree with itself on every case that has no `>`, which is
+/// why this is a guard over the whole corpus rather than one case.
+#[test]
+fn the_form_writes_no_comparison_the_ir_does_not_have() {
+    let mut comparisons = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let Some(written) = form(&text) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        for line in written.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if words.len() > 2 && words[1] == "bin" {
+                comparisons += 1;
+                if words[2] == ">" || words[2] == ">=" {
+                    defects.push(format!("{name}: `{}`", line.trim()));
+                }
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert!(comparisons > 0, "{comparisons} binary instructions checked");
+    println!("{comparisons} binary instructions checked");
+}

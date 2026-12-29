@@ -142,6 +142,13 @@ one with its operands swapped, and it keeps the range of the whole expression:
 
     print(3 > 2);   v14 bin < v13 v12 116..121     (3 at v12, 2 at v13)
 
+The operands go on the mirrored instruction the other way round: the right operand becomes the first
+operand of `<` and the left operand the second. `a_remainder_at_the_edge_of_the_range` and
+`number_ordering` are the cases that say so, and
+`the_form_writes_no_comparison_the_ir_does_not_have` in `compiler/tests/lower_form.rs` is the guard -
+it fails on any `bin >` or `bin >=` in the form over the whole corpus, because a widening that wrote
+one would still agree with itself on every case that has no `>`.
+
 `==` and `!=` are written as they are.
 
 ### How a negation is written
