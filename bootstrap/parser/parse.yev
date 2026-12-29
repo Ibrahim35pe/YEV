@@ -933,6 +933,21 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         print(indent_text(depth) + "Expr::None " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
         return;
     }
+    // A literal with its type written after it: the token carries the value and the type name, and
+    // the form prints both, in the order it read them.
+    if (first == "IntTyped") {
+        print(indent_text(depth) + "Expr::IntTyped " + payload_at(tokens, start) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
+    if (first == "FloatTyped") {
+        // The token holds the value and the type name in one text, and the value is printed the way
+        // the form prints a float - the shortest decimal that reads back, never an exponent - so the
+        // two are split apart and the value is rendered before they are put back together.
+        let held: String = payload_at(tokens, start);
+        let cut: Int64 = last_space(held);
+        print(indent_text(depth) + "Expr::FloatTyped " + written_float(text_slice(held, 0, cut)) + " " + text_slice(held, cut + 1, text_length(held)) + " " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        return;
+    }
     if (first == "MacroParam") {
         print(indent_text(depth) + "Expr::MacroParam name " + payload_at(tokens, start) + " " + span_text(start_at(tokens, start), end_at(tokens, start)));
         return;
@@ -1051,6 +1066,19 @@ fn entries_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, 
 // A float as the form writes one: the shortest decimal that reads back as the same value, with a
 // `.0` when it has no point of its own. A literal written with an exponent is expanded into that
 // decimal, because the form never writes an exponent: `1e3` is `1000.0`, `1.5e-2` is `0.015`.
+// The index of the last space in a text, or -1 when it holds none: a token's payload can carry two
+// facts in one text, and the last space is where the second one begins.
+fn last_space(text: String) -> Int64 {
+    var i: Int64 = text_length(text) - 1;
+    while (i >= 0) {
+        if (text_slice(text, i, i + 1) == " ") {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
 fn written_float(written: String) -> String {
     var mantissa: String = written;
     var exponent: Int64 = 0;

@@ -97,6 +97,12 @@ An `import` is read too: one line, `Item::Import module <hex>`, where the module
 as one text - the form prints a text as its bytes in hex, so `domain.User` is the bytes of that
 whole path and not a list of names - and the span runs from the `import` to its `;`.
 
+A literal with its type written after it is an atom of its own: `Expr::IntTyped 128 Int8` and
+`Expr::FloatTyped <value> Float16`. The token carries the value and the type name in one text, so
+the two are split at the last space; the value of a float is then printed the way the form prints
+one - the shortest decimal that reads back, never an exponent - so `3.4e38` is printed
+`340000000000000000000000000000000000000.0` and not the way it was written.
+
 A `trait` is read, with its methods: the trait's line carries its name in hex, `public`, `sealed`
 and a span from its first attribute, or its keyword, to the closing `}`; under it come the
 attributes, then each method. A trait's method is not a function item in the form - it is a
@@ -149,7 +155,7 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 275 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 305 of the 545
 cases,
 fewer than the header alone covered, because every case it covers now has to match everything under
 its header too.
