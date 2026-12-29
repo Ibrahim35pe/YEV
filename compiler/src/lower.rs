@@ -2008,11 +2008,12 @@ impl<'a> Body<'a> {
     /// the last thing lowering it looked at: a `+` is written where the `+` is, and its operands are
     /// written inside it.
     fn lower_expression(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
+        let before = self.emitted;
         let value = self.lower_expression_inner(expression)?;
         // Only the instruction this expression itself emitted is written where the expression is.
         // A name read answers a value it did not make, and a block answers the value its last
         // expression made; stamping either would move an earlier instruction's range here.
-        if self.defined_at.get(&value) == Some(&self.emitted) {
+        if self.emitted > before && self.defined_at.get(&value) == Some(&self.emitted) {
             self.stamp(value, expression.span());
         }
         Ok(value)

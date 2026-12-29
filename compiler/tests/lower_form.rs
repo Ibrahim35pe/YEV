@@ -46,7 +46,7 @@ fn the_spelling_of_a_small_program_is_pinned() {
     let written = form("let a = 1;\nprint(a + 2);\n").expect("the program lowers");
     assert_eq!(
         written,
-        "module structs 0 enums 0 functions 1\nfn 6d61696e params () result Unit\n\x20 local 61 496e743634 v0\n\x20 block 0 11..23\n\x20   v0 const int 1 17..18\n\x20   v1 const int 2 21..22\n\x20   v2 bin + v0 v1 17..22\n\x20   print (v2) 21..22\n\x20   v3 const unit 11..23\n\x20   return 21..22\n",
+        "module structs 0 enums 0 functions 1\nfn 6d61696e params () result Unit\n\x20 local 61 496e743634 v0\n\x20 block 0 8..23\n\x20   v0 const int 1 8..9\n\x20   v1 const int 2 21..22\n\x20   v2 bin + v0 v1 17..22\n\x20   print (v2) 21..22\n\x20   v3 const unit 11..23\n\x20   return 21..22\n",
         "the form of a small program"
     );
 }
