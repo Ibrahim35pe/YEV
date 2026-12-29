@@ -682,6 +682,25 @@ fn walk_lambdas(tokens: List<Token>, begin: Int64, stop: Int64, next_scope: Int6
     return scope;
 }
 
+// The methods an `extension` declares: the `fn` tokens one level inside its body. A trait's methods are
+// not among them - a method a trait declares has no body and the pass opens no scope for it.
+fn extension_methods(tokens: List<Token>, keyword: Int64, methods: List<Int64>) -> List<Int64> {
+    let open: Int64 = open_brace(tokens, keyword);
+    let close: Int64 = close_of(tokens, open);
+    var out: List<Int64> = methods;
+    var i: Int64 = open + 1;
+    while (i < close) {
+        if (kind_at(tokens, i) == "Fn") {
+            out = push(out, i);
+            let body: Int64 = open_brace(tokens, i);
+            i = close_of(tokens, body) + 1;
+        } else {
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
 fn bool_text(value: Bool) -> String {
     if (value) {
         return "true";
@@ -721,6 +740,9 @@ var bare_cases: List<String> = [];
 // The statements written at the top of the file. The pass checks them before it checks any function,
 // so the scopes they open come between the file's scope and the first function's.
 var top_statements: List<Int64> = [];
+// The `fn` declarations inside an `extension`: the pass opens one scope per method after it has walked
+// every function, so they are collected here and written after the functions.
+var method_tokens: List<Int64> = [];
 // Where the last item ended. A statement written inside an item - the `{` of a function's body, or the
 // `;` after a contract clause - is part of the item and not a statement of the file, and the offset is
 // what tells them apart.
@@ -756,6 +778,9 @@ while (i < len(tokens)) {
         if (at_start && begins_a_statement(tokens, i)) {
             if (kind != "Fn" && is_item_start(kind) == false && start_at(tokens, i) > item_end_offset) {
                 top_statements = push(top_statements, i);
+            }
+            if (kind == "Extension") {
+                method_tokens = extension_methods(tokens, i, method_tokens);
             }
             if (kind == "Macro" || kind == "Import") {
                 if (first_begin < 0) {
@@ -835,6 +860,21 @@ while (f < len(function_tokens)) {
     let body: Int64 = open_brace(tokens, at + 1);
     next_scope = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases);
     f = f + 1;
+}
+var m: Int64 = 0;
+while (m < len(method_tokens)) {
+    let at: Int64 = method_tokens[m];
+    print("scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
+    next_scope = next_scope + 1;
+    let bound: List<String> = param_lines(tokens, params_open(tokens, at));
+    var b: Int64 = 0;
+    while (b < len(bound)) {
+        print(bound[b]);
+        b = b + 1;
+    }
+    let body: Int64 = open_brace(tokens, at + 1);
+    next_scope = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases);
+    m = m + 1;
 }
 var k: Int64 = 0;
 while (k < len(items)) {

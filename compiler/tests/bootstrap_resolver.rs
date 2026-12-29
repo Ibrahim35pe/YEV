@@ -22,14 +22,14 @@ const CASES: usize = 548;
 /// The cases `yev resolve` answers and this comparison covers, pinned.
 const COMPARED: usize = 450;
 
-/// The cases whose scopes this comparison covers, by name: the ones somebody checked.
+/// The cases whose scopes this comparison covers, by name: every case the pass answers.
 ///
 /// A count would move with the work and could not tell a wrong scope from a shape the resolver does
 /// not write yet - both make the count smaller in the same direction. A name on this list means the
 /// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
 /// only when that has been watched. A listed case that stops matching is a defect; a case that is not
 /// listed is not claimed.
-const SCOPED: [&str; 428] = [
+const SCOPED: [&str; 450] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -47,6 +47,8 @@ const SCOPED: [&str; 428] = [
     "a_channel_needs_a_capacity_of_at_least_one.yev",
     "a_channel_needs_the_type_of_its_values_written.yev",
     "a_child_that_awaits_its_parent_cannot_finish.yev",
+    "a_clause_for_another_element_type_is_refused.yev",
+    "a_clause_is_discharged_on_every_call_in_a_loop.yev",
     "a_clause_names_the_traits_argument.yev",
     "a_closed_channel_answers_none.yev",
     "a_closed_mailbox_ends_an_actors_loop.yev",
@@ -57,6 +59,7 @@ const SCOPED: [&str; 428] = [
     "a_collection_satisfies_an_iterable_clause.yev",
     "a_contract_that_holds_lets_the_call_run.yev",
     "a_conversion_to_a_type_that_takes_arguments.yev",
+    "a_declared_type_is_walked_through_its_items.yev",
     "a_deprecated_function_that_is_never_called_runs.yev",
     "a_derived_comparison_needs_fields_it_can_compare.yev",
     "a_derived_equal_compares_every_field.yev",
@@ -68,6 +71,8 @@ const SCOPED: [&str; 428] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_generic_function_is_not_a_value.yev",
+    "a_generic_function_passes_its_clause_on.yev",
+    "a_generic_trait_is_implemented_for_one_element_type.yev",
     "a_group_cannot_be_compared.yev",
     "a_group_counts_its_live_members.yev",
     "a_group_is_not_a_field.yev",
@@ -114,6 +119,7 @@ const SCOPED: [&str; 428] = [
     "a_may_suspend_function_called_through_a_binding.yev",
     "a_may_suspend_function_called_through_a_binding_from_the_program.yev",
     "a_may_suspend_function_passed_where_the_type_does_not_say_so.yev",
+    "a_method_of_the_same_name_is_not_an_implementation.yev",
     "a_moved_handle_cannot_be_used.yev",
     "a_name_bound_again_after_a_move.yev",
     "a_negative_float_division_by_zero_stops.yev",
@@ -163,6 +169,7 @@ const SCOPED: [&str; 428] = [
     "a_return_ends_a_task_body.yev",
     "a_ring_of_three_tasks_that_wait_cannot_finish.yev",
     "a_scope_releases_the_file_it_opened.yev",
+    "a_sealed_trait_may_be_implemented_where_it_is_declared.yev",
     "a_send_inside_a_loop_that_has_to_wait_keeps_its_iteration.yev",
     "a_send_on_a_full_channel_waits_for_a_receiver.yev",
     "a_send_through_a_stream_is_refused.yev",
@@ -200,6 +207,7 @@ const SCOPED: [&str; 428] = [
     "a_template_forwards_its_parameter_to_another_macro.yev",
     "a_template_forwards_three_levels_deep.yev",
     "a_timed_out_operation_is_stopped_rather_than_left_waiting.yev",
+    "a_trait_implemented_for_text.yev",
     "a_trait_with_two_type_parameters.yev",
     "a_type_carries_one_derive_for_each_comparison.yev",
     "a_type_is_reflected_once.yev",
@@ -213,7 +221,9 @@ const SCOPED: [&str; 428] = [
     "a_wait_inside_a_nested_loop_resumes.yev",
     "a_wait_inside_a_while_in_a_task_body_resumes.yev",
     "a_where_clause_does_not_grant_arithmetic.yev",
+    "a_where_clause_grants_the_trait_method.yev",
     "a_where_clause_names_a_trait.yev",
+    "a_where_clause_no_type_satisfies_is_refused.yev",
     "a_where_clause_on_an_undeclared_parameter_is_refused.yev",
     "a_zero_over_zero_stops.yev",
     "add_text_and_number.yev",
@@ -232,6 +242,9 @@ const SCOPED: [&str; 428] = [
     "an_exclusive_borrow_beside_a_shared_one_of_another_handle.yev",
     "an_exclusive_borrow_is_not_taken_beside_another.yev",
     "an_exclusive_borrow_writes_through_the_handle.yev",
+    "an_extension_on_a_builtin_alias_is_the_builtin_type.yev",
+    "an_implementation_writes_self_for_the_type_it_implements.yev",
+    "an_implementation_written_after_the_call_site_counts.yev",
     "an_index_that_propagation_puts_past_the_end.yev",
     "an_operation_that_joins_two_children_answers_their_sum.yev",
     "an_operation_that_spawns_and_joins_answers_its_result.yev",
@@ -304,6 +317,7 @@ const SCOPED: [&str; 428] = [
     "field_less_case_annotation.yev",
     "field_of_a_case.yev",
     "field_of_a_number.yev",
+    "field_wins_over_a_method_of_the_same_name.yev",
     "float32_precision.yev",
     "float_arithmetic_and_comparisons.yev",
     "float_cannot_be_a_key.yev",
@@ -328,6 +342,7 @@ const SCOPED: [&str; 428] = [
     "group_live_needs_a_group.yev",
     "has_needs_a_container.yev",
     "index_of_a_number.yev",
+    "inherent_method_wins_over_a_trait_method.yev",
     "int128_below_int64.yev",
     "int128_maximum.yev",
     "int16_negation_overflow.yev",
@@ -362,6 +377,10 @@ const SCOPED: [&str; 428] = [
     "match_pattern_arity.yev",
     "match_unknown_case.yev",
     "match_unreachable_arm.yev",
+    "method_argument_mismatch.yev",
+    "method_arity_mismatch.yev",
+    "method_call.yev",
+    "method_on_a_value_that_has_no_method.yev",
     "missing_return.yev",
     "multiline_text.yev",
     "negate_unsigned.yev",
@@ -436,14 +455,17 @@ const SCOPED: [&str; 428] = [
     "the_defers_of_a_stopped_task_run_last_in_first_out.yev",
     "the_name_of_a_deprecated_function_may_not_be_bound.yev",
     "the_name_of_a_deprecated_function_may_not_be_passed.yev",
+    "trait_method_call.yev",
     "tuple_literal_and_elements.yev",
     "tuple_position_out_of_range.yev",
     "tuple_type_mismatch.yev",
+    "two_parameters_with_two_clauses.yev",
     "two_positions_in_a_row.yev",
     "two_senders_change_an_actors_state_once_per_message.yev",
     "two_shared_borrows_are_allowed.yev",
     "two_tasks_exchange_a_value_through_a_channel.yev",
     "two_templates_forward_to_each_other_and_terminate.yev",
+    "two_types_through_one_generic_function.yev",
     "type_mismatch.yev",
     "type_parameter_has_no_equality_yet.yev",
     "typed_declarations.yev",
