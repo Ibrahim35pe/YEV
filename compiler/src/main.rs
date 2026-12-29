@@ -519,6 +519,11 @@ fn main() -> ExitCode {
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
+                    // The two limits are read once, at startup, and applied there: the command
+                    // only has to let their value past.
+                    "--arena-bytes" | "--max-steps" => {
+                        position += 1;
+                    }
                     "-o" | "--output" => {
                         position += 1;
                         match args.get(position) {
