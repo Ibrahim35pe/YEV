@@ -296,11 +296,9 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
             panic("a parameter without its `:` is not covered yet");
         }
         i = i + 1;
-        if (kind_at(tokens, i) != "Ident") {
-            panic("a parameter whose type is not a plain name is not covered yet");
-        }
-        let param_type: String = payload_at(tokens, i);
-        i = i + 1;
+        let type_stop: Int64 = type_end(tokens, i, len(tokens));
+        let param_type: String = type_hex_at(tokens, i, type_stop);
+        i = type_stop;
         params = push(params, indent_text(depth + 1) + "Param name " + param_name + " type " + param_type + " " + param_span);
         if (kind_at(tokens, i) == "Comma") {
             i = i + 1;
@@ -310,11 +308,9 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
     var result: String = "";
     if (kind_at(tokens, i) == "Arrow") {
         i = i + 1;
-        if (kind_at(tokens, i) != "Ident") {
-            panic("a result whose type is not a plain name is not covered yet");
-        }
-        result = indent_text(depth + 1) + "Result type " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i));
-        i = i + 1;
+        let result_stop: Int64 = type_end(tokens, i, len(tokens));
+        result = indent_text(depth + 1) + "Result type " + type_hex_at(tokens, i, result_stop) + " " + span_text(start_at(tokens, i), end_at(tokens, result_stop - 1));
+        i = result_stop;
     } else {
         result = indent_text(depth + 1) + "Result type none " + name_span;
     }
@@ -1077,6 +1073,88 @@ fn last_space(text: String) -> Int64 {
         i = i - 1;
     }
     return -1;
+}
+
+// The index where the type that starts at `from` ends: the first token at bracket depth zero that
+// cannot be part of a type. A type can hold its own brackets - `List<Int64>`, `(A, B)` - so the
+// search counts them, and it stops at the `,` or `)` that ends a parameter, the `=` of a binding,
+// the `{` of a body and the `;` of a declaration.
+fn type_end(tokens: List<Token>, after: Int64, stop: Int64) -> Int64 {
+    var i: Int64 = after;
+    var inside: Int64 = 0;
+    while (i < stop) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && (kind == "Comma" || kind == "RParen" || kind == "Assign" || kind == "Semi" || kind == "LBrace" || kind == "RBrace")) {
+            return i;
+        }
+        if (kind == "Less" || kind == "LParen" || kind == "LBracket") {
+            inside = inside + 1;
+        }
+        if (kind == "Gt" || kind == "GtEq" || kind == "RParen" || kind == "RBracket") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    return i;
+}
+
+// The type written between `start` and `stop`, in the hex the form prints a type in: the bytes of
+// each name, and the bytes of the punctuation between them. `List<Int64>` is the hex of `List`, then
+// `3c`, then the hex of `Int64`, then `3e` - the text of the type, which is what the form writes.
+fn type_hex_at(tokens: List<Token>, start: Int64, stop: Int64) -> String {
+    var out: String = "";
+    var in_parameters: Bool = false;
+    var skip_close: Bool = false;
+    var i: Int64 = start;
+    while (i < stop) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "Ident") {
+            out = out + payload_at(tokens, i);
+        } else if (kind == "Less") {
+            out = out + "3c";
+        } else if (kind == "Gt") {
+            out = out + "3e";
+        } else if (kind == "Comma") {
+            out = out + "2c";
+        } else if (kind == "Colon") {
+            out = out + "3a";
+        } else if (kind == "Question") {
+            out = out + "3f";
+        } else if (kind == "Amp") {
+            out = out + "26";
+        } else if (kind == "LBracket") {
+            out = out + "5b";
+        } else if (kind == "RBracket") {
+            out = out + "5d";
+        } else if (kind == "Arrow") {
+            // The form writes a function type with a space on each side of its arrow.
+            out = out + "202d3e20";
+        } else if (kind == "LParen" && kind_at(tokens, close_of(tokens, i) + 1) == "Arrow") {
+            // A function type's parameters are written in angle brackets by the form, and a function
+            // that takes nothing writes none at all: `(Int64) -> Int64` is `<Int64> -> Int64`, and
+            // `() -> Int64` is ` -> Int64`.
+            in_parameters = close_of(tokens, i) > i + 1;
+            skip_close = !in_parameters;
+            if (in_parameters) {
+                out = out + "3c";
+            }
+        } else if (kind == "RParen" && skip_close) {
+            skip_close = false;
+        } else if (kind == "RParen" && in_parameters) {
+            out = out + "3e";
+            in_parameters = false;
+        } else if (kind == "LParen") {
+            out = out + "28";
+        } else if (kind == "RParen") {
+            out = out + "29";
+        } else if (kind == "Dot") {
+            out = out + "2e";
+        } else {
+            panic("a type written with a symbol this parser does not know is not covered yet");
+        }
+        i = i + 1;
+    }
+    return out;
 }
 
 fn written_float(written: String) -> String {

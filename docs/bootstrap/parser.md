@@ -97,6 +97,14 @@ An `import` is read too: one line, `Item::Import module <hex>`, where the module
 as one text - the form prints a text as its bytes in hex, so `domain.User` is the bytes of that
 whole path and not a list of names - and the span runs from the `import` to its `;`.
 
+A parameter's type and a function's result are read as a written type rather than as one name:
+`List<Int64>`, `Int64?`, `&File`, `Result<Int64,String>`, and a function type. The form prints a
+type as the text of it in hex, so the parser builds the hex of the type it read - the bytes of each
+name and the bytes of the punctuation between them - and two rules of the form are the ones a
+reader would not guess: a function type's parameters are written in angle brackets where the source
+writes parentheses (`(Int64) -> Int64` is `<Int64> -> Int64`), and a function that takes nothing
+writes no brackets at all (`() -> Int64` is ` -> Int64`), with a space on each side of the arrow.
+
 A literal with its type written after it is an atom of its own: `Expr::IntTyped 128 Int8` and
 `Expr::FloatTyped <value> Float16`. The token carries the value and the type name in one text, so
 the two are split at the last space; the value of a float is then printed the way the form prints
@@ -155,7 +163,7 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 305 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 308 of the 545
 cases,
 fewer than the header alone covered, because every case it covers now has to match everything under
 its header too.
