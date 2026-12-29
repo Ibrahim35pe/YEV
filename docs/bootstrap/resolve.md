@@ -123,17 +123,24 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for 375 of the 450 cases, 2991 reads, on a list of their own.
+The reads are written by name and span for 425 of the 450 cases, 3246 reads, on a list of their own.
 A read is a name in value position or a name a written type mentions. A function's header is read - its
 parameters' types and its result type, before any statement, which is why they come first in the form -
 while a method's header is not, and neither is a lambda's. An item's declaration is read before any
 statement: the type an `extension` names and the type of each field a `struct`, a `record` or an `enum`
 declares. The items are read in the order they are written, so a struct written above a function has
 its field types recorded above that function's header; two passes, one for the declarations and one for
-the headers, agree with the form only while the two items read names that differ. A type parameter in `<..>` is a name the item declares, not one it reads, and `requires` and
+the headers, agree with the form only while the two items read names that differ.
+
+What a construct declares or names is not a read, and four constructs are stepped over as regions
+rather than read name by name: a `where` clause's trait name and the type arguments it takes; the names
+written inside a `requires` or an `ensures` clause; the type a conversion names, so `300 as UInt8`
+reads nothing; and a macro call, whose name and arguments are replaced where they are written. A case's
+name where an `enum` declares it is not a read either, the way a type parameter is not, and neither is
+`mut` in a borrow, which is part of the type written. A type parameter in `<..>` is a name the item declares, not one it reads, and `requires` and
 `ensures` are words of the language written as identifiers. The name a
 statement assigns to is written rather than read, and a lambda's body is stepped over where it is
 written so its reads are recorded once, in its own scope.
 
 What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and the reads of the other 75 cases.
+to - and the reads of the other 25 cases.
