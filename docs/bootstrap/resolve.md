@@ -37,13 +37,20 @@ be a reader that could get it wrong.
 ## What the test holds
 
 Over the corpus `yev resolve` answers 450 of the 548 cases - the rest are the ones Stage 0 refuses
-before the pass runs. Over those it prints 1010 scopes, 823 bindings, 3517 uses and 339 items, and
+before the pass runs. Over those it prints 1010 scopes, 838 bindings, 3517 uses and 339 items, and
 those numbers are pinned: a form that stopped carrying one of them, or carried more than the pass
 found, moves them.
 
 Two things the test checks rather than pins, because they are what makes the form readable as an
 answer at all: every use names a scope that exists, and every use that names a binding names one that
 scope holds.
+
+A name a pattern binds is a binding like any other: the arm's scope binds it, the form carries a
+`binding` line for it, and a use of it resolves to that binding. A bare name that is a case binds
+nothing - `when On` matches the case `On` - and the record says so by having no binding line for it.
+The pattern carries one span for all of its names, so a name destructured out of a case's fields is
+recorded at the pattern's span rather than at its own, which is the one place the form is coarser than
+the source.
 
 What it does not check, and why: a binding's declaration is not required to lie inside the range of
 the scope that binds it. A parameter is bound by a scope whose range is the body, and its declaration

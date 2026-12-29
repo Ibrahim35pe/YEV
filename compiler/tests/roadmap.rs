@@ -25,7 +25,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "509 of the corpus's 548 cases",
         "450 of the 548 cases",
         "1010 scopes",
-        "823 bindings",
+        "838 bindings",
         "3517 uses",
         "339 items",
         "278 of the 450 cases",

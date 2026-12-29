@@ -19,7 +19,7 @@ const ANSWERED: usize = 450;
 /// The scopes, bindings, uses and items the form carries over every case answered, pinned: a form
 /// that stops carrying one of them, or carries more than the pass found, moves these.
 const SCOPES: usize = 1010;
-const BINDINGS: usize = 823;
+const BINDINGS: usize = 838;
 const USES: usize = 3517;
 const ITEMS: usize = 339;
 

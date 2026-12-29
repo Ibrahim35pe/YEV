@@ -1119,7 +1119,7 @@ impl Resolver {
                     self.open_scope(arm.span, std::iter::empty());
                     let mut names = HashSet::new();
                     match &arm.pattern {
-                        Pattern::Case { bindings, .. } => {
+                        Pattern::Case { bindings, span, .. } => {
                             for binding in bindings.iter().flatten() {
                                 if !names.insert(binding.as_str()) {
                                     return Err(Diagnostic::new(
@@ -1129,17 +1129,25 @@ impl Resolver {
                                         arm.pattern.span(),
                                     ));
                                 }
-                                self.scopes
-                                    .last_mut()
-                                    .expect("a scope")
-                                    .insert(binding.clone(), Binding::Let);
+                                // A name a pattern binds is a binding like any other, so it is
+                                // recorded like one: the arm's scope binds it, and a use of it
+                                // resolves to that binding rather than to `none`, which is what
+                                // the form says for a function, a builtin or a case - a name
+                                // that no scope binds. The pattern carries one span for all of
+                                // its names, so that is the span the record gives each of them.
+                                self.bind(binding, Binding::Let, *span);
                             }
                         }
-                        Pattern::Binding { name, .. } => {
-                            self.scopes
-                                .last_mut()
-                                .expect("a scope")
-                                .insert(name.clone(), Binding::Let);
+                        Pattern::Binding { name, span } => {
+                            // A bare name that is a case matches that case and binds nothing: the
+                            // interpreter and the checker decide the same way, by the type the arm
+                            // matched, and the resolver's own reading of a bare name is the set of
+                            // cases the file declares. Binding it here would put a name in the
+                            // arm's scope that the language does not bind, and the record would say
+                            // the arm binds `On` in `when On`.
+                            if !self.bare_cases.contains(name) {
+                                self.bind(name, Binding::Let, *span);
+                            }
                         }
                         Pattern::Wildcard(_) => {}
                     }
