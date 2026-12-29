@@ -692,16 +692,33 @@ fn param_lines(tokens: List<Token>, open: Int64) -> List<String> {
     return lines;
 }
 
+// The token after an attribute: its `@`, its name, and the arguments it was written with. An attribute
+// inside a body belongs to the declaration after it, and when there is no declaration - the corpus has
+// one written before a block's closing brace - it is not a statement and has no `;` to find.
+fn after_attribute(tokens: List<Token>, i: Int64) -> Int64 {
+    var k: Int64 = i + 2;
+    if (k <= len(tokens) && kind_at(tokens, i + 2) == "LParen") {
+        k = close_of(tokens, i + 2) + 1;
+    }
+    return k;
+}
+
 fn body_bindings(tokens: List<Token>, open: Int64, close: Int64) -> List<String> {
     var lines: List<String> = [];
     var j: Int64 = open + 1;
     while (j < close) {
         let kind: String = kind_at(tokens, j);
-        let end: Int64 = statement_end(tokens, j);
-        if (kind == "Let" || kind == "Var" || kind == "Const") {
-            lines = push(lines, "  binding " + payload_at(tokens, j + 1) + " " + span_text(start_at(tokens, j + 1), end_at(tokens, j + 1)));
+        if (kind == "At") {
+            // An attribute is written in front of a declaration and is not a statement of its own.
+            let after: Int64 = after_attribute(tokens, j);
+            j = after;
+        } else {
+            let end: Int64 = statement_end(tokens, j);
+            if (kind == "Let" || kind == "Var" || kind == "Const") {
+                lines = push(lines, "  binding " + payload_at(tokens, j + 1) + " " + span_text(start_at(tokens, j + 1), end_at(tokens, j + 1)));
+            }
+            j = next_statement(tokens, j + 1, end);
         }
-        j = next_statement(tokens, j + 1, end);
     }
     return lines;
 }
@@ -748,11 +765,17 @@ fn walk_statements(tokens: List<Token>, open: Int64, close: Int64, next_scope: I
     var lines: List<String> = uses;
     var j: Int64 = open + 1;
     while (j < close) {
-        let end: Int64 = statement_end(tokens, j);
-        let step: List<String> = walk_statement(tokens, j, end, scope, cases, lines);
-        scope = counter_of(step);
-        lines = without_counter(step);
-        j = next_statement(tokens, j + 1, end);
+        if (kind_at(tokens, j) == "At") {
+            // An attribute written in front of a declaration is part of it, and an attribute with no
+            // declaration after it has no statement to end.
+            j = after_attribute(tokens, j);
+        } else {
+            let end: Int64 = statement_end(tokens, j);
+            let step: List<String> = walk_statement(tokens, j, end, scope, cases, lines);
+            scope = counter_of(step);
+            lines = without_counter(step);
+            j = next_statement(tokens, j + 1, end);
+        }
     }
     return with_counter(lines, scope);
 }

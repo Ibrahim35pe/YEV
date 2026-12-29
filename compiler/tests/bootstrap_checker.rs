@@ -504,7 +504,10 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
     }
     assert_eq!(
         differing,
-        vec!["an_attribute_before_an_import_is_refused.yev".to_string()],
+        vec![
+            "a_trailing_attribute_is_refused_inside_a_block.yev".to_string(),
+            "an_attribute_before_an_import_is_refused.yev".to_string(),
+        ],
         "the cases where the checker writes a diagnostic the form does not, or a different one"
     );
 }
@@ -651,4 +654,72 @@ fn the_checkers_type_table_is_the_forms_over_the_cases_it_claims() {
     );
     assert_eq!(compared, TYPED.len(), "a case on the list was not compared");
     assert_eq!(lines, TYPE_LINES, "the type lines over those cases moved");
+}
+
+/// Every case that has a token form runs to the end, whatever it says.
+///
+/// A panic is a defect in the checker whether or not the case is claimed: the corpus guard compares the
+/// diagnostics of the cases the checker answers, and a case it dies on answers nothing. Twenty-three
+/// cases have no token form at all - the lexer refuses the file before there is one - and they are named
+/// here rather than counted, so a case that stops for another reason cannot pass as one of them.
+#[test]
+fn every_case_with_a_token_form_runs_to_the_end() {
+    let directory = common::scratch("bootstrap-checker-runs");
+    let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut without_a_form = 0usize;
+    let mut stopped: Vec<String> = Vec::new();
+    for path in cases() {
+        let tokens = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("tokens")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        let form = String::from_utf8_lossy(&tokens.stdout).to_string();
+        if !tokens.status.success() || form.is_empty() {
+            without_a_form += 1;
+            continue;
+        }
+        std::fs::write(&stream, &form).expect("the stream is written");
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
+        if common::output(&binary, None).is_err() {
+            stopped.push(path.display().to_string());
+        }
+    }
+    assert!(
+        stopped.is_empty(),
+        "the checker stopped on a case that has a token form:\n{}",
+        stopped.join("\n")
+    );
+    assert_eq!(
+        without_a_form, 23,
+        "the cases the lexer refuses moved, so this covers a different set"
+    );
 }

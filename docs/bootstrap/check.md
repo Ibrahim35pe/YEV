@@ -128,7 +128,10 @@ is a word of the language, whether or not a function follows it, which also mean
 a stray hint is still a declaration.
 
 `compiler/tests/bootstrap_checker.rs` holds that count as a test over the whole corpus: the cases where
-the checker writes a diagnostic the form does not are named one by one, and a second name fails. That is
+the checker writes a diagnostic the form does not are named one by one, and a name that is not expected
+fails. There are two, and both are two findings about one program rather than a false refusal: the
+attribute before an import, and the attribute before a closing brace, where the parser refuses the
+attribute and the checker refuses the `main` the same file declares. That is
 the guard a list of claimed cases cannot be - a false refusal of a program the compiler accepts would
 never appear on such a list.
 
@@ -179,8 +182,14 @@ here, and a line whose operand is one is not written.
 
 The checker in YEV stops on `YEV5029`, "this run reached the end of the memory this back end gives it",
 for none of the corpus's 548 cases. That was checked rather than assumed: at 8 MiB, 23 cases stop because
-the lexer refused the file and there is no token form for the checker to read, and one -
-`a_trailing_attribute_is_refused_inside_a_block` - stops on a panic in the walk. Neither is the arena.
+the lexer refused the file and there is no token form for the checker to read, and every other case runs
+to the end - `compiler/tests/bootstrap_checker.rs` holds both halves of that, with the 23 named by their
+absence of a form.
+
+One case used to stop on a panic in the walk: `a_trailing_attribute_is_refused_inside_a_block` writes an
+attribute before a block's closing brace, and the walk asked where a statement ends from a token that
+begins none. An attribute inside a body is part of the declaration after it and not a statement of its
+own, so the walk steps over it.
 
 The ceiling is 8 MiB and it is now stated in one place: `native::ARENA`. The back end writes the `.bss`
 block from that constant instead of from a number typed beside it, and `the_emitted_arena_is_the_constant`
