@@ -870,11 +870,10 @@ fn lambda_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, d
         let param_end: Int64 = end_at(tokens, i);
         var written: String = "none";
         if (kind_at(tokens, i + 1) == "Colon") {
-            if (kind_at(tokens, i + 2) != "Ident") {
-                panic("a lambda whose parameter type is not a plain name is not covered yet");
-            }
-            written = payload_at(tokens, i + 2);
-            i = i + 3;
+            // A lambda's parameter type is a written type, read the same way a function's is.
+            let type_stop: Int64 = type_end(tokens, i + 2, params_close);
+            written = type_hex_at(tokens, i + 2, type_stop);
+            i = type_stop;
         } else {
             i = i + 1;
         }
@@ -884,18 +883,21 @@ fn lambda_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, d
         }
     }
     i = params_close + 1;
-    if (kind_at(tokens, i) != "Arrow") {
-        panic("a lambda without its `->` is not covered yet");
+    var body: Int64 = i;
+    if (kind_at(tokens, i) == "Arrow") {
+        let result_stop: Int64 = type_end(tokens, i + 1, stop);
+        print(indent_text(depth + 1) + "Result type " + type_hex_at(tokens, i + 1, result_stop) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, result_stop - 1)));
+        body = result_stop;
+    } else {
+        // A lambda written without `->` has no result type, and the form writes that `none` with the
+        // lambda's own span rather than with the body's: the absence is a fact about the lambda.
+        print(indent_text(depth + 1) + "Result type none " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+        body = i;
     }
-    if (kind_at(tokens, i + 1) != "Ident") {
-        panic("a lambda whose result is not a plain name is not covered yet");
-    }
-    print(indent_text(depth + 1) + "Result type " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)));
-    i = i + 2;
-    if (kind_at(tokens, i) != "LBrace") {
+    if (kind_at(tokens, body) != "LBrace") {
         panic("a lambda body that does not begin with `{` is not covered yet");
     }
-    statements_at(alphabet, tokens, i + 1, depth + 1);
+    statements_at(alphabet, tokens, body + 1, depth + 1);
 }
 
 // One expression, from `start` up to but not including `stop`: its node line and everything under

@@ -164,7 +164,9 @@ values (`Expr::Int`, `Float`, `Str`, `Bool`, `None`, `Var`), containers (`List`,
 its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` line per argument,
 `Expr::Field`, `Expr::Index`, `Expr::Element` with its `Position` line, `Expr::Borrow`,
 `Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, and `Expr::Lambda` with its `Param` and `Result`
-lines and its body's statements one level in. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
+lines and its body's statements one level in. A lambda's parameter and result are written types, read
+the same way a function's are, and a lambda written without `->` writes `Result type none` with the
+lambda's own span and not its body's: the absence of a result is a fact about the lambda. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
 addition, multiplication - and each is split at its last operator at that level, which is what makes
 the tree lean left the way Stage 0's does: `a * b % c` is `(a * b) % c`.
 
@@ -198,17 +200,17 @@ text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 432 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 433 of the 545
 cases, fewer than the header alone covered, because every case it covers now has to match everything
 under its header too.
 
 Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The 432 covered and the
-74 below are the 506 cases Stage 0 answers both halves for.
+no tree to compare against, and the comparison has nothing to say about them. The 433 covered and the
+73 below are the 506 cases Stage 0 answers both halves for.
 
 The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
 it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over the 74 there are eight of them: a statement written inside an expression (26 cases), a generic
+Over the 73 there are eight of them: a statement written inside an expression (25 cases), a generic
 function (19), an enum case whose field has a name (10), an expression this increment does not read -
 `CallValue` (7) and `Try` (3) - a struct field whose type is not a plain name (5), a contract (3),
 and a `record` item (1). A case its grammar covers that it stops on is a defect and the test says
