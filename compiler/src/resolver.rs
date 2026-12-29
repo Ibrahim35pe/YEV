@@ -211,6 +211,13 @@ struct Resolver {
     trait_method_spans: Vec<(String, String, Span)>,
     /// The cases that carry no fields, which a program writes without parentheses.
     bare_cases: HashSet<String>,
+    /// The record's index for each scope the pass has open, innermost last.
+    ///
+    /// The record keeps every scope it opened and never closes one, so its last entry is the most
+    /// recently OPENED scope and not the one a name is being bound in: a `let` written after a block
+    /// or a lambda would be recorded against that block. A name belongs to the scope the resolver
+    /// binds it in, so the record is told which one that is.
+    open_records: Vec<usize>,
     /// How deeply nested in loops the checker is, so `break` outside one is refused.
     loops: usize,
     /// Where each anonymous function's own scopes begin, innermost last: a name found
@@ -243,6 +250,7 @@ impl Resolver {
             trait_methods: HashMap::new(),
             trait_method_spans: Vec::new(),
             bare_cases: HashSet::new(),
+            open_records: Vec::new(),
             loops: 0,
             captured_from: Vec::new(),
             scopes: vec![HashMap::new()],
@@ -267,6 +275,7 @@ impl Resolver {
         }
         self.scopes.push(scope);
         if let Some(record) = self.record.as_mut() {
+            self.open_records.push(record.scopes.len());
             record.scopes.push(ScopeRecord {
                 range,
                 bindings: recorded,
@@ -277,6 +286,9 @@ impl Resolver {
     /// Close the scope the pass opened last.
     fn close_scope(&mut self) {
         self.scopes.pop();
+        if self.record.is_some() {
+            self.open_records.pop();
+        }
     }
 
     /// Record a place a name is read, with the scope it was found in and the binding it resolved to.
@@ -362,13 +374,14 @@ impl Resolver {
             .last_mut()
             .expect("there is always a scope")
             .insert(name.to_string(), binding);
+        let Some(index) = self.open_records.last().copied() else {
+            return;
+        };
         if let Some(record) = self.record.as_mut() {
-            if let Some(scope) = record.scopes.last_mut() {
-                scope.bindings.push(BindingRecord {
-                    name: name.to_string(),
-                    declaration,
-                });
-            }
+            record.scopes[index].bindings.push(BindingRecord {
+                name: name.to_string(),
+                declaration,
+            });
         }
     }
 
@@ -406,6 +419,7 @@ impl Resolver {
                 (Some(first), Some(last)) => Span::new(span_of(first).start, span_of(last).end),
                 _ => Span::new(0, 0),
             };
+            self.open_records.push(record.scopes.len());
             record.scopes.push(ScopeRecord {
                 range,
                 bindings: Vec::new(),

@@ -88,10 +88,21 @@ fn the_form_carries_every_scope_and_every_name_the_pass_resolved() {
                 let (_, declaration) = rest
                     .split_once(' ')
                     .expect("a binding has a name and a span");
-                span_of(declaration);
-                if ranges.is_empty() {
+                let declared = span_of(declaration);
+                let Some((start, end)) = ranges.last().copied() else {
                     defects.push(format!("{name}: a binding before any scope"));
                     continue;
+                };
+                // A name is bound by the scope it is written in, so its declaration is inside that
+                // scope's range. The record kept every scope it opened and never closed one, and it
+                // used to append a name to the last scope it had OPENED rather than to the one the
+                // name was bound in: a `let` written after a block or a lambda was recorded against
+                // that block, outside the block's own range.
+                if declared.0 < start || declared.1 > end {
+                    defects.push(format!(
+                        "{name}: a binding declared at {}..{} in a scope that covers {start}..{end}",
+                        declared.0, declared.1
+                    ));
                 }
                 if let Some(count) = bound.last_mut() {
                     *count += 1;

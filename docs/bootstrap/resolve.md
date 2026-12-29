@@ -52,9 +52,14 @@ The pattern carries one span for all of its names, so a name destructured out of
 recorded at the pattern's span rather than at its own, which is the one place the form is coarser than
 the source.
 
-What it does not check, and why: a binding's declaration is not required to lie inside the range of
-the scope that binds it. A parameter is bound by a scope whose range is the body, and its declaration
-is written before that range begins; the record is right and the invariant I first wrote was not.
+A binding's declaration lies inside the range of the scope that records it, and that is checked. An
+earlier version of this section said it was not, and gave a reason: that a parameter is bound by a
+scope whose range is the body, so its declaration comes before the range begins. That reason was wrong
+about the record - a function's scope covers the whole declaration, parameters included - and it was
+covering a defect. The record kept every scope it opened and never closed one, and it appended a name
+to the last scope it had opened rather than to the one the name was bound in: a `let` written after a
+block or a lambda was recorded against that block, at an offset outside the block's own range. 154
+bindings over the corpus were recorded in a scope that does not contain them.
 
 ## The resolver in YEV, as far as it goes
 
