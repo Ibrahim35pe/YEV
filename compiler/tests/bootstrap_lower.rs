@@ -804,3 +804,36 @@ fn an_arm_that_declares_a_name_does_not_carry_it() {
         "the lowering in YEV answers the case the way `yev lower` does"
     );
 }
+
+/// A short-circuit is lowered as one, wherever it appears.
+///
+/// `a && b` branches on `a`, evaluates `b` in a block of its own only when `a` did not decide the
+/// answer, and joins the two with a `phi Bool`. The walk emitted one `bin &&` over both operands,
+/// which evaluates the right side whether or not the left decided it - a different program on a
+/// right side that traps, not a different spelling of the same one. The two positions below are the
+/// ones that diverged: a condition on an `if` and a condition on a `while`, both of which the walk
+/// now emits the same way `yev lower` does, byte for byte.
+#[test]
+fn a_condition_that_short_circuits_is_lowered_as_one() {
+    let (tree, source, binary) = built("short-circuit");
+    let directory = tree.parent().expect("a directory").to_path_buf();
+    for (name, text) in [
+        (
+            "in-an-if",
+            "fn f(t: String) -> Int64 {\n    var i: Int64 = 0;\n    if (i < text_length(t) && text_byte(t, i) == 32) {\n        i = 1;\n    }\n    return i;\n}\n\nprint(f(\"  x\"));\n",
+        ),
+        (
+            "in-a-while",
+            "fn f(t: String) -> Int64 {\n    var i: Int64 = 0;\n    while (i < text_length(t) && text_byte(t, i) == 32) {\n        i = i + 1;\n    }\n    return i;\n}\n\nprint(f(\"  x\"));\n",
+        ),
+    ] {
+        let case = directory.join(format!("{name}.yev"));
+        std::fs::write(&case, text).expect("the case is written");
+        let want = run("lower", &case).expect("the compiler lowers it");
+        let got = lowered(&tree, &source, &binary, &case);
+        assert_eq!(
+            got, want,
+            "the lowering in YEV answers the case in {name} the way `yev lower` does"
+        );
+    }
+}

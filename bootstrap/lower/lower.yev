@@ -890,6 +890,45 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " at v" + source_list [0] + " v" + source_index [0] + " " + span_text(start, end) + "\n";
         return step(value, value + 1, text_int(source_index [2]), start, end, true, source_index [6] + line, source_index [7], source_index [8], text_int(source_index [9]), text_int(source_index [10]));
     }
+    if (w [0] == "Expr::Binary" && (w [1] == "&&" || w [1] == "||")) {
+        // A short-circuit is a property of the operator, not of the place it appears: `a && b`
+        // branches on `a`, evaluates `b` in a block of its own only when `a` did not decide the
+        // answer, and joins the two with a `phi`. Emitting one `bin &&` over both operands would
+        // evaluate the right side whether or not the left decided it, which on a right side that
+        // traps - `text_byte(t, i)` past the end - is a different program (part 07 §7.4).
+        let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(left) == false) {
+            return left;
+        }
+        let decided: Int64 = text_int(left [1]);
+        let left_span: String = span_text(text_int(left [3]), text_int(left [4]));
+        let right_block: Int64 = text_int(left [9]);
+        let join: Int64 = right_block + 1;
+        var then_block: Int64 = right_block;
+        var else_block: Int64 = join;
+        var answer: String = "false";
+        if (w [1] == "||") {
+            then_block = join;
+            else_block = right_block;
+            answer = "true";
+        }
+        var insts: String = left [6] + "    v" + int_text(decided) + " const bool " + answer + " " + left_span + "\n";
+        insts = insts + "    branch v" + left [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + left_span + "\n";
+        insts = insts + "#block " + int_text(right_block) + "\n";
+        let opening: List < String > = step(- 1, decided + 1, text_int(left [2]), text_int(left [3]), text_int(left [4]), true, insts, left [7], left [8], join + 1, right_block);
+        let right: List < String > = walk_expr(src, lines, text_int(left [2]), depth + 1, opening, table);
+        if (good_of(right) == false) {
+            return right;
+        }
+        let copied: Int64 = text_int(right [1]);
+        let right_span: String = span_text(text_int(right [3]), text_int(right [4]));
+        var tail: String = right [6] + "    v" + int_text(copied) + " copy v" + right [0] + " " + right_span + "\n";
+        tail = tail + "    jump b" + int_text(join) + " " + right_span + "\n";
+        tail = tail + "#block " + int_text(join) + "\n";
+        let value: Int64 = copied + 1;
+        tail = tail + "    v" + int_text(value) + " phi 426f6f6c (b" + int_text(text_int(left [10])) + ":v" + int_text(decided) + ",b" + int_text(right_block) + ":v" + int_text(copied) + ") " + span_text(start, end) + "\n";
+        return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, tail, right [7], right [8], join + 1, join);
+    }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(left) == false) {
@@ -1255,7 +1294,9 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(text_int(carry [10])) + ":v" + kinds_index(copy_ids, p) + around + ") " + span_text(start, end) + "\n";
         let out_value: Int64 = next;
         next = next + 1;
-        var incoming: String = "b" + int_text(header) + ":v" + kinds_index(test_ids, p);
+        // The block the test ends in, which is the header for a condition that opens no block and the
+        // condition's last block for one that does - a short-circuit opens two (part 07 §7.4).
+        var incoming: String = "b" + int_text(text_int(condition [10])) + ":v" + kinds_index(test_ids, p);
         if (text_length(exit_from_body) > 0) {
             incoming = incoming + ",b" + int_text(edge_block) + ":v" + kinds_index(back_ids, p);
         }
