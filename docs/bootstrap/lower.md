@@ -85,7 +85,12 @@ right line is exactly what a diff of two lowerings exists to show.
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-11. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+11. The form's spelling of a type an annotation wrote, and of a type a signature names. A function's
+   parameters and its result are written in the form's spelling too - `List<String>` is `[String]`
+   in the header and in the parameter's own local. Phase 13. Held by `a_signature_is_written`. No
+   corpus case had a generic in a signature until the fixed point found this: every claimed
+   function took `Int64`, `Bool`, `String` or nothing, so the walk wrote the checker's spelling in
+   the one place it was not converted, and the fixed point stopped on lower.yev's first function. A `let` with an annotation writes the
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` or `Int64?` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.

@@ -454,6 +454,29 @@ fn a_struct_is_written() {
 }
 
 #[test]
+fn a_signature_is_written() {
+    let (tree, source, binary) = built("signature");
+    // A signature names its types the way a `let` annotation does, so a generic in one is written
+    // in the form's spelling - `List<String>` is `[String]`, in the header and in the parameter's
+    // own local. No corpus case had a generic in a signature until the fixed point found this.
+    let programs = [
+        "fn keep(xs: List<String>) -> List<String> {\n    return xs;\n}\n\nprint(len(keep([\"a\"])));\n",
+        "fn first(xs: List<Int64>) -> Int64 {\n    return xs[0];\n}\n\nprint(first([4, 5]));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("signature.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
 fn an_optional_is_written() {
     let (tree, source, binary) = built("optional");
     let programs = [

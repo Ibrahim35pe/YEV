@@ -2153,7 +2153,9 @@ fn param_types(lines: List < String >, i: Int64) -> String {
         if (text_length(out) > 0) {
             out = out + ", ";
         }
-        out = out + unhex(w [4]);
+        // A signature names its types the way a `let` annotation does, so a generic in one is
+        // written in the form's spelling: `List<String>` is `[String]` here too.
+        out = out + written_type(w [4]);
         at = at + 1;
     }
     return out;
@@ -2170,7 +2172,8 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
     while (at < len(lines) && indent_of(lines [at]) == 2 && words(lines [at]) [0] == "Param") {
         let param: List < String > = words(lines [at]);
         insts = insts + "    v" + int_text(next_value) + " param " + int_text(index) + " 0..0\n";
-        locals = locals + "  local " + param [2] + " " + param [4] + " v" + int_text(next_value) + "\n";
+        // A parameter's local names its type the way the header does: in the form's spelling.
+        locals = locals + "  local " + param [2] + " " + to_hex(written_type(param [4])) + " v" + int_text(next_value) + "\n";
         bind = bind + param [2] + " " + int_text(next_value) + "\n";
         next_value = next_value + 1;
         index = index + 1;
@@ -2181,7 +2184,7 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
         result = words(lines [at]) [2];
         at = at + 1;
     }
-    let written_result: String = unhex(result);
+    let written_result: String = written_type(result);
     if (text_length(written_result) == 0) {
         return uncovered();
     }
