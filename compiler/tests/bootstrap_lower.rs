@@ -314,6 +314,10 @@ fn a_while_is_written() {
         "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n}\nprint(i);\n",
         "var i = 0;\nvar j = 1;\nwhile (i < 3) {\n  i = i + 1;\n  j = j + i;\n}\nprint(j);\n",
         "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n  break;\n}\nprint(i);\n",
+        // A loop the program ends with: what it leaves behind is its body's last statement, which is
+        // the range main's implicit return carries.
+        "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\n",
+        "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n  break;\n}\n",
     ];
     for program in programs {
         let path = source.with_file_name("while.yev");

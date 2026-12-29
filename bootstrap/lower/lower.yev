@@ -695,7 +695,9 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     out = out + "#block " + int_text(header) + "\n" + phis + header_text;
     out = out + "#block " + int_text(body_block) + "\n" + body_text;
     out = out + "#block " + int_text(exit) + "\n" + exit_phis;
-    return step(- 1, next, text_int(body [2]), start, end, true, out, locals, bind);
+    // What the loop leaves behind is the last statement of its body, which is the range the statement
+    // after it starts from - main's implicit `return` carries that, not the loop's own range.
+    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, locals, bind);
 }
 /// Whether the loop head walks a range: a `range(..)` written there, or a name bound to one.
 fn range_iterable(lines: List < String >, locals: String, i: Int64) -> Bool {
