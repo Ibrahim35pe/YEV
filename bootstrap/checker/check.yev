@@ -1356,6 +1356,179 @@ fn field_type_of(lines: List<String>, struct_name: String, field_name: String) -
     return "";
 }
 
+// The line of the n-th expression written inside a node.
+fn child_line(lines: List<String>, i: Int64, n: Int64) -> String {
+    let depth: Int64 = indentation(lines[i]);
+    var seen: Int64 = 0;
+    var k: Int64 = i + 1;
+    while (k < len(lines)) {
+        if (indentation(lines[k]) <= depth) {
+            return "";
+        }
+        if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::")) {
+            seen = seen + 1;
+            if (seen == n) {
+                return trimmed(lines[k]);
+            }
+        }
+        k = k + 1;
+    }
+    return "";
+}
+
+// The type a field is written on: `value.field` is written on `value`'s type.
+fn field_receiver_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
+    let depth: Int64 = indentation(lines[i]);
+    var k: Int64 = i + 1;
+    while (k < len(lines)) {
+        if (indentation(lines[k]) <= depth) {
+            return "";
+        }
+        if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::Field ")) {
+            return tree_operand(lines, k, 1, names, types, results_names, results_types);
+        }
+        k = k + 1;
+    }
+    return "";
+}
+
+// Where a piece of text appears in another, or -1.
+fn index_of(haystack: String, needle: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(haystack)) {
+        if (text_slice(haystack, i, i + text_length(needle)) == needle) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// The trait a `where` clause constrains a parameter to, and the arguments it names it with, as
+// `trait|args`: `Iterable<Int64>` answers `Iterable|Int64`. A parameter with no clause answers "".
+fn where_clause_of(lines: List<String>, parameter: String) -> String {
+    let alphabet: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let line: String = trimmed(lines[i]);
+        if (begins_with(line, "Where parameter ")) {
+            let w: List<String> = words(line);
+            // The clause writes the parameter as hex and the type it constrains is decoded text, so the
+            // two are compared as text: `43` in the tree is `C`.
+            if (len(w) > 6 && text_of(alphabet, w[2]) == parameter && w[3] == "trait" && w[5] == "trait_args") {
+                return text_of(alphabet, w[4]) + "|" + text_of(alphabet, w[6]);
+            }
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+// A trait's method's declared result, by the trait's name and the method's.
+fn trait_method_result(lines: List<String>, trait_name: String, method: String) -> String {
+    let alphabet: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    let wanted: String = hex(trait_name);
+    let wanted_method: String = hex(method);
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let line: String = trimmed(lines[i]);
+        if (begins_with(line, "Item::Trait name ")) {
+            let w: List<String> = words(line);
+            if (len(w) > 2 && w[2] == wanted) {
+                let depth: Int64 = indentation(lines[i]);
+                var k: Int64 = i + 1;
+                while (k < len(lines)) {
+                    if (indentation(lines[k]) <= depth) {
+                        break;
+                    }
+                    let inner: String = trimmed(lines[k]);
+                    if (begins_with(inner, "Method name ")) {
+                        let f: List<String> = words(inner);
+                        if (len(f) > 2 && f[2] == wanted_method) {
+                            let method_depth: Int64 = indentation(lines[k]);
+                            var m: Int64 = k + 1;
+                            while (m < len(lines)) {
+                                if (indentation(lines[m]) <= method_depth) {
+                                    break;
+                                }
+                                let r: String = trimmed(lines[m]);
+                                if (begins_with(r, "Result type ")) {
+                                    let rw: List<String> = words(r);
+                                    if (len(rw) > 2 && rw[2] != "none") {
+                                        return text_of(alphabet, rw[2]);
+                                    }
+                                    return "";
+                                }
+                                m = m + 1;
+                            }
+                        }
+                    }
+                    k = k + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+// A type with the argument a clause names put in where its parameter is: `List<T>` and `Int64`
+// answer `List<Int64>`.
+fn substitute(container: String, argument: String) -> String {
+    if (argument == "none") {
+        return container;
+    }
+    var open: Int64 = 0 - 1;
+    var close: Int64 = 0 - 1;
+    var i: Int64 = 0;
+    while (i < text_length(container)) {
+        let b: Int64 = text_byte(container, i);
+        if (b == 60 && open < 0) {
+            open = i;
+        }
+        if (b == 62 && open >= 0 && close < 0) {
+            close = i;
+        }
+        i = i + 1;
+    }
+    if (open < 0 || close < 0) {
+        return container;
+    }
+    return text_slice(container, 0, open + 1) + argument + text_slice(container, close, text_length(container));
+}
+
+// The element type of what a loop walks: a `Range` walks integers, and a list, a set, an array or a
+// map walks what is written inside its angle brackets - a map walks its keys, so the first of them.
+fn element_of(container: String) -> String {
+    if (container == "Range") {
+        return "Int64";
+    }
+    var open: Int64 = 0 - 1;
+    var close: Int64 = 0 - 1;
+    var comma: Int64 = 0 - 1;
+    var i: Int64 = 0;
+    while (i < text_length(container)) {
+        let b: Int64 = text_byte(container, i);
+        if (b == 60 && open < 0) {
+            open = i;
+        }
+        if (b == 44 && open >= 0 && comma < 0) {
+            comma = i;
+        }
+        if (b == 62 && close < 0 && open >= 0) {
+            close = i;
+        }
+        i = i + 1;
+    }
+    if (open < 0 || close < 0 || close <= open + 1) {
+        return "";
+    }
+    if (comma > open && comma < close) {
+        return text_slice(container, open + 1, comma);
+    }
+    return text_slice(container, open + 1, close);
+}
+
 fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
@@ -1394,6 +1567,30 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
             let right: String = tree_operand(lines, i, 2, names, types, results_names, results_types);
             if (left != "" && left == right) {
                 return left;
+            }
+        }
+        return "";
+    }
+    if (begins_with(line, "Expr::CallValue ")) {
+        // A method called on a value: the receiver's type names the trait a clause constrains it to,
+        // and the method's declared result with the clause's argument put in is the call's type.
+        let field: String = child_line(lines, i, 1);
+        if (begins_with(field, "Expr::Field name ")) {
+            let fw: List<String> = words(field);
+            let on: String = field_receiver_type(lines, i, names, types, results_names, results_types);
+            if (len(fw) > 2 && on != "") {
+                let clause: String = where_clause_of(lines, on);
+                if (clause != "") {
+                    let bar: Int64 = index_of(clause, "|");
+                    if (bar > 0) {
+                        let named: String = text_slice(clause, 0, bar);
+                        let argument: String = text_slice(clause, bar + 1, text_length(clause));
+                        let result: String = trait_method_result(lines, named, fw[2]);
+                        if (result != "") {
+                            return substitute(result, argument);
+                        }
+                    }
+                }
             }
         }
         return "";
@@ -2266,6 +2463,18 @@ var tree_types: List<String> = [];
 var tl: Int64 = 0;
 while (tl < len(tree_lines)) {
     let line: String = trimmed(tree_lines[tl]);
+    if (begins_with(line, "Stmt::For item ")) {
+        // A `for` binds the item it names to the element type of what it walks.
+        let w: List<String> = words(line);
+        if (len(w) > 2) {
+            let container: String = tree_operand(tree_lines, tl, 1, tree_names, tree_types, fn_names, fn_results);
+            let element: String = element_of(container);
+            if (element != "") {
+                tree_names = push(tree_names, w[2]);
+                tree_types = push(tree_types, element);
+            }
+        }
+    }
     if (begins_with(line, "Stmt::Let ") || begins_with(line, "Stmt::Var ") || begins_with(line, "Param ")) {
         let w: List<String> = words(line);
         var name: String = "";
