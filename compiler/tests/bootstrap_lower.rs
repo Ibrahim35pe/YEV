@@ -276,20 +276,25 @@ fn the_harness_reports_a_source_from_another_case() {
     );
 }
 
-/// A `while` whose body assigns nothing, written here because no case in the corpus has one: every
-/// loop in the corpus carries a name, and a loop that carries a name needs the `phi` this does not
-/// build yet.
+/// A `while`, written here because no case in the corpus has one this lowering builds yet: the loops
+/// there carry more than a name or use a `break`. Two programs, because they are two forms - one whose
+/// body assigns nothing, and one that carries a name through a `phi`.
 #[test]
-fn a_while_whose_body_assigns_nothing_is_written() {
+fn a_while_is_written() {
     let (tree, source, binary) = built();
-    let program = "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\nprint(2);\n";
-    let path = source.with_file_name("while.yev");
-    std::fs::write(&path, program).expect("the program is written");
-    let got = lowered(&tree, &source, &binary, &path);
-    let want = run("lower", &path).expect("the compiler lowers it");
-    assert!(
-        difference(&got, &want).is_none(),
-        "{}",
-        difference(&got, &want).unwrap_or_default()
-    );
+    let programs = [
+        "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\nprint(2);\n",
+        "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n}\nprint(i);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("while.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
 }

@@ -455,6 +455,43 @@ fn count_blocks(insts: String) -> Int64 {
     }
     return n;
 }
+/// The line after the subtree of the expression at line `i`, which is where the statement that
+/// follows it starts.
+fn after_expr(lines: List < String >, i: Int64, depth: Int64) -> Int64 {
+    var at: Int64 = i + 1;
+    while (at < len(lines) && text_length(lines [at]) > 0 && indent_of(lines [at]) > depth * 2) {
+        at = at + 1;
+    }
+    return at;
+}
+/// The names a body assigns, in the order it first assigns them: a loop carries each of them through
+/// a `phi`, and the order is the order the phis are written in.
+fn carried_names(lines: List < String >, begin: Int64, until: Int64) -> List < String > {
+    var out: List < String > = [];
+    var i: Int64 = begin;
+    while (i < until && i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) > 2 && w [0] == "Stmt::Assign") {
+            let key: String = to_hex(w [2]);
+            if (in_list(out, key) == false) {
+                out = push(out, key);
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn in_list(items: List < String >, key: String) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(items)) {
+        if (items [i] == key) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
 /// Whether a body assigns to a name, which is what makes a loop carry it: a loop that carries a name
 /// needs a `phi` at its header and a `copy` on the edge back, and that is not built here.
 fn assigns_inside(lines: List < String >, begin: Int64, until: Int64) -> Bool {
@@ -477,32 +514,126 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     let header: Int64 = first;
     let body_block: Int64 = first + 1;
     let exit: Int64 = first + 2;
+    // The body's first line is the one after the condition's subtree.
+    let body_at: Int64 = after_expr(lines, i + 1, depth + 1);
+    let carried: List < String > = carried_names(lines, body_at, len(lines));
     // The pieces are built apart and put together at the end: a block's own lines are one text, so
     // a line that belongs at the front of a block can be written once the rest of it is known.
-    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, text_int(carry [1]), i + 1, 0, 0, true, "", carry [7], carry [8]));
+    var preheader: String = carry [6];
+    var locals: String = carry [7];
+    var bind: String = carry [8];
+    var next: Int64 = text_int(carry [1]);
+    var copies: String = "";
+    var kinds: String = "";
+    var copy_ids: String = "";
+    var test_copies: String = "";
+    var at_name: Int64 = 0;
+    while (at_name < len(carried)) {
+        let held: Int64 = held_value(bind, carried [at_name]);
+        if (held < 0) {
+            return failed(carry);
+        }
+        let ty: String = bound_type(locals, carried [at_name]);
+        if (text_length(ty) == 0) {
+            return failed(carry);
+        }
+        let copy: Int64 = next;
+        next = next + 1;
+        copies = copies + "    v" + int_text(copy) + " copy v" + int_text(held) + " " + span_text(start, end) + "\n";
+        copy_ids = copy_ids + int_text(copy) + "\n";
+
+        kinds = kinds + ty + "\n";
+        at_name = at_name + 1;
+    }
+    preheader = preheader + copies + "    jump b" + int_text(header) + " " + span_text(start, end) + "\n";
+    // The phis come first in the header and their second incoming is known only after the body, so
+    // the lines are written after the body and the header text is put together then.
+    var phis: String = "";
+    var phi_values: List < String > = [];
+    // A phi is numbered where it stands, so the header's phis are allocated now and their incoming
+    // is filled in after the body.
+    var phi_ids: String = "";
+    var k: Int64 = 0;
+    while (k < len(carried)) {
+        let value: Int64 = next;
+        next = next + 1;
+        phi_ids = phi_ids + int_text(value) + "\n";
+        locals = locals + "  local " + carried [k] + " " + kinds_index(kinds, k) + " v" + int_text(value) + "\n";
+        bind = bind + carried [k] + " " + int_text(value) + "\n";
+        k = k + 1;
+    }
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, next, i + 1, 0, 0, true, "", locals, bind));
     if (good_of(condition) == false) {
         return condition;
     }
-    let body_at: Int64 = text_int(condition [2]);
-    if (assigns_inside(lines, body_at, len(lines))) {
-        return failed(carry);
+    // The value the name holds on the way out of the test: a copy in the header block, which the
+    // exit's phi takes as its incoming.
+    next = text_int(condition [1]);
+    var test_ids: String = "";
+    var t: Int64 = 0;
+    while (t < len(carried)) {
+        let value: Int64 = next;
+        next = next + 1;
+        test_copies = test_copies + "    v" + int_text(value) + " copy v" + int_text(text_int(kinds_index(phi_ids, t))) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+        test_ids = test_ids + int_text(value) + "\n";
+        t = t + 1;
     }
-    let header_text: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, text_int(condition [1]), body_at, 0, 0, true, "", condition [7], condition [8]));
+    let header_text: String = condition [6] + test_copies + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]));
     if (good_of(body) == false) {
         return body;
     }
-    var body_text: String = body [6];
+    // The value the name holds at the end of the body, copied on the edge back: that is the phi's
+    // second incoming.
+    next = text_int(body [1]);
+    var back_copies: String = "";
+    var back_ids: String = "";
+    var b: Int64 = 0;
+    while (b < len(carried)) {
+        let value: Int64 = next;
+        next = next + 1;
+        let held: Int64 = held_value(body [8], carried [b]);
+        if (held < 0) {
+            return failed(carry);
+        }
+        back_copies = back_copies + "    v" + int_text(value) + " copy v" + int_text(held) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+        back_ids = back_ids + int_text(value) + "\n";
+        b = b + 1;
+    }
+    var body_text: String = body [6] + back_copies;
     if (ends_with_return(body_text) == false) {
         body_text = body_text + "    jump b" + int_text(header) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
     }
-    var out: String = carry [6] + "    jump b" + int_text(header) + " " + span_text(start, end) + "\n";
-    out = out + "#block " + int_text(header) + "\n" + header_text;
+    // Now the phis, which could not be written before.
+    var exit_phis: String = "";
+    var exit_ids: String = "";
+    var p: Int64 = 0;
+    while (p < len(carried)) {
+        let phi_value: Int64 = text_int(kinds_index(phi_ids, p));
+        let back_value: Int64 = text_int(kinds_index(back_ids, p));
+        phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(first - 1) + ":v" + kinds_index(copy_ids, p) + ",b" + int_text(body_block) + ":v" + int_text(back_value) + ") " + span_text(start, end) + "\n";
+        let out_value: Int64 = next;
+        next = next + 1;
+        exit_phis = exit_phis + "    v" + int_text(out_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(header) + ":v" + kinds_index(test_ids, p) + ") " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+        exit_ids = exit_ids + int_text(out_value) + "\n";
+        locals = locals + "  local " + carried [p] + " " + kinds_index(kinds, p) + " v" + int_text(out_value) + "\n";
+        bind = bind + carried [p] + " " + int_text(out_value) + "\n";
+        p = p + 1;
+    }
+    var out: String = preheader;
+    out = out + "#block " + int_text(header) + "\n" + phis + header_text;
     out = out + "#block " + int_text(body_block) + "\n" + body_text;
-    out = out + "#block " + int_text(exit) + "\n";
-    return step(- 1, text_int(body [1]), text_int(body [2]), start, end, true, out, body [7], body [8]);
+    out = out + "#block " + int_text(exit) + "\n" + exit_phis;
+    return step(- 1, next, text_int(body [2]), start, end, true, out, locals, bind);
 }
-/// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
+/// The line a name is on in a text that holds one word per line.
+fn kinds_index(text: String, at: Int64) -> String {
+    let lines: List < String > = split_lines(text);
+    if (at < len(lines)) {
+        return lines [at];
+    }
+    return "";
+} /// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
 fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
     let w: List < String > = words(lines [i]);
     let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
@@ -613,7 +744,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (good_of(stepped) == false) {
             return stepped;
         }
-        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), start, end, true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n");
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n");
     }
     if (w [0] == "Stmt::While") {
         return walk_while(src, lines, i, depth, carry);
