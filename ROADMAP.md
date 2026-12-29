@@ -796,18 +796,18 @@ is recorded in the build record.
 
 **Depends on.** Phase 12.
 
-**State.** In progress, and only its first two steps are built, the second of them partly: the subset the compiler source may use is
+**State.** In progress, and three of its seven steps are built, the third of them partly: the subset the compiler source may use is
 `docs/bootstrap/subset.md` with the probe that holds it, and the lexer written in YEV is
 `bootstrap/lexer/scan.yev`, held to Stage 0's tokens one token at a time over the corpus by
 `docs/bootstrap/tokens.md`. `bootstrap/cost/lookup.yev` measures what a symbol table written as a
 list of pairs costs, because the subset has no map; it is a measurement, not a stage.
 
-Not built, and each is what the phase's acceptance needs: the parser in YEV; the checker in YEV,
-answering the same diagnostics with the same codes and spans; the lowering and the back end in YEV;
-Stage 2, the fixed point where the compiler built by itself builds itself to an identical result;
-the conformance suite run by the Stage-2 binary; and Stage 3, the clean rebuild in a clean
-environment with Stage 0's identity in the build record. The phase's acceptance is those stages and
-not a lexer, so the phase is not done.
+Not built, and each is what the phase's acceptance needs: the checker in YEV answering the whole of
+the form, which answers five of the twenty-two codes today and says nothing over the rest; the
+lowering and the back end in YEV; Stage 2, the fixed point where the compiler built by itself builds
+itself to an identical result; the conformance suite run by the Stage-2 binary; and Stage 3, the
+clean rebuild in a clean environment with Stage 0's identity in the build record. The phase's
+acceptance is those stages and not a lexer, so the phase is not done.
 
 It owns Stages 1 to 3 of part 31 §31.8 and nothing beyond them. Whether a machine without the host
 toolchain can build YEV is Phase 19's acceptance, not this phase's.

@@ -95,3 +95,33 @@ fn the_bootstrap_documents_count_the_same_corpus() {
         );
     }
 }
+
+/// The roadmap's prose does not call a built part unbuilt.
+///
+/// The phase-13 cell and the paragraph under it are read by people deciding whether the phase is
+/// done, and a paragraph that lists the parser in YEV as not built after the parser in YEV landed is
+/// the same defect as a cell that names a number the tests no longer measure. The parser and the
+/// checker are the two the tree has, so the paragraph names neither as missing.
+#[test]
+fn the_roadmap_does_not_call_a_built_part_unbuilt() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    for stale in [
+        "the parser in YEV; the checker in YEV,",
+        "only its first two steps are built",
+    ] {
+        assert!(
+            !text.contains(stale),
+            "the roadmap still says `{stale}`, which stopped being true of the tree"
+        );
+    }
+    for claim in [
+        "the checker in YEV answering the whole of",
+        "three of its seven steps are built",
+    ] {
+        assert!(
+            text.contains(claim),
+            "the roadmap does not say `{claim}`, which is what the tree carries"
+        );
+    }
+}
