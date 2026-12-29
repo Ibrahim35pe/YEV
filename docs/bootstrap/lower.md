@@ -92,6 +92,27 @@ write their name and their operands like any other instruction, and the value th
 stamped with the call's range like any other value. A callee that is not one of the four is not
 built: the program says `uncovered` rather than writing an instruction it cannot vouch for.
 
+### Instructions with no source text of their own
+
+Some instructions the lowering writes are not written anywhere in the source. Each takes a range
+from something else, and the sentence above ("the range it was emitted from") is what each of these
+is measured against, so the exceptions are here in one place rather than in a comment where each was
+found.
+
+| instruction | what it is | the range it takes | why |
+| --- | --- | --- | --- |
+| `param` | a function's parameter | `0..0` | the parameter is named in the header, not in the body; the form has no span for it |
+| `phi` | a value carried to a join | the construct that made the join - a `for` over `[1, 2]` writes `phi .. 15..169`, the statement | the join is the construct's, not any expression's |
+| `jump` | the end of a block that falls through | the construct that ends it - the same `for` writes `jump b1 0..33` | same |
+| `branch` | a test and two edges | the construct that branches - `branch v12 b2 b3 15..169` | same |
+| `length`, `- 1`, the index arithmetic | the iterator protocol of a `for` | the statement that runs the loop | the protocol is the statement's, not the source's |
+| `const unit` | the value a statement answers | the statement's range - `v1 const unit 73..86` | the statement is what answers it |
+| the zero of a negation | `-x` as `0 - x` | the operand's range - `v6 const int 0 199..200` | the zero is the operand's value, written where the operand is |
+
+A range in that table that is decided by something other than the sentence on line 32 is the
+exception written down, and a fourth kind of synthesised instruction belongs in the same table rather
+than in a comment.
+
 ### How a negation is written
 
 `-x` is not an instruction of its own: it is a zero of the operand's type and a subtraction from it.
