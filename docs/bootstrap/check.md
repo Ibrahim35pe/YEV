@@ -175,18 +175,25 @@ or in an operand the tree does not type - an operand that is a call's result or 
 thing this does not do: a call to a function outside the file - a builtin, or a method - has no type
 here, and a line whose operand is one is not written.
 
-## The memory a run has, which is a product item and not a limit of the harness
+## The memory a run has
 
-Twenty-four of the corpus's 548 cases stop the checker in YEV on `YEV5029`, "this run reached the end of
-the memory this back end gives it", because the tree of a large file is more than one run holds. That is
-not a fact about the test harness: Stage 2's fixed point and the suite run by the Stage-2 binary both run
-on this back end, so a case that stops on memory is a case the language cannot compile.
+The checker in YEV stops on `YEV5029`, "this run reached the end of the memory this back end gives it",
+for none of the corpus's 548 cases. That was checked rather than assumed: at 8 MiB, 23 cases stop because
+the lexer refused the file and there is no token form for the checker to read, and one -
+`a_trailing_attribute_is_refused_inside_a_block` - stops on a panic in the walk. Neither is the arena.
 
-The ceiling is 8 MiB. It is stated in three places and they can drift: `native::ARENA` (8 * 1024 * 1024),
-the `.bss` block the back end emits (`yev_arena: .space 8388608`), and part 16 §16.5, which states the
-number as a property of the back end. Raising it is a change to all three, and the cost is the memory
-image every compiled program reserves whether it needs it or not. That is the item, with its number: 24
-of 548 cases, 8 MiB, three places.
+The ceiling is 8 MiB and it is now stated in one place: `native::ARENA`. The back end writes the `.bss`
+block from that constant instead of from a number typed beside it, and `the_emitted_arena_is_the_constant`
+in `compiler/src/native.rs` parses the number back out of the emitted directive and holds it to the
+constant - watched failing by raising the constant and leaving a literal behind, which reads "the emitted
+arena is 8388608 bytes and the constant is 33554432".
+
+Raising it is not free, and the cost is measured rather than assumed: part 16 §16.5 records that a list
+built one `push` at a time costs n²/2 × the entry's size against the arena, and `bootstrap_cost.rs` pins
+the two numbers that measurement produced at this arena's size. A larger arena moves both numbers and the
+paragraph with them. `.bss` is zero-filled and demand-paged, so a larger ceiling costs address space and
+nothing physical until it is touched - which is why the ceiling can be raised at all - but the two
+measured stops would have to be re-measured in the same patch.
 
 ## A richer table is a named follow-on, not a gap here
 

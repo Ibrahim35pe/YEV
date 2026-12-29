@@ -290,6 +290,17 @@ pub fn assembly_with_breaks(
     emit(module, debug_file, breaks)
 }
 
+/// The `.bss` block a run's arena lives in, written from the constant and not from a number typed
+/// here: a ceiling stated twice is a ceiling that can drift, and the second copy is the one nobody
+/// reads. `.bss` is zero-filled and demand-paged, so this is a ceiling on the address space a run may
+/// use and not a reservation of physical memory.
+fn arena_directive() -> String {
+    format!(
+        "    .bss\nyev_arena:\n    .space {}\nyev_read_scratch:\n    .space {}\n",
+        ARENA, READ_SCRATCH
+    )
+}
+
 fn emit(
     module: &Module,
     debug_file: Option<&str>,
@@ -3528,10 +3539,7 @@ yev_false:
     // The task a frame runs in, and the counter that names the next one: the program itself is 0,
     // the identity no spawn is ever given, and the first task a `spawn` starts is 1 (`docs/ydi.md`).
     out.push_str("yev_task:\n    .quad 0\n");
-    out.push_str(&format!(
-        "    .bss\nyev_arena:\n    .space 8388608\nyev_read_scratch:\n    .space {}\n",
-        READ_SCRATCH
-    ));
+    out.push_str(&arena_directive());
     // The float formatter's scratch: limbs for the exact expansion, one digit buffer for each of
     // the three decimals it compares, the candidate and its increment, and the text it writes.
     out.push_str("yev_ft_limbs:\n    .space 512\nyev_ft_da:\n    .space 900\nyev_ft_db:\n    .space 900\nyev_ft_dc:\n    .space 900\nyev_ft_out:\n    .space 900\nyev_ft_up:\n    .space 900\nyev_ft_text:\n    .space 900\nyev_ft_low_len:\n    .quad 0\nyev_ft_low_point:\n    .quad 0\nyev_ft_high_len:\n    .quad 0\nyev_ft_high_point:\n    .quad 0\nyev_ft_inclusive:\n    .quad 0\nyev_fp_digits:\n    .space 800\nyev_fp_point:\n    .quad 0\nyev_fp_count:\n    .quad 0\nyev_fp_sign:\n    .quad 0\nyev_fp_zero:\n    .quad 0\nyev_fp_sticky:\n    .quad 0\n");
@@ -6493,5 +6501,32 @@ mod emission {
             );
         }
         assert!(lines > 200, "the samples wrote {lines} lines");
+    }
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::*;
+
+    /// The emitted `.space` is the constant, and it is read back out of the text rather than trusted.
+    ///
+    /// One ceiling written in two places is a ceiling that can drift: this parses the number out of the
+    /// directive the back end writes and holds it to `ARENA`, so a second copy cannot come back.
+    #[test]
+    fn the_emitted_arena_is_the_constant() {
+        let directive = arena_directive();
+        let marker = "yev_arena:\n    .space ";
+        let at = directive
+            .find(marker)
+            .expect("the directive declares the arena");
+        let digits: String = directive[at + marker.len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let written: usize = digits.parse().expect("the directive writes a number");
+        assert_eq!(
+            written, ARENA,
+            "the emitted arena is {written} bytes and the constant is {ARENA}"
+        );
     }
 }
