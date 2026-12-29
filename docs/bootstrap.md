@@ -84,6 +84,12 @@ language's most demanding program in a language that cannot express it.
   difference is never resolved by changing the test.
 - **The fixed point is a test.** Stage 2 is done when the compiler built by itself
   builds itself again to the same result, and that check runs in CI.
+- **A form is read as bytes.** Every form this bootstrap compares - tokens, trees,
+  scopes, types, diagnostics - measures a span in byte offsets, and a reader that
+  opens the source as text normalises line endings and shifts every offset after the
+  first line by one. That is not a hypothesis: a measurement of the type table
+  produced expressions starting mid-identifier (`um + n` for `sum + n`) until the
+  sources were read with `read_bytes`. Anything that compares a span reads bytes.
 
 ## What the harness guarantees about host state
 
