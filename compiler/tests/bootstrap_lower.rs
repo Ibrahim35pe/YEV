@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - sixty-six of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - sixty-seven of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 66] = [
+const CLAIMED: [&str; 67] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -68,6 +68,7 @@ const CLAIMED: [&str; 66] = [
     "list_is_a_value.yev",
     "list_literal.yev",
     "list_position_out_of_range.yev",
+    "match_binding_and_wildcard.yev",
     "multiline_text.yev",
     "number_bases.yev",
     "number_ordering.yev",

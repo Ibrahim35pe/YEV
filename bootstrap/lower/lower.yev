@@ -1572,6 +1572,7 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         let pattern: List < String > = words(lines [cursor + 1]);
         var case_name: String = "";
         var names: List < String > = [];
+        var wildcard: Bool = false;
         if (pattern [0] == "Pattern::Case") {
             case_name = pattern [2];
             var p: Int64 = 4;
@@ -1581,10 +1582,10 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
             }
         } else if (pattern [0] == "Pattern::Binding") {
             // A bare name in a pattern that is a case of the enum is that case; any other bare
-            // name is a binding that matches everything, which this does not build.
+            // name is a binding that matches everything, and its block tests nothing.
             case_name = to_hex(pattern [2]);
             if (text_length(case_owner(lines, case_name)) == 0) {
-                return failed(matched);
+                wildcard = true;
             }
         } else {
             return failed(matched);
@@ -1598,8 +1599,22 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         let test_value: Int64 = next;
         next = next + 1;
         out = out + "#block " + int_text(test_block) + "\n";
-        out = out + "    v" + int_text(test_value) + " is_case v" + matched [0] + " " + case_name + " " + span_text(span_s, span_e) + "\n";
-        out = out + "    branch v" + int_text(test_value) + " b" + int_text(body_block) + " b" + int_text(fail_block) + " " + span_text(span_s, span_e) + "\n";
+        if (wildcard) {
+            // A binding that matches everything tests nothing: the block goes straight to the body,
+            // and the value the test would have answered is not made.
+            next = next - 1;
+            // The binding is the value itself: a local of the matched value's type, holding it.
+            let held_type: String = type_at(table, text_int(matched [3]), text_int(matched [4]));
+            if (text_length(held_type) == 0) {
+                return failed(matched);
+            }
+            locals = locals + "  local " + to_hex(pattern [2]) + " " + held_type + " v" + matched [0] + "\n";
+            bind = bind + to_hex(pattern [2]) + " " + matched [0] + "\n";
+            out = out + "    jump b" + int_text(body_block) + " " + span_text(span_s, span_e) + "\n";
+        } else {
+            out = out + "    v" + int_text(test_value) + " is_case v" + matched [0] + " " + case_name + " " + span_text(span_s, span_e) + "\n";
+            out = out + "    branch v" + int_text(test_value) + " b" + int_text(body_block) + " b" + int_text(fail_block) + " " + span_text(span_s, span_e) + "\n";
+        }
         out = out + "#block " + int_text(body_block) + "\n";
         var m: Int64 = 0;
         var bound: String = bind;
