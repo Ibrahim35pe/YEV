@@ -1119,23 +1119,27 @@ while (t0 < len(top_statements)) {
 }
 var next_scope: Int64 = 1;
 var reads: List<String> = [];
-// An item's declaration is read, in the order the items are written: a function's HEADER - its
-// parameters' types and its result type - and the types a `struct`, a `record` or an `enum` declares,
-// and the type an `extension` names. A method's header is not read, which is the asymmetry a case
-// taught.
+// An item's declaration is read: a function's HEADER - its parameters' types and its result type - and
+// the types a `struct`, a `record` or an `enum` declares, and the type an `extension` names. A method's
+// header is not read, which is the asymmetry a case taught.
 //
-// One pass and not two: a pass over the declarations and then a pass over the headers agrees with the
-// form only while every read of the two items has a different name. A struct whose field is a function
-// type reads `Int64` twice, and which of the two comes first is what the form records - so the items
-// are walked once, in source order, and each one records its own reads.
+// Two passes, and the headers first: the form records every function's header before any item's field
+// types, wherever the items are written. A struct written above a function still has its fields read
+// after that function's header, and a struct whose field is a function type reads the same `Int64`
+// twice, so the order is visible only in the spans - which is what fourteen cases cost to learn, four
+// of them after a pass in source order looked right.
+var h: Int64 = 0;
+while (h < len(function_tokens)) {
+    let at: Int64 = function_tokens[h];
+    // From the parameter list on: the type parameters in `<..>` are names the function DECLARES, and a
+    // name declared is not a name read.
+    reads = collect_reads(tokens, params_open(tokens, at), start_at(tokens, open_brace(tokens, at + 1)), reads);
+    h = h + 1;
+}
 var d: Int64 = 0;
 while (d < len(item_tokens)) {
     let at: Int64 = item_tokens[d];
-    if (kind_at(tokens, at) == "Fn") {
-        // From the parameter list on: the type parameters in `<..>` are names the function DECLARES,
-        // and a name declared is not a name read.
-        reads = collect_reads(tokens, params_open(tokens, at), start_at(tokens, open_brace(tokens, at + 1)), reads);
-    } else {
+    if (kind_at(tokens, at) != "Fn") {
         reads = declaration_reads(tokens, at, kind_at(tokens, at), reads);
     }
     d = d + 1;
