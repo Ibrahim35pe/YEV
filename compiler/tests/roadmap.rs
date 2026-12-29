@@ -125,3 +125,57 @@ fn the_roadmap_does_not_call_a_built_part_unbuilt() {
         );
     }
 }
+
+/// The row of `ROADMAP.md` whose first column is this phase.
+fn phase_row(number: u32) -> String {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    let opening = format!("| {number} |");
+    text.lines()
+        .find(|line| line.starts_with(&opening))
+        .unwrap_or_else(|| panic!("the roadmap has a phase-{number} row"))
+        .to_string()
+}
+
+/// The front page says where the build is, and no phase it has finished reads as unfinished.
+///
+/// `README.md`'s status block and the state column of `ROADMAP.md`'s table are the two sentences a
+/// reader takes the state of the build from. They drifted apart from the tree once already - the
+/// front page called the checker in YEV unbuilt after it answered five codes, and phase 14 was
+/// marked in progress in a row whose own last sentence said nothing in it was unbuilt - so the
+/// sentences that say where the build is are held here, and the ones that stopped being true are
+/// required to be gone.
+#[test]
+fn the_front_page_says_where_the_build_is() {
+    let readme = document("README.md");
+    for claim in [
+        "Phases 0 to 12 and phase 14 are done",
+        "phase 13 is partly built",
+        "the checker in YEV answers seven of the",
+        "- phase 14, the debugger and the developer tools, is done",
+    ] {
+        assert!(
+            readme.contains(claim),
+            "README does not say `{claim}`, which is what the tree carries"
+        );
+    }
+    for stale in [
+        "phase 14 is in",
+        "the debugger itself and the other tools",
+        "the checker itself, the lowering, the fixed point",
+    ] {
+        assert!(
+            !readme.contains(stale),
+            "README still says `{stale}`, which stopped being true of the tree"
+        );
+    }
+    let fourteen = phase_row(14);
+    assert!(
+        fourteen.contains("| done, and this is what the tree carries of it:"),
+        "the phase-14 row does not read done, and every part it names is built"
+    );
+    assert!(
+        !fourteen.contains("| in progress,"),
+        "the phase-14 row still reads in progress"
+    );
+}
