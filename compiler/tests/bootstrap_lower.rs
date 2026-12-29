@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - fifty-one of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - fifty-three of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 51] = [
+const CLAIMED: [&str; 53] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -53,6 +53,7 @@ const CLAIMED: [&str; 51] = [
     "for_over_list.yev",
     "for_over_range.yev",
     "list_index.yev",
+    "list_is_a_value.yev",
     "list_literal.yev",
     "list_position_out_of_range.yev",
     "multiline_text.yev",
@@ -60,6 +61,7 @@ const CLAIMED: [&str; 51] = [
     "number_ordering.yev",
     "precedence.yev",
     "print_text.yev",
+    "push_answers_a_new_list.yev",
     "recursion_before_declaration.yev",
     "reserved_word_neighbours.yev",
     "runaway_recursion.yev",
@@ -347,6 +349,30 @@ fn a_for_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn a_push_is_written() {
+    let (tree, source, binary) = built("push");
+    let programs = [
+        // `push` is a value operation: `append <list> <value>`, and neither name it is given
+        // changes.
+        "let xs = [1, 2];\nlet ys = push(xs, 3);\nprint(len(ys));\n",
+        // A list of no values says what it holds in the place it is written in, and keeps that
+        // place's range rather than the brackets' own.
+        "var counted: List<Int64> = [];\nfor (n in [4, 5]) {\n  counted = push(counted, n);\n}\nprint(len(counted));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("push.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");

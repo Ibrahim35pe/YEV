@@ -234,6 +234,9 @@ fn builtin_name(callee: String) -> String {
     if (callee == "6c656e") {
         return "length";
     }
+    if (callee == "70757368") {
+        return "append";
+    }
     return "";
 }
 
@@ -1370,6 +1373,22 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     let start: Int64 = span_start(last_word(line));
     let end: Int64 = span_end(last_word(line));
     if (w [0] == "Stmt::Let") {
+        // An empty list has no value to take its element type from, so the place it is written in
+        // says what it holds - and the instruction keeps the range of that place rather than the
+        // brackets' own: the compiler emits it from the coercion, which never stamps it.
+        let value_words: List < String > = words(lines [i + 1]);
+        var annotation: String = "";
+        if (w [5] == "type") {
+            annotation = unhex(w [6]);
+        }
+        if (value_words [0] == "Expr::List" && (i + 2 >= len(lines) || indent_of(lines [i + 2]) <= indent_of(lines [i + 1])) && text_length(annotation) >= 5 && text_slice(annotation, 0, 5) == "List<") {
+            let held: String = to_hex(written_type(w [6]));
+            let value: Int64 = text_int(carry [1]);
+            let list_line: String = "    v" + int_text(value) + " list " + held + " () " + span_text(start, end) + "\n";
+            let local: String = "  local " + w [4] + " " + held + " v" + int_text(value) + "\n";
+            let named: String = w [4] + " " + int_text(value) + "\n";
+            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + list_line, carry [7] + local, carry [8] + named);
+        }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;
@@ -1401,15 +1420,30 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Expr") {
         let call: List < String > = words(lines [i + 1]);
         if (call [0] == "Expr::Call" && call [2] == "7072696e74") {
-            let printed: List < String > = walk_expr(src, lines, i + 3, depth + 3, carry, table);
-            if (good_of(printed) == false) {
-                return printed;
+            // One operand for each argument the call was written with, in order, comma separated:
+            // a print of three values writes three operands, not the first and nothing else.
+            var operands: String = "";
+            var walked: List < String > = carry;
+            var at_arg: Int64 = i + 2;
+            var first: Bool = true;
+            while (at_arg < len(lines) && indent_of(lines [at_arg]) == (depth + 2) * 2) {
+                let printed: List < String > = walk_expr(src, lines, at_arg + 1, depth + 3, walked, table);
+                if (good_of(printed) == false) {
+                    return printed;
+                }
+                if (first == false) {
+                    operands = operands + ",";
+                }
+                operands = operands + "v" + printed [0];
+                first = false;
+                walked = printed;
+                at_arg = text_int(printed [2]);
             }
             let call_span: String = last_word(lines [i + 1]);
-            let line_out: String = "    print (v" + printed [0] + ") " + call_span + "\n";
-            let unit: Int64 = text_int(printed [1]);
+            let line_out: String = "    print (" + operands + ") " + call_span + "\n";
+            let unit: Int64 = text_int(walked [1]);
             let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
-            return step(- 1, unit + 1, text_int(printed [2]), start, end, true, printed [6] + line_out + unit_line, printed [7], printed [8]);
+            return step(- 1, unit + 1, text_int(walked [2]), start, end, true, walked [6] + line_out + unit_line, walked [7], walked [8]);
         }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
