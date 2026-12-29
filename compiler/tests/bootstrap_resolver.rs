@@ -977,18 +977,20 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
             defects.push(difference(&name, "item", &want_items, &got_items));
         }
         // The reads are compared by name and span, which is what a read is: what it resolves to is the
-        // next part of the section and is not written yet.
+        // next part of the section and is not written yet. The span is compared because a comparison
+        // that took the name alone could not tell a read recorded at one offset from the same read at
+        // another, and two reads of the same name in the wrong order looked like an agreement.
         if USED.contains(&name.as_str()) {
             used += 1;
             let want_reads: Vec<String> = form
                 .lines()
                 .filter(|line| line.starts_with("use "))
-                .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                .map(|line| line.split(' ').take(3).collect::<Vec<_>>().join(" "))
                 .collect();
             let got_reads: Vec<String> = written
                 .lines()
                 .filter(|line| line.starts_with("use "))
-                .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                .map(|line| line.split(' ').take(3).collect::<Vec<_>>().join(" "))
                 .collect();
             reads += got_reads.len();
             if got_reads != want_reads {
