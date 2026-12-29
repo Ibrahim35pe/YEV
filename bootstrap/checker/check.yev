@@ -476,6 +476,66 @@ fn first_macro(names: List<String>, starts: List<Int64>, name: String) -> Int64 
     return 0;
 }
 
+// The largest magnitude a type holds, as decimal text, and one more than it for a negated literal:
+// `-128#Int8` fits and `128#Int8` does not.
+fn type_max(name: String) -> String {
+    if (name == "Int8") { return "127"; }
+    if (name == "Int16") { return "32767"; }
+    if (name == "Int32") { return "2147483647"; }
+    if (name == "Int64") { return "9223372036854775807"; }
+    if (name == "Int128") { return "170141183460469231731687303715884105727"; }
+    if (name == "UInt8") { return "255"; }
+    if (name == "UInt16") { return "65535"; }
+    if (name == "UInt32") { return "4294967295"; }
+    if (name == "UInt64") { return "18446744073709551615"; }
+    if (name == "UInt128") { return "340282366920938463463374607431768211455"; }
+    return "";
+}
+
+// One more than a decimal text, for the magnitude a negated literal may take.
+fn one_more(digits: String) -> String {
+    var out: String = "";
+    var carry: Bool = true;
+    var i: Int64 = text_length(digits) - 1;
+    while (i >= 0) {
+        let b: Int64 = text_byte(digits, i) - 48;
+        var d: Int64 = b;
+        if (carry) {
+            d = d + 1;
+        }
+        if (d > 9) {
+            d = 0;
+            carry = true;
+        } else {
+            carry = false;
+        }
+        out = text_slice("0123456789", d, d + 1) + out;
+        i = i - 1;
+    }
+    if (carry) {
+        out = "1" + out;
+    }
+    return out;
+}
+
+// Whether a decimal text is larger than another: more digits is larger, and the same count is
+// compared digit by digit.
+fn is_larger(value: String, bound: String) -> Bool {
+    if (text_length(value) != text_length(bound)) {
+        return text_length(value) > text_length(bound);
+    }
+    var i: Int64 = 0;
+    while (i < text_length(value)) {
+        let a: Int64 = text_byte(value, i);
+        let b: Int64 = text_byte(bound, i);
+        if (a != b) {
+            return a > b;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
 fn has_name(names: List<String>, name: String) -> Bool {
     var i: Int64 = 0;
     while (i < len(names)) {
@@ -1892,6 +1952,22 @@ while (i < len(tokens)) {
     }
     if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
         depth = depth - 1;
+    }
+    if (kind == "IntTyped") {
+        // A literal that names its type has to fit it: the type holds up to its largest value, and
+        // a literal with a minus in front of it may be one past it.
+        let w: List<String> = words(payload_at(tokens, i));
+        if (len(w) > 1) {
+            var bound: String = type_max(w[1]);
+            if (bound != "") {
+                if (i > 0 && kind_at(tokens, i - 1) == "Minus" && !begins_with(w[1], "UInt")) {
+                    bound = one_more(bound);
+                }
+                if (is_larger(w[0], bound)) {
+                    errors = push(errors, "error " + hex("YEV3015") + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+                }
+            }
+        }
     }
     if (depth == 0) {
         if (kind == "At") {
