@@ -147,7 +147,7 @@ fn the_lowering_in_yev_answers_the_cases_it_claims() {
             continue;
         };
         let got = lowered(&tree, &source, &binary, &path);
-        if got == want {
+        if difference(&got, &want).is_none() {
             answered += 1;
         } else {
             defects.push(format!(
@@ -176,7 +176,7 @@ fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if got == want {
+        if difference(&got, &want).is_none() {
             claimed.push(name);
         } else {
             assert_eq!(
@@ -188,4 +188,85 @@ fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
     assert_eq!(lowering, LOWERING, "the corpus lowers");
     assert_eq!(claimed, CLAIMED, "the cases the lowering in YEV answers");
     assert_eq!(CASES, cases().len(), "the corpus is the corpus");
+}
+
+/// How two forms differ, or nothing when they are the same.
+///
+/// The comparison is a function so that it can be tested on a form written here: a harness that
+/// compares two texts and always answers "the same" would pass every case and say nothing.
+fn difference(got: &str, want: &str) -> Option<String> {
+    if got == want {
+        return None;
+    }
+    let mut line = 1usize;
+    let mut left = got.lines();
+    let mut right = want.lines();
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => {
+                return Some("the forms are the same text with different line endings".to_string())
+            }
+            (a, b) if a == b => line += 1,
+            (a, b) => {
+                return Some(format!(
+                    "line {line}: the lowering in YEV wrote {:?} and `yev lower` wrote {:?}",
+                    a.unwrap_or("<nothing>"),
+                    b.unwrap_or("<nothing>")
+                ))
+            }
+        }
+    }
+}
+
+/// The harness notices a form that differs by one byte. Written here rather than taken from a case,
+/// because the thing being tested is the comparison, not the compiler.
+#[test]
+fn the_harness_reports_a_form_that_differs_by_one_byte() {
+    let want = "module structs 0 enums 0 functions 1\n  block 0 8..23\n    v0 const int 1 8..9\n";
+    assert!(
+        difference(want, want).is_none(),
+        "the same form is the same form"
+    );
+    let one_byte = want.replace("8..9", "8..8");
+    let found = difference(&one_byte, want).expect("a form that differs by one byte is a mismatch");
+    assert!(found.contains("line 3"), "{found}");
+    let missing = want.lines().take(2).collect::<Vec<_>>().join("\n");
+    assert!(
+        difference(&missing, want).is_some(),
+        "a form that stops early is a mismatch"
+    );
+    let longer = format!("{want}    v1 const unit 0..0\n");
+    assert!(
+        difference(&longer, want).is_some(),
+        "a form with an extra line is a mismatch"
+    );
+}
+
+/// The harness notices a tree and a source that do not belong together: the source is read, so a
+/// case run with another case's source is a run against another program.
+#[test]
+fn the_harness_reports_a_source_from_another_case() {
+    let (tree, source, binary) = built();
+    // A case whose form names a line - a call to a function the file declares - because that is
+    // where the source is read at all.
+    let first = directory().join("runaway_recursion.yev");
+    let second = directory().join(CLAIMED[0]);
+    let Some(want) = run("lower", &first) else {
+        panic!("the first claimed case lowers");
+    };
+    let own = lowered(&tree, &source, &binary, &first);
+    assert!(
+        difference(&own, &want).is_none(),
+        "a case against its own source answers its form"
+    );
+    // The tree of the first case, the source of the second.
+    let ast = run("ast", &first).expect("the first case parses");
+    std::fs::write(&tree, ast).expect("the tree is written");
+    std::fs::copy(&second, &source).expect("the other source is written");
+    let run_out = common::output(&binary, None).expect("the lowering runs");
+    let got = String::from_utf8_lossy(&run_out.stdout).to_string();
+    assert!(
+        difference(&got, &want).is_some(),
+        "a case run against another case's source must not answer the same form"
+    );
 }
