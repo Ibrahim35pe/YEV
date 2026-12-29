@@ -1018,6 +1018,20 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     return "496e743634";
 }
+/// The first `break` a construct emitted, out of two facts: the one it already had and the one the
+/// thing it just walked answered with.
+///
+/// The field means "the first `break` anywhere in what this construct emitted", which is why a break
+/// inside an arm counts for the loop that owns it. It is set where the marker is written and passed
+/// up by everything that emits; a construct that writes lines of its own after a body keeps the fact
+/// rather than replacing it, because "first" is a fact about the whole, not about the last line.
+fn first_break(held: String, just: String) -> String {
+    if (text_length(held) > 0) {
+        return held;
+    }
+    return just;
+}
+
 /// Whether the text ends with a `break` marker.
 fn ends_with_break(insts: String) -> Bool {
     let lines: List < String > = split_lines(insts);
@@ -1266,7 +1280,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     // The back edge leaves from the block the body ended in, which is the body block itself unless
     // the last statement in it opened blocks of its own - an `if` leaves from its join.
     let edge_block: Int64 = text_int(body [10]);
-    let broken: String = break_span(body [6]);
+    let broken: String = body [11];
     var exit_from_body: String = "";
     if (text_length(broken) > 0) {
         // A `break` that ends the body: the copies the exit's phi takes are written where the jump
@@ -2014,6 +2028,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var else_ids: String = "";
     // The block each arm ended in, which is where the join's `phi` takes its value from.
     var else_end_block: Int64 = else_block;
+    var else_break: String = "";
     if (has_else) {
         out = out + "#block " + int_text(else_block) + "\n";
         // The else arm starts from the names as they were before the `if`: what the then arm assigned
@@ -2034,6 +2049,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         out = else_body [6];
         copies_next = text_int(else_body [1]);
         else_end_block = text_int(else_body [10]);
+        else_break = else_body [11];
         var at_e: Int64 = 0;
         while (at_e < len(carried)) {
             let held: Int64 = held_value(else_body [8], carried [at_e]);
@@ -2085,7 +2101,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         tail_start = else_start;
         tail_end = else_end;
     }
-    return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind, free_after, join, "");
+    return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind, free_after, join, first_break(then_body [11], else_break));
 }
 /// One statement at the depth it is written at. The step answers the next line in its third slot.
 fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
@@ -2279,7 +2295,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
         // exit's phi takes are written where the jump is, once the loop knows its exit.
-        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "");
+        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), first_break(carry [11], span_text(start, end)));
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
@@ -2314,7 +2330,7 @@ fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             if (good_of(stepped) == false) {
                 return stepped;
             }
-            held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]), "");
+            held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]), first_break(held [11], stepped [11]));
             at = text_int(stepped [2]);
             if (ends) {
                 // A statement after a `return` cannot run: the interpreter stops at the return, so
@@ -2328,7 +2344,7 @@ fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             moved = false;
         }
     }
-    return step(- 1, text_int(held [1]), at, text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8], text_int(held [9]), text_int(held [10]), "");
+    return step(- 1, text_int(held [1]), at, text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8], text_int(held [9]), text_int(held [10]), held [11]);
 }
 /// The form lines of a function: its header, its locals, its block.
 fn write_function(header: String, locals: String, insts: String) -> List < String > {
