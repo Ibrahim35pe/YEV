@@ -1,9 +1,10 @@
 //! The resolver in YEV, held to the form `docs/bootstrap/resolve.md` describes.
 //!
 //! The resolver's input is the token form, the same one the parser reads, and its answer is the
-//! written form of what the pass found. This file holds the first section of that form - the items a
-//! file declares - over the corpus: for every case `yev resolve` answers, the `item` lines the
-//! resolver in YEV writes are the `item` lines Stage 0 writes, in the same order.
+//! written form of what the pass found. This file holds the first section of that form - the file's
+//! own scope, and the items it declares - over the corpus: for every case `yev resolve` answers, the
+//! `scope 0` line and the `item` lines the resolver in YEV writes are the ones Stage 0 writes, in the
+//! same order.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,6 +16,9 @@ const CASES: usize = 548;
 
 /// The cases `yev resolve` answers and this comparison covers, pinned.
 const COMPARED: usize = 450;
+
+/// The file scopes the resolver writes over those cases, pinned: one for each.
+const SCOPES: usize = 450;
 
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
@@ -77,6 +81,7 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
     );
 
     let mut compared = 0usize;
+    let mut scopes = 0usize;
     let mut items = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
@@ -94,15 +99,39 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
+        // The file's scope is the first line of the form, and the items follow it: a resolver that
+        // wrote the items and no scope would be answering half the question the form asks, so the
+        // scope is compared rather than skipped.
         let expected: Vec<&str> = form
             .lines()
-            .filter(|line| line.starts_with("item "))
+            .filter(|line| line.starts_with("scope 0 ") || line.starts_with("item "))
             .collect();
         let got: Vec<&str> = written
             .lines()
-            .filter(|line| line.starts_with("item "))
+            .filter(|line| line.starts_with("scope 0 ") || line.starts_with("item "))
             .collect();
-        items += got.len();
+        let got_scopes = got
+            .iter()
+            .filter(|line| line.starts_with("scope 0 "))
+            .count();
+        let want_scopes = expected
+            .iter()
+            .filter(|line| line.starts_with("scope 0 "))
+            .count();
+        scopes += got_scopes;
+        items += got.len() - got_scopes;
+        if want_scopes != 1 {
+            defects.push(format!(
+                "{name}: the form has {want_scopes} lines for the file's scope, and this comparison reads one"
+            ));
+            continue;
+        }
+        if got_scopes != 1 {
+            defects.push(format!(
+                "{name}: the resolver wrote {got_scopes} lines for the file's scope where the form has one"
+            ));
+            continue;
+        }
         if !answered.status.success() {
             defects.push(format!(
                 "{name}: the resolver stopped: {}",
@@ -120,13 +149,13 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
                 .position(|(want, have)| want != have);
             match first {
                 Some(index) => defects.push(format!(
-                    "{name}: item line {} is {:?} where Stage 0 says {:?}",
+                    "{name}: line {} is {:?} where Stage 0 says {:?}",
                     index + 1,
                     got.get(index).unwrap_or(&""),
                     expected.get(index).unwrap_or(&"")
                 )),
                 None => defects.push(format!(
-                    "{name}: the resolver wrote {} item lines where Stage 0 has {}",
+                    "{name}: the resolver wrote {} lines where Stage 0 has {}",
                     got.len(),
                     expected.len()
                 )),
@@ -144,5 +173,6 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
         "the corpus is not the size it was measured at"
     );
     assert_eq!(compared, COMPARED, "the cases this comparison covers moved");
+    assert_eq!(scopes, SCOPES, "the file scopes the resolver writes moved");
     assert_eq!(items, ITEMS, "the item lines the resolver writes moved");
 }

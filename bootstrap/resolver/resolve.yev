@@ -174,11 +174,199 @@ fn attribute_line(name: String, has_argument: Bool, argument: String, start: Int
     return "  Attribute name " + name + " " + span_text(start, end);
 }
 
-// The index past the item that starts at `start`, with its header printed: the item's line, then the
-// attributes written in front of it, then its parameters, then its result.
+// The index of the token that closes the bracket at `open`, and every closing token the grammar can
+// produce is counted: a helper that knew `)` and `]` and not `}` left a struct's body open, and one
+// that did not know `>` ended a generic trait at its first type argument.
+fn close_of(tokens: List<Token>, open: Int64) -> Int64 {
+    var depth: Int64 = 0;
+    var i: Int64 = open;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            depth = depth - 1;
+            if (depth == 0) {
+                return i;
+            }
+        }
+        if (kind == "Eof") {
+            panic("a bracket of the token stream is never closed");
+        }
+        i = i + 1;
+    }
+    panic("a bracket of the token stream is never closed");
+}
+
+fn brace_end(tokens: List<Token>, open: Int64) -> Int64 {
+    return close_of(tokens, open);
+}
+
+// The index of the `{` that opens the first block at `after`, and not one written inside the
+// parentheses before it: a function's parameters may hold a lambda, and its body is not that.
+fn open_brace(tokens: List<Token>, after: Int64) -> Int64 {
+    var i: Int64 = after;
+    var inside: Int64 = 0;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && kind == "LBrace") {
+            return i;
+        }
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            inside = inside + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    panic("a block of the token stream is never opened");
+}
+
+// The index of the `;` that ends the statement at `start`, skipping the ones written inside a bracket
+// of it.
+fn semi_after(tokens: List<Token>, start: Int64) -> Int64 {
+    var depth: Int64 = 0;
+    var i: Int64 = start;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            depth = depth - 1;
+        }
+        if (depth == 0 && kind == "Semi") {
+            return i;
+        }
+        if (kind == "Eof") {
+            panic("a statement of the token stream has no `;`");
+        }
+        i = i + 1;
+    }
+    panic("a statement of the token stream has no `;`");
+}
+
+// Where an `if` ends: at the `}` of its last branch, and a branch written as `else if` is the next
+// `if`, which ends where it ends.
+fn if_end(tokens: List<Token>, start: Int64) -> Int64 {
+    var i: Int64 = start + 1;
+    if (kind_at(tokens, i) == "LParen") {
+        i = close_of(tokens, i) + 1;
+    }
+    if (kind_at(tokens, i) != "LBrace") {
+        panic("an `if` whose block is not `{` is not covered yet");
+    }
+    let close: Int64 = brace_end(tokens, i);
+    if (kind_at(tokens, close + 1) != "Else") {
+        return end_at(tokens, close);
+    }
+    if (kind_at(tokens, close + 2) == "If") {
+        return if_end(tokens, close + 2);
+    }
+    if (kind_at(tokens, close + 2) != "LBrace") {
+        panic("an `else` whose block is not `{` is not covered yet");
+    }
+    return end_at(tokens, brace_end(tokens, close + 2));
+}
+
+// Where a statement ends, which is the rule the parser's `statement_end` states and the same rule
+// here: a `let`, a `var`, a `const`, a `return`, a `break` and a `continue` end at their `;`, an
+// expression statement at its expression and not at the `;` after it, a block at its `}`, an `if` at
+// the end of its last branch, and a `while`, a `for`, a `loop`, a `guard`, a `defer` and a `match` at
+// the `}` that closes their body.
 //
-// Only a function is reached. An item of any other kind stops here rather than being printed as
-// something it is not, which is what makes the cases this parser covers the ones it names.
+// It is written out rather than shared with the parser because a file in this language does not yet
+// reach a function in another file, and one rule written twice is still one rule.
+fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
+    let kind: String = kind_at(tokens, start);
+    if (kind == "Let" || kind == "Var" || kind == "Const" || kind == "Return" || kind == "Break" || kind == "Continue") {
+        return end_at(tokens, semi_after(tokens, start + 1));
+    }
+    if (kind == "If") {
+        return if_end(tokens, start);
+    }
+    if (kind == "While" || kind == "For" || kind == "Loop" || kind == "Guard" || kind == "Defer" || kind == "Match") {
+        return end_at(tokens, brace_end(tokens, open_brace(tokens, start)));
+    }
+    if (kind == "LBrace") {
+        return end_at(tokens, brace_end(tokens, start));
+    }
+    if (kind == "Ident" && kind_at(tokens, start + 1) == "Assign") {
+        return end_at(tokens, semi_after(tokens, start + 2));
+    }
+    return end_at(tokens, semi_after(tokens, start) - 1);
+}
+
+// Where an item ends: the `}` that closes its body, or the `;` of an item written without one.
+fn item_end(tokens: List<Token>, start: Int64) -> Int64 {
+    var inside: Int64 = 0;
+    var i: Int64 = start + 1;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && kind == "LBrace") {
+            return end_at(tokens, brace_end(tokens, i));
+        }
+        if (inside == 0 && kind == "Semi") {
+            return end_at(tokens, i);
+        }
+        if (kind == "LParen" || kind == "LBracket") {
+            inside = inside + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    return end_at(tokens, len(tokens) - 1);
+}
+
+// Whether a token begins the function a hint is written in front of: `inline fn`, `tailrec fn`, and a
+// hint may be followed by another one.
+fn begins_a_function(kind: String) -> Bool {
+    if (kind == "Fn" || kind == "Pub" || kind == "Async") {
+        return true;
+    }
+    return kind == "Ident";
+}
+
+// Whether a token begins an item that is not a function.
+fn is_item_start(kind: String) -> Bool {
+    if (kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Extension" || kind == "Record") {
+        return true;
+    }
+    if (kind == "Macro" || kind == "Import") {
+        return true;
+    }
+    return false;
+}
+
+// Whether the token at `i` begins a statement of the file: the item's own keyword or the first token
+// of a statement, and not one of the words written in front of an item, which are not part of it.
+fn begins_a_statement(tokens: List<Token>, i: Int64) -> Bool {
+    let kind: String = kind_at(tokens, i);
+    if (kind == "Eof") {
+        return false;
+    }
+    // A bracket that closes never begins a statement: the statement it closes began at the bracket
+    // that opened it, and the brace of a block reaches this point after the block has been read.
+    if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+        return false;
+    }
+    if (kind == "At" || kind == "Pub" || kind == "Sealed" || kind == "Async") {
+        return false;
+    }
+    // The name of an attribute is the identifier written after its `@`, and an attribute is not part
+    // of the item it is written in front of: the item's span begins at its own keyword.
+    if (kind_at(tokens, i - 1) == "At") {
+        return false;
+    }
+    if (kind == "Ident" && begins_a_function(kind_at(tokens, i + 1))) {
+        return false;
+    }
+    return true;
+}
 
 fn bool_text(value: Bool) -> String {
     if (value) {
@@ -187,7 +375,7 @@ fn bool_text(value: Bool) -> String {
     return "false";
 }
 
-// The token form the resolver reads, and the file's items at depth zero.
+// The token form the resolver reads, and the file's scope with the items it holds.
 let path: String = "/yev/resolver/tokens.txt";
 let read: ?List<Int64> = read_bytes(path);
 var empty: List<Int64> = [];
@@ -202,9 +390,26 @@ var pending_public: Bool = false;
 // Whether the token is at the beginning of a statement: an item begins one, and a `fn` that does not
 // begin one is a lambda - `let f = fn () { .. }` - which declares no item.
 var at_start: Bool = true;
+// The file's own scope runs from where its first statement begins to where its last one ends. The
+// pass builds it from the first item's start and the last item's end, and an item is a statement
+// here, so a `macro` or an `import` - which the pass gives no span - makes that end of the range
+// zero rather than the item's own.
+var first_begin: Int64 = -1;
+var last_end: Int64 = -1;
+// The item lines are written after the scope line, because the scope is what they are inside.
+var items: List<String> = [];
 var i: Int64 = 0;
 while (i < len(tokens)) {
     let kind: String = kind_at(tokens, i);
+    // A block written at the top of a file is a statement, and it begins at its `{` - which is read
+    // here, before the depth below is raised by it, because a brace that opens a block is inside the
+    // block the moment it is counted.
+    if (depth == 0 && at_start && kind == "LBrace") {
+        if (first_begin < 0) {
+            first_begin = start_at(tokens, i);
+        }
+        last_end = statement_end(tokens, i);
+    }
     if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
         depth = depth + 1;
     }
@@ -215,6 +420,23 @@ while (i < len(tokens)) {
         if (kind == "Pub") {
             pending_public = true;
         }
+        if (at_start && begins_a_statement(tokens, i)) {
+            if (kind == "Macro" || kind == "Import") {
+                if (first_begin < 0) {
+                    first_begin = 0;
+                }
+                last_end = 0;
+            } else {
+                if (first_begin < 0) {
+                    first_begin = start_at(tokens, i);
+                }
+                if (kind == "Fn" || is_item_start(kind)) {
+                    last_end = item_end(tokens, i);
+                } else {
+                    last_end = statement_end(tokens, i);
+                }
+            }
+        }
         if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Record") {
             if (!at_start) {
                 i = i + 1;
@@ -222,7 +444,7 @@ while (i < len(tokens)) {
             }
             // The item's name is the identifier after its keyword, and the span the form carries is
             // the name's, not the item's.
-            print("item " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)) + " public " + bool_text(pending_public));
+            items = push(items, "item " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)) + " public " + bool_text(pending_public));
             pending_public = false;
             at_start = false;
         }
@@ -235,5 +457,22 @@ while (i < len(tokens)) {
             at_start = false;
         }
     }
+    // A brace that closes at the top of the file ends the item or the block it belonged to, and what
+    // follows begins the next one. It is read here because the brace was written inside the item
+    // while the pass above read it, and the test above sees the depth it had before the brace.
+    if (kind == "RBrace" && depth == 0) {
+        at_start = true;
+    }
     i = i + 1;
+}
+
+if (first_begin < 0) {
+    print("scope 0 0..0");
+} else {
+    print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
+}
+var k: Int64 = 0;
+while (k < len(items)) {
+    print(items[k]);
+    k = k + 1;
 }

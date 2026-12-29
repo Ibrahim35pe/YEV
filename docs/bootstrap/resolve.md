@@ -51,14 +51,16 @@ is written before that range begins; the record is right and the invariant I fir
 
 ## The resolver in YEV, as far as it goes
 
-`bootstrap/resolver/resolve.yev` is the first piece: the items a file declares. Its reader is the
-parser's, unchanged - the resolver is handed the same token form the parser is, and reading it is the
-same problem - and what it adds is a walk over the top-level tokens that prints one `item` line for
-every function, struct, enum, trait and record.
+`bootstrap/resolver/resolve.yev` is the first piece: the file's own scope and the items it declares.
+Its reader is the parser's, unchanged - the resolver is handed the same token form the parser is, and
+reading it is the same problem - and what it adds is a walk over the top-level tokens that prints one
+`scope 0` line and then one `item` line for every function, struct, enum, trait and record.
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus: for every case
-`yev resolve` answers - 450 of the 548 - the `item` lines the resolver in YEV writes are Stage 0's
-`item` lines, in the same order. That is 339 lines, the same 339 the form's own test pins.
+`yev resolve` answers - 450 of the 548 - the `scope 0` line and the `item` lines the resolver in YEV
+writes are Stage 0's, in the same order. That is 450 scope lines and 339 item lines, the same 339 the
+form's own test pins. The comparison counts the scope line separately and fails a case that wrote none,
+because a filter that collects the lines it expects and no others is how a missing line reads as a pass.
 
 Two rules the corpus taught, and both are about what an item is rather than where it is written:
 
@@ -68,6 +70,24 @@ Two rules the corpus taught, and both are about what an item is rather than wher
   keyword still begins the statement after them, which is why `sealed trait Shape` is one item and not
   none.
 
-What it does not do yet: the scopes and their bindings, the uses, and every item that is not one of
-those five keywords - an `extension`, a `macro` and an `import` declare no item in the form, so their
-absence is not a gap.
+The file's scope is `Span::new(span_of(first).start, span_of(last).end)` over the file's items, and
+that one line took four rules to get right, each of which cost a round of the corpus:
+
+- An attribute and a bare hint in front of an item are not in the item's span: `@deprecated("..")` and
+  `inline` are written before the keyword, and the item begins at its keyword. A walk that began the
+  range at the `@` started 26 bytes early on the first case that had one.
+- A `macro` or an `import` is an item the record gives no span, so either of them at an end of the
+  file makes that end zero. The range is not a repair of the record; it is the record.
+- An item is a statement here, and a statement written at the top level is an item: `let input =
+  open(..)` and a bare `{ .. }` block both reach the file's range, and both end where the parser's
+  `statement_end` says a statement ends.
+- A block written at the top of a file begins at its `{`, which is read before the depth a brace
+  raises: a walk that counted the brace first began the range inside the block.
+
+`statement_end` is written out in the resolver as well as in the parser. A file in this language does
+not yet reach a function in another file, so the rule is stated twice; it is one rule, and the parser's
+own `let`, assignment and expression-statement branches call the one copy they can.
+
+What it does not do yet: the scopes inside a function and their bindings, the uses, and every item that
+is not one of those five keywords - an `extension`, a `macro` and an `import` declare no item line in
+the form, so their absence is not a gap.
