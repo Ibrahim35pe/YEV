@@ -23,6 +23,21 @@ const CASES: usize = 548;
 /// number moving is a change to what the lowering in YEV is measured against.
 const LOWERING: usize = 141;
 
+/// The cases whose expected answer is a refusal, with the refusal's own words.
+///
+/// A case that is not claimed has to answer `uncovered`, and until this list existed nothing said
+/// *which* refusal or *which* case: a construct the walk cannot lower could be taught by accident and
+/// the case would move from the refusal to a form with nothing recording that it had ever refused.
+/// These are the refusals that are deliberate - the walk knows the construct and says so - and the
+/// day one is taught, the diff is this list, not a silent change of answer.
+///
+/// The words are the whole answer, tree line included: a refusal names where it happened, and a
+/// refusal that starts naming somewhere else is a different refusal.
+const REFUSED: [(&str, &str); 1] = [(
+    "a_break_ends_a_while_that_can_only_end_that_way.yev",
+    "uncovered main tree line 2",
+)];
+
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
 const CLAIMED: [&str; 81] = [
     "a_block_that_returns_leaves_the_function.yev",
@@ -264,6 +279,15 @@ fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
                 got.starts_with("uncovered"),
                 "{name}: the lowering in YEV answered a form it does not build: {got}"
             );
+            // A refusal that is deliberate is held to its words: teaching the construct must move
+            // this list rather than change the answer quietly.
+            if let Some((_, expected)) = REFUSED.iter().find(|(case, _)| *case == name) {
+                assert_eq!(
+                    got.trim(),
+                    *expected,
+                    "{name}: the refusal is not the one this corpus records"
+                );
+            }
         }
     }
     assert_eq!(lowering, LOWERING, "the corpus lowers");
