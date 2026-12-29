@@ -1320,6 +1320,42 @@ fn last_word(line: String) -> String {
 
 // The type of the expression a line records: a literal's own, a typed literal's suffix, a name's from
 // the bindings the tree wrote, a negation's from what it negates.
+// A struct's field, by the struct's name and the field's: the tree writes the item's fields under it,
+// `Field name <hex> type <hex>`, and a field's type is the one written there.
+fn field_type_of(lines: List<String>, struct_name: String, field_name: String) -> String {
+    // The alphabet is written here as well as at the top of the file: a function cannot read a top-level
+    // `let`, and the name has to be decoded inside the rule that needs it.
+    let alphabet: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    let wanted: String = hex(struct_name);
+    let wanted_field: String = hex(field_name);
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let line: String = trimmed(lines[i]);
+        if (begins_with(line, "Item::Struct name ")) {
+            let w: List<String> = words(line);
+            if (len(w) > 2 && w[2] == wanted) {
+                let depth: Int64 = indentation(lines[i]);
+                var k: Int64 = i + 1;
+                while (k < len(lines)) {
+                    if (indentation(lines[k]) <= depth) {
+                        break;
+                    }
+                    let inner: String = trimmed(lines[k]);
+                    if (begins_with(inner, "Field name ")) {
+                        let f: List<String> = words(inner);
+                        if (len(f) > 4 && f[2] == wanted_field && f[3] == "type") {
+                            return text_of(alphabet, f[4]);
+                        }
+                    }
+                    k = k + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
 fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
@@ -1343,6 +1379,15 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
     }
     if (begins_with(line, "Expr::Unary ")) {
         return tree_operand(lines, i, 1, names, types, results_names, results_types);
+    }
+    if (begins_with(line, "Expr::Field name ")) {
+        // A field's type is the struct's, read off the field line: the receiver's type names the struct.
+        let w: List<String> = words(line);
+        let receiver: String = tree_operand(lines, i, 1, names, types, results_names, results_types);
+        if (len(w) > 2 && receiver != "") {
+            return field_type_of(lines, receiver, w[2]);
+        }
+        return "";
     }
     if (begins_with(line, "Expr::Fallback ")) {
         // `a ?? b` is the `a` an optional holds, or `b` when it holds none: the type is the one inside
