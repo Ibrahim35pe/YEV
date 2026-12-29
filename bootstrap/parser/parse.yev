@@ -1930,6 +1930,32 @@ fn match_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -
 }
 
 // The index past the statement that starts at `start`, with its line printed at `depth`.
+// The byte a statement ends at, which is the rule a reader needs when it has to know how far a
+// statement reaches without printing it - the resolver needs it to give the file's own scope its
+// range. A `let`, an assignment, a `return`, a `break` and a `continue` end at their `;`, an
+// expression statement at its expression, a block at its `}`, an `if` at the end of its last branch,
+// and a `while`, a `for`, a `loop`, a `guard`, a `defer` and a `match` at the `}` that closes their
+// body. It is one function so that the parser and the resolver cannot disagree about it.
+fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
+    let kind: String = kind_at(tokens, start);
+    if (kind == "Let" || kind == "Var" || kind == "Const" || kind == "Return" || kind == "Break" || kind == "Continue") {
+        return end_at(tokens, semi_after(tokens, start + 1));
+    }
+    if (kind == "If") {
+        return if_end(tokens, start);
+    }
+    if (kind == "While" || kind == "For" || kind == "Loop" || kind == "Guard" || kind == "Defer" || kind == "Match") {
+        return end_at(tokens, brace_end(tokens, open_brace(tokens, start)));
+    }
+    if (kind == "LBrace") {
+        return end_at(tokens, brace_end(tokens, start));
+    }
+    if (kind == "Ident" && kind_at(tokens, start + 1) == "Assign") {
+        return end_at(tokens, semi_after(tokens, start + 2));
+    }
+    return end_at(tokens, semi_after(tokens, start) - 1);
+}
+
 fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -> Int64 {
     let kind: String = kind_at(tokens, start);
     let indent: String = indent_text(depth);
@@ -1959,7 +1985,7 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
             panic("a binding without an initialiser is not covered yet");
         }
         let semi: Int64 = semi_after(tokens, j);
-        print(indent + "Stmt::Let kind " + word + " name " + name + " type " + written + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));
+        print(indent + "Stmt::Let kind " + word + " name " + name + " type " + written + " " + span_text(start_at(tokens, start), statement_end(tokens, start)));
         expr_at(alphabet, tokens, j + 1, semi, depth + 1);
         return semi + 1;
     }
@@ -1996,11 +2022,11 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
     // name followed by `=`: the target of an assignment is a name and nothing else.
     let semi: Int64 = semi_after(tokens, start);
     if (kind == "Ident" && kind_at(tokens, start + 1) == "Assign") {
-        print(indent + "Stmt::Assign name " + hex_text(alphabet, payload_at(tokens, start)) + " " + span_text(start_at(tokens, start), end_at(tokens, semi)));
+        print(indent + "Stmt::Assign name " + hex_text(alphabet, payload_at(tokens, start)) + " " + span_text(start_at(tokens, start), statement_end(tokens, start)));
         expr_at(alphabet, tokens, start + 2, semi, depth + 1);
         return semi + 1;
     }
-    print(indent + "Stmt::Expr " + span_text(start_at(tokens, start), end_at(tokens, semi - 1)));
+    print(indent + "Stmt::Expr " + span_text(start_at(tokens, start), statement_end(tokens, start)));
     expr_at(alphabet, tokens, start, semi, depth + 1);
     return semi + 1;
 }
