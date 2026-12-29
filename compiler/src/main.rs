@@ -584,6 +584,14 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("types") => match args.get(1) {
+            Some(path) => print_types(path),
+            None => {
+                eprintln!("error: `yev types` needs a file to work on");
+                eprintln!("usage: yev types <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some(command @ ("run" | "check")) => match args.get(1) {
             Some(path) => execute(command, path),
             None => {
@@ -2043,6 +2051,23 @@ fn print_ast(path: &str) -> ExitCode {
 /// Prints what the resolve pass found about names, in the written form the bootstrap comparison
 /// reads (`docs/bootstrap/resolve.md`): the scopes and what each binds, then every place a name is
 /// read and the binding it resolved to, then the items the file declares.
+fn print_types(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match compile_reporting(&source) {
+        Ok(_) => ExitCode::from(EXIT_OK),
+        Err(diagnostics) => {
+            print!("{}", yev::check_form::write(&diagnostics));
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_resolve(path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,
@@ -2124,7 +2149,10 @@ fn print_help() {
     );
     println!("    yev build <file>    compile a YEV program to a machine-code executable");
     println!("    yev build <dir>     compile a project: every module its `yev.toml` names, as one program");
-    println!("    yev check <file>    compile a YEV program without running it");
+    println!(
+        "    yev check <file>    compile a YEV program without running it
+    yev types <file>    print the diagnostics the compiler raises, one to a line"
+    );
     println!("    yev check <dir>     compile a project without running it");
     println!("    yev derive <file>   print the source `@derive` generates");
     println!("    yev metadata <file> print the description `@reflect` emits");

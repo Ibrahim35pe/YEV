@@ -43,8 +43,9 @@ in Rust rather than in YEV is a build step and not a definition of the language:
   `yev build` still shells out to the host's `as` and then `ld`, so the linker is reached from the
   library and the acceptance test rather than from the command a user runs;
 - phase 13, the reproducible bootstrap, is partly built: the subset the compiler source may use and
-  the lexer written in YEV are in `bootstrap/`, and the checker, the lowering, the fixed point and
-  the clean rebuild are not;
+  the lexer, the parser and the resolver written in YEV are in `bootstrap/`, each answering what
+  Stage 0 answers over the corpus, and the checker's target is written down as `yev types`; the
+  checker itself, the lowering, the fixed point and the clean rebuild are not;
 - phase 13B, the Unicode tables the bootstrap lexer needs, is closed at `aa2dcf3` / tree `b408261d`;
 - phase 14, the debugger and the developer tools, is in progress: a debug build writes YDI and
   `yev ydi` reads it, carrying the line of every instruction, the scopes and the names they bind,

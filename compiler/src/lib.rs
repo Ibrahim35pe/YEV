@@ -20,6 +20,7 @@
 
 pub mod ast;
 pub mod ast_form;
+pub mod check_form;
 pub mod checker;
 pub mod debugger;
 pub mod derive;
