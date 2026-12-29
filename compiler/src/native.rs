@@ -2433,6 +2433,7 @@ fn emit_inst(
             dst,
             value,
             element,
+            ..
         } => {
             let Type::List(item) = &types[value.0 as usize] else {
                 return Err(refuse(
@@ -2440,6 +2441,7 @@ fn emit_inst(
                         dst: *dst,
                         value: *value,
                         element: *element,
+                        in_place: false,
                     },
                     function,
                 ));
@@ -6323,7 +6325,7 @@ mod emission {
         TextSlice => (Inst::TextSlice { dst: ValueId(0), text: ValueId(1), from: ValueId(2), to: ValueId(3) }, t(&[Type::String, Type::String, Type::I64, Type::I64])),
         At => (Inst::At { dst: ValueId(0), value: ValueId(1), index: ValueId(2) }, t(&[Type::I64, Type::List(Box::new(Type::I64)), Type::I64])),
         Subsequence => (Inst::Subsequence { dst: ValueId(0), ty: Type::List(Box::new(Type::I64)), list: ValueId(1), from: ValueId(2), to: ValueId(3) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64, Type::I64])),
-        Append => (Inst::Append { dst: ValueId(0), value: ValueId(1), element: ValueId(2) }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64])),
+        Append => (Inst::Append { dst: ValueId(0), value: ValueId(1), element: ValueId(2), in_place: false }, t(&[Type::List(Box::new(Type::I64)), Type::List(Box::new(Type::I64)), Type::I64])),
         Set => (Inst::Set { dst: ValueId(0), ty: Type::Set(Box::new(Type::I64)), values: vec![ValueId(1)] }, t(&[Type::Set(Box::new(Type::I64)), Type::I64])),
         Func => (Inst::Func { dst: ValueId(0), ty: Type::Function(vec![Type::I64], Box::new(Type::Unit)), name: "f".to_string() }, t(&[Type::Function(vec![Type::I64], Box::new(Type::Unit))])),
         Closure => (Inst::Closure { dst: ValueId(0), ty: Type::Function(vec![Type::I64], Box::new(Type::Unit)), name: "f".to_string(), captures: vec![ValueId(1)] }, t(&[Type::Function(vec![Type::I64], Box::new(Type::Unit)), Type::I64])),

@@ -1128,6 +1128,7 @@ fn call(
                     dst,
                     value,
                     element,
+                    ..
                 } => {
                     let found = values[value.0 as usize].clone();
                     let Value::List(items) = found else {

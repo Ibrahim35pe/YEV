@@ -189,6 +189,7 @@ fn instruction(inst: &Inst) -> String {
             dst,
             value: list,
             element,
+            ..
         } => format!(
             "{} append {} {}",
             value(*dst),

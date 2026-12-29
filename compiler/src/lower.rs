@@ -443,6 +443,9 @@ struct Body<'a> {
     /// The constants this body has emitted, by value, so a message that is a literal can be joined
     /// here rather than by an addition the back end cannot emit.
     constants: HashMap<u32, Constant>,
+    /// Where the assignments are whose `push` may grow its list in place, by the start of the
+    /// statement's range (`compiler/src/unique.rs`).
+    in_place_pushes: Vec<usize>,
 }
 
 impl<'a> Body<'a> {
@@ -460,6 +463,7 @@ impl<'a> Body<'a> {
             structs,
             enums,
             result,
+            in_place_pushes: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
@@ -2823,10 +2827,14 @@ impl<'a> Body<'a> {
                         ));
                     }
                     let dst = self.value();
+                    // The push grows its list where it is only when the analysis proves the list is
+                    // this push's alone (`compiler/src/unique.rs`).
+                    let in_place = self.in_place_pushes.contains(&span.start);
                     self.emit(Inst::Append {
                         dst,
                         value: lowered[0],
                         element: lowered[1],
+                        in_place,
                     });
                     return Ok(dst);
                 }
@@ -3785,6 +3793,12 @@ fn lower_function(
         signature.result.clone(),
         lift,
     );
+    // Which of this function's pushes may grow their list where it is: decided once, over the
+    // function's own statements, before any of it is lowered.
+    body.in_place_pushes = crate::unique::in_place_pushes(decl)
+        .into_iter()
+        .map(|span| span.start)
+        .collect();
     for (position, param) in decl.params.iter().enumerate() {
         let value = body.value();
         body.emit(Inst::Param {

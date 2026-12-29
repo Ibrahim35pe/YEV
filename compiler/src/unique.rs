@@ -90,7 +90,10 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
     match statement {
         Stmt::Let { value, .. } => walk_expression(value, names),
         Stmt::Assign {
-            name, value, span, ..
+            name,
+            value,
+            span: span_statement,
+            ..
         } => {
             let pushes_self = pushes_itself(value, name);
             if !pushes_self {
@@ -102,8 +105,14 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
                     walk_expression(&argument.value, names);
                 }
             }
+            // The span recorded is the `push` call's own, which is what the lowering knows at the
+            // instruction it emits; the assignment's span is the statement around it.
+            let at = match value {
+                Expr::Call { span, .. } => *span,
+                _ => *span_statement,
+            };
             entry(names, name).writes.push(Write {
-                span: *span,
+                span: at,
                 pushes_self,
             });
         }

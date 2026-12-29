@@ -361,11 +361,16 @@ pub enum Inst {
         to: ValueId,
     },
     /// A list with one more value at its end: new storage, so the list the operand names does not
-    /// change.
+    /// change - unless `in_place` says the list is this instruction's alone, in which case the back
+    /// end may grow it where it is (`compiler/src/unique.rs`).
     Append {
         dst: ValueId,
         value: ValueId,
         element: ValueId,
+        /// Whether the list the push was handed is owned by this push alone, so growing it where it
+        /// is cannot change a value a program can still read. A back end that cannot grow in place
+        /// ignores this and copies, which is always correct.
+        in_place: bool,
     },
     /// A set built from its values, in order: storage this instruction owns, where a value written
     /// twice is kept once, in the position it was first written.
@@ -718,6 +723,7 @@ impl Inst {
                 dst,
                 value,
                 element,
+                ..
             } => {
                 renumber(dst, map);
                 renumber(value, map);
@@ -2283,6 +2289,7 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     dst,
                     value,
                     element,
+                    ..
                 } => {
                     let found = types[value.0 as usize].clone();
                     let Type::List(inside) = found else {
@@ -3413,6 +3420,7 @@ mod tests {
                         dst: ValueId(7),
                         value: ValueId(2),
                         element: ValueId(6),
+                        in_place: false,
                     },
                     Inst::Print {
                         values: vec![ValueId(3), ValueId(5)],
