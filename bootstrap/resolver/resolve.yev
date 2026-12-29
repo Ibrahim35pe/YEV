@@ -701,6 +701,18 @@ fn arm_bindings(tokens: List<Token>, pattern: Int64, cases: List<String>) {
     }
 }
 
+// The index of the `if` that guards the arm whose body opens at `body`, or -1 when the arm has none.
+fn guard_between(tokens: List<Token>, begin: Int64, body: Int64) -> Int64 {
+    var i: Int64 = begin;
+    while (i < body) {
+        if (kind_at(tokens, i) == "If") {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
 // The scopes a `match` opens: one per arm, covering the arm from its `when` to the `}` of its body,
 // with the names its pattern binds, and the arm's own statements inside it.
 fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<String>, uses: List<String>) -> List<String> {
@@ -713,6 +725,12 @@ fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<
         if (kind_at(tokens, i) == "When") {
             let body: Int64 = open_brace(tokens, i);
             let body_close: Int64 = close_of(tokens, body);
+            // A guard written on the arm - `when On if (first)` - names values and is read before the
+            // arm's body, while the pattern beside it names cases and bindings and is not read.
+            let guard_at: Int64 = guard_between(tokens, i + 1, body);
+            if (guard_at >= 0) {
+                lines = collect_reads(tokens, guard_at, start_at(tokens, body), lines);
+            }
             print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
             arm_bindings(tokens, i + 1, cases);
@@ -745,6 +763,12 @@ fn walk_lambdas(tokens: List<Token>, begin: Int64, stop: Int64, next_scope: Int6
         if (kind_at(tokens, i) == "Fn") {
             let body: Int64 = open_brace(tokens, i);
             let body_close: Int64 = close_of(tokens, body);
+            // A guard written on the arm - `when On if (first)` - names values and is read before the
+            // arm's body, while the pattern beside it names cases and bindings and is not read.
+            let guard_at: Int64 = guard_between(tokens, i + 1, body);
+            if (guard_at >= 0) {
+                lines = collect_reads(tokens, guard_at, start_at(tokens, body), lines);
+            }
             print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
             let bound: List<String> = param_lines(tokens, params_open(tokens, i));
@@ -859,9 +883,28 @@ fn is_read(tokens: List<Token>, i: Int64) -> Bool {
 fn collect_reads(tokens: List<Token>, begin: Int64, stop: Int64, uses: List<String>) -> List<String> {
     var out: List<String> = uses;
     var i: Int64 = begin;
+    // How deep the walk is inside a `[` and inside a bracket opened since it: a name written before a
+    // `:` is a key at the top of a `[` - `[double: "twice"]` reads the function it names - and a
+    // field's name everywhere else, `A(x: 1)` included.
+    var squares: Int64 = 0;
+    var since_square: Int64 = 0;
     while (i < len(tokens)) {
         if (start_at(tokens, i) >= stop) {
             return out;
+        }
+        if (kind_at(tokens, i) == "LBracket") {
+            squares = squares + 1;
+            since_square = 0;
+        }
+        if (kind_at(tokens, i) == "RBracket") {
+            squares = squares - 1;
+            since_square = 0;
+        }
+        if (kind_at(tokens, i) == "LParen" || kind_at(tokens, i) == "LBrace") {
+            since_square = since_square + 1;
+        }
+        if (kind_at(tokens, i) == "RParen" || kind_at(tokens, i) == "RBrace") {
+            since_square = since_square - 1;
         }
         // A construct that declares or names rather than reads is stepped over as a region: what it
         // writes between its own tokens is not read, and the pass reaches the token after it.
@@ -885,7 +928,8 @@ fn collect_reads(tokens: List<Token>, begin: Int64, stop: Int64, uses: List<Stri
         // Only the statement's first token can be that name - a type written after a `:` is followed by
         // `=` too, and it is a read.
         let assigns: Bool = i == begin && kind_at(tokens, i + 1) == "Assign";
-        if (assigns == false && is_read(tokens, i)) {
+        let key: Bool = squares > 0 && since_square == 0 && kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) == "Colon";
+        if (assigns == false && (is_read(tokens, i) || key)) {
             out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
         }
         i = i + 1;

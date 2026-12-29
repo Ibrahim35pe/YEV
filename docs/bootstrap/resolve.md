@@ -123,7 +123,9 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for 446 of the 450 cases, 3464 reads, on a list of their own.
+The reads are written by name and span for every one of the 450 cases the pass answers, 3517 reads,
+and there is no list of the cases that agree: every case the pass answers is compared, so a case that
+stops agreeing stops the suite.
 A read is a name in value position or a name a written type mentions. A function's header is read - its
 parameters' types and its result type, before any statement, which is why they come first in the form -
 while a method's header is not, and neither is a lambda's. An item's declaration is read before any
@@ -148,4 +150,4 @@ its own first token and not again from its `=`, which is what a walk that let an
 the beginning of a statement did.
 
 What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and the reads of the other 4 cases.
+to - and no case the pass answers is left outside the comparison.
