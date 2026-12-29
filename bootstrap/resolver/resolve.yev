@@ -822,6 +822,44 @@ fn body_bindings(tokens: List<Token>, open: Int64, close: Int64) -> List<String>
 }
 
 // One line of the form for each name, in the order they are written.
+// The words of a line, split at its spaces: a scope line, a binding line and a read line are each a
+// few words, and the pass reads its own lines back rather than carrying a record for every scope.
+fn words(text: String) -> List<String> {
+    var out: List<String> = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 32) {
+            if (i > begin) {
+                out = push(out, text_slice(text, begin, i));
+            }
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (i > begin) {
+        out = push(out, text_slice(text, begin, i));
+    }
+    return out;
+}
+
+// Where a span begins and where it ends: the two numbers written either side of its `..`.
+fn span_start(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, 0, i));
+}
+
+fn span_end(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, i + 2, text_length(span)));
+}
+
 // One list of lines followed by another: the walk carries the scopes and the bindings it has written
 // in the same list as the reads, so a helper that adds a whole scope's worth is what it needs.
 fn joined(lines: List<String>, more: List<String>) -> List<String> {
@@ -1258,7 +1296,95 @@ while (q < len(reads)) {
     q = q + 1;
 }
 write_lines(scope_lines);
-write_lines(read_lines);
+// What a read resolves to: the scopes and the bindings the pass has just written, read back as data.
+//
+// The rule, measured over every read the corpus has: take the scopes whose span contains the read,
+// innermost first, and the innermost is the one with the smaller span - two scopes can share a span,
+// the file's and a function that covers it, and the smaller number wins that tie because it is the
+// outer one. In each scope, the first binding of that name that BEGINS at or before the read is the
+// answer, with its position in the scope; a binding written after the read does not resolve it. A name
+// no enclosing scope binds is written against the file's scope with no binding, which is where the
+// search ended. Which of two bindings of one name in one scope wins is not decided by the corpus: no
+// case binds a name twice in a scope, so this takes the first and does not claim the rule.
+var scope_numbers: List<Int64> = [];
+var scope_firsts: List<Int64> = [];
+var scope_lasts: List<Int64> = [];
+var binding_scopes: List<Int64> = [];
+var binding_places: List<Int64> = [];
+var binding_names: List<String> = [];
+var binding_starts: List<Int64> = [];
+var s: Int64 = 0;
+var open_scope: Int64 = 0;
+var place: Int64 = 0;
+while (s < len(scope_lines)) {
+    let w: List<String> = words(scope_lines[s]);
+    if (w[0] == "scope") {
+        open_scope = text_int(w[1]);
+        scope_numbers = push(scope_numbers, open_scope);
+        scope_firsts = push(scope_firsts, span_start(w[2]));
+        scope_lasts = push(scope_lasts, span_end(w[2]));
+        place = 0;
+    } else {
+        binding_scopes = push(binding_scopes, open_scope);
+        binding_places = push(binding_places, place);
+        binding_names = push(binding_names, w[1]);
+        binding_starts = push(binding_starts, span_start(w[2]));
+        place = place + 1;
+    }
+    s = s + 1;
+}
+var r: Int64 = 0;
+while (r < len(read_lines)) {
+    let w: List<String> = words(read_lines[r]);
+    let name: String = w[1];
+    let at: Int64 = span_start(w[2]);
+    let stop: Int64 = span_end(w[2]);
+    var found_scope: Int64 = 0;
+    var found_place: Int64 = 0;
+    var resolved: Bool = false;
+    // The scope already tried: two scopes can share a span, so the pair is what orders them and not
+    // the size alone - a walk that stepped by size would try the first of the two and skip the other.
+    var tried: Int64 = -1;
+    var tried_scope: Int64 = -1;
+    while (resolved == false && tried >= -1) {
+        // The smallest scope that holds the read and is larger than the one already tried.
+        var best: Int64 = -1;
+        var best_size: Int64 = 0;
+        var k: Int64 = 0;
+        while (k < len(scope_numbers)) {
+            if (scope_firsts[k] <= at && stop <= scope_lasts[k]) {
+                let size: Int64 = scope_lasts[k] - scope_firsts[k];
+                let after: Bool = tried < 0 || size > tried || (size == tried && scope_numbers[k] > tried_scope);
+                if (after && (best < 0 || size < best_size || (size == best_size && scope_numbers[k] < scope_numbers[best]))) {
+                    best = k;
+                    best_size = size;
+                }
+            }
+            k = k + 1;
+        }
+        if (best < 0) {
+            tried = -2;
+        } else {
+            tried = best_size;
+            tried_scope = scope_numbers[best];
+            var j: Int64 = 0;
+            while (j < len(binding_names) && resolved == false) {
+                if (binding_scopes[j] == scope_numbers[best] && binding_names[j] == name && binding_starts[j] <= at) {
+                    found_scope = scope_numbers[best];
+                    found_place = binding_places[j];
+                    resolved = true;
+                }
+                j = j + 1;
+            }
+        }
+    }
+    var tail: String = " none";
+    if (resolved) {
+        tail = " " + int_text(found_place);
+    }
+    print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail);
+    r = r + 1;
+}
 var k: Int64 = 0;
 while (k < len(items)) {
     print(items[k]);

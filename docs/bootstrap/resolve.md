@@ -149,5 +149,12 @@ twice: an identifier in value position ends the statement's start, so `total = t
 its own first token and not again from its `=`, which is what a walk that let an identifier stand as
 the beginning of a statement did.
 
-What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and no case the pass answers is left outside the comparison.
+What a read resolves to is written on the same line: the scope the name was found in and the position
+of the binding within that scope, or the file's scope with no binding when nothing binds it. The rule is
+the pass's: the scopes whose span contains the read are taken innermost first - the smaller span first,
+and where two scopes share a span the smaller number, which is the outer one - and in each of them the
+first binding of that name which begins at or before the read is the answer, so a binding written after
+the read does not resolve it. A name no enclosing scope binds is written against the file's scope with
+no binding, which is where the search ended. Which of two bindings of one name in one scope wins is not
+decided by the corpus, which has no such case: the pass takes the first and this record does not claim
+more.

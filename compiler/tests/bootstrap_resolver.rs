@@ -595,10 +595,11 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
         if got_items != want_items {
             defects.push(difference(&name, "item", &want_items, &got_items));
         }
-        // The reads are compared by name and span, which is what a read is: what it resolves to is the
-        // next part of the section and is not written yet. The span is compared because a comparison
-        // that took the name alone could not tell a read recorded at one offset from the same read at
-        // another, and two reads of the same name in the wrong order looked like an agreement.
+        // The reads are compared by name, span and what they resolve to - the scope the name was found
+        // in and the binding it resolved to - which is the whole of a read. The span is compared
+        // because a comparison that took the name alone could not tell a read recorded at one offset
+        // from the same read at another, and the scope and the binding because a read that finds the
+        // wrong name is a different defect from one recorded in the wrong place.
         //
         // Every case the pass answers is compared, with no list of its own: a list that holds every
         // case is a list that can only drift, and the count below is what says none was skipped.
@@ -607,12 +608,12 @@ fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
             let want_reads: Vec<String> = form
                 .lines()
                 .filter(|line| line.starts_with("use "))
-                .map(|line| line.split(' ').take(3).collect::<Vec<_>>().join(" "))
+                .map(|line| line.split(' ').take(7).collect::<Vec<_>>().join(" "))
                 .collect();
             let got_reads: Vec<String> = written
                 .lines()
                 .filter(|line| line.starts_with("use "))
-                .map(|line| line.split(' ').take(3).collect::<Vec<_>>().join(" "))
+                .map(|line| line.split(' ').take(7).collect::<Vec<_>>().join(" "))
                 .collect();
             reads += got_reads.len();
             if got_reads != want_reads {
