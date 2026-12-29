@@ -1143,6 +1143,41 @@ fn bool_text(value: Bool) -> String {
 // The type parameters an item declares: the identifiers between the `<` written after its name and the
 // `>` that closes it. A name declared here is in scope for the item's whole body.
 // Whether a position lies inside one of the function or method spans.
+// The index of the token that begins at a byte offset: the reads travel as text lines, and the two
+// questions below are about the tokens around one.
+fn index_at(tokens: List<Token>, at: Int64) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(tokens)) {
+        if (start_at(tokens, i) == at) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// A hint in front of a function - `inline fn`, `tailrec fn` - is a word of the language and not a name
+// a program reads, whatever the form records.
+fn is_a_hint(tokens: List<Token>, at: Int64) -> Bool {
+    let i: Int64 = index_at(tokens, at);
+    if (i < 0) {
+        return false;
+    }
+    return begins_a_function(kind_at(tokens, i + 1));
+}
+
+// A name written where a type is written is resolved by the type checker and not by the name
+// resolution this code follows: `let x: Decimal = ...` names a type the compiler refuses with its own
+// code, and refusing the name here as well would say two things about one program.
+fn is_a_type_position(tokens: List<Token>, at: Int64) -> Bool {
+    let i: Int64 = index_at(tokens, at);
+    if (i <= 0) {
+        return false;
+    }
+    let before: String = kind_at(tokens, i - 1);
+    return before == "Colon" || before == "Arrow" || before == "Lt" || before == "Comma" || before == "Amp";
+}
+
 fn inside_a_function(spans: List<String>, at: Int64) -> Bool {
     var i: Int64 = 0;
     while (i < len(spans)) {
@@ -1755,7 +1790,7 @@ while (r < len(read_lines)) {
             g = g + 1;
         }
     }
-    if (!defined && !has_name(case_names, name) && !has_name(function_names, name) && !has_name(type_names, name) && !has_name(type_parameters, name) && !has_name(standard_types, spelled) && !is_builtin(builtin_functions, builtin_types, spelled)) {
+    if (!defined && !is_a_hint(tokens, at) && !is_a_type_position(tokens, at) && !has_name(case_names, name) && !has_name(function_names, name) && !has_name(type_names, name) && !has_name(type_parameters, name) && !has_name(standard_types, spelled) && !is_builtin(builtin_functions, builtin_types, spelled)) {
         errors = push(errors, "error " + hex("YEV3005") + " " + span_text(at, stop));
     }
     print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail_text);

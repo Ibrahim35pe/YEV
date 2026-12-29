@@ -113,11 +113,16 @@ or a case, a function, a type, a type parameter, a builtin or a standard library
 Two consequences are measured rather than assumed. The walk's own output is unchanged by this - the
 `use` lines still carry the form's resolution, and the comparison above holds - because definedness is a
 separate question from what the form records. And over the whole corpus the checker's answer equals the
-form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and five cases
+form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and three cases
 where the compiler refuses for another reason and the checker adds a `YEV3005` on a name it does not
-know - a hint word, an attribute's name, and two type names the compiler knows and has not
-implemented. Those five are the next thing to fix in the rule, and they are named here rather than left
-to be discovered.
+know - a hint word written where the language expects a function, and an attribute's name in the two
+cases where an attribute is written where the language does not allow one. Those three are the next
+thing to fix in the rule, and they are named here rather than left to be discovered.
+
+Two classes were fixed rather than named. A name written where a type is written is resolved by the
+type checker and not by this rule, so a type the compiler knows and has not implemented
+(`decimal_not_implemented`, `unknown_type`) no longer gets a second refusal about its name; and a hint
+in front of a function (`inline fn`) is a word of the language and not a read.
 
 `YEV3010` is the code after this one.
 
