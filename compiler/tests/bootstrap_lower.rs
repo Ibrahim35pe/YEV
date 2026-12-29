@@ -778,3 +778,29 @@ fn a_while_is_written() {
         );
     }
 }
+
+/// A name an arm declares is not a name the `if` carries.
+///
+/// `carried_names` scans a whole arm for `Stmt::Assign`, nested blocks included, and took every name
+/// it found for a name the arm carries. A name the arm declares with `var` was therefore carried:
+/// the walk looked for a binding for it on the way in, found none, and refused the whole function -
+/// which is how the lowering of its own tree stopped, at the function `walk_expr`. The case is here
+/// rather than in the conformance corpus because it is a guard over the lowering in YEV and not over
+/// the language: it would have refused before this rule and lowers now.
+#[test]
+fn an_arm_that_declares_a_name_does_not_carry_it() {
+    let (tree, source, binary) = built("declared-in-an-arm");
+    let directory = tree.parent().expect("a directory").to_path_buf();
+    let case = directory.join("declared.yev");
+    std::fs::write(
+        &case,
+        "fn label(w: List<String>) -> String {\n    var out: String = \"\";\n    if (w[0] == \"a\") {\n        var kind: String = \"int\";\n        if (w[1] == \"b\") {\n            kind = \"str\";\n        }\n        out = kind;\n    }\n    return out;\n}\n\nvar names: List<String> = [\"a\", \"b\"];\nprint(label(names));\nprint(label([\"a\", \"c\"]));\nprint(label([\"z\", \"q\"]));\n",
+    )
+    .expect("the case is written");
+    let want = run("lower", &case).expect("the compiler lowers it");
+    let got = lowered(&tree, &source, &binary, &case);
+    assert_eq!(
+        got, want,
+        "the lowering in YEV answers the case the way `yev lower` does"
+    );
+}
