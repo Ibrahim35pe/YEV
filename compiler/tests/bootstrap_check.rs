@@ -9,6 +9,17 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// What a moved type pin most often means, in the failure text rather than in a comment.
+///
+/// `compiler/src/check_form.rs` prints these lines twice - once for `yev types`, which this test
+/// holds, and once for the type table the lowering reads - and the two loops have the same shape, so
+/// a text replace meant for one has moved this number before now. The reader of a failed assertion
+/// needs that sentence at the moment they have broken it; a comment above the test would be read by
+/// someone browsing, which is not the same person.
+const HINT: &str =
+    "check whether a text replace in `compiler/src/check_form.rs` was meant for one \
+     of its two same-shaped printers and matched both";
+
 /// The cases in `tests/conformance/cases`, pinned.
 const CASES: usize = 548;
 
@@ -244,13 +255,20 @@ fn the_form_writes_a_type_for_every_expression_the_checker_typed() {
         "the form's type lines are not what the checker answered:\n{}",
         wrong.join("\n")
     );
-    assert_eq!(accepted, ACCEPTED, "the cases the compiler accepts moved");
+    assert_eq!(
+        accepted, ACCEPTED,
+        "the cases the compiler accepts moved: {HINT}"
+    );
     assert_eq!(
         typed_cases, TYPED_CASES,
-        "the cases that carry a type moved"
+        "the cases that carry a type moved: {HINT}"
     );
-    assert_eq!(lines, TYPES, "the type lines the form writes moved");
-    assert_eq!(distinct.len(), DISTINCT_TYPES, "the distinct types moved");
+    assert_eq!(lines, TYPES, "the type lines the form writes moved: {HINT}");
+    assert_eq!(
+        distinct.len(),
+        DISTINCT_TYPES,
+        "the distinct types moved: {HINT}"
+    );
 }
 
 /// The codes a walk with names, scopes, signatures and the item table can decide: the checker in YEV
