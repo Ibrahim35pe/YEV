@@ -390,6 +390,51 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " list " + ty + " (" + args + ") " + span_text(start, end) + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
+    if (w [0] == "Expr::Map") {
+        // A map literal is its keys, then its values, and the type it is a map of, which the tree
+        // does not print: it is the first entry's two types.
+        var inner: List < String > = carry;
+        var at: Int64 = i + 1;
+        var keys: String = "";
+        var values: String = "";
+        var key_type: String = "";
+        var value_type: String = "";
+        while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+            if (words(lines [at]) [0] != "Entry") {
+                return failed(inner);
+            }
+            inner = walk_expr(src, lines, at + 1, depth + 2, inner);
+            if (good_of(inner) == false) {
+                return inner;
+            }
+            if (text_length(key_type) == 0) {
+                key_type = expr_written(lines, inner [7], at + 1);
+            }
+            if (text_length(keys) > 0) {
+                keys = keys + ",";
+            }
+            keys = keys + "v" + inner [0];
+            let value_at: Int64 = text_int(inner [2]);
+            inner = walk_expr(src, lines, value_at, depth + 2, inner);
+            if (good_of(inner) == false) {
+                return inner;
+            }
+            if (text_length(value_type) == 0) {
+                value_type = expr_written(lines, inner [7], value_at);
+            }
+            if (text_length(values) > 0) {
+                values = values + ",";
+            }
+            values = values + "v" + inner [0];
+            at = text_int(inner [2]);
+        }
+        if (text_length(key_type) == 0 || text_length(value_type) == 0) {
+            return failed(carry);
+        }
+        let value: Int64 = text_int(inner [1]);
+        let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
+        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+    }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
         if (good_of(left) == false) {
@@ -732,6 +777,68 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     // after it starts from - main's implicit `return` carries that, not the loop's own range.
     return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, locals, bind);
 }
+/// A type the way the form writes one. The tree prints an annotation without the space a generic
+/// type is written with (`Map<String,Int64>`), so the space is put back after every comma that has
+/// not got one - a type already written with one is left as it is.
+fn written_type(hex: String) -> String {
+    let text: String = unhex(hex);
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        out = out + text_slice(text, i, i + 1);
+        if (text_byte(text, i) == 44 && i + 1 < text_length(text) && text_byte(text, i + 1) != 32) {
+            out = out + " ";
+        }
+        i = i + 1;
+    }
+    return out;
+}
+/// The first type argument of a generic type written out: the key of a `Map`, the element of a `Set`.
+fn first_arg(text: String) -> String {
+    var open: Int64 = -1;
+    var i: Int64 = 0;
+    while (i < text_length(text) && open < 0) {
+        if (text_byte(text, i) == 60) {
+            open = i;
+        }
+        i = i + 1;
+    }
+    if (open < 0) {
+        return "";
+    }
+    var depth: Int64 = 0;
+    var at: Int64 = open + 1;
+    var start: Int64 = open + 1;
+    while (at < text_length(text)) {
+        let b: Int64 = text_byte(text, at);
+        if (b == 60) {
+            depth = depth + 1;
+        }
+        if (b == 62) {
+            if (depth == 0) {
+                return without_space(text_slice(text, start, at));
+            }
+            depth = depth - 1;
+        }
+        if (b == 44 && depth == 0) {
+            return without_space(text_slice(text, start, at));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+/// A text without the spaces on its ends.
+fn without_space(text: String) -> String {
+    var start: Int64 = 0;
+    var end: Int64 = text_length(text);
+    while (start < end && text_byte(text, start) == 32) {
+        start = start + 1;
+    }
+    while (end > start && text_byte(text, end - 1) == 32) {
+        end = end - 1;
+    }
+    return text_slice(text, start, end);
+}
 /// The type a list is: its element's type in brackets, or nothing when the tree does not name one.
 fn list_type(lines: List < String >, locals: String, i: Int64) -> String {
     let w: List < String > = words(lines [i]);
@@ -762,6 +869,14 @@ fn list_element(lines: List < String >, locals: String, i: Int64) -> String {
     }
     return "";
 }
+/// The type an expression's value has, written the way the form writes one.
+fn expr_written(lines: List < String >, locals: String, i: Int64) -> String {
+    let w: List < String > = words(lines [i]);
+    if (w [0] == "Expr::Var") {
+        return written_type(bound_type(locals, w [2]));
+    }
+    return written_type(type_of(lines, i));
+}
 /// What a loop head walks: a range, a list, or nothing this lowering builds.
 fn iterable_kind(lines: List < String >, locals: String, i: Int64) -> String {
     let w: List < String > = words(lines [i]);
@@ -771,6 +886,12 @@ fn iterable_kind(lines: List < String >, locals: String, i: Int64) -> String {
     if (len(w) > 2 && w [0] == "Expr::Var") {
         if (bound_type(locals, w [2]) == "52616e6765") {
             return "range";
+        }
+    }
+    if (len(w) > 2 && w [0] == "Expr::Var") {
+        let ty: String = written_type(bound_type(locals, w [2]));
+        if (text_length(ty) > 4 && text_slice(ty, 0, 4) == "Map<") {
+            return "map";
         }
     }
     if (text_length(list_type(lines, locals, i)) > 0) {
@@ -878,12 +999,27 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
         preheader = preheader + "    v" + int_text(counter) + " bin - v" + int_text(from_value) + " v" + int_text(one) + " " + for_span + "\n";
         limit = "v" + int_text(to_value);
     } else {
-        let items_type: String = list_type(lines, carry [7], i + 1);
+        var items_type: String = list_type(lines, carry [7], i + 1);
+        if (kind == "map") {
+            // A map is walked over its keys, which are read out into a list before the loop starts.
+            let map_type: String = written_type(bound_type(carry [7], words(lines [i + 1]) [2]));
+            let key_type: String = first_arg(map_type);
+            if (text_length(key_type) == 0) {
+                return failed(carry);
+            }
+            items_type = "5b" + to_hex(key_type) + "5d";
+            item_type = to_hex(key_type);
+            items_value = next;
+            next = next + 1;
+            preheader = preheader + "    v" + int_text(items_value) + " map_keys v" + iterable [0] + " " + span_text(text_int(iterable [3]), text_int(iterable [4])) + "\n";
+        }
         if (text_length(items_type) == 0) {
             return failed(carry);
         }
-        item_type = text_slice(items_type, 2, text_length(items_type) - 2);
-        items_value = text_int(iterable [0]);
+        if (kind == "list") {
+            item_type = text_slice(items_type, 2, text_length(items_type) - 2);
+            items_value = text_int(iterable [0]);
+        }
         locals = locals + "  local " + to_hex(tag + ".items") + " " + items_type + " v" + int_text(items_value) + "\n";
         bind = bind + tag + ".items " + int_text(items_value) + "\n";
         let count_value: Int64 = next;
@@ -928,7 +1064,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     var body_head: String = "    v" + int_text(body_one) + " const int 1 " + for_span + "\n";
     body_head = body_head + "    v" + int_text(step_value) + " bin + v" + int_text(phi) + " v" + int_text(body_one) + " " + for_span + "\n";
     var item_value: Int64 = step_value;
-    if (kind == "list") {
+    if (kind != "range") {
         // The item is the element the list holds at the step's index, written where the item's name
         // is: the tree prints the name in text and the statement's range, not the name's range.
         item_value = next;
@@ -1044,7 +1180,17 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (good_of(stepped) == false) {
             return stepped;
         }
-        let bound: String = type_of(lines, i + 1);
+        var bound: String = type_of(lines, i + 1);
+        // A `let` that writes its type says what the name holds, and the form writes that type.
+        if (w [5] == "type" && w [6] != "none") {
+            let written: String = written_type(w [6]);
+            // A set literal is a list written under a `Set` type, and the form writes a `set`
+            // instruction for it: that is not built here, so the file is not answered at all.
+            if (text_length(written) > 4 && text_slice(written, 0, 4) == "Set<" && words(lines [i + 1]) [0] == "Expr::List") {
+                return failed(stepped);
+            }
+            bound = to_hex(written);
+        }
         if (text_length(bound) == 0) {
             return failed(stepped);
         }

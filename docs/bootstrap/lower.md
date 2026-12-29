@@ -57,10 +57,10 @@ failed 92 times in 44 of the 141 lowered cases before this fix and passes after 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
 of literals, names, arithmetic and a comparison; a call to one of five builtins - `print`,
 `text_slice`, `text_byte`, `text_length`, `range` - or to a function the file declares; a `let`, an
-assignment, an `if`, a `while` and a `for` over a range or a list. It says `uncovered` for a file whose
+assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 42 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 43 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -72,14 +72,14 @@ It claims 42 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `a_pub_declaration_is_callable_in_its_own_module`, `a_statement_after_a_return_never_runs`,
 `runaway_recursion`, `text_equality_through_a_parameter`, `a_recursion_at_the_depth_the_language_allows_answers`,
 `text_equality_after_a_choice`, `whitespace_free`, `a_parameter_change_declares_a_var`,
-`var_reassignment`, `a_range_is_a_value`.
+`var_reassignment`, `a_range_is_a_value`, `a_map_is_walked_over_its_keys`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 
 The number is a measurement of the program, not of the subset it was written for. Nine were found
 when the program was written for four, five more when `Expr::Binary` was added, seven when the
-three text builtins were, and one when a `for` over a range was. Every time the second test found cases the author had not thought of, which
+three text builtins were, one when a `for` over a range was, and one when a `for` over a map was. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 ### How a callee becomes an instruction
@@ -249,8 +249,25 @@ preheader and the item:
   tree: the tree prints the item's name in text and gives the statement's range, so the program
   reads the name's own range out of the loop head - past `for`, the spaces and the `(`.
 
-A `for` over a map or a set is a named follow-on, not a limitation of this shape: a map walks its
-keys and a set its values, both read into a list first, and then the list's protocol above runs.
+A map is walked over its keys, which are read out into a list before the loop starts:
+
+    let m: Map<String, Int64> = ["a": 1, "b": 2];
+    for (k in m) { print(k); }
+      local 6d 4d61703c537472696e672c20496e7436343e v4   <- the type the `let` wrote
+      v4 map 4d61703c... (v0,v2) (v1,v3) 28..44            <- the keys, then the values
+      v5 map_keys v4 56..57                                <- the keys, at the map's own range
+      local 23666f72302e6974656d73 5b537472696e675d v5    <- the list the loop walks
+      v6 length v5 46..76
+
+- the map's type is the one the `let` wrote, and the tree prints an annotation without the space a
+  generic type is written with, so the program puts it back (`Map<String,Int64>` is written
+  `Map<String, Int64>`);
+- `#for0.items` is the key list, its type is `[<key type>]`, and the item is a key;
+- the rest is the list's protocol.
+
+A `for` over a set is a named follow-on, not a limitation of this shape: a set literal is a list
+written under a `Set` type, so the form writes a `set` instruction for it, and that is not built -
+a file with one is not answered at all.
 
 ### How a function is written
 

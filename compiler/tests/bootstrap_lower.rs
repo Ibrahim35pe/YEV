@@ -3,8 +3,8 @@
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
-//! `text_length` and `range`, a function the file declares, a `let`, an assignment, an `if`, a
-//! `while` and a `for` over a range - forty-two of the corpus's 548, and says `uncovered` for every
+//! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
+//! a `while` and a `for` over a range, a list or a map - forty-three of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,9 +24,10 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 42] = [
+const CLAIMED: [&str; 43] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
+    "a_map_is_walked_over_its_keys.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
     "a_parameter_change_declares_a_var.yev",
@@ -297,6 +298,8 @@ fn a_for_is_written() {
         "for (i in [1, 2]) {\n  print(i);\n}\n",
         "let xs = [1, 2];\nfor (i in xs) {\n  print(i);\n}\n",
         "for (s in [\"a\", \"bb\"]) {\n  print(s);\n}\n",
+        // A map is walked over its keys, read out into a list before the loop starts.
+        "let m: Map<String, Int64> = [\"a\": 1, \"b\": 2];\nfor (k in m) {\n  print(k);\n}\n",
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
