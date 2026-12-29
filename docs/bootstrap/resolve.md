@@ -123,7 +123,7 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for 442 of the 450 cases, 3424 reads, on a list of their own.
+The reads are written by name and span for 446 of the 450 cases, 3464 reads, on a list of their own.
 A read is a name in value position or a name a written type mentions. A function's header is read - its
 parameters' types and its result type, before any statement, which is why they come first in the form -
 while a method's header is not, and neither is a lambda's. An item's declaration is read before any
@@ -142,7 +142,10 @@ name where an `enum` declares it is not a read either, the way a type parameter 
 `mut` in a borrow, which is part of the type written. A type parameter in `<..>` is a name the item declares, not one it reads, and `requires` and
 `ensures` are words of the language written as identifiers. The name a
 statement assigns to is written rather than read, and a lambda's body is stepped over where it is
-written so its reads are recorded once, in its own scope.
+written so its reads are recorded once, in its own scope. A statement is also walked once and not
+twice: an identifier in value position ends the statement's start, so `total = total + 1` is read from
+its own first token and not again from its `=`, which is what a walk that let an identifier stand as
+the beginning of a statement did.
 
 What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and the reads of the other 8 cases.
+to - and the reads of the other 4 cases.

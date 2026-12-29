@@ -1087,10 +1087,19 @@ while (i < len(tokens)) {
         }
         if (kind == "Semi" || kind == "RBrace") {
             at_start = true;
-        } else if (kind == "At" || kind == "Ident" || kind == "Pub" || kind == "Async" || kind == "RParen" || kind == "Sealed") {
-            // An attribute in front of an item, its argument, or the word that marks it public: none
-            // of them is what the item's own token would be, and the item can still follow.
+        } else if (kind == "Ident" && (kind_at(tokens, i - 1) == "At" || kind_at(tokens, i - 1) == "LParen" || kind_at(tokens, i - 1) == "Comma")) {
+            // The name of an attribute and the arguments written in it: none of them is what the
+            // item's own token would be, and the item can still follow.
+        } else if (kind == "Ident" && begins_a_function(kind_at(tokens, i + 1))) {
+            // A hint in front of a function: `inline fn`, `tailrec fn`. The function is the item.
+        } else if (kind == "At" || kind == "Pub" || kind == "Async" || kind == "Sealed" || kind == "RParen") {
+            // The word that marks an item public, an attribute's `@`, or the `)` that closes one: the
+            // item can still follow.
         } else {
+            // Everything else ends the statement, an identifier in value position included. An
+            // identifier that left this flag standing made the token after it look like the start of a
+            // statement, and `total = total + 1` was walked twice - once from the name it assigns to
+            // and once from the `=`.
             at_start = false;
         }
     }

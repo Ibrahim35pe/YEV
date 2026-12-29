@@ -483,7 +483,7 @@ const SCOPED: [&str; 450] = [
 ];
 
 /// The reads the resolver writes over the cases on that list, pinned.
-const READS: usize = 3424;
+const READS: usize = 3464;
 
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
@@ -491,7 +491,7 @@ const ITEMS: usize = 339;
 /// The cases whose reads are compared, by name: the ones where the resolver writes the same reads, in
 /// the same order, as the form. A case joins when that has been watched, and a case that is not on the
 /// list is not claimed.
-const USED: [&str; 442] = [
+const USED: [&str; 446] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -745,6 +745,7 @@ const USED: [&str; 442] = [
     "construction_as_argument.yev",
     "construction_as_return.yev",
     "construction_in_a_list.yev",
+    "construction_in_assignment.yev",
     "construction_in_equality.yev",
     "construction_type_mismatch.yev",
     "convert_a_fraction_fallible.yev",
@@ -861,6 +862,7 @@ const USED: [&str; 442] = [
     "print_text.yev",
     "push_answers_a_new_list.yev",
     "push_needs_a_list.yev",
+    "pushing_a_struct_keeps_every_slot.yev",
     "range_is_lazy.yev",
     "record_declaration.yev",
     "recursion_before_declaration.yev",
@@ -924,8 +926,10 @@ const USED: [&str; 442] = [
     "two_types_through_one_generic_function.yev",
     "type_mismatch.yev",
     "type_parameter_has_no_equality_yet.yev",
+    "typed_declarations.yev",
     "uint128_above_int64.yev",
     "unknown_type.yev",
+    "var_reassignment.yev",
     "vector_is_a_list.yev",
     "whitespace_free.yev",
     "wide_integer_suffix.yev",
