@@ -17,7 +17,7 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 42] = [
+const CLAIMED: [&str; 43] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -60,6 +60,7 @@ const CLAIMED: [&str; 42] = [
     "an_attribute_before_an_import_is_refused.yev",
     "text_is_not_a_number.yev",
     "type_mismatch.yev",
+    "function_argument_mismatch.yev",
 ];
 
 /// The codes the checker in YEV answers, pinned: thirteen of the twenty-two the list of forty names,

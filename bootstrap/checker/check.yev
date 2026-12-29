@@ -1624,6 +1624,63 @@ fn builtin_result(name: String) -> String {
     return "";
 }
 
+// The parameters a written function type takes, or "" when the text is not one: the separator is the
+// `->` at the top level, and a parameter that is itself a function type has its own arrow inside the
+// brackets. `<Int64> -> Int64` takes one, `<Int64, String> -> Bool` two, ` -> Int64` none, and
+// `List<<Int64> -> Int64>` is not a function type at all - it is a list of one.
+fn function_params(written: String) -> String {
+    var depth: Int64 = 0;
+    var arrow: Int64 = 0 - 1;
+    var i: Int64 = 0;
+    while (i < text_length(written)) {
+        let b: Int64 = text_byte(written, i);
+        if (b == 60 || b == 40) {
+            depth = depth + 1;
+        }
+        if (b == 62 || b == 41) {
+            depth = depth - 1;
+        }
+        if (b == 45 && i + 1 < text_length(written) && text_byte(written, i + 1) == 62 && depth == 0 && arrow < 0) {
+            arrow = i;
+        }
+        i = i + 1;
+    }
+    if (arrow < 0) {
+        return "";
+    }
+    var open: Int64 = 0 - 1;
+    var close: Int64 = 0 - 1;
+    var k: Int64 = 0;
+    while (k < arrow) {
+        let b: Int64 = text_byte(written, k);
+        if ((b == 60 || b == 40) && open < 0) {
+            open = k;
+        }
+        if (b == 62 || b == 41) {
+            close = k;
+        }
+        k = k + 1;
+    }
+    if (open < 0) {
+        var first: Int64 = 0 - 1;
+        var s: Int64 = 0;
+        while (s < arrow) {
+            if (text_byte(written, s) != 32 && first < 0) {
+                first = s;
+            }
+            s = s + 1;
+        }
+        if (first < 0) {
+            return "none";
+        }
+        return "";
+    }
+    if (close <= open) {
+        return "";
+    }
+    return text_slice(written, open + 1, close);
+}
+
 fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
@@ -2649,6 +2706,60 @@ while (tl < len(tree_lines)) {
 // A value written where the place wants another type is refused where the value is written, and the
 // two places this can decide are a declaration that says what it holds and the two sides of an
 // arithmetic operator. A literal beside a number is not a mismatch: it takes the number's type.
+// The parameter types each function of the file declares, joined by commas, in the order they are
+// written: a call's arguments are held to them one for one.
+var param_names: List<String> = [];
+var param_types: List<String> = [];
+var pl: Int64 = 0;
+while (pl < len(tree_lines)) {
+    let line: String = trimmed(tree_lines[pl]);
+    if (begins_with(line, "Item::Fn name ")) {
+        let w: List<String> = words(line);
+        var name: String = "";
+        var k: Int64 = 0;
+        while (k < len(w)) {
+            if (w[k] == "name" && k + 1 < len(w)) {
+                name = w[k + 1];
+            }
+            k = k + 1;
+        }
+        if (name != "") {
+            let depth: Int64 = indentation(tree_lines[pl]);
+            var joined: String = "";
+            var count: Int64 = 0;
+            var c: Int64 = pl + 1;
+            while (c < len(tree_lines)) {
+                if (indentation(tree_lines[c]) <= depth) {
+                    break;
+                }
+                let inner: String = trimmed(tree_lines[c]);
+                if (begins_with(inner, "Param name ")) {
+                    let pw: List<String> = words(inner);
+                    var declared: String = "";
+                    var q: Int64 = 0;
+                    while (q < len(pw)) {
+                        if (pw[q] == "type" && q + 1 < len(pw)) {
+                            declared = pw[q + 1];
+                        }
+                        q = q + 1;
+                    }
+                    if (count > 0) {
+                        joined = joined + ",";
+                    }
+                    if (declared != "" && declared != "none") {
+                        joined = joined + text_of(ALPHABET, declared);
+                    }
+                    count = count + 1;
+                }
+                c = c + 1;
+            }
+            param_names = push(param_names, name);
+            param_types = push(param_types, joined);
+        }
+    }
+    pl = pl + 1;
+}
+
 var tree_errors: List<String> = [];
 var tw: Int64 = 0;
 while (tw < len(tree_lines)) {
@@ -2678,8 +2789,76 @@ while (tw < len(tree_lines)) {
             }
         }
     }
+    if (begins_with(line, "Expr::Call callee ")) {
+        // An argument is held to the type its parameter declares, one for one - and a call through a
+        // value is held to the parameter list its function type writes. The names this holds are the
+        // tree's own, which are hex, so the callee is looked up by the word the line carries.
+        let w: List<String> = words(line);
+        if (len(w) > 2) {
+            var declared: String = "";
+            var k: Int64 = 0;
+            while (k < len(param_names)) {
+                if (param_names[k] == w[2]) {
+                    declared = param_types[k];
+                }
+                k = k + 1;
+            }
+            if (declared == "") {
+                var callee_type: String = "";
+                var cn: Int64 = 0;
+                while (cn < len(tree_names)) {
+                    if (tree_names[cn] == w[2]) {
+                        callee_type = tree_types[cn];
+                    }
+                    cn = cn + 1;
+                }
+                if (callee_type != "") {
+                    declared = function_params(callee_type);
+                }
+            }
+            if (declared != "" && declared != "none") {
+                var position: Int64 = 0;
+                var c: Int64 = tw + 1;
+                let depth: Int64 = indentation(tree_lines[tw]);
+                while (c < len(tree_lines)) {
+                    if (indentation(tree_lines[c]) <= depth) {
+                        break;
+                    }
+                    let inner: String = trimmed(tree_lines[c]);
+                    if (indentation(tree_lines[c]) == depth + 1 && begins_with(inner, "Arg ")) {
+                        let wanted: String = field_at(declared, position);
+                        let node: String = tree_operand_node(tree_lines, c, 1);
+                        let found: String = tree_operand(tree_lines, c, 1, tree_names, tree_types, fn_names, fn_results);
+                        if (wanted != "" && found != "" && !is_a_literal_node(node) && found != wanted && is_a_known_type(tree_lines, wanted, builtin_types, standard_types)) {
+                            tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + last_word(inner));
+                        }
+                        position = position + 1;
+                    }
+                    c = c + 1;
+                }
+            }
+        }
+    }
     tw = tw + 1;
 }
+// The n-th field of a comma-separated list, or "" when there are fewer.
+fn field_at(joined: String, n: Int64) -> String {
+    var seen: Int64 = 0;
+    var beginning: Int64 = 0;
+    var i: Int64 = 0;
+    while (i <= text_length(joined)) {
+        if (i == text_length(joined) || text_byte(joined, i) == 44) {
+            if (seen == n) {
+                return text_slice(joined, beginning, i);
+            }
+            seen = seen + 1;
+            beginning = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
 // Whether a type is one this knows: a builtin's, the standard library's, or one the file declares.
 // A declaration that names a type nobody declares is refused for that, and not for its value.
 fn is_a_known_type(lines: List<String>, name: String, builtin: List<String>, standard: List<String>) -> Bool {
