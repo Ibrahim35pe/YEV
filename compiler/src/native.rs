@@ -6350,6 +6350,7 @@ mod emission {
                     line: 0,
                 }],
                 lines: vec![0],
+                spans: vec![Default::default()],
                 scopes: vec![0],
             }],
             scopes: vec![None],

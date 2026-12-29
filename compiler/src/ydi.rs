@@ -948,6 +948,7 @@ mod tests {
                     id: BlockId(0),
                     insts: instructions,
                     lines: lines.to_vec(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                 }],
                 scopes: vec![None],

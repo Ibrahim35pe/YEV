@@ -1637,3 +1637,69 @@ fn the_module_carries_the_scopes_and_the_names_they_bind() {
         "the block has instructions and so does the code around it: {inside} and {outside}"
     );
 }
+
+/// Every instruction carries a span, and every span lies inside the file.
+///
+/// The lowering records the range it emitted each instruction from, and a form of the lowering
+/// prints it (`docs/bootstrap/lower.md`): a line says where an instruction starts, not where it
+/// ends, and the difference is what a lowering diff exists to show. A module with an instruction
+/// whose span is missing or outside the file is a module that would print a place the source does
+/// not have.
+#[test]
+fn every_instruction_carries_a_span_inside_the_file() {
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is readable")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "yev").then_some(path)
+        })
+        .collect();
+    cases.sort();
+    let mut lowered = 0usize;
+    let mut instructions = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases {
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let source = Source::new("case.yev", &text);
+        let Ok(compiled) = yev::compile(&source) else {
+            continue;
+        };
+        let Ok(module) = yev::lower::lower(compiled.program(), compiled.source()) else {
+            continue;
+        };
+        lowered += 1;
+        let length = text.len();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        for function in &module.functions {
+            for block in &function.blocks {
+                if block.spans.len() != block.insts.len() {
+                    defects.push(format!(
+                        "{name}: block {} has {} instructions and {} spans",
+                        block.id.0,
+                        block.insts.len(),
+                        block.spans.len()
+                    ));
+                }
+                for span in &block.spans {
+                    instructions += 1;
+                    if span.start > span.end || span.end > length {
+                        defects.push(format!(
+                            "{name}: a span {}..{} is not inside a file of {length} bytes",
+                            span.start, span.end
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert!(lowered > 0, "the corpus lowers: {lowered}");
+    assert!(instructions > 0, "and carries instructions: {instructions}");
+    println!("{lowered} cases lowered, {instructions} instructions with a span");
+}

@@ -430,6 +430,9 @@ struct Body<'a> {
     /// The source line the instruction being emitted was written on, which a debug build reads back
     /// as the line of an address (part 31 §31.2).
     line: u32,
+    /// The source range the instruction being emitted was written from, which is what a form of the
+    /// lowering prints (`docs/bootstrap/lower.md`).
+    span: Span,
     /// Names a lambda written in this body needs and this body does not bind itself: it has to
     /// capture them, so the lambda inside it can read them from this body's own scope.
     needs: Vec<(String, Type)>,
@@ -457,8 +460,10 @@ impl<'a> Body<'a> {
                 id: BlockId(0),
                 insts: Vec::new(),
                 lines: Vec::new(),
+                spans: Vec::new(),
                 scopes: Vec::new(),
             }],
+            span: Span::default(),
             next_block: 1,
             next_value: 0,
             locals: vec![HashMap::new()],
@@ -711,6 +716,7 @@ impl<'a> Body<'a> {
     fn open_block(&mut self, id: BlockId) {
         self.blocks.push(Block {
             lines: Vec::new(),
+            spans: Vec::new(),
             scopes: Vec::new(),
             id,
             insts: Vec::new(),
@@ -723,9 +729,11 @@ impl<'a> Body<'a> {
     fn emit(&mut self, inst: Inst) {
         let line = self.line;
         let scope = self.scope();
+        let span = self.span;
         let block = &mut self.blocks[self.current];
         block.insts.push(inst);
         block.lines.push(line);
+        block.spans.push(span);
         block.scopes.push(scope);
     }
 
@@ -744,6 +752,7 @@ impl<'a> Body<'a> {
     }
 
     fn lower_statement(&mut self, statement: &Stmt) -> Result<(), Diagnostic> {
+        self.span = statement.span();
         self.line = self
             .source
             .line_col(statement.span().start)
@@ -1986,6 +1995,7 @@ impl<'a> Body<'a> {
     }
 
     fn lower_expression(&mut self, expression: &Expr) -> Result<ValueId, Diagnostic> {
+        self.span = expression.span();
         self.line = self
             .source
             .line_col(expression.span().start)

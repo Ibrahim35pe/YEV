@@ -889,6 +889,11 @@ pub struct Block {
     /// The source line each instruction was written on, one per instruction: what a debug build
     /// hands a debugger so an address can be read back as a line (part 31 §31.2).
     pub lines: Vec<u32>,
+    /// The source range each instruction was written from, one per instruction, in bytes: where the
+    /// lowering emitted it. A line cannot say where on the line, so a form that prints the lowering
+    /// cannot catch the right instruction at the wrong place on the right line without this
+    /// (`docs/bootstrap/lower.md`). Empty, like `lines`, for a module built by hand.
+    pub spans: Vec<crate::span::Span>,
     /// The scope each instruction was written in, one per instruction, as an index into the
     /// function's `scopes`: the lowering knows it as it emits and nothing else can recover it
     /// (`docs/ydi.md`). Empty, like `lines`, for a module built by hand.
@@ -2858,6 +2863,7 @@ mod tests {
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                spans: Vec::new(),
                 scopes: Vec::new(),
                 insts: vec![
                     Inst::Param {
@@ -2897,6 +2903,7 @@ mod tests {
                 Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts: vec![
                         Inst::Param {
@@ -2911,6 +2918,7 @@ mod tests {
                 Block {
                     id: BlockId(1),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts: vec![
                         Inst::Phi {
@@ -2939,6 +2947,7 @@ mod tests {
                 Block {
                     id: BlockId(2),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts: vec![
                         constant(6, 1),
@@ -2960,6 +2969,7 @@ mod tests {
                 Block {
                     id: BlockId(3),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts: vec![Inst::Return {
                         value: Some(ValueId(3)),
@@ -2985,6 +2995,7 @@ mod tests {
                     blocks: vec![Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        spans: Vec::new(),
                         scopes: Vec::new(),
                         insts: vec![
                             constant(0, 1),
@@ -3032,6 +3043,7 @@ mod tests {
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts: vec![
                         constant(0, 1),
@@ -3183,12 +3195,14 @@ mod tests {
                     Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        spans: Vec::new(),
                         scopes: Vec::new(),
                         insts: vec![constant(0, 1), Inst::Jump { target: BlockId(1) }],
                     },
                     Block {
                         id: BlockId(1),
                         lines: Vec::new(),
+                        spans: Vec::new(),
                         scopes: Vec::new(),
                         insts: vec![
                             Inst::Phi {
@@ -3330,6 +3344,7 @@ mod tests {
             blocks: vec![Block {
                 id: BlockId(0),
                 lines: Vec::new(),
+                spans: Vec::new(),
                 scopes: Vec::new(),
                 insts: vec![
                     constant(0, 1),
@@ -3482,6 +3497,7 @@ mod tests {
                 blocks: vec![Block {
                     id: BlockId(0),
                     lines: Vec::new(),
+                    spans: Vec::new(),
                     scopes: Vec::new(),
                     insts,
                 }],
@@ -3636,6 +3652,7 @@ mod tests {
                     Block {
                         id: BlockId(0),
                         lines: Vec::new(),
+                        spans: Vec::new(),
                         scopes: Vec::new(),
                         insts: vec![
                             constant(0, 1),
@@ -3649,6 +3666,7 @@ mod tests {
                     Block {
                         id: BlockId(1),
                         lines: Vec::new(),
+                        spans: Vec::new(),
                         scopes: Vec::new(),
                         insts: vec![Inst::Return { value: None }],
                     },
