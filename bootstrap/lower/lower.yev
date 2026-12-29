@@ -368,6 +368,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             var inner: List < String > = carry;
             var at: Int64 = i + 1;
             var args: String = "";
+            var last_start: Int64 = start;
+            var last_end: Int64 = end;
             while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
                 let head: List < String > = words(lines [at]);
                 if (head [0] != "Arg") {
@@ -381,15 +383,22 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
                     args = args + ",";
                 }
                 args = args + "v" + inner [0];
+                last_start = text_int(inner [3]);
+                last_end = text_int(inner [4]);
                 at = text_int(inner [2]);
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " call " + w [2] + " (" + args + ") offset " + int_text(start) + " line " + int_text(line_of(src, start)) + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+            // What a call leaves behind is the last thing the compiler looked at, which is the last
+            // argument it lowered: a `let` or an assignment whose value is a call carries that
+            // argument's range, not the call's.
+            return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8]);
         }
         var inner: List < String > = carry;
         var at: Int64 = i + 1;
         var args: String = "";
+        var last_start: Int64 = start;
+        var last_end: Int64 = end;
         while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
             let head: List < String > = words(lines [at]);
             if (head [0] != "Arg") {
@@ -400,11 +409,13 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
                 return inner;
             }
             args = args + " v" + inner [0];
+            last_start = text_int(inner [3]);
+            last_end = text_int(inner [4]);
             at = text_int(inner [2]);
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " " + built + args + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::List") {
         // A list literal is its elements and the type they are a list of. The table answers that
@@ -1004,23 +1015,22 @@ fn item_span(src: String, at: Int64, name: String) -> String {
     }
     return span_text(found, found + text_length(name));
 }
-/// `for (item in <a range or a list>) { .. }`, for a body that assigns nothing: the value walked is
-/// read once before the counter starts, the counter is one behind the item, the test is against the
-/// end or the count, and the item is bound at the top of the body.
+/// `for (item in <a range, a list or a map>) { .. }`: the value walked is read once before the
+/// counter starts, the counter is one behind the item, the test is against the end or the count, and
+/// the item is bound at the top of the body. A name the body assigns is carried through the loop the
+/// way a `while` carries one - the counter is the first name carried and the body's own names follow
+/// it, in the order the body first assigns them.
 fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
     let body_at: Int64 = after_expr(lines, i + 1, depth + 1);
+    let body_stop: Int64 = body_end(lines, body_at, depth);
     let kind: String = iterable_kind(lines, carry [7], i + 1);
     if (text_length(kind) == 0) {
         return failed(carry);
     }
-    // The only name the loop carries is its own counter; a body that assigns another name needs a
-    // `phi` per name, which this does not build.
-    if (assigns_inside(lines, body_at, body_end(lines, body_at, depth))) {
-        return failed(carry);
-    }
+    let carried: List < String > = carried_names(lines, body_at, body_stop);
     let iterable: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
     if (good_of(iterable) == false) {
         return iterable;
@@ -1096,15 +1106,45 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     }
     locals = locals + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(counter) + "\n";
     bind = bind + tag + ".index " + int_text(counter) + "\n";
+    // The names the loop carries: its own counter first, then the ones the body assigns.
+    var kinds: String = "";
+    var pre_copies: String = "";
+    var pre_ids: String = "";
     let pre_copy: Int64 = next;
     next = next + 1;
-    preheader = preheader + "    v" + int_text(pre_copy) + " copy v" + int_text(counter) + " " + for_span + "\n";
+    var at_name: Int64 = 0;
+    while (at_name < len(carried)) {
+        let held: Int64 = held_value(bind, carried [at_name]);
+        if (held < 0) {
+            return failed(carry);
+        }
+        let ty: String = bound_type(locals, carried [at_name]);
+        if (text_length(ty) == 0) {
+            return failed(carry);
+        }
+        let copy: Int64 = next;
+        next = next + 1;
+        pre_copies = pre_copies + "    v" + int_text(copy) + " copy v" + int_text(held) + " " + for_span + "\n";
+        pre_ids = pre_ids + int_text(copy) + "\n";
+        kinds = kinds + ty + "\n";
+        at_name = at_name + 1;
+    }
+    preheader = preheader + "    v" + int_text(pre_copy) + " copy v" + int_text(counter) + " " + for_span + "\n" + pre_copies;
     preheader = preheader + "    jump b" + int_text(header) + " " + for_span + "\n";
-    // The counter is the name the loop carries, so the header names it again in a `phi` whose second
-    // incoming is the value the body copies on the edge back: the line is written once the body is.
+    // The phis come first in the header and their second incoming is known only after the body.
     let phi: Int64 = next;
     next = next + 1;
     locals = locals + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(phi) + "\n";
+    var phi_ids: String = "";
+    var at_phi: Int64 = 0;
+    while (at_phi < len(carried)) {
+        let value: Int64 = next;
+        next = next + 1;
+        phi_ids = phi_ids + int_text(value) + "\n";
+        locals = locals + "  local " + carried [at_phi] + " " + kinds_index(kinds, at_phi) + " v" + int_text(value) + "\n";
+        bind = bind + carried [at_phi] + " " + int_text(value) + "\n";
+        at_phi = at_phi + 1;
+    }
     let test_one: Int64 = next;
     next = next + 1;
     let sum: Int64 = next;
@@ -1113,10 +1153,20 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     next = next + 1;
     let test_copy: Int64 = next;
     next = next + 1;
+    var test_copies: String = "";
+    var test_ids: String = "";
+    var at_test: Int64 = 0;
+    while (at_test < len(carried)) {
+        let value: Int64 = next;
+        next = next + 1;
+        test_copies = test_copies + "    v" + int_text(value) + " copy v" + int_text(text_int(kinds_index(phi_ids, at_test))) + " " + for_span + "\n";
+        test_ids = test_ids + int_text(value) + "\n";
+        at_test = at_test + 1;
+    }
     var header_text: String = "    v" + int_text(test_one) + " const int 1 " + for_span + "\n";
     header_text = header_text + "    v" + int_text(sum) + " bin + v" + int_text(phi) + " v" + int_text(test_one) + " " + for_span + "\n";
     header_text = header_text + "    v" + int_text(test) + " bin < v" + int_text(sum) + " " + limit + " " + for_span + "\n";
-    header_text = header_text + "    v" + int_text(test_copy) + " copy v" + int_text(phi) + " " + for_span + "\n";
+    header_text = header_text + "    v" + int_text(test_copy) + " copy v" + int_text(phi) + " " + for_span + "\n" + test_copies;
     header_text = header_text + "    branch v" + int_text(test) + " b" + int_text(body_block) + " b" + int_text(exit) + " " + for_span + "\n";
     // The body opens with the counter's step and the item this turn names.
     let body_one: Int64 = next;
@@ -1138,24 +1188,55 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     if (good_of(body) == false) {
         return body;
     }
+    // A `break` inside a `for` body needs the loop's exit threaded through the walk, which the
+    // `while` does and this does not: a body that leaves by one is refused rather than written.
+    if (text_length(break_span(body [6])) > 0) {
+        return failed(carry);
+    }
     next = text_int(body [1]);
     let back_copy: Int64 = next;
     next = next + 1;
     let body_span: String = span_text(text_int(body [3]), text_int(body [4]));
+    var back_copies: String = "";
+    var back_ids: String = "";
+    var at_back: Int64 = 0;
+    while (at_back < len(carried)) {
+        let held: Int64 = held_value(body [8], carried [at_back]);
+        if (held < 0) {
+            return failed(carry);
+        }
+        let value: Int64 = next;
+        next = next + 1;
+        back_copies = back_copies + "    v" + int_text(value) + " copy v" + int_text(held) + " " + body_span + "\n";
+        back_ids = back_ids + int_text(value) + "\n";
+        at_back = at_back + 1;
+    }
     var body_text: String = body_head + body [6];
-    body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(step_value) + " " + body_span + "\n";
+    body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(step_value) + " " + body_span + "\n" + back_copies;
     body_text = body_text + "    jump b" + int_text(header) + " " + body_span + "\n";
     let exit_value: Int64 = next;
     next = next + 1;
-    let phi_line: String = "    v" + int_text(phi) + " phi 496e743634 (b" + int_text(first - 1) + ":v" + int_text(pre_copy) + ",b" + int_text(body_block) + ":v" + int_text(back_copy) + ") " + for_span + "\n";
-    let exit_text: String = "    v" + int_text(exit_value) + " phi 496e743634 (b" + int_text(header) + ":v" + int_text(test_copy) + ") " + body_span + "\n";
-    var out: String = preheader + "#block " + int_text(header) + "\n" + phi_line + header_text;
+    var exit_phis: String = "";
+    var out_locals: String = body [7] + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(exit_value) + "\n";
+    var out_bind: String = body [8] + tag + ".index " + int_text(exit_value) + "\n";
+    var phi_lines: String = "    v" + int_text(phi) + " phi 496e743634 (b" + int_text(first - 1) + ":v" + int_text(pre_copy) + ",b" + int_text(body_block) + ":v" + int_text(back_copy) + ") " + for_span + "\n";
+    var exit_lines: String = "    v" + int_text(exit_value) + " phi 496e743634 (b" + int_text(header) + ":v" + int_text(test_copy) + ") " + body_span + "\n";
+    var at_out: Int64 = 0;
+    while (at_out < len(carried)) {
+        let phi_value: Int64 = text_int(kinds_index(phi_ids, at_out));
+        let out_value: Int64 = next;
+        next = next + 1;
+        phi_lines = phi_lines + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, at_out) + " (b" + int_text(first - 1) + ":v" + int_text(text_int(kinds_index(pre_ids, at_out))) + ",b" + int_text(body_block) + ":v" + int_text(text_int(kinds_index(back_ids, at_out))) + ") " + for_span + "\n";
+        exit_lines = exit_lines + "    v" + int_text(out_value) + " phi " + kinds_index(kinds, at_out) + " (b" + int_text(header) + ":v" + int_text(text_int(kinds_index(test_ids, at_out))) + ") " + body_span + "\n";
+        out_locals = out_locals + "  local " + carried [at_out] + " " + kinds_index(kinds, at_out) + " v" + int_text(out_value) + "\n";
+        out_bind = out_bind + carried [at_out] + " " + int_text(out_value) + "\n";
+        at_out = at_out + 1;
+    }
+    var out: String = preheader + "#block " + int_text(header) + "\n" + phi_lines + header_text;
     out = out + "#block " + int_text(body_block) + "\n" + body_text;
-    out = out + "#block " + int_text(exit) + "\n" + exit_text;
-    let out_locals: String = body [7] + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(exit_value) + "\n";
-    // What the loop leaves behind is the last statement of its body, which is what the statement
-    // after it starts from.
-    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, body [8] + tag + ".index " + int_text(exit_value) + "\n");
+    out = out + "#block " + int_text(exit) + "\n" + exit_lines;
+    // What the loop leaves behind is the last statement of its body.
+    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, out_bind);
 }
 /// The type the table gives the expression covering `start..end`, or nothing when the table has no
 /// answer or records that range twice.
@@ -1278,7 +1359,10 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             bound = to_hex(written_type(w [6]));
         }
         if (text_length(bound) == 0) {
-            bound = type_at(table, text_int(stepped [3]), text_int(stepped [4]));
+            // The value's own range, which is the range the tree prints for it - not the range of
+            // the last expression the walk looked at inside it.
+            let value_span: String = last_word(lines [i + 1]);
+            bound = type_at(table, span_start(value_span), span_end(value_span));
         }
         if (text_length(bound) == 0) {
             bound = type_of(lines, i + 1);

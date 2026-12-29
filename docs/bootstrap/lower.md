@@ -60,7 +60,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 45 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 48 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -73,15 +73,17 @@ It claims 45 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `runaway_recursion`, `text_equality_through_a_parameter`, `a_recursion_at_the_depth_the_language_allows_answers`,
 `text_equality_after_a_choice`, `whitespace_free`, `a_parameter_change_declares_a_var`,
 `var_reassignment`, `a_range_is_a_value`, `a_map_is_walked_over_its_keys`, `list_literal`,
-`a_map_and_a_set_are_compared_by_what_they_hold`.
+`a_map_and_a_set_are_compared_by_what_they_hold`, `a_range_a_loop_was_given_does_not_change`,
+`for_over_list`, `for_over_range`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 
 The number is a measurement of the program, not of the subset it was written for. Nine were found
 when the program was written for four, five more when `Expr::Binary` was added, seven when the
-three text builtins were, one when a `for` over a range was, one when a `for` over a map was, and two
-when the lowering began to read the type table. Every time the second test found cases the author had not thought of, which
+three text builtins were, one when a `for` over a range was, one when a `for` over a map was, two
+when the lowering began to read the type table, and three when a `for` began to carry the names
+its body assigns. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 ### The type table a lowering reads
@@ -269,7 +271,10 @@ bound at the top of the body.
 - the loop head's value is read once, before the counter starts, so a range walked twice is walked
   from the same value both times (`a_range_is_a_value`);
 - what the loop leaves behind is the last statement of its body, which is the range `main`'s implicit
-  `return` carries.
+  `return` carries;
+- a name the body assigns is carried the way a `while` carries one - the counter is the first name
+  carried and the body's own names follow it, in the order the body first assigns them - so a `for`
+  whose body adds into a `var` writes a `phi` for the counter and one for that name.
 
 A list is walked by another protocol, and the blocks and markers are the same; what differs is the
 preheader and the item:

@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - forty-five of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - forty-eight of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 45] = [
+const CLAIMED: [&str; 48] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -33,6 +33,7 @@ const CLAIMED: [&str; 45] = [
     "a_negative_float_is_the_number_it_writes.yev",
     "a_parameter_change_declares_a_var.yev",
     "a_pub_declaration_is_callable_in_its_own_module.yev",
+    "a_range_a_loop_was_given_does_not_change.yev",
     "a_range_is_a_value.yev",
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
@@ -48,6 +49,8 @@ const CLAIMED: [&str; 45] = [
     "escapes.yev",
     "exponent_forms.yev",
     "float_forms.yev",
+    "for_over_list.yev",
+    "for_over_range.yev",
     "list_literal.yev",
     "multiline_text.yev",
     "number_bases.yev",
@@ -334,6 +337,10 @@ fn a_for_is_written() {
         "for (s in [\"a\", \"bb\"]) {\n  print(s);\n}\n",
         // A map is walked over its keys, read out into a list before the loop starts.
         "let m: Map<String, Int64> = [\"a\": 1, \"b\": 2];\nfor (k in m) {\n  print(k);\n}\n",
+        // A body that assigns: the name it assigns is carried through the loop the way a `while`
+        // carries one, and the loop's own counter is the first name carried.
+        "var t = 0;\nfor (i in range(0, 2)) {\n  t = t + i;\n}\nprint(t);\n",
+        "var t = 0;\nvar u = 1;\nfor (i in [1, 2]) {\n  t = t + i;\n  u = u * i;\n}\nprint(t);\n",
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
