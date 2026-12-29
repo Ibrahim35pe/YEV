@@ -107,8 +107,13 @@ fn run(command: &str, path: &Path) -> Option<String> {
 }
 
 /// The lowering in YEV, built once with the path of the file it reads written into it.
-fn built() -> (PathBuf, PathBuf, PathBuf) {
-    let directory = common::scratch("bootstrap-lower");
+///
+/// The directory is named for the test that asks for it. `common::scratch` wipes the directory it
+/// answers, so two tests sharing one name wipe each other's tree between the write and the run:
+/// measured on this file at `--test-threads=5`, eight of twenty runs compared a case against another
+/// case's tree. A name per test is the whole of the fix - there is then nothing to share.
+fn built(test: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let directory = common::scratch(&format!("bootstrap-lower-{test}"));
     let tree = directory.join("tree.txt");
     let source = directory.join("source.txt");
     let program_path = directory.join("lower.yev");
@@ -144,9 +149,28 @@ fn lowered(tree: &Path, source: &Path, binary: &Path, path: &Path) -> String {
     String::from_utf8_lossy(&run.stdout).to_string()
 }
 
+/// Two tests asking for the lowering get two directories, which is the property the fix rests on.
+///
+/// This does not measure the race - a race is timing, and timing in a test is a test that measures
+/// the box. It measures the thing the race needed: that no two callers share a directory, because
+/// `common::scratch` wipes the directory it answers, so a shared name is one test wiping another's
+/// tree between the write and the run.
+#[test]
+fn two_tests_get_two_directories() {
+    let one = built("first");
+    let other = built("second");
+    assert_ne!(one.0, other.0, "two callers share one tree file");
+    assert_ne!(one.2, other.2, "two callers share one binary");
+    let again = built("first");
+    assert_eq!(
+        one.0, again.0,
+        "one caller keeps the directory it asked for"
+    );
+}
+
 #[test]
 fn the_lowering_in_yev_answers_the_cases_it_claims() {
-    let (tree, source, binary) = built();
+    let (tree, source, binary) = built("claimed");
     let mut defects: Vec<String> = Vec::new();
     let mut answered = 0usize;
     for name in CLAIMED {
@@ -172,7 +196,7 @@ fn the_lowering_in_yev_answers_the_cases_it_claims() {
 
 #[test]
 fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
-    let (tree, source, binary) = built();
+    let (tree, source, binary) = built("nothing-it-does-not-answer");
     let mut lowering = 0usize;
     let mut claimed: Vec<String> = Vec::new();
     for path in cases() {
@@ -255,7 +279,7 @@ fn the_harness_reports_a_form_that_differs_by_one_byte() {
 /// case run with another case's source is a run against another program.
 #[test]
 fn the_harness_reports_a_source_from_another_case() {
-    let (tree, source, binary) = built();
+    let (tree, source, binary) = built("another-cases-source");
     // A case whose form names a line - a call to a function the file declares - because that is
     // where the source is read at all.
     let first = directory().join("runaway_recursion.yev");
@@ -289,7 +313,7 @@ fn the_harness_reports_a_source_from_another_case() {
 /// come from.
 #[test]
 fn a_for_is_written() {
-    let (tree, source, binary) = built();
+    let (tree, source, binary) = built("for");
     let programs = [
         "for (i in range(0, 2)) {\n  print(i);\n}\n",
         "for (i in range(0, 2)) {\n  print(1);\n}\nfor (j in range(0, 2)) {\n  print(j);\n}\n",
@@ -316,7 +340,7 @@ fn a_for_is_written() {
 
 #[test]
 fn a_while_is_written() {
-    let (tree, source, binary) = built();
+    let (tree, source, binary) = built("while");
     let programs = [
         "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\nprint(2);\n",
         "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n}\nprint(i);\n",
