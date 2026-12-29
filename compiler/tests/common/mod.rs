@@ -267,6 +267,21 @@ pub fn compiler_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// A scratch directory for one test, unique to this process.
 ///
+/// What is cleaned: the directory a spawned command's output goes to is removed when the command
+/// finishes, and kept when the command is killed at its ceiling, where what it wrote is the evidence.
+/// What is not: this directory, for a test that fails before it reaches its own cleanup. Making it a
+/// guard that removes itself on drop was written and reverted, because three helpers in this suite
+/// return the path of a program written inside such a directory rather than the directory, and a
+/// guard there would delete the program before the caller ran it - a worse bug than a stray
+/// directory. The stray directories are cheap; that bug would not be.
+///
+/// A note on the gate: the doc binary is gated with `--test-threads=1` on this box, which has one
+/// core. Run with all its tests at once it has hung - past a hundred seconds, more than once - and
+/// the hang is recorded as an open question rather than solved: it is the repository-walking test,
+/// it passes alone in 0.71s, the binary passes with one thread in 17.13s, and with the compiler lock
+/// in place it has since passed seven runs in a row at every thread count tried, including the
+/// default. Seven runs is not an explanation.
+///
 /// The process id is in the path because two `cargo test` invocations at once - a CI matrix, or a
 /// developer running one target while another runs the suite - would otherwise `remove_dir_all` each
 /// other's directory of the same name. A test that builds its own path instead of asking here is a
