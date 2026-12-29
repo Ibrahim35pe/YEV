@@ -29,7 +29,7 @@ const COMPARED: usize = 450;
 /// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
 /// only when that has been watched. A listed case that stops matching is a defect; a case that is not
 /// listed is not claimed.
-const SCOPED: [&str; 296] = [
+const SCOPED: [&str; 310] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -85,6 +85,7 @@ const SCOPED: [&str; 296] = [
     "a_negative_position_is_refused_when_compiled.yev",
     "a_panic_reports_the_calls_that_led_to_it.yev",
     "a_panic_through_a_value_names_the_call.yev",
+    "a_panicking_arm_leaves_the_function.yev",
     "a_parameter_change_declares_a_var.yev",
     "a_parameter_has_one_where_clause.yev",
     "a_parameter_shadows_a_deprecated_function.yev",
@@ -198,8 +199,11 @@ const SCOPED: [&str; 296] = [
     "deprecated_is_written_once_on_a_declaration.yev",
     "deprecated_needs_the_message_it_carries.yev",
     "derive_names_the_comparison_it_generates.yev",
+    "destructuring_a_case_field.yev",
     "division_by_zero.yev",
     "doc_comments.yev",
+    "enum_and_match.yev",
+    "enum_case_without_fields.yev",
     "equality_across_types.yev",
     "err_of_a_file_is_refused.yev",
     "escapes.yev",
@@ -241,6 +245,7 @@ const SCOPED: [&str; 296] = [
     "integer_too_large.yev",
     "join_of_a_cancelled_task_is_refused.yev",
     "join_waits_for_a_task.yev",
+    "legitimate_constructions.yev",
     "len_of_a_number.yev",
     "list_cannot_be_a_key.yev",
     "list_index.yev",
@@ -252,6 +257,15 @@ const SCOPED: [&str; 296] = [
     "literal_suffixes.yev",
     "map_key_types.yev",
     "map_literal_and_lookup.yev",
+    "match_binding_and_wildcard.yev",
+    "match_duplicate_pattern.yev",
+    "match_guard.yev",
+    "match_last_arm_guarded.yev",
+    "match_not_exhaustive.yev",
+    "match_on_a_number.yev",
+    "match_pattern_arity.yev",
+    "match_unknown_case.yev",
+    "match_unreachable_arm.yev",
     "missing_return.yev",
     "multiline_text.yev",
     "negate_unsigned.yev",
