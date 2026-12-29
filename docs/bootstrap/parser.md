@@ -123,8 +123,9 @@ the two are split at the last space; the value of a float is then printed the wa
 one - the shortest decimal that reads back, never an exponent - so `3.4e38` is printed
 `340000000000000000000000000000000000000.0` and not the way it was written.
 
-A `trait` is read, with its methods: the trait's line carries its name in hex, `public`, `sealed`
-and a span from its first attribute, or its keyword, to the closing `}`; under it come the
+A `trait` is read, with its methods: the trait's line carries its name in hex, `public`, `sealed`,
+its type parameters as `types <hex,hex>` when it takes any, and a span from its first attribute, or
+its keyword, to the closing `}`; under it come the
 attributes, then each method. A trait's method is not a function item in the form - it is a
 `Method` line with the method's name and span, then its `Param` lines one level further in, and the
 form prints neither a result nor the body of a method written with one. A trait's parameter type is
@@ -133,8 +134,13 @@ the form's rule for a trait.
 
 An `extension` is read, with its methods: `Item::Extension type <hex> public <bool> module <hex>`,
 with `trait <hex>` after it when the extension implements one - `extension Point: Show { .. }`, where
-the colon is what carries the trait - and `module` prints as nothing here, which is why the line has
-two spaces before its span. A method of an extension is a function item one level in, so it gets the
+the colon is what carries the trait - and `trait_args <hex,hex>` after that when the trait takes type
+arguments, as in `extension Numbers: Iterable<String>`. `module` prints as nothing here, which is why
+the line has two spaces before its span.
+
+A trait's method is read for its result even though the form prints none: `fn items(value: Self) ->
+List<T>;` has a written type where the method's result is, and reading it is what finds the `;` that
+ends the method. The form prints neither the result nor the body, so neither is printed here. A method of an extension is a function item one level in, so it gets the
 same `Item::Fn` line, parameters, result and body as a function at the top of a program, one level
 further in.
 
@@ -162,7 +168,8 @@ else in the form.
 A statement's expression is printed node by node, in the form's words and at the form's depth:
 values (`Expr::Int`, `Float`, `Str`, `Bool`, `None`, `Var`), containers (`List`, `Tuple`, `Map` with
 its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` line per argument,
-`Expr::Field`, `Expr::Index`, `Expr::Element` with its `Position` line, `Expr::Borrow`,
+`Expr::Field`, `Expr::Index` - of a name, of a list literal or of a bracket, all the same node -
+`Expr::Element` with its `Position` line, `Expr::Borrow`,
 `Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, and `Expr::Lambda` with its `Param` and `Result`
 lines and its body's statements one level in. A lambda's parameter and result are written types, read
 the same way a function's are, and a lambda written without `->` writes `Result type none` with the
@@ -200,21 +207,30 @@ text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 433 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 435 of the 545
 cases, fewer than the header alone covered, because every case it covers now has to match everything
 under its header too.
 
 Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The 433 covered and the
-73 below are the 506 cases Stage 0 answers both halves for.
+no tree to compare against, and the comparison has nothing to say about them. The 435 covered and the
+71 below are the 506 cases Stage 0 answers both halves for.
 
 The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
 it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over the 73 there are eight of them: a statement written inside an expression (25 cases), a generic
-function (19), an enum case whose field has a name (10), an expression this increment does not read -
-`CallValue` (7) and `Try` (3) - a struct field whose type is not a plain name (5), a contract (3),
-and a `record` item (1). A case its grammar covers that it stops on is a defect and the test says
-so.
+Over the 71 there are nine of them: a generic function (25 cases), an expression this increment does
+not read - `CallValue` (16) and `Try` (4) - an enum case whose field has a name (10), a generic trait
+(6), a struct field whose type is not a plain name (5), a contract (3), a statement written inside an
+expression (1), and a `record` item (1). A case its grammar covers that it stops on is a defect and
+the test says so.
+
+The reason that read "a statement written inside an expression" for twenty-five cases was wrong for
+twenty-four of them. It was given to any statement whose parent node was not a `Stmt::`, a `Then` or
+an `Else`, and a method's statement sits under an `Item::Fn`: a generic method and a generic trait
+were both being explained as a statement inside an expression. The reason now needs the parent to be
+an `Expr::`, a generic function is read off an `Item::Fn` line at any depth, and a generic trait off
+the `types` fact on its own line. Twenty-four cases moved onto the reason they actually stop at, and
+two of those stopped on shapes the parser could not read - a generic trait and an index on a list
+literal - which this increment then read.
 
 The reasons are counted over the cases the parser does not cover, so they are the shape of what is
 left rather than a count of constructs: one case stops at the first boundary in its tree, and a case
@@ -230,8 +246,8 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: the statements written inside an expression - a lambda's body, a `spawn`, a
-`with_timeout` - which is the largest group left; a `record` item, which the form writes as a struct
+The rest of the grammar: a generic function and a generic trait, which is the largest group left; a
+`record` item, which the form writes as a struct
 and the parser does not dispatch on its keyword; a struct field's type that is more than a plain
 name, and an enum case's field written with a name, which are the two shapes `record_at` refuses; the
 two expression nodes it does not read, `Expr::CallValue` and `Expr::Try`; and the `where` clauses, the

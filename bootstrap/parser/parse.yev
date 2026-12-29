@@ -369,6 +369,7 @@ fn extension_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_star
     }
     var type_hex: String = payload_at(tokens, keyword + 1);
     var trait_hex: String = "";
+    var trait_args: String = "";
     if (kind_at(tokens, keyword + 2) == "Lt") {
         panic("an extension whose type takes arguments is not covered yet");
     }
@@ -377,10 +378,43 @@ fn extension_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_star
             panic("an extension whose trait is not a plain name is not covered yet");
         }
         trait_hex = payload_at(tokens, keyword + 3);
+        // `extension Numbers: Iterable<String>` writes the trait's arguments after the trait, as the
+        // comma-separated list of hex names the form uses for a list of names.
+        if (kind_at(tokens, keyword + 4) == "Lt") {
+            var depth: Int64 = 0;
+            var scan: Int64 = keyword + 4;
+            var shut: Int64 = -1;
+            while (scan < len(tokens) && shut < 0) {
+                let k: String = kind_at(tokens, scan);
+                if (k == "Lt") {
+                    depth = depth + 1;
+                }
+                if (k == "Gt") {
+                    depth = depth - 1;
+                    if (depth == 0) {
+                        shut = scan;
+                    }
+                }
+                scan = scan + 1;
+            }
+            var t: Int64 = keyword + 5;
+            while (t < shut) {
+                if (kind_at(tokens, t) == "Ident") {
+                    if (trait_args != "") {
+                        trait_args = trait_args + ",";
+                    }
+                    trait_args = trait_args + payload_at(tokens, t);
+                }
+                t = t + 1;
+            }
+        }
     }
     var facts: String = "Item::Extension type " + type_hex + " public " + bool_text(public) + " module ";
     if (trait_hex != "") {
         facts = facts + " trait " + trait_hex;
+    }
+    if (trait_args != "") {
+        facts = facts + " trait_args " + trait_args;
     }
     print(indent_text(0) + facts + " " + span_text(beginning, end_at(tokens, close)));
     var a: Int64 = 0;
@@ -419,7 +453,44 @@ fn trait_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: I
     if (beginning < 0) {
         beginning = start_at(tokens, keyword);
     }
-    print(indent_text(0) + "Item::Trait name " + payload_at(tokens, keyword + 1) + " public " + bool_text(public) + " sealed " + bool_text(is_sealed) + " " + span_text(beginning, end_at(tokens, close)));
+    // A trait that takes type parameters writes them after its name, as the comma-separated list of
+    // hex names the form uses for a list of names.
+    var types: String = "";
+    if (kind_at(tokens, keyword + 2) == "Lt") {
+        // `close_of` counts parentheses, brackets and braces; a type parameter list is closed by a
+        // `>` and has to be counted here.
+        var depth: Int64 = 0;
+        var scan: Int64 = keyword + 2;
+        var shut: Int64 = -1;
+        while (scan < len(tokens) && shut < 0) {
+            let k: String = kind_at(tokens, scan);
+            if (k == "Lt") {
+                depth = depth + 1;
+            }
+            if (k == "Gt") {
+                depth = depth - 1;
+                if (depth == 0) {
+                    shut = scan;
+                }
+            }
+            scan = scan + 1;
+        }
+        var t: Int64 = keyword + 3;
+        while (t < shut) {
+            if (kind_at(tokens, t) == "Ident") {
+                if (types != "") {
+                    types = types + ",";
+                }
+                types = types + payload_at(tokens, t);
+            }
+            t = t + 1;
+        }
+    }
+    var facts: String = "Item::Trait name " + payload_at(tokens, keyword + 1) + " public " + bool_text(public) + " sealed " + bool_text(is_sealed);
+    if (types != "") {
+        facts = facts + " types " + types;
+    }
+    print(indent_text(0) + facts + " " + span_text(beginning, end_at(tokens, close)));
     var a: Int64 = 0;
     while (a < len(attributes)) {
         print(attributes[a]);
@@ -450,11 +521,11 @@ fn trait_method_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth:
     var after: Int64 = shut + 1;
     var finish: Int64 = end_at(tokens, shut);
     if (kind_at(tokens, after) == "Arrow") {
-        if (kind_at(tokens, after + 1) != "Ident") {
-            panic("a method whose result is not a plain name is not covered yet");
-        }
-        finish = end_at(tokens, after + 1);
-        after = after + 2;
+        // The form prints neither a method's result nor its body, so the result is read to find where
+        // the method ends and is not printed: printing it would be a line the form does not write.
+        let result_stop: Int64 = type_end(tokens, after + 1, len(tokens));
+        finish = end_at(tokens, result_stop - 1);
+        after = result_stop;
     }
     if (kind_at(tokens, after) == "LBrace") {
         finish = end_at(tokens, brace_end(tokens, after));
@@ -1076,6 +1147,15 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         return;
     }
     if (first == "LBracket") {
+        // `[1, 2, 3][i]` is an index whose value is a list: the first bracket closes before the end
+        // of the expression and an index bracket follows it.
+        let shut: Int64 = close_of(tokens, start);
+        if (shut < stop - 1 && kind_at(tokens, shut + 1) == "LBracket" && close_of(tokens, shut + 1) == stop - 1) {
+            print(indent_text(depth) + "Expr::Index " + span_text(start_at(tokens, start), end_at(tokens, stop - 1)));
+            expr_at(alphabet, tokens, start, shut + 1, depth + 1);
+            expr_at(alphabet, tokens, shut + 2, stop - 1, depth + 1);
+            return;
+        }
         let span: String = span_text(start_at(tokens, start), end_at(tokens, stop - 1));
         let colon: Int64 = last_of_kind(tokens, start + 1, stop - 1, "Colon");
         if (colon >= 0) {

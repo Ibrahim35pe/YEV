@@ -22,7 +22,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 433;
+const COVERED: usize = 435;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -138,8 +138,13 @@ fn outside_the_grammar(tree: &str, source: &str) -> Option<String> {
         if trimmed.starts_with("Requires ") || trimmed.starts_with("Ensures ") {
             return Some("a contract".to_string());
         }
-        if line.starts_with("Item::Fn") && line.contains(" types ") {
+        // A function whose name carries type parameters, at the top of a program or as a method one
+        // level in: the form writes `types` on the `Item::Fn` line either way.
+        if trimmed.starts_with("Item::Fn") && trimmed.contains(" types ") {
             return Some("a generic function".to_string());
+        }
+        if trimmed.starts_with("Item::Trait") && trimmed.contains(" types ") {
+            return Some("a generic trait".to_string());
         }
         // A struct's field is read as a name and a type, and the type is read as a name: one that is
         // more than that - `List<Int64>`, `Task<Group>`, a function type - stops the parser. A field
@@ -167,7 +172,10 @@ fn outside_the_grammar(tree: &str, source: &str) -> Option<String> {
         if trimmed.starts_with("Stmt::") && depth > 1 {
             if let Some(parent) = last_at_depth.get(&(depth - 1)) {
                 let parent = parent.trim_start();
-                if !parent.starts_with("Stmt::") && parent != "Then" && parent != "Else" {
+                // Only a statement whose parent node is an expression is a statement written inside
+                // one. A statement under an `Item::Fn` is a method's statement, and saying it is
+                // inside an expression would name a cause the case does not have.
+                if parent.starts_with("Expr::") {
                     return Some("a statement written inside an expression".to_string());
                 }
             }
