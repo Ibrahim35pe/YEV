@@ -723,3 +723,89 @@ fn every_case_with_a_token_form_runs_to_the_end() {
         "the cases the lexer refuses moved, so this covers a different set"
     );
 }
+
+/// A span in a form is a byte offset. A reader that opens the source as text normalises line
+/// endings, and every offset after the first line then moves by one per line before it - the shift
+/// that made a measurement of the type table report expressions starting mid-identifier. This is the
+/// guard for the paragraph in `docs/bootstrap.md`: the same case written with `\n` and with `\r\n`
+/// must tokenise to the same tokens, with every span after the first line shifted by the number of
+/// line endings before it. A reader that hands back text fails here instead of in a measurement.
+#[test]
+fn a_form_reads_bytes_so_a_line_ending_moves_every_span_after_it() {
+    let directory = common::scratch("bootstrap-checker-bytes");
+    let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/conformance/cases/a_break_ends_a_while_that_can_only_end_that_way.yev");
+    let source = std::fs::read(&case).expect("the case is there");
+    let lf = directory.join("lf.yev");
+    let crlf = directory.join("crlf.yev");
+    std::fs::write(&lf, &source).expect("the case is written");
+    let mut windows: Vec<u8> = Vec::with_capacity(source.len());
+    for byte in &source {
+        if *byte == b'\n' {
+            windows.push(b'\r');
+        }
+        windows.push(*byte);
+    }
+    std::fs::write(&crlf, &windows).expect("the case is written");
+
+    let lf_form = run("tokens", &lf);
+    let crlf_form = run("tokens", &crlf);
+    let lf_lines: Vec<&str> = lf_form.lines().collect();
+    let crlf_lines: Vec<&str> = crlf_form.lines().collect();
+    assert_eq!(
+        lf_lines.len(),
+        crlf_lines.len(),
+        "the same tokens, in the same order, whatever the line endings"
+    );
+
+    let mut on_the_first_line = 0usize;
+    let mut after_a_line_ending = 0usize;
+    for (lf_line, crlf_line) in lf_lines.iter().zip(&crlf_lines) {
+        let (lf_head, lf_span) = split_span(lf_line);
+        let (crlf_head, crlf_span) = split_span(crlf_line);
+        assert_eq!(
+            lf_head, crlf_head,
+            "a token's kind and text do not depend on the line endings: {lf_line}"
+        );
+        let line_endings_before = source[..lf_span.0]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count();
+        assert_eq!(
+            crlf_span,
+            (
+                lf_span.0 + line_endings_before,
+                lf_span.1 + line_endings_before
+            ),
+            "a span is a byte offset, so a line ending before it moves it: {lf_line}"
+        );
+        if line_endings_before == 0 {
+            on_the_first_line += 1;
+        } else {
+            after_a_line_ending += 1;
+        }
+    }
+    assert!(
+        on_the_first_line > 0,
+        "the first line does not move, which is what makes the shift easy to miss"
+    );
+    assert!(
+        after_a_line_ending > 0,
+        "every token after a line ending moves, and this case has them"
+    );
+}
+
+/// A line of the token form as its head and its span: `Fn 141..143`, `Ident 6669727374 150..155`.
+fn split_span(line: &str) -> (&str, (usize, usize)) {
+    let (head, span) = line
+        .rsplit_once(' ')
+        .expect("a token line ends with a span");
+    let (start, end) = span.split_once("..").expect("a span is written start..end");
+    (
+        head,
+        (
+            start.parse().expect("a span starts with a number"),
+            end.parse().expect("a span ends with a number"),
+        ),
+    )
+}
