@@ -86,12 +86,11 @@ A `struct` and an `enum` are read, with the attributes written in front of them:
 carries its name in hex, `public` for a `pub` in front of it, and a span that runs from its first
 attribute, or its keyword, to the `}` that closes its body. Under it come the attributes, then the
 fields of a struct or the cases of an enum, one level in. A field's line carries its name in hex and
-its type in hex, and its span is its name's and not its type's; a case's line carries its name and
-its name's span.
+its type in hex, and its span is its name's and not its type's; a case's line carries its name and a
+span that runs to the `)` that closes its fields.
 
-A struct whose field has a type that is more than a plain name - `List<Int64>`, `Task<Group>` -
-stops here, because the form prints a type this parser does not read yet and printing it as a name
-would be printing a tree the program does not have.
+A struct's field and a case's field are read as a name and a written type, the same pair a
+parameter's type goes through, and a case's fields are `Field` lines one level under the `Case`.
 
 An `import` is read too: one line, `Item::Import module <hex>`, where the module is the dotted path
 as one text - the form prints a text as its bytes in hex, so `domain.User` is the bytes of that
@@ -192,7 +191,8 @@ refusing a plausible guess:
   brackets. A `[` is never a grouping bracket, so a list and an index both own theirs.
 - A grouping bracket is not part of an expression's span at either end, and a value that continues
   after the group - `(nested.1).0` - is read from the last `.` at its own depth, which is what makes
-  two positions in a row two nodes.
+  two positions in a row two nodes. A tuple's own bracket is part of its span even when the tuple is
+  only the first half of a longer expression: `(1, 2) == (1, 2)` begins at its first `(`.
 - An `Arg`'s span is its value's span, by the same rules, so a tuple argument keeps its brackets and
   a parenthesised single expression loses them.
 - `??` is the loosest level, and it is an operator when the question is whether the `-` after it
@@ -212,21 +212,20 @@ text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 451 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 466 of the 545
 cases, fewer than the header alone covered, because every case it covers now has to match everything
 under its header too.
 
 Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
-no tree to compare against, and the comparison has nothing to say about them. The 451 covered and the
-55 below are the 506 cases Stage 0 answers both halves for.
+no tree to compare against, and the comparison has nothing to say about them. The 466 covered and the
+40 below are the 506 cases Stage 0 answers both halves for.
 
 The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
 it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over the 55 there are eight of them: a generic function (25 cases), an enum case whose field has a
-name (10), a generic trait (6), a struct field whose type is not a plain name (5), an expression this
-increment does not read - `Try` (4) - a contract (3), a statement written inside an expression (1),
-and a `record` item (1). A case its grammar covers that it stops on is a defect and the test says
-so.
+Over the 40 there are six of them: a generic function (25 cases), a generic trait (6), an expression
+this increment does not read - `Try` (4) - a contract (3), a statement written inside an expression
+(1), and a `record` item (1). A case its grammar covers that it stops on is a defect and the test
+says so.
 
 The reason that read "a statement written inside an expression" for twenty-five cases was wrong for
 twenty-four of them. It was given to any statement whose parent node was not a `Stmt::`, a `Then` or

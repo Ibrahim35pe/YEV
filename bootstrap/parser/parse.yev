@@ -668,14 +668,40 @@ fn record_at(alphabet: String, tokens: List<Token>, keyword: Int64, item_start: 
             if (kind_at(tokens, i + 1) != "Colon") {
                 panic("a field without its `:` is not covered yet");
             }
-            if (kind_at(tokens, i + 2) != "Ident") {
-                panic("a field whose type is not a plain name is not covered yet");
-            }
-            print(indent_text(1) + "Field name " + payload_at(tokens, i) + " type " + payload_at(tokens, i + 2) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
-            i = i + 3;
+            // A field's type is a written type, read the same way a parameter's is.
+            let field_stop: Int64 = type_end(tokens, i + 2, close);
+            print(indent_text(1) + "Field name " + payload_at(tokens, i) + " type " + type_hex_at(tokens, i + 2, field_stop) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            i = field_stop;
         } else {
-            print(indent_text(1) + "Case name " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
-            i = i + 1;
+            // A case's span runs from its name to the `)` that closes its fields, and its fields are
+            // `Field` lines one level under it, each with the name's span. The case line is printed
+            // first, so its end is found before the fields are read.
+            var case_end: Int64 = end_at(tokens, i);
+            var fields_from: Int64 = -1;
+            var fields_to: Int64 = -1;
+            if (kind_at(tokens, i + 1) == "LParen") {
+                fields_from = i + 2;
+                fields_to = close_of(tokens, i + 1);
+                case_end = end_at(tokens, fields_to);
+            }
+            print(indent_text(1) + "Case name " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), case_end));
+            if (fields_from >= 0) {
+                var f: Int64 = fields_from;
+                while (f < fields_to) {
+                    if (kind_at(tokens, f) != "Ident" || kind_at(tokens, f + 1) != "Colon") {
+                        panic("a case whose field is not a named field is not covered yet");
+                    }
+                    let field_stop: Int64 = type_end(tokens, f + 2, fields_to);
+                    print(indent_text(2) + "Field name " + payload_at(tokens, f) + " type " + type_hex_at(tokens, f + 2, field_stop) + " " + span_text(start_at(tokens, f), end_at(tokens, f)));
+                    f = field_stop;
+                    if (kind_at(tokens, f) == "Comma") {
+                        f = f + 1;
+                    }
+                }
+                i = fields_to + 1;
+            } else {
+                i = i + 1;
+            }
         }
         if (kind_at(tokens, i) == "Comma") {
             i = i + 1;
@@ -813,6 +839,15 @@ fn binary_symbol(kind: String) -> String {
 
 // The byte a node's span begins at: a bracket is not part of any expression node's span, because
 // the parser answers the expression inside it and not a node for the bracket.
+// The byte a value's span begins at: a grouping bracket is not part of it, but a tuple's own
+// bracket is, so a leading `(` whose group has a comma at its top level is kept.
+fn value_start(tokens: List<Token>, start: Int64) -> Int64 {
+    if (kind_at(tokens, start) == "LParen" && last_of_kind(tokens, start + 1, close_of(tokens, start) - 1, "Comma") >= 0) {
+        return start_at(tokens, start);
+    }
+    return node_start(tokens, start);
+}
+
 fn node_start(tokens: List<Token>, start: Int64) -> Int64 {
     if (kind_at(tokens, start) == "LParen") {
         return start_at(tokens, start + 1);
@@ -866,7 +901,7 @@ fn open_of(tokens: List<Token>, close: Int64, start: Int64) -> Int64 {
 }
 
 fn binary_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, depth: Int64, split: Int64) {
-    print(indent_text(depth) + "Expr::Binary " + binary_symbol(kind_at(tokens, split)) + " " + span_text(node_start(tokens, start), end_at(tokens, value_end(tokens, start, stop))));
+    print(indent_text(depth) + "Expr::Binary " + binary_symbol(kind_at(tokens, split)) + " " + span_text(value_start(tokens, start), end_at(tokens, value_end(tokens, start, stop))));
     expr_at(alphabet, tokens, start, split, depth + 1);
     expr_at(alphabet, tokens, split + 1, stop, depth + 1);
 }
@@ -900,8 +935,10 @@ fn arguments_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64
                 // `(1 + 2) * 3` is one expression and its span starts at the `1`.
                 var span_from: Int64 = value_start;
                 var span_to: Int64 = value_stop;
-                let bracketed: Bool = kind_at(tokens, value_start) == "LParen" && close_of(tokens, value_start) == value_stop - 1;
-                let tuple: Bool = bracketed && last_of_kind(tokens, value_start + 1, value_stop - 1, "Comma") >= 0;
+                // A leading `(` is a tuple's own bracket when the group it opens has a comma at its
+                // top level, and that holds whether the group is the whole value or the first half of
+                // a longer expression: `(1, 2) == (1, 2)` begins at its first `(`.
+                let tuple: Bool = kind_at(tokens, value_start) == "LParen" && last_of_kind(tokens, value_start + 1, close_of(tokens, value_start) - 1, "Comma") >= 0;
                 if (!tuple) {
                     span_from = value_start;
                     if (kind_at(tokens, value_start) == "LParen") {
@@ -1014,7 +1051,7 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
     }
     if (split >= 0) {
         if (kind_at(tokens, split) == "QuestionQuestion") {
-            print(indent_text(depth) + "Expr::Fallback " + span_text(node_start(tokens, start), end_at(tokens, value_end(tokens, start, stop))));
+            print(indent_text(depth) + "Expr::Fallback " + span_text(value_start(tokens, start), end_at(tokens, value_end(tokens, start, stop))));
             expr_at(alphabet, tokens, start, split, depth + 1);
             expr_at(alphabet, tokens, split + 1, stop, depth + 1);
             return;
@@ -1042,7 +1079,7 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         // A position in a tuple is `.0` and not `.name`: the number is the node's fact and its
         // span is a `Position` line of its own, one level in, in front of the value it reads.
         if (kind_at(tokens, dot + 1) == "Int") {
-            print(indent_text(depth) + "Expr::Element " + payload_at(tokens, dot + 1) + " " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+            print(indent_text(depth) + "Expr::Element " + payload_at(tokens, dot + 1) + " " + span_text(value_start(tokens, start), end_at(tokens, stop - 1)));
             print(indent_text(depth + 1) + "Position " + span_text(start_at(tokens, dot + 1), end_at(tokens, dot + 1)));
             expr_at(alphabet, tokens, start, dot, depth + 1);
             return;
@@ -1053,12 +1090,12 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         if (kind_at(tokens, dot + 2) == "LParen" && close_of(tokens, dot + 2) == stop - 1) {
             // `a.b(...)` is a call whose callee is a value, and the form writes it as a node of its
             // own: the callee one level in, then the arguments as `Arg` lines beside it.
-            print(indent_text(depth) + "Expr::CallValue " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+            print(indent_text(depth) + "Expr::CallValue " + span_text(value_start(tokens, start), end_at(tokens, stop - 1)));
             expr_at(alphabet, tokens, start, dot + 2, depth + 1);
             arguments_at(alphabet, tokens, dot + 3, stop - 1, depth + 1);
             return;
         }
-        print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+        print(indent_text(depth) + "Expr::Field name " + hex_text(alphabet, payload_at(tokens, dot + 1)) + " " + span_text(value_start(tokens, start), end_at(tokens, stop - 1)));
         expr_at(alphabet, tokens, start, dot, depth + 1);
         return;
     }
@@ -1192,7 +1229,7 @@ fn expr_at(alphabet: String, tokens: List<Token>, start: Int64, stop: Int64, dep
         if (kind_at(tokens, start + 1) == "LBracket" && indexed < stop - 1 && kind_at(tokens, indexed + 1) == "LParen" && close_of(tokens, indexed + 1) == stop - 1) {
             // `steps[0](5)` is a call whose callee is an index, and it is the same node as a call
             // through a field.
-            print(indent_text(depth) + "Expr::CallValue " + span_text(node_start(tokens, start), end_at(tokens, stop - 1)));
+            print(indent_text(depth) + "Expr::CallValue " + span_text(value_start(tokens, start), end_at(tokens, stop - 1)));
             expr_at(alphabet, tokens, start, indexed + 1, depth + 1);
             arguments_at(alphabet, tokens, indexed + 2, stop - 1, depth + 1);
             return;
