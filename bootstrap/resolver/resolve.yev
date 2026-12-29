@@ -509,6 +509,14 @@ fn walk_statements(tokens: List<Token>, open: Int64, close: Int64, next_scope: I
         if (kind == "Match") {
             scope = walk_match(tokens, j, scope, cases);
         }
+        if (kind == "Guard" || kind == "Defer") {
+            // A `guard`'s otherwise-block and a `defer`'s body are the two scopes the pass opens over
+            // the whole statement rather than over the statements inside it, and neither binds a name.
+            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+            scope = scope + 1;
+            let body: Int64 = open_brace(tokens, j);
+            scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
+        }
         j = next_statement(tokens, j + 1, end);
     }
     return scope;

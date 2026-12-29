@@ -28,7 +28,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "838 bindings",
         "3517 uses",
         "339 items",
-        "310 of the 450 cases",
+        "318 of the 450 cases",
         "339 item lines",
     ] {
         assert!(
@@ -51,6 +51,7 @@ fn the_phase_thirteen_cell_does_not_describe_an_earlier_tree() {
         "278 of the 450 cases",
         "293 of the 450 cases",
         "296 of the 450 cases",
+        "310 of the 450 cases",
     ] {
         assert!(
             !cell.contains(stale),

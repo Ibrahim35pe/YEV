@@ -29,7 +29,7 @@ const COMPARED: usize = 450;
 /// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
 /// only when that has been watched. A listed case that stops matching is a defect; a case that is not
 /// listed is not claimed.
-const SCOPED: [&str; 310] = [
+const SCOPED: [&str; 318] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -38,6 +38,7 @@ const SCOPED: [&str; 310] = [
     "a_call_to_a_deprecated_function_is_refused.yev",
     "a_cancelled_group_leaves_no_live_member.yev",
     "a_cancelled_group_takes_a_member_and_stops_it.yev",
+    "a_cancelled_task_stops_between_its_statements.yev",
     "a_channel_needs_a_capacity_of_at_least_one.yev",
     "a_channel_needs_the_type_of_its_values_written.yev",
     "a_child_that_awaits_its_parent_cannot_finish.yev",
@@ -63,6 +64,10 @@ const SCOPED: [&str; 310] = [
     "a_group_is_not_a_type_argument.yev",
     "a_group_is_not_an_element.yev",
     "a_group_whose_members_wait_cannot_finish.yev",
+    "a_guard_leaves_the_function_when_it_fails.yev",
+    "a_guard_narrows_what_it_settled.yev",
+    "a_guard_whose_else_falls_through_is_refused.yev",
+    "a_hint_does_not_change_what_a_program_does.yev",
     "a_local_shadows_a_deprecated_function.yev",
     "a_macro_argument_keeps_the_names_around_it.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
@@ -164,6 +169,7 @@ const SCOPED: [&str; 310] = [
     "await_as_the_last_statement_still_waits.yev",
     "await_inside_a_bigger_statement.yev",
     "await_inside_a_called_function.yev",
+    "await_inside_a_defer_block.yev",
     "await_needs_a_task.yev",
     "await_of_a_finished_task_does_not_suspend.yev",
     "await_of_a_task_that_waits_back_is_refused.yev",
@@ -196,6 +202,7 @@ const SCOPED: [&str; 310] = [
     "convert_the_top_of_int64_is_out_of_range.yev",
     "convert_to_a_float_out_of_range.yev",
     "decimal_not_implemented.yev",
+    "defer_runs_when_the_scope_exits.yev",
     "deprecated_is_written_once_on_a_declaration.yev",
     "deprecated_needs_the_message_it_carries.yev",
     "derive_names_the_comparison_it_generates.yev",
@@ -325,6 +332,7 @@ const SCOPED: [&str; 310] = [
     "text_slice_needs_a_string.yev",
     "text_slice_past_the_end.yev",
     "text_slice_that_ends_before_it_starts.yev",
+    "the_defers_of_a_stopped_task_run_last_in_first_out.yev",
     "the_name_of_a_deprecated_function_may_not_be_bound.yev",
     "the_name_of_a_deprecated_function_may_not_be_passed.yev",
     "tuple_literal_and_elements.yev",
