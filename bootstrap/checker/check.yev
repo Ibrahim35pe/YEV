@@ -1529,6 +1529,18 @@ fn element_of(container: String) -> String {
     return text_slice(container, open + 1, close);
 }
 
+// Whether a type is a number: a literal beside it takes it, and a literal beside an optional or a text
+// does not, because the form writes no line for `?Int64 + 1`.
+fn is_numeric_name(name: String) -> Bool {
+    if (text_length(name) > 0 && text_byte(name, text_length(name) - 1) == 63) {
+        return false;
+    }
+    if (begins_with(name, "Int") || begins_with(name, "Float")) {
+        return true;
+    }
+    return false;
+}
+
 fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
@@ -1539,6 +1551,9 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
     }
     if (begins_with(line, "Expr::Float ")) {
         return "Float64";
+    }
+    if (begins_with(line, "Expr::Str ")) {
+        return "String";
     }
     if (begins_with(line, "Expr::IntTyped ") || begins_with(line, "Expr::FloatTyped ")) {
         // The line is the node, the magnitude, the type and then the span: `Expr::IntTyped 128 Int8 83..92`.
@@ -1566,6 +1581,14 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
             let left: String = tree_operand(lines, i, 1, names, types, results_names, results_types);
             let right: String = tree_operand(lines, i, 2, names, types, results_names, results_types);
             if (left != "" && left == right) {
+                return left;
+            }
+            // A number written beside a value takes the value's type: `1 + small` is an `Int8` where
+            // `small` is one, whichever side the number is written on.
+            if (is_a_literal_node(tree_operand_node(lines, i, 1)) && is_numeric_name(right)) {
+                return right;
+            }
+            if (is_a_literal_node(tree_operand_node(lines, i, 2)) && is_numeric_name(left)) {
                 return left;
             }
         }
@@ -2521,8 +2544,18 @@ while (tb < len(tree_lines)) {
         if (arithmetic) {
             let left: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types, fn_names, fn_results);
             let right: String = tree_operand(tree_lines, tb, 2, tree_names, tree_types, fn_names, fn_results);
+            var found: String = "";
             if (left != "" && left == right) {
-                tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(left));
+                found = left;
+            }
+            if (is_a_literal_node(tree_operand_node(tree_lines, tb, 1)) && is_numeric_name(right)) {
+                found = right;
+            }
+            if (is_a_literal_node(tree_operand_node(tree_lines, tb, 2)) && is_numeric_name(left)) {
+                found = left;
+            }
+            if (found != "") {
+                tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(found));
             }
         }
     }

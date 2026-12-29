@@ -171,11 +171,11 @@ negation's from what it negates, unless what it negates is a bare literal: a bar
 the type of the place it is written in, so `-3` is an `Int64` in an `Int64` place, and the form writes no
 line for one. A literal that names its own type is not that: `-9223372036854775808#Int64` is an `Int64`
 whatever the place, and the form writes its line. The comparison is against the `type` lines of
-`yev types`, in order, over the 72 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 110 of
+`yev types`, in order, over the 77 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 117 of
 the form's 143 lines. A call to a function the file
 declares has that function's declared result type, which the tree carries on the item.
 
-The other 25 cases carrying a type table are not claimed, and the reason is measured: the form's span for
+The other 20 cases carrying a type table are not claimed, and the reason is measured: the form's span for
 an expression is the AST's, and this reads it from the tree, so a line that is missing is an operand the
 tree does not type - an operand that is a call's result or a `??` fallback. No case carries a line the
 form does not: `the_checkers_type_table_writes_no_line_the_form_does_not` holds every one of the 97 cases
