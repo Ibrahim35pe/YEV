@@ -125,6 +125,28 @@ expression is, and its tail says what it leaves for its parent.
 comparison of 48 cases are what hold both: a moved instruction range fails the first, and a
 moved tail fails the second where a `for` synthesises its bounds.
 
+## What the fixed point needs
+
+The fixed point is this program lowering itself, so the inventory that matters is the program's own
+source: `yev ast bootstrap/lower/lower.yev` is 11,778 tree lines and 58 functions, and it is made
+of `Expr::Var` 2614, `Expr::Binary` 1807, `Expr::Int` 1085, `Expr::Call` 1051, `Expr::Str` 744,
+`Expr::Index` 616, `Stmt::Let` 504, `Stmt::Assign` 370, `Stmt::If` 252, `Stmt::Return` 208,
+`Expr::Bool` 110, `Stmt::While` 79, `Expr::Unary` 31, `Expr::List` 12 and one `Expr::Fallback`.
+
+So the language needs no construct before it can build itself that the walk does not already build,
+with one exception: `??`, once. What it is blocked on is not a construct but two builtins and a
+scale:
+
+- `open` and `read_text` - the program opens its three inputs and reads them. The corpus holds
+  this: ten of the 141 cases that lower use a file, and none of them is claimed.
+- `??` - six of the 141 use it, none claimed.
+- Depth. Measured statically, `lower.yev` nests statements 14 deep and expressions 20 deep. The
+  deepest of the 141 cases the walk has ever lowered nests statements 6 deep and expressions 7 -
+  and the deepest case in the whole corpus, which does not lower, is 19. So the walk has never run
+  at the depth its own source needs, and the back end's memory ceiling is untested there. That is
+  the one number the corpus cannot supply, and it is why the fixed-point attempt is a measurement
+  before it is a milestone.
+
 ## The lowering in YEV, as far as it goes
 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
