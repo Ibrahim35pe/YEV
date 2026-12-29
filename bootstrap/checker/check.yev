@@ -1969,6 +1969,22 @@ while (i < len(tokens)) {
             }
         }
     }
+    if (kind == "At") {
+        // An attribute applies to the declaration written under it, and an attribute written where
+        // nothing reads it is refused where it is written: before a statement, a field, an `import`
+        // or a closing brace.
+        let name: String = payload_at(tokens, i + 1);
+        var stop: Int64 = end_at(tokens, i + 1);
+        var after: Int64 = i + 2;
+        if (kind_at(tokens, i + 2) == "LParen") {
+            stop = end_at(tokens, close_of(tokens, i + 2));
+            after = close_of(tokens, i + 2) + 1;
+        }
+        let under: String = kind_at(tokens, after);
+        if (under != "Fn" && under != "Struct" && under != "Enum" && under != "Type" && under != "Trait" && under != "Record" && under != "Extension" && under != "Macro" && under != "At") {
+            errors = push(errors, "error " + hex("YEV2048") + " " + span_text(start_at(tokens, i), stop));
+        }
+    }
     if (depth == 0) {
         if (kind == "At") {
             // An attribute is written before the item it is written on, and its name is the
@@ -2707,8 +2723,22 @@ while (emitted < len(tree_typed)) {
     }
 }
 
+// A file whose attribute applies to nothing is refused where the attribute is written and the rest of
+// the file is not read as a program: over the corpus every file refused for a misplaced attribute
+// carries that one code and nothing else, so the other rules - the entry point, the `import` on its own
+// - do not speak about a file that did not become a program.
+var misplaced: Bool = false;
+var m: Int64 = 0;
+while (m < len(errors)) {
+    if (begins_with(errors[m], "error " + hex("YEV2048") + " ")) {
+        misplaced = true;
+    }
+    m = m + 1;
+}
 var e: Int64 = 0;
 while (e < len(errors)) {
-    print(errors[e]);
+    if (!misplaced || begins_with(errors[e], "error " + hex("YEV2048") + " ")) {
+        print(errors[e]);
+    }
     e = e + 1;
 }

@@ -17,7 +17,7 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 36] = [
+const CLAIMED: [&str; 40] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -54,11 +54,15 @@ const CLAIMED: [&str; 36] = [
     "int32_lower_bound.yev",
     "int64_below_minimum.yev",
     "int8_lower_bound.yev",
+    "a_trailing_attribute_is_refused_inside_a_block.yev",
+    "an_attribute_before_a_field_is_refused.yev",
+    "an_attribute_before_a_statement_is_refused.yev",
+    "an_attribute_before_an_import_is_refused.yev",
 ];
 
 /// The codes the checker in YEV answers, pinned: thirteen of the twenty-two the list of forty names,
 /// and a fourteenth would be a code this test does not hold.
-const CODES: usize = 14;
+const CODES: usize = 15;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -517,11 +521,9 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
     }
     assert_eq!(
         differing,
-        vec![
-            "a_trailing_attribute_is_refused_inside_a_block.yev".to_string(),
-            "an_attribute_before_an_import_is_refused.yev".to_string(),
-        ],
-        "the cases where the checker writes a diagnostic the form does not, or a different one"
+        Vec::<String>::new(),
+        "no case writes a diagnostic the form does not: the last two were a misplaced attribute \
+         refused as an entry point and as an `import`, and both are `YEV2048` now"
     );
 }
 /// The cases whose type table the checker writes as the form writes it, by name.
