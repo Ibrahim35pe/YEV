@@ -113,6 +113,12 @@ refuses, saying `uncovered`, when neither answers. The order is the rule, not th
 happens to run in: the next node added will reach for `type_of` first, because it is the function
 that is already there.
 
+The same shape of text appears twice in `compiler/src/check_form.rs`, once in the check form's
+printer and once in this table's: a change meant for one that matches both moves the check form's
+lines, and the only thing that noticed was `bootstrap_check`'s pin on the number of cases that carry
+a type. A replace in a file with two loops of the same shape is a change to two things until the
+diff says otherwise.
+
 The arithmetic map the checker already kept stays: it answers a question the general table cannot,
 because the type an expression has is not always the type its place wanted, and `literal_kinds`
 answers the second. A general table sits beside them, it does not replace them.
