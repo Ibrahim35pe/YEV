@@ -28,7 +28,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "823 bindings",
         "3517 uses",
         "339 items",
-        "450 file scopes",
+        "278 of the 450 cases",
         "339 item lines",
     ] {
         assert!(
@@ -47,6 +47,7 @@ fn the_phase_thirteen_cell_does_not_describe_an_earlier_tree() {
         "`Expr::Cast`, `Expr::Fallback`",
         "a type that is not a plain name, a `where` clause, a contract or a generic function",
         "the first section of that form, the items a file declares",
+        "450 file scopes",
     ] {
         assert!(
             !cell.contains(stale),

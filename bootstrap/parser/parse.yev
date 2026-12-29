@@ -1936,6 +1936,10 @@ fn match_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -
 // expression statement at its expression, a block at its `}`, an `if` at the end of its last branch,
 // and a `while`, a `for`, a `loop`, a `guard`, a `defer` and a `match` at the `}` that closes their
 // body. It is one function so that the parser and the resolver cannot disagree about it.
+//
+// The resolver in `bootstrap/resolver/resolve.yev` states this rule too, because a file in this
+// language does not yet reach a function in another file. That is a debt, not a design: when one
+// file can call another, these two copies become one function and the other copy is deleted.
 fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
     let kind: String = kind_at(tokens, start);
     if (kind == "Let" || kind == "Var" || kind == "Const" || kind == "Return" || kind == "Break" || kind == "Continue") {

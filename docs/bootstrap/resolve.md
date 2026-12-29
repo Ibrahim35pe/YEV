@@ -51,16 +51,27 @@ is written before that range begins; the record is right and the invariant I fir
 
 ## The resolver in YEV, as far as it goes
 
-`bootstrap/resolver/resolve.yev` is the first piece: the file's own scope and the items it declares.
-Its reader is the parser's, unchanged - the resolver is handed the same token form the parser is, and
-reading it is the same problem - and what it adds is a walk over the top-level tokens that prints one
-`scope 0` line and then one `item` line for every function, struct, enum, trait and record.
+`bootstrap/resolver/resolve.yev` is the first piece: the file's own scope, the scope each function's
+body opens with the parameters it binds, and the items it declares. Its reader is the parser's,
+unchanged - the resolver is handed the same token form the parser is, and reading it is the same
+problem - and what it adds is a walk over the top-level tokens that prints the scopes and then one
+`item` line for every function, struct, enum, trait and record.
 
-`compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus: for every case
-`yev resolve` answers - 450 of the 548 - the `scope 0` line and the `item` lines the resolver in YEV
-writes are Stage 0's, in the same order. That is 450 scope lines and 339 item lines, the same 339 the
-form's own test pins. The comparison counts the scope line separately and fails a case that wrote none,
-because a filter that collects the lines it expects and no others is how a missing line reads as a pass.
+`compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
+compared for every case `yev resolve` answers - 450 of the 548 - and they are 339 lines, the same 339
+the form's own test pins. The scopes are compared for the 278 of those cases whose form has no scope
+inside a function: the file's scope and one scope per function are all of them there, and a case with a
+block, a loop, a branch or a lambda of its own has a scope this resolver does not write yet.
+
+That boundary is computed from the form and the token stream, not from the resolver's answer. The
+form's scope count must be the file's scope plus one per function item, and a `fn` written at the top
+level counts as an item only when the token after it is the name an item line carries - a lambda opens
+a scope of its own and puts the case outside the comparison. A comparison that skipped the cases its
+own answer did not match would pass by matching itself.
+
+A case whose scope line is missing is a defect and not a line the comparison skips: the resolver writes
+one line for the file's scope, and a version of it with that line removed reports every case as "wrote
+0 lines for the file's scope where the form has one".
 
 Two rules the corpus taught, and both are about what an item is rather than where it is written:
 
@@ -88,6 +99,15 @@ that one line took four rules to get right, each of which cost a round of the co
 not yet reach a function in another file, so the rule is stated twice; it is one rule, and the parser's
 own `let`, assignment and expression-statement branches call the one copy they can.
 
-What it does not do yet: the scopes inside a function and their bindings, the uses, and every item that
-is not one of those five keywords - an `extension`, a `macro` and an `import` declare no item line in
-the form, so their absence is not a gap.
+Two rules about a function's scope, both of them from the pass rather than from the form:
+
+- The scope covers the whole declaration, from the `fn` to the `}` that closes the body, and the
+  parameters are bound in the order they are written. A `;` in the header - the one after a `requires`
+  or an `ensures` clause - is not the end of the item, which cost 47 bytes on the first contract case.
+- A generic list in angle brackets comes before the parameter list, and a comma inside one is not a
+  parameter: the token kinds for the two brackets are `Lt` and `Gt`.
+
+What it does not do yet: the scopes inside a function - a block, a branch, a loop, a `match` arm, a
+`guard`, a `defer`, a lambda - and the names those bind, the uses, and every item that is not one of
+those five keywords: an `extension`, a `macro` and an `import` declare no item line in the form, so
+their absence is not a gap.

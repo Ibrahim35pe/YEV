@@ -278,7 +278,9 @@ fn if_end(tokens: List<Token>, start: Int64) -> Int64 {
 // the `}` that closes their body.
 //
 // It is written out rather than shared with the parser because a file in this language does not yet
-// reach a function in another file, and one rule written twice is still one rule.
+// reach a function in another file, and one rule written twice is still one rule. That is a debt and
+// not a design: when one file can call another, the parser's copy is the one to keep and this one is
+// deleted.
 fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
     let kind: String = kind_at(tokens, start);
     if (kind == "Let" || kind == "Var" || kind == "Const" || kind == "Return" || kind == "Break" || kind == "Continue") {
@@ -299,7 +301,12 @@ fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
     return end_at(tokens, semi_after(tokens, start) - 1);
 }
 
-// Where an item ends: the `}` that closes its body, or the `;` of an item written without one.
+// Where an item ends: the `}` that closes its body.
+//
+// Not the first `;` of the header: a `requires` or an `ensures` clause ends with one before the body
+// begins, and an item that stopped there was 47 bytes short on the first contract case the corpus had.
+// The corpus has no item written without a body, so a body that is missing is refused by name rather
+// than ended at the last token of the file.
 fn item_end(tokens: List<Token>, start: Int64) -> Int64 {
     var inside: Int64 = 0;
     var i: Int64 = start + 1;
@@ -307,9 +314,6 @@ fn item_end(tokens: List<Token>, start: Int64) -> Int64 {
         let kind: String = kind_at(tokens, i);
         if (inside == 0 && kind == "LBrace") {
             return end_at(tokens, brace_end(tokens, i));
-        }
-        if (inside == 0 && kind == "Semi") {
-            return end_at(tokens, i);
         }
         if (kind == "LParen" || kind == "LBracket") {
             inside = inside + 1;
@@ -319,7 +323,7 @@ fn item_end(tokens: List<Token>, start: Int64) -> Int64 {
         }
         i = i + 1;
     }
-    return end_at(tokens, len(tokens) - 1);
+    panic("an item of the token stream has no body");
 }
 
 // Whether a token begins the function a hint is written in front of: `inline fn`, `tailrec fn`, and a
@@ -368,6 +372,63 @@ fn begins_a_statement(tokens: List<Token>, i: Int64) -> Bool {
     return true;
 }
 
+// The index of the `(` that opens the parameter list of the function whose keyword is at `keyword`.
+// A generic list written in angle brackets comes before it, and a comma inside one is not a
+// parameter: the token kinds are `Lt` and `Gt`, which is the name this language gives them.
+fn params_open(tokens: List<Token>, keyword: Int64) -> Int64 {
+    var i: Int64 = keyword + 1;
+    var angle: Int64 = 0;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "Lt") {
+            angle = angle + 1;
+        }
+        if (kind == "Gt") {
+            angle = angle - 1;
+        }
+        if (angle == 0 && kind == "LParen") {
+            return i;
+        }
+        i = i + 1;
+    }
+    panic("a function of the token stream has no parameter list");
+}
+
+// The names the function whose parameter list opens at `open` binds, one line each, in the order they
+// are written: the name and where it appears, which is what the form writes for a binding.
+fn param_lines(tokens: List<Token>, open: Int64) -> List<String> {
+    var lines: List<String> = [];
+    let close: Int64 = close_of(tokens, open);
+    var i: Int64 = open + 1;
+    var depth: Int64 = 0;
+    var angle: Int64 = 0;
+    var at_name: Bool = true;
+    while (i < close) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            depth = depth - 1;
+        }
+        if (kind == "Lt") {
+            angle = angle + 1;
+        }
+        if (kind == "Gt") {
+            angle = angle - 1;
+        }
+        if (at_name && kind == "Ident") {
+            lines = push(lines, "  binding " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            at_name = false;
+        }
+        if (depth == 0 && angle == 0 && kind == "Comma") {
+            at_name = true;
+        }
+        i = i + 1;
+    }
+    return lines;
+}
+
 fn bool_text(value: Bool) -> String {
     if (value) {
         return "true";
@@ -398,6 +459,10 @@ var first_begin: Int64 = -1;
 var last_end: Int64 = -1;
 // The item lines are written after the scope line, because the scope is what they are inside.
 var items: List<String> = [];
+// The scope each function's body opens: the pass opens one per function, covering the whole
+// declaration and binding the parameters in the order they are written.
+var function_scopes: List<String> = [];
+var next_scope: Int64 = 1;
 var i: Int64 = 0;
 while (i < len(tokens)) {
     let kind: String = kind_at(tokens, i);
@@ -445,6 +510,16 @@ while (i < len(tokens)) {
             // The item's name is the identifier after its keyword, and the span the form carries is
             // the name's, not the item's.
             items = push(items, "item " + payload_at(tokens, i + 1) + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)) + " public " + bool_text(pending_public));
+            if (kind == "Fn") {
+                function_scopes = push(function_scopes, "scope " + int_text(next_scope) + " " + span_text(start_at(tokens, i), item_end(tokens, i)));
+                let bound: List<String> = param_lines(tokens, params_open(tokens, i));
+                var b: Int64 = 0;
+                while (b < len(bound)) {
+                    function_scopes = push(function_scopes, bound[b]);
+                    b = b + 1;
+                }
+                next_scope = next_scope + 1;
+            }
             pending_public = false;
             at_start = false;
         }
@@ -470,6 +545,11 @@ if (first_begin < 0) {
     print("scope 0 0..0");
 } else {
     print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
+}
+var f: Int64 = 0;
+while (f < len(function_scopes)) {
+    print(function_scopes[f]);
+    f = f + 1;
 }
 var k: Int64 = 0;
 while (k < len(items)) {

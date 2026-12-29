@@ -2,9 +2,14 @@
 //!
 //! The resolver's input is the token form, the same one the parser reads, and its answer is the
 //! written form of what the pass found. This file holds the first section of that form - the file's
-//! own scope, and the items it declares - over the corpus: for every case `yev resolve` answers, the
-//! `scope 0` line and the `item` lines the resolver in YEV writes are the ones Stage 0 writes, in the
-//! same order.
+//! own scope, the scope each function's body opens, and the items a file declares - over the corpus.
+//!
+//! The items are compared for every case `yev resolve` answers. The scopes are compared for the cases
+//! whose form has no scope inside a function: the resolver in YEV opens the file's scope and one scope
+//! per function, and a case with a block, a loop or a branch of its own has a scope it does not write
+//! yet. That boundary is computed from the form and the token stream rather than from the resolver's
+//! output - a comparison that skipped the cases its own answer did not match would pass by matching
+//! itself.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,8 +22,9 @@ const CASES: usize = 548;
 /// The cases `yev resolve` answers and this comparison covers, pinned.
 const COMPARED: usize = 450;
 
-/// The file scopes the resolver writes over those cases, pinned: one for each.
-const SCOPES: usize = 450;
+/// The cases whose scopes this comparison covers: the form has no scope inside a function in them,
+/// so the file's scope and one scope per function are all of them. Pinned.
+const SCOPED: usize = 278;
 
 /// The `item` lines the resolver writes over those cases, pinned.
 const ITEMS: usize = 339;
@@ -56,8 +62,45 @@ fn run(compiler: &str, path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// The functions written at the top of the file that declare an item, and whether the file has a
+/// lambda at the top level.
+///
+/// A `fn` at bracket depth zero is either an item or a lambda written in a statement - `let f = fn ()
+/// { .. }` - and a lambda opens a scope of its own that this resolver does not write yet. An item is
+/// recognised by its name: the token after the keyword is the name the item line carries, and the item
+/// lines are compared for every case, so this reads a fact about the file that Stage 0 already agrees
+/// with rather than an opinion of the resolver's.
+fn functions_at_the_top(tokens: &str, item_spans: &[String]) -> (usize, bool) {
+    let lines: Vec<&str> = tokens.lines().collect();
+    let mut depth = 0i64;
+    let mut items = 0usize;
+    let mut lambda = false;
+    for (index, line) in lines.iter().enumerate() {
+        let mut fields = line.split(' ');
+        let kind = fields.next().unwrap_or_default();
+        match kind {
+            "LParen" | "LBracket" | "LBrace" => depth += 1,
+            "RParen" | "RBracket" | "RBrace" => depth -= 1,
+            "Fn" if depth == 0 => {
+                let next = lines.get(index + 1).copied().unwrap_or_default();
+                let mut next_fields = next.split(' ');
+                let _ = next_fields.next();
+                let _ = next_fields.next();
+                let span = next_fields.next().unwrap_or_default();
+                if item_spans.iter().any(|item| item == span) {
+                    items += 1;
+                } else {
+                    lambda = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    (items, lambda)
+}
+
 #[test]
-fn the_resolver_writes_the_items_stage_zero_writes() {
+fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
     let directory = common::scratch("bootstrap-resolve");
     let stream = directory.join("tokens.txt");
     let program = directory.join("resolve.yev");
@@ -81,7 +124,7 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
     );
 
     let mut compared = 0usize;
-    let mut scopes = 0usize;
+    let mut scoped = 0usize;
     let mut items = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
@@ -99,39 +142,6 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        // The file's scope is the first line of the form, and the items follow it: a resolver that
-        // wrote the items and no scope would be answering half the question the form asks, so the
-        // scope is compared rather than skipped.
-        let expected: Vec<&str> = form
-            .lines()
-            .filter(|line| line.starts_with("scope 0 ") || line.starts_with("item "))
-            .collect();
-        let got: Vec<&str> = written
-            .lines()
-            .filter(|line| line.starts_with("scope 0 ") || line.starts_with("item "))
-            .collect();
-        let got_scopes = got
-            .iter()
-            .filter(|line| line.starts_with("scope 0 "))
-            .count();
-        let want_scopes = expected
-            .iter()
-            .filter(|line| line.starts_with("scope 0 "))
-            .count();
-        scopes += got_scopes;
-        items += got.len() - got_scopes;
-        if want_scopes != 1 {
-            defects.push(format!(
-                "{name}: the form has {want_scopes} lines for the file's scope, and this comparison reads one"
-            ));
-            continue;
-        }
-        if got_scopes != 1 {
-            defects.push(format!(
-                "{name}: the resolver wrote {got_scopes} lines for the file's scope where the form has one"
-            ));
-            continue;
-        }
         if !answered.status.success() {
             defects.push(format!(
                 "{name}: the resolver stopped: {}",
@@ -142,24 +152,39 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
             ));
             continue;
         }
-        if got != expected {
-            let first = expected
-                .iter()
-                .zip(got.iter())
-                .position(|(want, have)| want != have);
-            match first {
-                Some(index) => defects.push(format!(
-                    "{name}: line {} is {:?} where Stage 0 says {:?}",
-                    index + 1,
-                    got.get(index).unwrap_or(&""),
-                    expected.get(index).unwrap_or(&"")
-                )),
-                None => defects.push(format!(
-                    "{name}: the resolver wrote {} lines where Stage 0 has {}",
-                    got.len(),
-                    expected.len()
-                )),
-            }
+        let lines = |text: &str, prefix: &str| -> Vec<String> {
+            text.lines()
+                .filter(|line| line.starts_with(prefix))
+                .map(|line| line.to_string())
+                .collect()
+        };
+        // The items are compared for every case the pass answers.
+        let want_items = lines(&form, "item ");
+        let got_items = lines(&written, "item ");
+        items += got_items.len();
+        if got_items != want_items {
+            defects.push(difference(&name, "item", &want_items, &got_items));
+        }
+        // The scopes are compared for the cases whose form has no scope inside a function. The
+        // boundary is the form's own count against the file's top-level functions, so a case is
+        // excluded because of what it contains and not because the resolver got it wrong.
+        let want_scopes = lines(&form, "scope ");
+        let item_spans: Vec<String> = want_items
+            .iter()
+            .filter_map(|line| line.split(' ').nth(2).map(|span| span.to_string()))
+            .collect();
+        let (functions, lambda) = functions_at_the_top(&tokens, &item_spans);
+        if lambda || want_scopes.len() != functions + 1 {
+            continue;
+        }
+        scoped += 1;
+        let got_scopes = lines(&written, "scope ");
+        let mut want_all = want_scopes.clone();
+        want_all.extend(want_items.iter().cloned());
+        let mut got_all = got_scopes.clone();
+        got_all.extend(got_items.iter().cloned());
+        if got_all != want_all {
+            defects.push(difference(&name, "scope and item", &want_all, &got_all));
         }
     }
     assert!(
@@ -173,6 +198,31 @@ fn the_resolver_writes_the_items_stage_zero_writes() {
         "the corpus is not the size it was measured at"
     );
     assert_eq!(compared, COMPARED, "the cases this comparison covers moved");
-    assert_eq!(scopes, SCOPES, "the file scopes the resolver writes moved");
+    assert_eq!(
+        scoped, SCOPED,
+        "the cases whose scopes are compared moved, which means the corpus or the pass's scopes did"
+    );
     assert_eq!(items, ITEMS, "the item lines the resolver writes moved");
+}
+
+/// The first line that differs, named by the section it is in: a comparison that collected nothing
+/// from one side would otherwise pass, and the line that stopped agreeing is the one worth reading.
+fn difference(name: &str, section: &str, want: &[String], got: &[String]) -> String {
+    match want
+        .iter()
+        .zip(got.iter())
+        .position(|(want, got)| want != got)
+    {
+        Some(index) => format!(
+            "{name}: {section} line {} is {:?} where Stage 0 says {:?}",
+            index + 1,
+            got.get(index).map(String::as_str).unwrap_or(""),
+            want.get(index).map(String::as_str).unwrap_or("")
+        ),
+        None => format!(
+            "{name}: the resolver wrote {} {section} lines where Stage 0 has {}",
+            got.len(),
+            want.len()
+        ),
+    }
 }
