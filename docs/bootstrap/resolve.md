@@ -71,14 +71,13 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
 compared for every case `yev resolve` answers - 450 of the 548 - and they are 339 lines, the same 339
-the form's own test pins. The scopes are compared for 318 of those cases, named in the test.
+the form's own test pins. The scopes are compared for 428 of those cases, named in the test.
 
 The list is names and not a count, because a count moves with the work and cannot tell a wrong scope
 from a shape the resolver does not write yet: both make it smaller in the same direction. A name on the
 list means the resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case
 joins the list only when that has been watched. A listed case that stops matching is a defect, and a
-case that is not listed is not claimed - `for`, lambdas inside expressions are the shape still missing, and the 132 cases
-that carry one are outside the list.
+case that is not listed is not claimed - `for`, 22 cases are still outside the list, and what they carry is a method of an extension or a trait.
 
 A case whose scope line is missing is a defect and not a line the comparison skips: the resolver writes
 one line for the file's scope, and a version of it with that line removed reports every case as "wrote

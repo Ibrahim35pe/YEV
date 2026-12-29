@@ -485,39 +485,57 @@ fn walk_statements(tokens: List<Token>, open: Int64, close: Int64, next_scope: I
     var scope: Int64 = next_scope;
     var j: Int64 = open + 1;
     while (j < close) {
-        let kind: String = kind_at(tokens, j);
         let end: Int64 = statement_end(tokens, j);
-        if (kind == "If") {
-            scope = walk_if(tokens, j, scope, cases);
-        }
-        if (kind == "While" || kind == "Loop") {
-            let body: Int64 = open_brace(tokens, j);
-            scope = walk_body(tokens, body, close_of(tokens, body), start_at(tokens, j), end, scope, cases);
-        }
-        if (kind == "LBrace") {
-            scope = walk_body(tokens, j, close_of(tokens, j), start_at(tokens, j), end, scope, cases);
-        }
-        if (kind == "For") {
-            // A `for` is the one loop whose scope is the whole statement rather than the body's
-            // statements, and it is the one that binds a name: `for (x in xs) { .. }` binds `x`.
-            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
-            print("  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
-            scope = scope + 1;
-            let body: Int64 = open_brace(tokens, j);
-            scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
-        }
-        if (kind == "Match") {
-            scope = walk_match(tokens, j, scope, cases);
-        }
-        if (kind == "Guard" || kind == "Defer") {
-            // A `guard`'s otherwise-block and a `defer`'s body are the two scopes the pass opens over
-            // the whole statement rather than over the statements inside it, and neither binds a name.
-            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
-            scope = scope + 1;
-            let body: Int64 = open_brace(tokens, j);
-            scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
-        }
+        scope = walk_statement(tokens, j, end, scope, cases);
         j = next_statement(tokens, j + 1, end);
+    }
+    return scope;
+}
+
+// One statement, and the scopes it opens: the lambdas written before its own body first, because the
+// pass checks an expression before the scopes its body opens, then the scope the statement opens
+// itself. It is one function because a statement at the top of a file is walked by the same rule as a
+// statement inside a body, and the pass walks the top-level ones before it walks any function.
+fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, cases: List<String>) -> Int64 {
+    var scope: Int64 = next_scope;
+    let kind: String = kind_at(tokens, j);
+    var header: Int64 = end;
+    if (kind == "If" || kind == "While" || kind == "Loop" || kind == "For" || kind == "Match" || kind == "Guard" || kind == "Defer") {
+        header = start_at(tokens, open_brace(tokens, j));
+    }
+    if (kind == "LBrace") {
+        header = start_at(tokens, j);
+    }
+    scope = walk_lambdas(tokens, j, header, scope, cases);
+    if (kind == "If") {
+        scope = walk_if(tokens, j, scope, cases);
+    }
+    if (kind == "While" || kind == "Loop") {
+        let body: Int64 = open_brace(tokens, j);
+        scope = walk_body(tokens, body, close_of(tokens, body), start_at(tokens, j), end, scope, cases);
+    }
+    if (kind == "LBrace") {
+        scope = walk_body(tokens, j, close_of(tokens, j), start_at(tokens, j), end, scope, cases);
+    }
+    if (kind == "For") {
+        // A `for` is the one loop whose scope is the whole statement rather than the body's
+        // statements, and it is the one that binds a name: `for (x in xs) { .. }` binds `x`.
+        print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+        print("  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
+        scope = scope + 1;
+        let body: Int64 = open_brace(tokens, j);
+        scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
+    }
+    if (kind == "Match") {
+        scope = walk_match(tokens, j, scope, cases);
+    }
+    if (kind == "Guard" || kind == "Defer") {
+        // A `guard`'s otherwise-block and a `defer`'s body are the two scopes the pass opens over
+        // the whole statement rather than over the statements inside it, and neither binds a name.
+        print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+        scope = scope + 1;
+        let body: Int64 = open_brace(tokens, j);
+        scope = walk_statements(tokens, body, close_of(tokens, body), scope, cases);
     }
     return scope;
 }
@@ -631,6 +649,39 @@ fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<
     return scope;
 }
 
+// The scopes the lambdas written in an expression open, in source order.
+//
+// A `fn` inside an expression is a lambda and not an item: its scope covers the lambda itself - from
+// the `fn` to the `}` of its body - and binds its parameters. A lambda written inside another lambda's
+// body is found by the walk of that body, which is why this stops at the body of the statement it is
+// reading rather than reading the whole statement.
+fn walk_lambdas(tokens: List<Token>, begin: Int64, stop: Int64, next_scope: Int64, cases: List<String>) -> Int64 {
+    var scope: Int64 = next_scope;
+    var i: Int64 = begin;
+    while (i < len(tokens)) {
+        if (start_at(tokens, i) >= stop) {
+            return scope;
+        }
+        if (kind_at(tokens, i) == "Fn") {
+            let body: Int64 = open_brace(tokens, i);
+            let body_close: Int64 = close_of(tokens, body);
+            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
+            scope = scope + 1;
+            let bound: List<String> = param_lines(tokens, params_open(tokens, i));
+            var b: Int64 = 0;
+            while (b < len(bound)) {
+                print(bound[b]);
+                b = b + 1;
+            }
+            scope = walk_statements(tokens, body, body_close, scope, cases);
+            i = body_close + 1;
+        } else {
+            i = i + 1;
+        }
+    }
+    return scope;
+}
+
 fn bool_text(value: Bool) -> String {
     if (value) {
         return "true";
@@ -667,6 +718,13 @@ var function_tokens: List<Int64> = [];
 // The fieldless case names the file declares: `when On` matches the case and binds nothing, and the
 // walk needs the set before it reads an arm.
 var bare_cases: List<String> = [];
+// The statements written at the top of the file. The pass checks them before it checks any function,
+// so the scopes they open come between the file's scope and the first function's.
+var top_statements: List<Int64> = [];
+// Where the last item ended. A statement written inside an item - the `{` of a function's body, or the
+// `;` after a contract clause - is part of the item and not a statement of the file, and the offset is
+// what tells them apart.
+var item_end_offset: Int64 = -1;
 var i: Int64 = 0;
 while (i < len(tokens)) {
     let kind: String = kind_at(tokens, i);
@@ -678,6 +736,12 @@ while (i < len(tokens)) {
             first_begin = start_at(tokens, i);
         }
         last_end = statement_end(tokens, i);
+        // A block written at the top of a file is a statement of the file like any other, and it is
+        // collected here because the brace raises the depth below before the block that collects
+        // statements is reached.
+        if (start_at(tokens, i) > item_end_offset) {
+            top_statements = push(top_statements, i);
+        }
     }
     if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
         depth = depth + 1;
@@ -690,6 +754,9 @@ while (i < len(tokens)) {
             pending_public = true;
         }
         if (at_start && begins_a_statement(tokens, i)) {
+            if (kind != "Fn" && is_item_start(kind) == false && start_at(tokens, i) > item_end_offset) {
+                top_statements = push(top_statements, i);
+            }
             if (kind == "Macro" || kind == "Import") {
                 if (first_begin < 0) {
                     first_begin = 0;
@@ -701,6 +768,7 @@ while (i < len(tokens)) {
                 }
                 if (kind == "Fn" || is_item_start(kind)) {
                     last_end = item_end(tokens, i);
+                    item_end_offset = last_end;
                 } else {
                     last_end = statement_end(tokens, i);
                 }
@@ -747,6 +815,12 @@ if (first_begin < 0) {
     print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
 }
 var next_scope: Int64 = 1;
+var t: Int64 = 0;
+while (t < len(top_statements)) {
+    let at: Int64 = top_statements[t];
+    next_scope = walk_statement(tokens, at, statement_end(tokens, at), next_scope, bare_cases);
+    t = t + 1;
+}
 var f: Int64 = 0;
 while (f < len(function_tokens)) {
     let at: Int64 = function_tokens[f];
