@@ -826,6 +826,10 @@ fn a_condition_that_short_circuits_is_lowered_as_one() {
             "in-a-while",
             "fn f(t: String) -> Int64 {\n    var i: Int64 = 0;\n    while (i < text_length(t) && text_byte(t, i) == 32) {\n        i = i + 1;\n    }\n    return i;\n}\n\nprint(f(\"  x\"));\n",
         ),
+        (
+            "nested",
+            "fn f(a: Bool, b: Bool, c: Bool) -> Int64 {\n    if (a && b || c) {\n        return 1;\n    }\n    return 0;\n}\n\nprint(f(true, false, true));\n",
+        ),
     ] {
         let case = directory.join(format!("{name}.yev"));
         std::fs::write(&case, text).expect("the case is written");
@@ -834,6 +838,18 @@ fn a_condition_that_short_circuits_is_lowered_as_one() {
         assert_eq!(
             got, want,
             "the lowering in YEV answers the case in {name} the way `yev lower` does"
+        );
+        // The form comparison proves the two agree; it does not prove the form is the
+        // short-circuiting one, because both could be wrong together. A `phi Bool` at the join and
+        // no `bin &&` anywhere is what a short-circuit looks like, and a simplification back to one
+        // instruction fails here rather than at run time on someone's data.
+        assert!(
+            got.contains("phi 426f6f6c"),
+            "the case in {name} joins its two answers with a `phi Bool`: {got}"
+        );
+        assert!(
+            !got.contains("bin &&") && !got.contains("bin ||"),
+            "the case in {name} branches rather than combining both sides: {got}"
         );
     }
 }
