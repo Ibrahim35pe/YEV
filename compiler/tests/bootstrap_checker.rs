@@ -291,8 +291,8 @@ fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
     }
 }
 
-/// The binding lines of `yev resolve` for a case, in order.
-fn resolver_bindings(path: &Path) -> Option<Vec<String>> {
+/// The scope and binding lines of `yev resolve` for a case, in order.
+fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("resolve")
         .arg(path)
@@ -301,22 +301,21 @@ fn resolver_bindings(path: &Path) -> Option<Vec<String>> {
     output.status.success().then(|| {
         String::from_utf8_lossy(&output.stdout)
             .lines()
-            .filter(|line| line.starts_with("  binding "))
+            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
             .map(|line| line.to_string())
             .collect()
     })
 }
 
-/// The checker's walk binds the names the resolver's walk binds, in the same order.
+/// The checker's scopes and bindings are the resolver's, line for line and in the same order.
 ///
-/// The checker prints its binding lines before its diagnostics, in the resolver's own form, so this
-/// compares the two lists line for line over every case the resolver answers. A binding rule the walk
-/// misses is a missing line here, not a smaller number, and an order that differs is a different line
-/// at the same position. Every line the checker writes has to be one of the two kinds, so a stray line
-/// cannot pass as something else.
+/// The walk the checker carries is the resolver's, with the reads taken out, and this holds it to the
+/// resolver's own record: every scope line with its number and its span, every binding line under the
+/// scope it belongs to, over the 450 cases the resolver answers. A scope the walk opens in a different
+/// order is a different number at the same position, which is what a name's visibility is read from.
 #[test]
-fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
-    let directory = common::scratch("bootstrap-checker-bindings");
+fn the_checkers_scopes_and_bindings_are_the_resolvers() {
+    let directory = common::scratch("bootstrap-checker-scopes");
     let stream = directory.join("tokens.txt");
     let program = directory.join("check.yev");
     std::fs::write(
@@ -338,10 +337,11 @@ fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
         String::from_utf8_lossy(&build.stderr)
     );
     let mut answered = 0usize;
+    let mut scopes = 0usize;
     let mut bindings = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
-        let Some(want) = resolver_bindings(&path) else {
+        let Some(want) = resolver_scopes(&path) else {
             continue;
         };
         answered += 1;
@@ -350,12 +350,19 @@ fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
         let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
         let got: Vec<String> = written
             .lines()
-            .filter(|line| line.starts_with("  binding "))
+            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
             .map(|line| line.to_string())
             .collect();
-        bindings += got.len();
+        scopes += got.iter().filter(|line| line.starts_with("scope ")).count();
+        bindings += got
+            .iter()
+            .filter(|line| line.starts_with("  binding "))
+            .count();
         for line in written.lines().filter(|line| !line.is_empty()) {
-            if !line.starts_with("  binding ") && !line.starts_with("error ") {
+            if !line.starts_with("scope ")
+                && !line.starts_with("  binding ")
+                && !line.starts_with("error ")
+            {
                 defects.push(format!("{}: the checker wrote {line:?}", path.display()));
             }
         }
@@ -366,7 +373,7 @@ fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
                 .position(|(a, b)| a != b)
                 .unwrap_or(got.len().min(want.len()));
             defects.push(format!(
-                "{}: the checker's binding lines differ at line {} - it wrote {:?} where the resolver writes {:?}",
+                "{}: the checker's scope and binding lines differ at line {} - it wrote {:?} where the resolver writes {:?}",
                 path.display(),
                 at + 1,
                 got.get(at),
@@ -376,12 +383,16 @@ fn the_checkers_binding_lines_are_the_resolvers_binding_lines() {
     }
     assert!(
         defects.is_empty(),
-        "the checker's walk does not bind what the resolver binds:\n{}",
+        "the checker's walk does not open the resolver's scopes or bind its names:\n{}",
         defects.join("\n")
     );
     assert_eq!(
         answered, 450,
         "the cases the resolver answers moved, so this comparison covers a different set"
+    );
+    assert_eq!(
+        scopes, 1010,
+        "the scope lines over those cases moved: the resolver's record names 1010"
     );
     assert_eq!(
         bindings, 838,
