@@ -258,9 +258,11 @@ fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
         if difference(&got, &want).is_none() {
             claimed.push(name);
         } else {
-            assert_eq!(
-                got, "uncovered\n",
-                "{name}: the lowering in YEV answered a form it does not build"
+            // A refusal names where it happened - the function and the tree line - so the test
+            // holds it to the word and to nothing after it being a form.
+            assert!(
+                got.starts_with("uncovered"),
+                "{name}: the lowering in YEV answered a form it does not build: {got}"
             );
         }
     }

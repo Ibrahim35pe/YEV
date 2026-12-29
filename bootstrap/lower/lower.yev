@@ -179,9 +179,11 @@ fn last_word(line: String) -> String {
     return w [len(w) - 1];
 }
 
-fn uncovered() -> List < String > {
+/// A refusal, and where it happened: a refusal that does not say where costs a run every time, so
+/// the answer names the function and the tree line the walk stopped on.
+fn uncovered(where_at: String) -> List < String > {
     var out: List < String > = [];
-    return push(out, "uncovered");
+    return push(out, "uncovered " + where_at);
 }
 
 fn held_value(bind: String, key: String) -> Int64 {
@@ -2360,13 +2362,13 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
     }
     let written_result: String = written_type(result);
     if (text_length(written_result) == 0) {
-        return uncovered();
+        return uncovered("fn " + unhex(w [2]) + " line " + int_text(i + 1) + ": result type");
     }
     let header: String = "fn " + w [2] + " params (" + param_types(lines, i + 1) + ") result " + written_result;
     let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind, 1, 0);
     let stepped: List < String > = walk_body(src, lines, at, 1, opening, table);
     if (good_of(stepped) == false) {
-        return uncovered();
+        return uncovered("fn " + unhex(w [2]) + " tree line " + int_text(text_int(stepped [2])));
     }
     var out: List < String > = write_function(header, stepped [7], stepped [6]);
     var tagged: List < String > = push(out, int_text(text_int(stepped [2])));
@@ -2396,7 +2398,7 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         i = i + 1;
     }
     if (functions == 0 && main == false) {
-        return uncovered();
+        return uncovered("no functions and no main");
     }
     var total: Int64 = functions;
     if (main) {
@@ -2466,7 +2468,7 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
             let written: List < String > = lower_function(src, lines, at, table);
             if (len(written) == 1) {
-                return uncovered();
+                return uncovered("fn " + unhex(words(lines [at]) [2]));
             }
             let next: Int64 = text_int(written [len(written) - 1]);
             var k: Int64 = 0;
@@ -2489,7 +2491,7 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         }
         let stepped: List < String > = walk_body(src, lines, start_line, 0, opening, table);
         if (good_of(stepped) == false) {
-            return uncovered();
+            return uncovered("main tree line " + int_text(text_int(stepped [2])));
         }
         // `main` answers nothing, so its last statement's `const unit` is its value and the `return`
         // carries no operand.
