@@ -49,14 +49,23 @@ right line is exactly what a diff of two lowerings exists to show.
    every case that declares an enum also contains a `match`, and a `match` is not built, so those
    files still come out `uncovered` - a correct header on a body the walk could not lower would be
    the wrong answer, and the claim test's second half is what keeps saying so.
-6. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+6. A `match` whose every arm leaves by a `return`: the blocks are numbered tests first (1..N),
+   then the bodies (N+1..2N), then the block that traps when no arm matched (2N+1); each test is
+   `is_case v <case>` and a `branch`, a body starts with `case_field v <case> <slot>` per field the
+   pattern binds, and the trap's text is the compiler's own. Everything it emits carries the range
+   of the last thing lowered before it - the matched value for the first test, the previous arm's
+   last statement for every test after. Phase 13. Held by `a_match_is_written`, whose three
+   programs have one, two and three arms on purpose: every corpus case has three, so an off-by-one
+   at one or two arms is invisible to all of them. An arm that falls through, a guarded arm and a
+   wildcard arm are refused rather than written.
+7. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-7. The range an empty list literal takes. A list of no values has no element type to read, so the
+8. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-8. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+9. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
@@ -122,7 +131,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 63 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 66 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -143,7 +152,8 @@ It claims 63 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `convert_a_negative_value_computed_at_run_time_stops`, `convert_a_value_at_run_time_truncates`,
 `convert_a_whole_number_at_run_time_widens`, `convert_the_top_of_int64_is_out_of_range`,
 `a_subsequence_of_structs_copies_every_slot`, `a_type_that_asks_for_its_description_runs`,
-`pushing_a_struct_keeps_every_slot`.
+`pushing_a_struct_keeps_every_slot`, `destructuring_a_case_field`, `enum_and_match`,
+`enum_case_without_fields`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -154,14 +164,14 @@ three text builtins were, one when a `for` over a range was, one when a `for` ov
 when the lowering began to read the type table, three when a `for` began to carry the names
 its body assigns, four when a list began to be read by position, two when `push` and a
 `print` of several values were, seven when `as` was - five of them found by the second
-test rather than by me - and three when a struct was. Every time the second test found cases the author had not thought
+test rather than by me, three when a struct was, and three when a `match` was. Every time the second test found cases the author had not thought
 of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 63 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 66 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

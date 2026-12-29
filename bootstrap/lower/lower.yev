@@ -273,6 +273,38 @@ fn struct_fields(lines: List < String >, name: String) -> List < String > {
     return out;
 }
 
+/// The type a case's field has, from the declaration, or nothing when there is no such field.
+fn case_field_type(lines: List < String >, case_name: String, slot: Int64) -> String {
+    var i: Int64 = 0;
+    var found: Int64 = -1;
+    while (i < len(lines) && found < 0) {
+        if (text_length(lines [i]) > 0) {
+            let w: List < String > = words(lines [i]);
+            if (indent_of(lines [i]) == 2 && len(w) >= 3 && w [0] == "Case" && w [2] == case_name) {
+                found = i;
+            }
+        }
+        i = i + 1;
+    }
+    if (found < 0) {
+        return "";
+    }
+    var at: Int64 = found + 1;
+    var k: Int64 = 0;
+    var held: String = "";
+    while (at < len(lines) && indent_of(lines [at]) == 4) {
+        let f: List < String > = words(lines [at]);
+        if (f [0] == "Field" && len(f) >= 5) {
+            if (k == slot) {
+                held = f [4];
+            }
+            k = k + 1;
+        }
+        at = at + 1;
+    }
+    return held;
+}
+
 /// The name of the enum a case belongs to, or nothing when the module declares no case of that
 /// name. A call whose callee names a case builds one, and the case does not carry its enum.
 fn case_owner(lines: List < String >, name: String) -> String {
@@ -1497,6 +1529,117 @@ fn kinds_index(text: String, at: Int64) -> String {
     }
     return "";
 } /// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
+/// `match <value> { when <pattern> { .. } .. }` where every arm leaves by a `return`.
+///
+/// The blocks are numbered tests first, then the bodies, then the block that traps when no arm
+/// matched: with N arms the tests are 1..N, the bodies N+1..2N and the trap 2N+1, counting from the
+/// first block this walk is free to use. A match whose arm falls through needs the block after the
+/// match and a phi for what it leaves, which this does not build yet - such a match is refused.
+fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
+    let matched: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+    if (good_of(matched) == false) {
+        return matched;
+    }
+    var at: Int64 = text_int(matched [2]);
+    var arms: Int64 = 0;
+    var scan: Int64 = at;
+    // Every arm, and nothing else: the arms sit at the match's own depth plus one, and their
+    // patterns and bodies are deeper, so the count walks the whole subtree and stops at the next
+    // statement.
+    while (scan < len(lines) && indent_of(lines [scan]) > depth * 2) {
+        if (words(lines [scan]) [0] == "Arm") {
+            arms = arms + 1;
+        }
+        scan = scan + 1;
+    }
+    if (arms == 0) {
+        return failed(matched);
+    }
+    let first: Int64 = count_blocks(matched [6]) + 1;
+    var out: String = matched [6];
+    var locals: String = matched [7];
+    var bind: String = matched [8];
+    var next: Int64 = text_int(matched [1]);
+    // The jump into the first test carries the range of the value being matched, and each thing the
+    // match emits carries the range of the last thing lowered before it: the value for the first
+    // test, the previous arm's last statement for every test after it.
+    var span_s: Int64 = text_int(matched [3]);
+    var span_e: Int64 = text_int(matched [4]);
+    out = out + "    jump b" + int_text(first) + " " + span_text(span_s, span_e) + "\n";
+    var k: Int64 = 0;
+    var cursor: Int64 = at;
+    while (k < arms) {
+        let pattern: List < String > = words(lines [cursor + 1]);
+        var case_name: String = "";
+        var names: List < String > = [];
+        if (pattern [0] == "Pattern::Case") {
+            case_name = pattern [2];
+            var p: Int64 = 4;
+            while (p < len(pattern) - 1) {
+                names = push(names, pattern [p]);
+                p = p + 1;
+            }
+        } else if (pattern [0] == "Pattern::Binding") {
+            // A bare name in a pattern that is a case of the enum is that case; any other bare
+            // name is a binding that matches everything, which this does not build.
+            case_name = to_hex(pattern [2]);
+            if (text_length(case_owner(lines, case_name)) == 0) {
+                return failed(matched);
+            }
+        } else {
+            return failed(matched);
+        }
+        let test_block: Int64 = first + k;
+        let body_block: Int64 = first + arms + k;
+        var fail_block: Int64 = first + k + 1;
+        if (k == arms - 1) {
+            fail_block = first + arms + arms;
+        }
+        let test_value: Int64 = next;
+        next = next + 1;
+        out = out + "#block " + int_text(test_block) + "\n";
+        out = out + "    v" + int_text(test_value) + " is_case v" + matched [0] + " " + case_name + " " + span_text(span_s, span_e) + "\n";
+        out = out + "    branch v" + int_text(test_value) + " b" + int_text(body_block) + " b" + int_text(fail_block) + " " + span_text(span_s, span_e) + "\n";
+        out = out + "#block " + int_text(body_block) + "\n";
+        var m: Int64 = 0;
+        var bound: String = bind;
+        while (m < len(names)) {
+            let held: String = case_field_type(lines, case_name, m);
+            if (text_length(held) == 0) {
+                return failed(matched);
+            }
+            let field_value: Int64 = next;
+            next = next + 1;
+            out = out + "    v" + int_text(field_value) + " case_field v" + matched [0] + " " + case_name + " " + int_text(m) + " " + span_text(span_s, span_e) + "\n";
+            locals = locals + "  local " + to_hex(names [m]) + " " + held + " v" + int_text(field_value) + "\n";
+            // A binding is looked up by the tree's spelling of the name, which is hex.
+            bound = bound + to_hex(names [m]) + " " + int_text(field_value) + "\n";
+            m = m + 1;
+        }
+        let walked: List < String > = walk_body(src, lines, cursor + 2, depth + 2, step(- 1, next, cursor + 2, 0, 0, true, out, locals, bound), table);
+        if (good_of(walked) == false) {
+            return walked;
+        }
+        // Every arm has to leave by a `return` for now: an arm that falls through needs the block
+        // after the match, and there is none here.
+        if (ends_with_return(walked [6]) == false) {
+            return failed(walked);
+        }
+        out = walked [6];
+        locals = walked [7];
+        bind = walked [8];
+        next = text_int(walked [1]);
+        cursor = text_int(walked [2]);
+        span_s = text_int(walked [3]);
+        span_e = text_int(walked [4]);
+        k = k + 1;
+    }
+    // No arm matched: the trap names the value, and it carries the last arm's last statement.
+    out = out + "#block " + int_text(first + arms + arms) + "\n";
+    out = out + "    trap " + to_hex("no arm of this `match` matched the value") + " " + span_text(span_s, span_e) + "\n";
+    return step(- 1, next, cursor, span_s, span_e, true, out, locals, bind);
+}
+
 fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let w: List < String > = words(lines [i]);
     let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
@@ -1613,6 +1756,9 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         let local: String = "  local " + w [4] + " " + bound + " v" + stepped [0] + "\n";
         let named: String = w [4] + " " + stepped [0] + "\n";
         return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + named);
+    }
+    if (w [0] == "Stmt::Match") {
+        return walk_match(src, lines, i, depth, carry, table);
     }
     if (w [0] == "Stmt::Expr") {
         let call: List < String > = words(lines [i + 1]);

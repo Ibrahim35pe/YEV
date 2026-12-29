@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - sixty-three of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - sixty-six of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 63] = [
+const CLAIMED: [&str; 66] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -54,8 +54,11 @@ const CLAIMED: [&str; 63] = [
     "convert_a_value_at_run_time_truncates.yev",
     "convert_a_whole_number_at_run_time_widens.yev",
     "convert_the_top_of_int64_is_out_of_range.yev",
+    "destructuring_a_case_field.yev",
     "division_by_zero.yev",
     "doc_comments.yev",
+    "enum_and_match.yev",
+    "enum_case_without_fields.yev",
     "escapes.yev",
     "exponent_forms.yev",
     "float_forms.yev",
@@ -359,6 +362,30 @@ fn a_for_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn a_match_is_written() {
+    let (tree, source, binary) = built("match");
+    // One, two and three arms on purpose: the blocks are numbered tests first, then the bodies,
+    // then the trap, and every corpus case has three arms - an off-by-one at one or two arms is
+    // invisible to all of them.
+    let programs = [
+        "enum S {\n    A,\n    B,\n}\n\nfn f(s: S) -> Int64 {\n    match s {\n        when A { return 1; }\n        when B { return 2; }\n    }\n}\n\nprint(f(A));\n",
+        "enum S {\n    A(x: Int64),\n    B,\n    C,\n}\n\nfn f(s: S) -> Int64 {\n    match s {\n        when A(x) { return x; }\n        when B { return 2; }\n        when C { return 3; }\n    }\n}\n\nprint(f(A(7)));\n",
+        "enum S {\n    A,\n}\n\nfn f(s: S) -> Int64 {\n    match s {\n        when A { return 1; }\n    }\n}\n\nprint(f(A));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("match.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");
