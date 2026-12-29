@@ -59,7 +59,14 @@ worth running - the ceiling is the instruction encoding, not the machine's memor
 raise it. Raising it means addressing the arena through a base register instead, which is a change
 to every line that names it.
 
-What the lowering in YEV needs to run over its own tree, measured with that ceiling in reach:
-1,207,959,552 bytes (1,152 MiB) stops with `YEV5029`; 1,342,177,280 bytes (1,280 MiB) runs to the
-end of the walk and prints its refusal (`uncovered fn walk_expr`). The need is therefore between
-those two, and it was above 1.5 GiB before a `push` could grow its list where it is.
+What the lowering in YEV needs to run over its own tree, measured with that ceiling in reach and
+with the copying path reserving twice the length or four entries, whichever is more: 872,415,232
+bytes (832 MiB) stops with `YEV5029`; 939,524,096 bytes (896 MiB) runs to the end of the walk and
+prints its refusal (`uncovered fn walk_expr`). The need is therefore between those two.
+
+Three settings of that floor, measured on the same tree: with no floor (twice the length only) the
+walk copied 15,427,892 times and needed between 1,152 and 1,280 MiB; with a floor of two it did not
+finish at 896 MiB; with a floor of four it copied 6,657,563 times and finished at 896 MiB; with a
+floor of eight it copied 6,302,267 times and needed more than 1,024 MiB. Four is the smallest need
+measured, and the reason a bigger floor is worse is that a floor is room every small list pays for,
+and the lowering builds a great many small lists.

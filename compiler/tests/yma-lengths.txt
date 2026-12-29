@@ -369,6 +369,7 @@
 4	cmp $24, %r12
 4	cmp $28, %r12
 4	cmp $36, %r12
+4	cmp $4, %r11
 4	cmp $40, %r12
 4	cmp (%r13), %rax
 4	cmp -104(%rbp), %rax
@@ -1031,6 +1032,7 @@
 6	jae 2f
 6	jae 3f
 6	jae 5f
+6	jae 6f
 6	jae 9f
 6	jae read_copied_yev_main_1
 6	jae yev_depth_yev__lambda0

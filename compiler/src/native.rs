@@ -2473,7 +2473,7 @@ fn emit_inst(
             // operand names is untouched (part 16 §16.5). This is the path taken whenever the list
             // cannot be grown where it is.
             let mut copy_path: String = format!(
-                "    {count}mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%r8,%r8), %r11\n    mov %r11, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
+                "    {count}mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%r8,%r8), %r11\n    cmp $4, %r11\n    jae 6f\n    mov $4, %r11\n6:\n    mov %r11, %rax\n    imul ${stride}, %rax\n    lea 24(%rax), %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
                 layout.slot(*value),
                 layout.slot(*dst),
                 count = if count_pushes() {

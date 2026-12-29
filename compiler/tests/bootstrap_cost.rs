@@ -89,17 +89,21 @@ fn a_table_of_seven_hundred_and_fifty_names_is_scanned_and_answers_the_sum() {
 /// the table used to stop at 1,000 entries for that reason. A push whose list is uniquely owned now
 /// grows it where it is (`compiler/src/unique.rs`), so the same table is linear: measured on this
 /// machine with the default 8,388,608-byte arena, 2,000 entries build and scan (twice the size that
-/// used to stop), 130,000 build and scan, and 140,000 stop with `YEV5029` - the ceiling moved from a
-/// thousand to a hundred and thirty thousand, and the shape of the curve changed from quadratic to
+/// used to stop), 160,000 build and scan, and 165,000 stop with `YEV5029` - the ceiling moved from a
+/// thousand to a hundred and sixty thousand, and the shape of the curve changed from quadratic to
 /// linear rather than the constant moving.
 ///
-/// Growing where it is costs a reserve: a list keeps a capacity word and reserves room to grow, and
-/// the copy that first gives it room reserves twice the length, so a table of n entries holds up to
-/// 2n entries' worth of room at the end of the build. That is why the ceiling is 130,000 and not the
-/// 400,000 the same build reached before the reserve existed: the run is still linear, and the
-/// constant doubled. The 200,000 case is measured with the arena that reserve needs named on the
-/// command line, because at the default arena that size now stops - and that it stops there is the
-/// law, not a regression to hide by raising the default.
+/// Growing where it is costs a reserve: a list keeps the end of its block and reserves room to grow,
+/// and the copy that first gives it room reserves twice the length, or four entries when that is
+/// more, so a table of n entries holds up to 2n entries' worth of room at the end of the build. That
+/// is why the ceiling is 160,000 and not the 400,000 the same build reached before the reserve
+/// existed: the run is still linear, and the constant roughly doubled. The four-entry floor is what
+/// the copying count chose - with no floor the lowering's own tree copied 15,427,892 times and needed
+/// between 1,152 and 1,280 MiB; with a floor of four it copied 6,657,563 times and needed between 832
+/// and 896 MiB; with a floor of eight it copied 6,302,267 times and needed more, because a floor
+/// costs every small list its room. The 200,000 case is measured with the arena that reserve needs
+/// named on the command line, because at the default arena that size now stops - and that it stops
+/// there is the law, not a regression to hide by raising the default.
 ///
 /// Two sizes, because one size cannot tell a law from a constant: 2,000 is twice the old stop and
 /// 200,000 is a hundred times it, and both fit an arena the old law filled at a thousand.
@@ -126,16 +130,16 @@ fn a_table_of_two_hundred_thousand_names_is_built_and_scanned() {
 ///
 /// The ceiling is a fact about the reserve as much as about the law: the build is linear, and the
 /// room it reserves at its last copy is up to twice its length, so the arena it needs is twice the
-/// table's own bytes. 130,000 entries answer and 140,000 stop, which is what the capacity word and
-/// the doubling in `Inst::Append`'s copying path predict for a 24-byte entry at 8,388,608 bytes.
+/// table's own bytes. 160,000 entries answer and 165,000 stop, which is what the block end and the
+/// doubling in `Inst::Append`'s copying path predict for a 24-byte entry at 8,388,608 bytes.
 #[test]
-fn the_build_stops_at_a_hundred_and_forty_thousand_names_at_the_default_arena() {
-    let (code, printed, _) = run(130_000, 7);
-    assert_eq!(code, Some(0), "130,000 entries fit: {printed}");
-    assert_eq!(printed.trim(), "42", "7 scans of 130,000 names");
+fn the_build_stops_at_a_hundred_and_sixty_five_thousand_names_at_the_default_arena() {
+    let (code, printed, _) = run(160_000, 7);
+    assert_eq!(code, Some(0), "160,000 entries fit: {printed}");
+    assert_eq!(printed.trim(), "42", "7 scans of 160,000 names");
 
-    let (code, printed, _) = run(140_000, 7);
-    assert_eq!(code, Some(1), "140,000 entries stop: {printed}");
+    let (code, printed, _) = run(165_000, 7);
+    assert_eq!(code, Some(1), "165,000 entries stop: {printed}");
     assert!(
         printed.contains("YEV5029"),
         "the stop is the arena, not something else: {printed}"
