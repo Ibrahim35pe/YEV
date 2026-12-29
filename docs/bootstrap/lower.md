@@ -108,6 +108,23 @@ right line is exactly what a diff of two lowerings exists to show.
    type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` or `Int64?` is
    `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
    Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
+14. An `if` that assigns a name: the value the name holds on the way in is copied before the branch
+   when there is no `else`, each arm copies the value its last statement left the name holding, and
+   a `phi` at the join takes one from each arm - or, with no `else`, the copy taken before the
+   branch. The name is declared again where the `if` is, at the value it holds on the way in, and
+   again at the join. The names carried are the ones the arms assign, read from the range `Then` and
+   `Else` carry rather than from indentation, which the statement after an `if` in a loop body
+   shares with the arm. Phase 13. Held by `an_if_carry_is_written`, five programs: both arms
+   assigning, one arm assigning with an `else`, the same without one (the pair is the guard on
+   `has_else`), the same `if` inside a `while`, and two names carried where a third name in the
+   loop is not.
+15. The block a walk writes into, and the next block it may open, carried in the walk's own state
+   rather than read back from the instructions written so far. A loop body is walked with no
+   instructions in front of it, so a block number read from that text is the number the text would
+   have had if the loop were not there: the `if` inside `sl`'s loop numbered its arms `b1` and `b2`
+   where the compiler numbers them `b4` and `b5`, and every `phi` that named the back edge named
+   the wrong block. Phase 13. Held by `an_if_carry_is_written`'s fourth and fifth programs. The
+   same field answers where a `break` leaves from and where the statement after a loop is written.
 
 ## The form
 
@@ -192,7 +209,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 78 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 81 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -212,7 +229,9 @@ It claims 78 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `convert_a_fraction_truncates`, `convert_a_negative_fraction_below_the_range_stops`,
 `convert_a_negative_value_computed_at_run_time_stops`, `convert_a_value_at_run_time_truncates`,
 `convert_a_whole_number_at_run_time_widens`, `convert_the_top_of_int64_is_out_of_range`,
-`a_subsequence_of_structs_copies_every_slot`, `a_type_that_asks_for_its_description_runs`,
+`a_subsequence_of_structs_copies_every_slot`, `a_sum_that_propagation_makes_overflow`,
+`a_divisor_that_propagation_makes_zero`, `an_index_that_propagation_puts_past_the_end`,
+`a_type_that_asks_for_its_description_runs`,
 `pushing_a_struct_keeps_every_slot`, `destructuring_a_case_field`, `enum_and_match`,
 `enum_case_without_fields`, `match_binding_and_wildcard`, `a_block_that_returns_leaves_the_function`,
 `a_relative_path_is_written_in_the_directory_the_run_was_given`,
@@ -238,7 +257,7 @@ is the same shape as the checker's corpus guard: a list of cases cannot catch wh
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 78 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 81 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

@@ -24,8 +24,9 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 78] = [
+const CLAIMED: [&str; 81] = [
     "a_block_that_returns_leaves_the_function.yev",
+    "a_divisor_that_propagation_makes_zero.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_key_written_twice_keeps_its_place.yev",
@@ -48,9 +49,11 @@ const CLAIMED: [&str; 78] = [
     "a_scope_releases_the_file_it_opened.yev",
     "a_statement_after_a_return_never_runs.yev",
     "a_subsequence_of_structs_copies_every_slot.yev",
+    "a_sum_that_propagation_makes_overflow.yev",
     "a_type_that_asks_for_its_description_runs.yev",
     "a_zero_over_zero_stops.yev",
     "an_empty_option_of_a_handle_holds_no_handle.yev",
+    "an_index_that_propagation_puts_past_the_end.yev",
     "an_overflowing_division_stops.yev",
     "arabic_identifiers.yev",
     "case_sensitive.yev",
@@ -610,6 +613,47 @@ fn an_index_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("index.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+/// An `if` that assigns a name: the compiler copies the value the name holds on the way in, each
+/// arm's value at the end of that arm, and writes a `phi` at the join. Written here because no case
+/// in the corpus assigns inside an `if`. The shapes are separate on purpose - both arms assigning,
+/// one arm assigning with an `else`, one arm assigning without one, and the same `if` inside a
+/// `while`, where the block numbers come from the blocks already open and the loop's back edge
+/// leaves from the `if`'s join rather than from the loop's own body block.
+#[test]
+fn an_if_carry_is_written() {
+    let (tree, source, binary) = built("ifcarry");
+    let programs = [
+        "var x = 0;\nif (1 < 2) {\n  x = 1;\n} else {\n  x = 2;\n}\nprint(x);\n",
+        // One arm assigns, with an `else`: the `phi` takes the then arm's copy and the value the
+        // else arm's body left the name holding.
+        "var x = 0;\nif (1 < 2) {\n  x = 1;\n} else {\n  print(2);\n}\nprint(x);\n",
+        // One arm assigns, with no `else`: the value the name holds on the way in is copied before
+        // the branch, and the `phi` takes that copy on the false path. The pair with the program
+        // above is the guard on `has_else`: a reading that takes the two for one form writes one of
+        // them wrong, and it writes it wrong here.
+        "var x = 0;\nif (1 < 2) {\n  x = 1;\n}\nprint(x);\n",
+        // The same `if` inside a `while`: its blocks are numbered after the loop's three, and the
+        // loop's back edge leaves from the join. A walk that numbers blocks by what it has written
+        // so far - empty, in a loop body - collides with the loop's own blocks here.
+        "var x = 0;\nvar i = 0;\nwhile (i < 3) {\n  if (i < 2) {\n    x = x + 1;\n  }\n  i = i + 1;\n}\nprint(x);\n",
+        // Two names carried by one `if`, and a name the `if` does not assign: only the assigned
+        // names are carried, so a scan that reaches past the arms carries `i` as well and the form
+        // gains a local the compiler does not write.
+        "var x = 0;\nvar y = 1;\nvar i = 0;\nwhile (i < 2) {\n  if (i < 1) {\n    x = 1;\n    y = 2;\n  }\n  i = i + 1;\n}\nprint(x, y);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("ifcarry.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");

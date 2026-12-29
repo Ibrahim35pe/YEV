@@ -199,12 +199,12 @@ fn held_value(bind: String, key: String) -> Int64 {
     return found;
 }
 
-fn step(value: Int64, next: Int64, line_at: Int64, last_start: Int64, last_end: Int64, good: Bool, insts: String, locals: String, bind: String) -> List < String > {
+fn step(value: Int64, next: Int64, line_at: Int64, last_start: Int64, last_end: Int64, good: Bool, insts: String, locals: String, bind: String, free: Int64, block: Int64) -> List < String > {
     var flag: String = "0";
     if (good) {
         flag = "1";
     }
-    return [int_text(value), int_text(next), int_text(line_at), int_text(last_start), int_text(last_end), flag, insts, locals, bind];
+    return [int_text(value), int_text(next), int_text(line_at), int_text(last_start), int_text(last_end), flag, insts, locals, bind, int_text(free), int_text(block)];
 }
 
 fn good_of(carry: List < String >) -> Bool {
@@ -241,7 +241,7 @@ fn builtin_name(callee: String) -> String {
 }
 
 fn failed(carry: List < String >) -> List < String > {
-    return step(- 1, text_int(carry [1]), text_int(carry [2]), 0, 0, false, carry [6], carry [7], carry [8]);
+    return step(- 1, text_int(carry [1]), text_int(carry [2]), 0, 0, false, carry [6], carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
 }
 /// The names of the fields of a struct the module declares, in declaration order, or nothing when
 /// the name is not one of them. The order is the slot order: the tree prints the fields in the
@@ -425,7 +425,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             payload = float_text(number);
         }
         let line: String = "    v" + int_text(value) + " const " + kind + " " + payload + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
     }
     if (w [0] == "Expr::Var") {
         // A case with no fields is written as its bare name, and the form builds it like any other
@@ -434,13 +434,13 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         if (text_length(owner) > 0) {
             let value: Int64 = text_int(carry [1]);
             let line: String = "    v" + int_text(value) + " case " + owner + " " + w [2] + " () " + span_text(start, end) + "\n";
-            return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+            return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
         }
         let value: Int64 = held_value(carry [8], w [2]);
         if (value < 0) {
             return failed(carry);
         }
-        return step(value, text_int(carry [1]), i + 1, start, end, true, carry [6], carry [7], carry [8]);
+        return step(value, text_int(carry [1]), i + 1, start, end, true, carry [6], carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
     }
     if (w [0] == "Expr::Unary") {
         // A negation is a zero of the operand's type and a subtraction from it. Both carry the range
@@ -471,7 +471,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let zero_line: String = "    v" + int_text(zero) + " const " + zero_kind + " " + zero_text + " " + inner [3] + ".." + inner [4] + "\n";
         let value: Int64 = zero + 1;
         let line: String = "    v" + int_text(value) + " bin - v" + int_text(zero) + " v" + inner [0] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8]);
+        return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Call") {
         if (w [2] == "7072696e74") {
@@ -503,7 +503,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " map_get " + answer + args + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         if (w [2] == "73756273657175656e6365") {
             // `subsequence(xs, a, b)` carries the list's type the way `map_get` carries the map's:
@@ -529,7 +529,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " subsequence " + answer + args + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         // An optional is made: `some <value>`, and `none <type>` where the type is the place's,
         // which the table has at the `none`'s own range.
@@ -540,7 +540,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(held [1]);
             let line: String = "    v" + int_text(value) + " some v" + held [0] + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]));
         }
         // A file is opened rather than called: `open <path> create <true|false>`, where `create` is
         // the same instruction with `true`. A handle is read with `read_text <handle>`.
@@ -555,7 +555,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(held [1]);
             let line: String = "    v" + int_text(value) + " open v" + held [0] + " create " + flag + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]));
         }
         if (w [2] == "726561645f74657874") {
             let held: List < String > = walk_expr(src, lines, i + 2, depth + 2, carry, table);
@@ -564,7 +564,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(held [1]);
             let line: String = "    v" + int_text(value) + " read_text v" + held [0] + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]));
         }
         // A callee that names a case of an enum builds one: `case <enum> <case> (values)`. The case
         // does not carry its enum, so the declaration is what says which enum it belongs to.
@@ -592,7 +592,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " case " + owner + " " + w [2] + " (" + args + ") " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         // A callee that names a struct the module declares builds one: `build <type> (values)`,
         // where a call to a function writes `call <callee> (values) offset .. line ..`.
@@ -619,7 +619,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " build " + w [2] + " (" + args + ") " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         let built: String = builtin_name(w [2]);
         if (text_length(built) == 0) {
@@ -655,7 +655,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             // What a call leaves behind is the last thing the compiler looked at, which is the last
             // argument it lowered: a `let` or an assignment whose value is a call carries that
             // argument's range, not the call's.
-            return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
         }
         var inner: List < String > = carry;
         var at: Int64 = i + 1;
@@ -678,7 +678,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " " + built + args + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8]);
+        return step(value, value + 1, at, last_start, last_end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::List") {
         // A list literal is its elements and the type they are a list of. The table answers that
@@ -724,7 +724,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " " + kind + " " + ty + " (" + args + ") " + written_at + "\n";
-        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Map") {
         // A map literal is its keys, then its values, and the type it is a map of, which the tree
@@ -769,7 +769,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(inner [1]);
         let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
-        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Expr::Field") {
         // A field read is `field <value> <slot>`, and the slot is the field's place in the struct's
@@ -790,7 +790,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(base [1]);
         let line: String = "    v" + int_text(value) + " field v" + base [0] + " " + int_text(slot) + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(base [2]), start, end, true, base [6] + line, base [7], base [8]);
+        return step(value, value + 1, text_int(base [2]), start, end, true, base [6] + line, base [7], base [8], text_int(base [9]), text_int(base [10]));
     }
     if (w [0] == "Expr::None") {
         // `none` carries the type the place gives it, which is the one thing the tree does not say.
@@ -800,7 +800,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(carry [1]);
         let line: String = "    v" + int_text(value) + " none " + answer + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
     }
     if (w [0] == "Expr::Fallback") {
         // `a ?? b`: the left value is tested with `is_some`, the some-branch unwraps it, the
@@ -811,7 +811,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             return left;
         }
         let right_at: Int64 = text_int(left [2]);
-        let first: Int64 = count_blocks(left [6]) + 1;
+        let first: Int64 = text_int(left [9]);
         let some_block: Int64 = first;
         let none_block: Int64 = first + 1;
         let join: Int64 = first + 2;
@@ -826,7 +826,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         out = out + "    v" + int_text(unwrapped) + " unwrap v" + left [0] + " " + span_text(left_s, left_e) + "\n";
         out = out + "    jump b" + int_text(join) + " " + span_text(left_s, left_e) + "\n";
         out = out + "#block " + int_text(none_block) + "\n";
-        let right: List < String > = walk_expr(src, lines, right_at, depth + 1, step(- 1, unwrapped + 1, right_at, 0, 0, true, out, left [7], left [8]), table);
+        let right: List < String > = walk_expr(src, lines, right_at, depth + 1, step(- 1, unwrapped + 1, right_at, 0, 0, true, out, left [7], left [8], text_int(left [9]), text_int(left [10])), table);
         if (good_of(right) == false) {
             return right;
         }
@@ -842,7 +842,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let phi: Int64 = copied + 1;
         out = out + "    v" + int_text(phi) + " phi " + answer + " (b" + int_text(some_block) + ":v" + int_text(unwrapped) + ",b" + int_text(none_block) + ":v" + int_text(copied) + ") " + span_text(start, end) + "\n";
-        return step(phi, phi + 1, text_int(right [2]), start, end, true, out, right [7], right [8]);
+        return step(phi, phi + 1, text_int(right [2]), start, end, true, out, right [7], right [8], join + 1, join);
     }
     if (w [0] == "Expr::Cast") {
         // A conversion is `convert <value> <type>`, written where the whole `x as T` is, and the
@@ -856,13 +856,13 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(held [1]);
         let line: String = "    v" + int_text(value) + " convert v" + held [0] + " " + w [4] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+        return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]));
     }
     if (w [0] == "Expr::Bool") {
         // A boolean literal is a constant, and the tree prints the value itself.
         let value: Int64 = text_int(carry [1]);
         let line: String = "    v" + int_text(value) + " const bool " + w [1] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
     }
     if (w [0] == "Expr::Index") {
         // A list read by position: `at <list> <index>`, the index expression's own instruction,
@@ -877,7 +877,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(source_index [1]);
         let line: String = "    v" + int_text(value) + " at v" + source_list [0] + " v" + source_index [0] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(source_index [2]), start, end, true, source_index [6] + line, source_index [7], source_index [8]);
+        return step(value, value + 1, text_int(source_index [2]), start, end, true, source_index [6] + line, source_index [7], source_index [8], text_int(source_index [9]), text_int(source_index [10]));
     }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
@@ -905,7 +905,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             second = left [0];
         }
         let line: String = "    v" + int_text(value) + " bin " + op + " v" + first + " v" + second + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, right [6] + line, right [7], right [8]);
+        return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, right [6] + line, right [7], right [8], text_int(right [9]), text_int(right [10]));
     }
     return failed(carry);
 }
@@ -1082,7 +1082,7 @@ fn assigns_inside(lines: List < String >, begin: Int64, until: Int64) -> Bool {
 fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
-    let first: Int64 = count_blocks(carry [6]) + 1;
+    let first: Int64 = text_int(carry [9]);
     let header: Int64 = first;
     let body_block: Int64 = first + 1;
     let exit: Int64 = first + 2;
@@ -1134,7 +1134,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         bind = bind + carried [k] + " " + int_text(value) + "\n";
         k = k + 1;
     }
-    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, next, i + 1, 0, 0, true, "", locals, bind), table);
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, next, i + 1, 0, 0, true, "", locals, bind, exit + 1, header), table);
     if (good_of(condition) == false) {
         return condition;
     }
@@ -1151,7 +1151,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         t = t + 1;
     }
     let header_text: String = condition [6] + test_copies + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
-    var body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]), table);
+    var body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8], text_int(condition [9]), body_block), table);
     if (good_of(body) == false) {
         return body;
     }
@@ -1159,8 +1159,12 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     // edge carries the condition's - the last thing lowered before it. The tree says whether the
     // body is empty by what follows the condition: a statement at the body's own depth, or nothing.
     if (body_at >= len(lines) || indent_of(lines [body_at]) != (depth + 1) * 2) {
-        body = step(- 1, text_int(body [1]), text_int(body [2]), text_int(condition [3]), text_int(condition [4]), true, body [6], body [7], body [8]);
+        body = step(- 1, text_int(body [1]), text_int(body [2]), text_int(condition [3]), text_int(condition [4]), true, body [6], body [7], body [8], text_int(body [9]), text_int(body [10]));
     }
+    // Whatever the body declared for itself - a name an `if` in it carries - is kept after the
+    // loop's own declarations, and the body's text is what it started from plus its own lines.
+    locals = locals + text_slice(body [7], text_length(locals), text_length(body [7]));
+    bind = bind + text_slice(body [8], text_length(bind), text_length(body [8]));
     // The value the name holds at the end of the body, copied on the edge back: that is the phi's
     // second incoming.
     next = text_int(body [1]);
@@ -1179,6 +1183,9 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         b = b + 1;
     }
     var body_text: String = body [6];
+    // The back edge leaves from the block the body ended in, which is the body block itself unless
+    // the last statement in it opened blocks of its own - an `if` leaves from its join.
+    let edge_block: Int64 = text_int(body [10]);
     let broken: String = break_span(body [6]);
     var exit_from_body: String = "";
     if (text_length(broken) > 0) {
@@ -1189,7 +1196,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
             return failed(carry);
         }
         body_text = without_break(body [6]) + back_copies;
-        exit_from_body = ",b" + int_text(body_block) + ":v" + kinds_index(back_ids, 0);
+        exit_from_body = ",b" + int_text(edge_block) + ":v" + kinds_index(back_ids, 0);
         body_text = body_text + "    jump b" + int_text(exit) + " " + broken + "\n";
     } else {
         body_text = body_text + back_copies;
@@ -1206,7 +1213,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         let back_value: Int64 = text_int(kinds_index(back_ids, p));
         // A body that always breaks never goes round the loop, so the header's phi has no incoming
         // from the body.
-        var around: String = ",b" + int_text(body_block) + ":v" + int_text(back_value);
+        var around: String = ",b" + int_text(edge_block) + ":v" + int_text(back_value);
         if (text_length(broken) > 0) {
             around = "";
         }
@@ -1215,7 +1222,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         next = next + 1;
         var incoming: String = "b" + int_text(header) + ":v" + kinds_index(test_ids, p);
         if (text_length(exit_from_body) > 0) {
-            incoming = incoming + ",b" + int_text(body_block) + ":v" + kinds_index(back_ids, p);
+            incoming = incoming + ",b" + int_text(edge_block) + ":v" + kinds_index(back_ids, p);
         }
         exit_phis = exit_phis + "    v" + int_text(out_value) + " phi " + kinds_index(kinds, p) + " (" + incoming + ") " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
         exit_ids = exit_ids + int_text(out_value) + "\n";
@@ -1229,7 +1236,8 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     out = out + "#block " + int_text(exit) + "\n" + exit_phis;
     // What the loop leaves behind is the last statement of its body, which is the range the statement
     // after it starts from - main's implicit `return` carries that, not the loop's own range.
-    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, locals, bind);
+    // The statement after the loop is written in the block the loop leaves through.
+    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, locals, bind, text_int(body [9]), exit);
 }
 /// A type the way the form writes one. The tree prints an annotation without the space a generic
 /// type is written with (`Map<String,Int64>`), so the space is put back after every comma that has
@@ -1429,7 +1437,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     if (good_of(iterable) == false) {
         return iterable;
     }
-    let first: Int64 = count_blocks(iterable [6]) + 1;
+    let first: Int64 = text_int(iterable [9]);
     let header: Int64 = first;
     let body_block: Int64 = first + 1;
     let exit: Int64 = first + 2;
@@ -1578,7 +1586,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
         body_head = body_head + "    v" + int_text(item_value) + " at v" + int_text(items_value) + " v" + int_text(step_value) + " " + item_span(src, start, w [2]) + "\n";
     }
     locals = locals + "  local " + to_hex(w [2]) + " " + item_type + " v" + int_text(item_value) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n"), table);
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n", exit + 1, body_block), table);
     if (good_of(body) == false) {
         return body;
     }
@@ -1630,7 +1638,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     out = out + "#block " + int_text(body_block) + "\n" + body_text;
     out = out + "#block " + int_text(exit) + "\n" + exit_lines;
     // What the loop leaves behind is the last statement of its body.
-    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, out_bind);
+    return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, out_bind, text_int(body [9]), text_int(body [10]));
 }
 /// The type the table gives the expression covering `start..end`, or nothing when the table has no
 /// answer or records that range twice.
@@ -1693,11 +1701,12 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     if (arms == 0) {
         return failed(matched);
     }
-    let first: Int64 = count_blocks(matched [6]) + 1;
+    let first: Int64 = text_int(matched [9]);
     var out: String = matched [6];
     var locals: String = matched [7];
     var bind: String = matched [8];
     var next: Int64 = text_int(matched [1]);
+    var free_after: Int64 = first + arms + arms + 1;
     // The jump into the first test carries the range of the value being matched, and each thing the
     // match emits carries the range of the last thing lowered before it: the value for the first
     // test, the previous arm's last statement for every test after it.
@@ -1769,7 +1778,7 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
             bound = bound + to_hex(names [m]) + " " + int_text(field_value) + "\n";
             m = m + 1;
         }
-        let walked: List < String > = walk_body(src, lines, cursor + 2, depth + 2, step(- 1, next, cursor + 2, 0, 0, true, out, locals, bound), table);
+        let walked: List < String > = walk_body(src, lines, cursor + 2, depth + 2, step(- 1, next, cursor + 2, 0, 0, true, out, locals, bound, first + arms + arms + 1, first + arms + k), table);
         if (good_of(walked) == false) {
             return walked;
         }
@@ -1782,6 +1791,9 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         locals = walked [7];
         bind = walked [8];
         next = text_int(walked [1]);
+        if (text_int(walked [9]) > free_after) {
+            free_after = text_int(walked [9]);
+        }
         cursor = text_int(walked [2]);
         span_s = text_int(walked [3]);
         span_e = text_int(walked [4]);
@@ -1790,7 +1802,7 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     // No arm matched: the trap names the value, and it carries the last arm's last statement.
     out = out + "#block " + int_text(first + arms + arms) + "\n";
     out = out + "    trap " + to_hex("no arm of this `match` matched the value") + " " + span_text(span_s, span_e) + "\n";
-    return step(- 1, next, cursor, span_s, span_e, true, out, locals, bind);
+    return step(- 1, next, cursor, span_s, span_e, true, out, locals, bind, free_after, first + arms + arms);
 }
 
 fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
@@ -1799,7 +1811,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     if (good_of(condition) == false) {
         return condition;
     }
-    let first: Int64 = count_blocks(condition [6]) + 1;
+    let first: Int64 = text_int(condition [9]);
     var then_block: Int64 = first;
     var else_block: Int64 = first + 1;
     var join: Int64 = first + 2;
@@ -1814,23 +1826,98 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         }
         scan_else = scan_else + 1;
     }
-    // An arm that assigns needs the name carried - a copy at each arm's end and a `phi` at the
-    // join - and that is not built, so a program with one is refused rather than written.
-    if (len(carried_names(lines, at, len(lines))) > 0) {
-        return failed(condition);
+    // A name an arm assigns is carried: a copy at the end of each arm, a `phi` at the join. An `if`
+    // with no `else` copies the incoming value before the branch, so the false path has one too.
+    // Only the names the arms themselves assign. The tree gives each arm its own span - `Then` and
+    // `Else` carry the range of the block they open - so the scan is bounded by that range rather
+    // than by indentation, which the statements after the `if` share.
+    let then_end: Int64 = span_end(last_word(lines [at]));
+    var if_stop: Int64 = at;
+    while (if_stop < len(lines) && span_start(last_word(lines [if_stop])) < then_end) {
+        if_stop = if_stop + 1;
+    }
+    var carried: List < String > = carried_names(lines, at, if_stop);
+    if (has_else) {
+        var else_line: Int64 = if_stop;
+        while (else_line < len(lines) && words(lines [else_line]) [0] != "Else") {
+            else_line = else_line + 1;
+        }
+        if (else_line < len(lines)) {
+            let else_end: Int64 = span_end(last_word(lines [else_line]));
+            var else_stop: Int64 = else_line + 1;
+            while (else_stop < len(lines) && span_start(last_word(lines [else_stop])) < else_end) {
+                else_stop = else_stop + 1;
+            }
+            let more: List < String > = carried_names(lines, else_line + 1, else_stop);
+            var at_m: Int64 = 0;
+            while (at_m < len(more)) {
+                if (in_list(carried, more [at_m]) == false) {
+                    carried = push(carried, more [at_m]);
+                }
+                at_m = at_m + 1;
+            }
+        }
+    }
+    var carried_kinds: String = "";
+    var declared_carried: String = "";
+    var pre_copies: String = "";
+    var pre_ids: String = "";
+    var entry_insts: String = condition [6];
+    var entry_next: Int64 = text_int(condition [1]);
+    var at_n: Int64 = 0;
+    while (at_n < len(carried)) {
+        let ty: String = bound_type(condition [7], carried [at_n]);
+        if (text_length(ty) == 0) {
+            return failed(condition);
+        }
+        carried_kinds = carried_kinds + ty + "\n";
+        // The name is declared again where the `if` is, pointing at the value it holds on the way in.
+        let held_now: Int64 = held_value(condition [8], carried [at_n]);
+        if (held_now < 0) {
+            return failed(condition);
+        }
+        declared_carried = declared_carried + "  local " + carried [at_n] + " " + ty + " v" + int_text(held_now) + "\n";
+        if (has_else == false) {
+            let held: Int64 = held_value(condition [8], carried [at_n]);
+            if (held < 0) {
+                return failed(condition);
+            }
+            entry_insts = entry_insts + "    v" + int_text(entry_next) + " copy v" + int_text(held) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+            pre_copies = pre_copies + int_text(entry_next) + "\n";
+            pre_ids = pre_ids + int_text(entry_next) + "\n";
+            entry_next = entry_next + 1;
+        }
+        at_n = at_n + 1;
     }
     if (has_else == false) {
         join = first + 1;
         else_block = join;
     }
-    var insts: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+    var free_after: Int64 = join + 1;
+    var insts: String = entry_insts + "    branch v" + condition [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
     insts = insts + "#block " + int_text(then_block) + "\n";
-    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, text_int(condition [1]), at, 0, 0, true, insts, condition [7], condition [8]), table);
+    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, entry_next, at, 0, 0, true, insts, condition [7] + declared_carried, condition [8], join + 1, then_block), table);
     if (good_of(then_body) == false) {
         return then_body;
     }
+    if (text_int(then_body [9]) > free_after) {
+        free_after = text_int(then_body [9]);
+    }
     var after: Int64 = text_int(then_body [2]);
     var out: String = then_body [6];
+    var then_ids: String = "";
+    var copies_next: Int64 = text_int(then_body [1]);
+    var at_t: Int64 = 0;
+    while (at_t < len(carried)) {
+        let held: Int64 = held_value(then_body [8], carried [at_t]);
+        if (held < 0) {
+            return failed(then_body);
+        }
+        out = out + "    v" + int_text(copies_next) + " copy v" + int_text(held) + " " + span_text(text_int(then_body [3]), text_int(then_body [4])) + "\n";
+        then_ids = then_ids + int_text(copies_next) + "\n";
+        copies_next = copies_next + 1;
+        at_t = at_t + 1;
+    }
     if (ends_with_return(then_body [6]) == false) {
         out = out + "    jump b" + int_text(join) + " " + span_text(text_int(then_body [3]), text_int(then_body [4])) + "\n";
     }
@@ -1839,9 +1926,12 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var else_end: Int64 = 0;
     var locals: String = then_body [7];
     var bind: String = then_body [8];
+    var else_ids: String = "";
     if (has_else) {
         out = out + "#block " + int_text(else_block) + "\n";
-        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, next, after, 0, 0, true, out, locals, bind), table);
+        // The else arm starts from the names as they were before the `if`: what the then arm assigned
+        // is that arm's alone. Its declarations are kept, since they are the function's.
+        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, copies_next, after, 0, 0, true, out, locals, condition [8], join + 1, else_block), table);
         if (good_of(else_body) == false) {
             return else_body;
         }
@@ -1849,23 +1939,63 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         next = text_int(else_body [1]);
         else_start = text_int(else_body [3]);
         else_end = text_int(else_body [4]);
+        if (text_int(else_body [9]) > free_after) {
+            free_after = text_int(else_body [9]);
+        }
         locals = else_body [7];
         bind = else_body [8];
         out = else_body [6];
+        copies_next = text_int(else_body [1]);
+        var at_e: Int64 = 0;
+        while (at_e < len(carried)) {
+            let held: Int64 = held_value(else_body [8], carried [at_e]);
+            if (held < 0) {
+                return failed(else_body);
+            }
+            out = out + "    v" + int_text(copies_next) + " copy v" + int_text(held) + " " + span_text(text_int(else_body [3]), text_int(else_body [4])) + "\n";
+            else_ids = else_ids + int_text(copies_next) + "\n";
+            copies_next = copies_next + 1;
+            at_e = at_e + 1;
+        }
         if (ends_with_return(else_body [6]) == false) {
             out = out + "    jump b" + int_text(join) + " " + span_text(text_int(else_body [3]), text_int(else_body [4])) + "\n";
         }
     }
     out = out + "#block " + int_text(join) + "\n";
+    // One `phi` at the join for each carried name: the then arm's copy and either the else arm's or,
+    // with no else, the copy of the incoming value taken before the branch. Its range is the last
+    // statement of the arm that ran last.
+    var phi_s: Int64 = text_int(then_body [3]);
+    var phi_e: Int64 = text_int(then_body [4]);
+    if (has_else) {
+        phi_s = else_start;
+        phi_e = else_end;
+    }
+    var at_p: Int64 = 0;
+    while (at_p < len(carried)) {
+        var from_else: String = kinds_index(else_ids, at_p);
+        var else_block_id: Int64 = else_block;
+        if (has_else == false) {
+            from_else = kinds_index(pre_ids, at_p);
+            else_block_id = text_int(condition [10]);
+        }
+        let phi_value: Int64 = copies_next;
+        copies_next = copies_next + 1;
+        out = out + "    v" + int_text(phi_value) + " phi " + kinds_index(carried_kinds, at_p) + " (b" + int_text(then_block) + ":v" + int_text(text_int(kinds_index(then_ids, at_p))) + ",b" + int_text(else_block_id) + ":v" + int_text(text_int(from_else)) + ") " + span_text(phi_s, phi_e) + "\n";
+        locals = locals + "  local " + carried [at_p] + " " + kinds_index(carried_kinds, at_p) + " v" + int_text(phi_value) + "\n";
+        bind = bind + carried [at_p] + " " + int_text(phi_value) + "\n";
+        at_p = at_p + 1;
+    }
     // What the construct leaves behind is the last statement of the arm that ran last: main's
     // implicit `return` carries that range, not the range of the `if`.
+    next = copies_next;
     var tail_start: Int64 = text_int(then_body [3]);
     var tail_end: Int64 = text_int(then_body [4]);
     if (has_else) {
         tail_start = else_start;
         tail_end = else_end;
     }
-    return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind);
+    return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind, free_after, join);
 }
 /// One statement at the depth it is written at. The step answers the next line in its third slot.
 fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
@@ -1903,7 +2033,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             let none_line: String = "    v" + int_text(value) + " none " + answer + " " + span_text(start, end) + "\n";
             let local: String = "  local " + w [4] + " " + answer + " v" + int_text(value) + "\n";
             let named: String = w [4] + " " + int_text(value) + "\n";
-            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + none_line, carry [7] + local, carry [8] + named);
+            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + none_line, carry [7] + local, carry [8] + named, text_int(carry [9]), text_int(carry [10]));
         }
         if (value_words [0] == "Expr::List" && (i + 2 >= len(lines) || indent_of(lines [i + 2]) <= indent_of(lines [i + 1])) && text_length(annotation) >= 5 && text_slice(annotation, 0, 5) == "List<") {
             let held: String = to_hex(written_type(w [6]));
@@ -1911,7 +2041,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             let list_line: String = "    v" + int_text(value) + " list " + held + " () " + span_text(start, end) + "\n";
             let local: String = "  local " + w [4] + " " + held + " v" + int_text(value) + "\n";
             let named: String = w [4] + " " + int_text(value) + "\n";
-            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + list_line, carry [7] + local, carry [8] + named);
+            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + list_line, carry [7] + local, carry [8] + named, text_int(carry [9]), text_int(carry [10]));
         }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
@@ -1947,7 +2077,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         }
         let local: String = "  local " + w [4] + " " + bound + " v" + stepped [0] + "\n";
         let named: String = w [4] + " " + stepped [0] + "\n";
-        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + named);
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + named, text_int(stepped [9]), text_int(stepped [10]));
     }
     if (w [0] == "Stmt::Block") {
         // A bare block is its statements, in the block it is written in, and the handles it opened
@@ -1974,7 +2104,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             }
             q = q + 1;
         }
-        return step(- 1, text_int(inner [1]), text_int(inner [2]), text_int(inner [3]), text_int(inner [4]), true, inner [6] + releases, inner [7], inner [8] + marks);
+        return step(- 1, text_int(inner [1]), text_int(inner [2]), text_int(inner [3]), text_int(inner [4]), true, inner [6] + releases, inner [7], inner [8] + marks, text_int(inner [9]), text_int(inner [10]));
     }
     if (w [0] == "Stmt::Match") {
         return walk_match(src, lines, i, depth, carry, table);
@@ -1995,7 +2125,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             let line_out: String = "    write_text v" + held [0] + " v" + text [0] + " " + span_text(text_int(text [3]), text_int(text [4])) + "\n";
             let unit: Int64 = text_int(text [1]);
             let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
-            return step(- 1, unit + 1, text_int(text [2]), text_int(text [3]), text_int(text [4]), true, text [6] + line_out + unit_line, text [7], text [8]);
+            return step(- 1, unit + 1, text_int(text [2]), text_int(text [3]), text_int(text [4]), true, text [6] + line_out + unit_line, text [7], text [8], text_int(text [9]), text_int(text [10]));
         }
         if (call [0] == "Expr::Call" && call [2] == "7072696e74") {
             // One operand for each argument the call was written with, in order, comma separated:
@@ -2021,7 +2151,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             let line_out: String = "    print (" + operands + ") " + call_span + "\n";
             let unit: Int64 = text_int(walked [1]);
             let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
-            return step(- 1, unit + 1, text_int(walked [2]), start, end, true, walked [6] + line_out + unit_line, walked [7], walked [8]);
+            return step(- 1, unit + 1, text_int(walked [2]), start, end, true, walked [6] + line_out + unit_line, walked [7], walked [8], text_int(walked [9]), text_int(walked [10]));
         }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
@@ -2030,7 +2160,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         // A statement that answers a value ends with the `const unit` that value is.
         let unit: Int64 = text_int(stepped [1]);
         let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
-        return step(- 1, unit + 1, text_int(stepped [2]), start, end, true, stepped [6] + unit_line, stepped [7], stepped [8]);
+        return step(- 1, unit + 1, text_int(stepped [2]), start, end, true, stepped [6] + unit_line, stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]));
     }
     if (w [0] == "Stmt::Assign") {
         // An assignment outside a loop emits nothing: the name holds the value the right-hand side
@@ -2045,7 +2175,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (good_of(stepped) == false) {
             return stepped;
         }
-        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n");
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n", text_int(stepped [9]), text_int(stepped [10]));
     }
     if (w [0] == "Stmt::While") {
         return walk_while(src, lines, i, depth, carry, table);
@@ -2059,7 +2189,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
         // exit's phi takes are written where the jump is, once the loop knows its exit.
-        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8]);
+        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8], text_int(carry [9]), text_int(carry [10]));
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
@@ -2078,7 +2208,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             after = text_int(stepped [2]);
         }
         let ret: String = "    return" + value + " " + span_text(start, end) + "\n";
-        return step(- 1, next, after, start, end, true, stepped [6] + ret, stepped [7], stepped [8]);
+        return step(- 1, next, after, start, end, true, stepped [6] + ret, stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]));
     }
     return failed(carry);
 }
@@ -2094,7 +2224,7 @@ fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             if (good_of(stepped) == false) {
                 return stepped;
             }
-            held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8]);
+            held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]));
             at = text_int(stepped [2]);
             if (ends) {
                 // A statement after a `return` cannot run: the interpreter stops at the return, so
@@ -2108,7 +2238,7 @@ fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             moved = false;
         }
     }
-    return step(- 1, text_int(held [1]), at, text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8]);
+    return step(- 1, text_int(held [1]), at, text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8], text_int(held [9]), text_int(held [10]));
 }
 /// The form lines of a function: its header, its locals, its block.
 fn write_function(header: String, locals: String, insts: String) -> List < String > {
@@ -2212,7 +2342,7 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
         return uncovered();
     }
     let header: String = "fn " + w [2] + " params (" + param_types(lines, i + 1) + ") result " + written_result;
-    let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind);
+    let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind, 1, 0);
     let stepped: List < String > = walk_body(src, lines, at, 1, opening, table);
     if (good_of(stepped) == false) {
         return uncovered();
@@ -2329,7 +2459,7 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         }
     }
     if (main) {
-        let opening: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "");
+        let opening: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "", 1, 0);
         var start_line: Int64 = 0;
         // The first top-level statement, which is the first line at the left margin that is not a
         // declaration: a struct or an enum is written on the module's own lines, not in `main`.
