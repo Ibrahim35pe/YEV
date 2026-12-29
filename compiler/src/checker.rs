@@ -261,6 +261,14 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
 pub struct Checked {
     /// Every arithmetic expression's type, so a fixed width is enforced at run time.
     pub arithmetic: HashMap<(usize, usize), Type>,
+    /// The type of every expression, keyed by the source range it covers. The spelling is the one
+    /// the local lines of the lowering form use - both are `Type::written` - because a table that
+    /// spelled a type its own way would drift from the form it is read beside.
+    pub types: HashMap<(usize, usize), Type>,
+    /// The ranges at which two expressions were recorded with different types. Empty on every
+    /// program the corpus has: the day the key space stops being clean is the day this says so,
+    /// rather than the day a lowering reads the type of a different expression.
+    pub shared_spans: Vec<(usize, usize)>,
     /// What the checker noticed without refusing the program (part 10 YEV-FLOW-03).
     pub warnings: Vec<Warning>,
     /// The patterns the checker read as a case of an enum rather than as a binding,
@@ -363,6 +371,8 @@ pub fn check_in(
     (
         Some(Checked {
             arithmetic: checker.arithmetic,
+            types: checker.types,
+            shared_spans: checker.shared_spans,
             warnings: checker.warnings,
             case_patterns: checker.case_patterns,
             literal_kinds: checker.literal_kinds,
@@ -516,6 +526,11 @@ struct Checker {
     /// outside it would release the handle when the turn ends, so it is refused.
     loop_depth: usize,
     arithmetic: HashMap<(usize, usize), Type>,
+    /// The type of every expression, under the range it covers: the lowering reads a type it
+    /// cannot work out for itself, and the range is the one key both sides already hold.
+    types: HashMap<(usize, usize), Type>,
+    /// The ranges a second type arrived at, so a shared range is a fact and not a silent overwrite.
+    shared_spans: Vec<(usize, usize)>,
     /// Whether the `match` at this source position leaves the function on every
     /// path, keyed by where the statement starts. The exhaustiveness check is what
     /// knows it, and the return analysis reads it instead of guessing from the arms.
@@ -582,6 +597,8 @@ impl Checker {
             file_state: HashMap::new(),
             loop_depth: 0,
             arithmetic: HashMap::new(),
+            types: HashMap::new(),
+            shared_spans: Vec::new(),
             matches_that_leave: HashMap::new(),
             may_suspend: std::collections::HashSet::new(),
             deprecated: std::collections::HashMap::new(),
@@ -1866,8 +1883,31 @@ impl Checker {
 
     // --------------------------------------------------------- expressions
 
-    /// Check an expression, with the type the context expects when there is one.
+    /// Check an expression, with the type the context expects when there is one, and record the
+    /// type it answered under the range it covers. A program the checker refuses records nothing
+    /// useful, which is why the table is only read for a program that compiled.
     fn check_expr(&mut self, expr: &Expr, expected: Option<&Type>) -> Result<Type, Diagnostic> {
+        let ty = self.check_expr_inner(expr, expected)?;
+        let span = expr.span();
+        let key = (span.start, span.end);
+        match self.types.get(&key) {
+            // The same expression checked twice - a generic body at two types, say - is a range
+            // two expressions answer at, and a table read by range cannot say which one is meant.
+            Some(seen) if *seen != ty => self.shared_spans.push(key),
+            Some(_) => {}
+            None => {
+                self.types.insert(key, ty.clone());
+            }
+        }
+        Ok(ty)
+    }
+
+    /// The body of `check_expr`, which records nothing: the recording is one place, in the caller.
+    fn check_expr_inner(
+        &mut self,
+        expr: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, Diagnostic> {
         match expr {
             Expr::Int(magnitude, span) => {
                 let magnitude = u128::try_from(*magnitude)

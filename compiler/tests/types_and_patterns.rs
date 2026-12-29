@@ -23,6 +23,8 @@ fn run_unchecked(text: &str) -> Result<String, Diagnostic> {
     let program = yev::parser::parse(tokens)?;
     let checked = Checked {
         arithmetic: HashMap::new(),
+        types: HashMap::new(),
+        shared_spans: Vec::new(),
         warnings: Vec::new(),
         case_patterns: HashMap::new(),
         literal_kinds: HashMap::new(),

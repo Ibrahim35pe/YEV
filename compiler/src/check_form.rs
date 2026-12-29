@@ -42,6 +42,24 @@ pub fn write_types(checked: &Checked) -> String {
     out
 }
 
+/// Every expression's type, as the form writes it: one line an expression, in the order the
+/// expressions are written.
+///
+/// This is the table the lowering reads a third input for, and it is a second function rather than a
+/// wider `write_types` because the two answer different questions: `write_types` prints the
+/// arithmetic map, which is what `yev check` has always printed and what the bootstrap comparison is
+/// held to, and this prints the whole table. Both spell a type the same way - `Display`, then hex -
+/// so the lines here and the local lines of the lowering form are one spelling, not two.
+pub fn write_all_types(checked: &Checked) -> String {
+    let mut typed: Vec<(&(usize, usize), &crate::types::Type)> = checked.types.iter().collect();
+    typed.sort_by_key(|(span, _)| **span);
+    let mut out = String::new();
+    for ((start, end), kind) in typed {
+        out.push_str(&format!("type {start}..{end} {}\n", hex(&kind.to_string())));
+    }
+    out
+}
+
 /// The diagnostics as the form writes them: one line each, in the order they were found.
 pub fn write(diagnostics: &[Diagnostic]) -> String {
     let mut out = String::new();

@@ -73,6 +73,14 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("typetable") => match args.get(1) {
+            Some(path) => print_all_types(path),
+            None => {
+                eprintln!("error: `yev typetable` needs a file to work on");
+                eprintln!("usage: yev typetable <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("lower") => match args.get(1) {
             Some(path) => print_lower(path),
             None => {
@@ -1886,6 +1894,8 @@ fn parse_position(text: &str) -> Option<(usize, usize)> {
 fn print_usage() {
     eprintln!("usage: yev <run|check> <file>");
     eprintln!("       yev ydi <program|file.ydi>");
+    eprintln!("       yev types <file>");
+    eprintln!("       yev typetable <file>");
     eprintln!("       yev format (--check | --stdout) <file>");
     eprintln!("       yev doc <file|dir>... [--out <dir>] [--check]");
     eprintln!(
@@ -2036,6 +2046,28 @@ fn print_tokens(path: &str) -> ExitCode {
 /// Prints the tree the parser built, in the written form the bootstrap comparison reads
 /// (`docs/bootstrap/ast.md`): one line a node, its facts, and its span.
 /// Print the lowering, as `docs/bootstrap/lower.md` writes it.
+/// What `yev types` prints: every expression's type, one line each, in the form
+/// `docs/bootstrap/lower.md` describes. A third input for a lowering written against the tree
+/// alone: the tree prints where an expression is, not what type it has.
+fn print_all_types(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match compile_reporting(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostics) => {
+            print!("{}", yev::check_form::write(&diagnostics));
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    print!("{}", yev::check_form::write_all_types(compiled.checked()));
+    ExitCode::from(EXIT_OK)
+}
+
 fn print_lower(path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,

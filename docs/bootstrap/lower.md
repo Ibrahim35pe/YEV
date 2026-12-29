@@ -82,6 +82,29 @@ when the program was written for four, five more when `Expr::Binary` was added, 
 three text builtins were, one when a `for` over a range was, and one when a `for` over a map was. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
+### The type table a lowering reads
+
+An instruction whose form depends on a type - `map_get 3f496e743634`, `list 5b496e7436345d` - carries
+the type in its own text, and the tree prints where an expression is but not what type it is. `yev
+typetable <file>` writes the third input: one line an expression,
+
+    type 44..55 3f496e743634      <- `get(m, "a")`, which lowers to `map_get 3f496e743634`
+
+in the shape the check form already writes its arithmetic types in, and in one spelling: the type is
+`Display`, then hex, which is exactly what a local line writes. One spelling for the table and the
+form, or the two drift.
+
+The key is the expression's range. Over the corpus's 289 compiling cases a range names one
+expression, with one exception that is pinned rather than assumed: four cases use `@derive`, and the
+function a derive writes is generated source whose ranges are the template's, so the derived body
+records a range the declaration already recorded. `compiler/tests/types_table.rs` holds both halves -
+those four cases and their counts, and the requirement that every other case has none - so a
+hand-written collision fails there instead of reaching a lowering.
+
+The arithmetic map the checker already kept stays: it answers a question the general table cannot,
+because the type an expression has is not always the type its place wanted, and `literal_kinds`
+answers the second. A general table sits beside them, it does not replace them.
+
 ### How a callee becomes an instruction
 
 A call is an instruction named after its callee, with one operand per argument and the range of the
