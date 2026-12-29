@@ -72,12 +72,27 @@ the expression's own span and not the `;`.
 The depth is the part that is easy to get wrong, and it is where the form's `Then` and `Else` lines
 matter: a statement inside a `while`, a `for`, a `loop`, a `guard`, a `defer` or a bare block is one
 level in, and a statement inside an `if`'s branches is two, because the form writes a `Then` or an
-`Else` line between the branch and the statements in it. A `match` stops the parser, because its arms
-carry patterns and patterns are a later increment.
+`Else` line between the branch and the statements in it. A `match` is a level of its own: the matched
+value is one level in, each arm one more, and the arm's pattern, its guard and its body's statements
+one level below the arm.
 
 A statement written at the top level is walked at depth zero and ends where the next item begins: a
 function written after one is not part of it, and reading on would take the function's body for the
 statement's expression.
+
+## The patterns
+
+An arm is `when <pattern> [if (<expression>)] { <statements> }`, and the form writes it as an `Arm`
+line whose span runs from the `when` to the `}` that closes the body, then the pattern, then the
+guard, then the body's statements. The three pattern nodes are the form's: `Pattern::Case`, whose
+name is printed in hex because a name is a text and the form's rule for a text is its bytes in
+lowercase hex, and whose bindings are printed as text, with `_` for a field the arm does not use;
+`Pattern::Binding`, a bare name that binds the whole value, printed as the text it is; and
+`Pattern::Wildcard`, which is nothing but a span.
+
+A case's span runs from its name to its closing `)`, a binding's and a wildcard's span is the name's,
+and a guard's span is the guard expression's and not its parentheses' - the same rule as everywhere
+else in the form.
 
 ## The expressions
 
@@ -97,18 +112,25 @@ exponent - so a literal written `1e3` is printed `1000.0`.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case. It covers 230 of the 545 cases, fewer than the header alone covered,
-because every case it covers now has to match everything under its header too.
+lines for the same case, patterns included. It covers 231 of the 545 cases, fewer than the header
+alone covered, because every case it covers now has to match everything under its header too.
 The ones it does not cover are not skipped silently: the test requires that each stops at something
 it can see in Stage 0's tree - an item that is not a function (a `struct`, `enum`, `trait`,
 `extension`, `macro` or `import`), a type that is not a plain name, a `where` clause, a contract, a
-generic function, a statement written inside an expression (a lambda's body, a `spawn`, a
-`with_timeout`), or a `match`. A case its grammar covers that it stops on is a defect and the test
-says so.
+generic function, or a statement written inside an expression (a lambda's body, a `spawn`, a
+`with_timeout`). A case its grammar covers that it stops on is a defect and the test says so.
+
+The corpus covers one `match` and it is a wildcard arm, so the corpus alone would let a guard, a
+binding and a case with fields go unread and unwatched: a second test in the same file holds those
+three programs to the form's own lines for them, and it is the evidence for the rest of the pattern
+grammar rather than the corpus.
+
+A `match` whose matched value is a map stops the parser, and says so: a map reads as the arms' block,
+and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
 The rest of the grammar: the expression nodes listed above, which is also what brings in the
-statements written inside a `spawn` or a `with_timeout`; `match` and its patterns; attributes on the
-items that are not functions; and the types that are not a plain name. Each is the next piece,
-compared the same way: against the form, over the cases it covers, with the uncovered ones named.
+statements written inside a `spawn` or a `with_timeout`; attributes on the items that are not
+functions; and the types that are not a plain name. Each is the next piece, compared the same way:
+against the form, over the cases it covers, with the uncovered ones named.

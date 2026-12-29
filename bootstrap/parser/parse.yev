@@ -928,6 +928,106 @@ fn hex_text(alphabet: String, hex: String) -> String {
     return text;
 }
 
+// The index of the `{` that opens the block starting at or after `after`: the first brace outside
+// every other bracket. A pattern's own parentheses and a guard's are counted, because a brace inside
+// them belongs to that bracket and not to the block.
+fn open_brace(tokens: List<Token>, after: Int64) -> Int64 {
+    var i: Int64 = after;
+    var inside: Int64 = 0;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && kind == "LBrace") {
+            return i;
+        }
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            inside = inside + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    panic("a block of the token stream is never opened");
+}
+
+// The index past the pattern at `start`, with its line printed at `depth`.
+//
+// The form prints a case's name in hex, because a name is a text and the form's rule for a text is
+// its bytes in lowercase hex; it prints a binding's name as the text itself, and a field's binding
+// the same way. A wildcard is a node of its own with nothing but a span. A case's span runs from its
+// name to its closing `)`, and a binding's or a wildcard's span is the name's.
+fn pattern_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -> Int64 {
+    if (kind_at(tokens, start) != "Ident") {
+        panic("a pattern that is not a name is not covered yet");
+    }
+    let written: String = hex_text(alphabet, payload_at(tokens, start));
+    let span: String = span_text(start_at(tokens, start), end_at(tokens, start));
+    if (written == "_") {
+        print(indent_text(depth) + "Pattern::Wildcard " + span);
+        return start + 1;
+    }
+    if (kind_at(tokens, start + 1) != "LParen") {
+        print(indent_text(depth) + "Pattern::Binding name " + written + " " + span);
+        return start + 1;
+    }
+    let close: Int64 = close_of(tokens, start + 1);
+    var bindings: String = "";
+    var i: Int64 = start + 2;
+    while (i < close) {
+        if (i > start + 2) {
+            bindings = bindings + ",";
+        }
+        bindings = bindings + hex_text(alphabet, payload_at(tokens, i));
+        i = i + 2;
+    }
+    print(indent_text(depth) + "Pattern::Case name " + payload_at(tokens, start) + " bindings " + bindings + " " + span_text(start_at(tokens, start), end_at(tokens, close)));
+    return close + 1;
+}
+
+// The index past the arm that starts at `opener`, with its line and its children printed at `depth`.
+//
+// The arm's line comes before its pattern, so the body is found first: the arm's span runs from
+// `when` to the `}` that closes its body. The pattern, the guard and the body's statements are one
+// level below the arm, and the guard's expression is one level below the guard.
+fn arm_at(alphabet: String, tokens: List<Token>, opener: Int64, depth: Int64) -> Int64 {
+    let body: Int64 = open_brace(tokens, opener + 1);
+    let close: Int64 = brace_end(tokens, body);
+    print(indent_text(depth) + "Arm " + span_text(start_at(tokens, opener), end_at(tokens, close)));
+    var i: Int64 = pattern_at(alphabet, tokens, opener + 1, depth + 1);
+    if (kind_at(tokens, i) == "If") {
+        // `if ( <expression> )`, and the guard's span is the expression's: a bracket is not part of
+        // an expression node's span, here as everywhere else in the form.
+        let open: Int64 = i + 1;
+        let shut: Int64 = close_of(tokens, open);
+        print(indent_text(depth + 1) + "Guard " + span_text(start_at(tokens, open + 1), end_at(tokens, shut - 1)));
+        expr_at(alphabet, tokens, open + 1, shut, depth + 2);
+    }
+    statements_at(alphabet, tokens, body + 1, depth + 1);
+    return close + 1;
+}
+
+// The index past the `match` that starts at `start`, with its line and its children printed at
+// `depth`: the matched value one level below, and every arm below that.
+fn match_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -> Int64 {
+    if (kind_at(tokens, start + 1) == "LBrace") {
+        // A map as the matched value reads as the arms' block, and which one the program meant is a
+        // question for the parser that is being replaced, not this one.
+        panic("a matched value that is a map is not covered yet");
+    }
+    let open: Int64 = open_brace(tokens, start + 1);
+    let close: Int64 = brace_end(tokens, open);
+    print(indent_text(depth) + "Stmt::Match " + span_text(start_at(tokens, start), end_at(tokens, close)));
+    expr_at(alphabet, tokens, start + 1, open, depth + 1);
+    var i: Int64 = open + 1;
+    while (i < close) {
+        if (kind_at(tokens, i) != "When") {
+            panic("a match arm that does not open with `when` is not covered yet");
+        }
+        i = arm_at(alphabet, tokens, i, depth + 1);
+    }
+    return close + 1;
+}
+
 // The index past the statement that starts at `start`, with its line printed at `depth`.
 fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int64) -> Int64 {
     let kind: String = kind_at(tokens, start);
@@ -986,7 +1086,7 @@ fn statement_at(alphabet: String, tokens: List<Token>, start: Int64, depth: Int6
         return loop_at(alphabet, tokens, start, depth);
     }
     if (kind == "Match") {
-        panic("a `match` statement is not covered yet");
+        return match_at(alphabet, tokens, start, depth);
     }
     if (kind == "LBrace") {
         let close: Int64 = brace_end(tokens, start);

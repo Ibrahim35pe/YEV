@@ -21,7 +21,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 230;
+const COVERED: usize = 231;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -61,10 +61,10 @@ fn parser() -> String {
 fn header_lines(tree: &str) -> Vec<String> {
     tree.lines()
         .filter(|line| {
-            // A statement and an expression are part of what this increment parses, at whatever
-            // depth they were written: the parser prints one line for every node it reaches, in the
-            // form's own words. `Then`, `Else` and the pattern nodes are not printed by it, so they
-            // are not expected here either.
+            // A statement, an expression, a match arm and its pattern are part of what this
+            // increment parses, at whatever depth they were written: the parser prints one line for
+            // every node it reaches, in the form's own words. `Then` and `Else` are not printed by
+            // it, so they are not expected here either.
             let trimmed_line = line.trim_start();
             for family in [
                 "Stmt::",
@@ -74,6 +74,9 @@ fn header_lines(tree: &str) -> Vec<String> {
                 "Position ",
                 "Param ",
                 "Result ",
+                "Arm ",
+                "Guard ",
+                "Pattern::",
             ] {
                 if trimmed_line.starts_with(family) {
                     return true;
@@ -303,5 +306,112 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
         COVERED,
         "the cases the parser covers are {covered}, and this test pins a different number; it does not cover: {}",
         uncovered.join(", ")
+    );
+}
+
+/// The patterns the corpus does not carry.
+///
+/// The only `match` the corpus covers is one wildcard arm in a program of statements, so a guard, a
+/// binding and a case with fields would be read by this parser and printed by it with nothing
+/// watching. These are that evidence, compared the way the corpus is compared: the parser's lines
+/// against the form's own lines for the same program.
+#[test]
+fn the_patterns_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them() {
+    let directory = common::scratch("bootstrap-patterns");
+    let stream = directory.join("tokens.txt");
+    let program = directory.join("parse.yev");
+    std::fs::write(
+        &program,
+        parser().replace("/yev/parser/tokens.txt", &stream.display().to_string()),
+    )
+    .expect("the parser is written");
+    let binary = directory.join("parse");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the parser builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let patterns = [
+        (
+            "a guard on a binding",
+            "let n = 3;\nmatch (n) {\n    when x if (x > 2) { print(\"big\"); }\n    when _ { print(\"small\"); }\n}\n",
+        ),
+        (
+            "a case with two fields, one of them unused",
+            "let c = 1;\nmatch (c) {\n    when Red(r, _) { print(r); }\n    when _ { print(\"no\"); }\n}\n",
+        ),
+        (
+            "a case with one field",
+            "let p = 1;\nmatch (p) {\n    when Point(x) { print(x); }\n    when _ { print(\"none\"); }\n}\n",
+        ),
+    ];
+    let mut defects: Vec<String> = Vec::new();
+    for (name, source) in patterns {
+        let path = directory.join(format!("{}.yev", name.replace(' ', "-")));
+        std::fs::write(&path, source).expect("the case is written");
+        let Some(tokens) = run("tokens", &path) else {
+            defects.push(format!("{name}: the compiler read no token stream"));
+            continue;
+        };
+        let Some(tree) = run("ast", &path) else {
+            defects.push(format!("{name}: the compiler wrote no tree"));
+            continue;
+        };
+        std::fs::write(&stream, &tokens).expect("the stream is written");
+        let answered = common::output(&binary, None).expect("the parser runs");
+        if !answered.status.success() {
+            defects.push(format!(
+                "{name}: the parser stopped: {}",
+                String::from_utf8_lossy(&answered.stderr)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+            ));
+            continue;
+        }
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        let Some((read, parsed)) = written.split_once("-- tree --\n") else {
+            defects.push(format!("{name}: the parser wrote no tree at all"));
+            continue;
+        };
+        if read != tokens {
+            defects.push(format!(
+                "{name}: the stream the parser read is not the stream it was given"
+            ));
+            continue;
+        }
+        let expected = header_lines(&tree).join("\n");
+        if parsed.trim_end_matches('\n') != expected {
+            let first = expected
+                .lines()
+                .zip(parsed.lines())
+                .position(|(want, got)| want != got);
+            match first {
+                Some(index) => defects.push(format!(
+                    "{name}: line {} is {:?} where Stage 0 says {:?}",
+                    index + 1,
+                    parsed.lines().nth(index).unwrap_or_default(),
+                    expected.lines().nth(index).unwrap_or_default()
+                )),
+                None => defects.push(format!(
+                    "{name}: the parser wrote {} lines where Stage 0 has {}",
+                    parsed.lines().count(),
+                    expected.lines().count()
+                )),
+            }
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the parser does not answer what Stage 0 answers for these patterns:\n{}",
+        defects.join("\n")
     );
 }
