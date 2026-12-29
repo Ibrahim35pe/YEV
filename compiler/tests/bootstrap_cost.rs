@@ -75,12 +75,30 @@ fn a_table_of_seven_hundred_and_fifty_names_is_scanned_and_answers_the_sum() {
     eprintln!("750 names, 7500 lookups: {} ms", elapsed.as_millis());
 }
 
+/// The law the table is built under, measured at two sizes rather than one.
+///
+/// A list built by `push` costs n²/2 × the entry's bytes in the arena when every push copies, and
+/// the table used to stop at 1,000 entries for that reason. A push whose list is uniquely owned now
+/// grows it where it is (`compiler/src/unique.rs`), so the same table is linear: measured on this
+/// machine with the default 8,388,608-byte arena, 2,000 entries build and scan (twice the size that
+/// used to stop), 200,000 build and scan (3.2 MB of entries), and 400,000 stop with `YEV5029` - the
+/// ceiling moved from a thousand to a few hundred thousand, and the shape of the curve changed from
+/// quadratic to linear rather than the constant moving.
+///
+/// Two sizes, because one size cannot tell a law from a constant: 2,000 is twice the old stop and
+/// 200,000 is a hundred times it, and both fit an arena the old law filled at a thousand.
 #[test]
-fn a_table_of_a_thousand_names_runs_the_arena_out_while_it_is_built() {
-    let (code, printed, _) = run(1_000, 10_000);
-    assert_ne!(code, Some(0), "the run stopped: {printed}");
-    assert!(
-        printed.contains("YEV5029"),
-        "the arena is what stopped it: {printed}"
-    );
+fn a_table_of_two_thousand_names_is_built_and_scanned() {
+    let (code, printed, elapsed) = run(2_000, 10_000);
+    assert_eq!(code, Some(0), "the run finished: {printed}");
+    assert_eq!(printed.trim(), "19990000", "10,000 scans of 2,000 names");
+    eprintln!("2000 names, 10000 lookups: {} ms", elapsed.as_millis());
+}
+
+#[test]
+fn a_table_of_two_hundred_thousand_names_is_built_and_scanned() {
+    let (code, printed, elapsed) = run(200_000, 10);
+    assert_eq!(code, Some(0), "the run finished: {printed}");
+    assert_eq!(printed.trim(), "90", "10 scans of 200,000 names");
+    eprintln!("200000 names, 10 lookups: {} ms", elapsed.as_millis());
 }

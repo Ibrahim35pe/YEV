@@ -2433,7 +2433,7 @@ fn emit_inst(
             dst,
             value,
             element,
-            ..
+            in_place,
         } => {
             let Type::List(item) = &types[value.0 as usize] else {
                 return Err(refuse(
@@ -2450,13 +2450,14 @@ fn emit_inst(
             let stride = 8 * size;
             // `push` answers a new list rather than writing into the one it was given, because a
             // list is a value: the values are copied into a run one element longer, and the run the
-            // operand names is untouched (part 16 §16.5).
-            out.push_str(&format!(
+            // operand names is untouched (part 16 §16.5). This is the path taken whenever the list
+            // cannot be grown where it is.
+            let mut copy_path: String = format!(
                 "    mov {}, %rcx\n    mov (%rcx), %rdx\n    mov %rcx, %r9\n    mov %rdx, %r8\n    lea 1(%rdx), %rax\n    imul ${stride}, %rax\n    lea 8(%rax), %rdi\n    call yev_alloc\n    mov %rax, {}\n    lea 1(%r8), %rcx\n    mov %rcx, (%rax)\n",
                 layout.slot(*value),
                 layout.slot(*dst)
-            ));
-            out.push_str(&format!(
+            );
+            copy_path.push_str(&format!(
                 "    mov %r8, %rcx\n    imul ${stride}, %rcx\n    xor %rsi, %rsi\n1:\n    cmp %rcx, %rsi\n    jae 2f\n    mov 8(%r9,%rsi), %rdi\n    mov %rdi, 8(%rax,%rsi)\n    add $8, %rsi\n    jmp 1b\n2:\n    mov %r8, %rdx\n    imul ${stride}, %rdx\n    add $8, %rdx\n"
             ));
             for slot in 0..size {
@@ -2465,10 +2466,43 @@ fn emit_inst(
                 } else {
                     layout.field(*element, slot - 1)
                 };
-                out.push_str(&format!(
+                copy_path.push_str(&format!(
                     "    mov {from}, %rdi\n    mov %rdi, {}(%rax,%rdx)\n",
                     8 * slot
                 ));
+            }
+            if !*in_place {
+                out.push_str(&copy_path);
+            } else {
+                // The list is the push's alone (`compiler/src/unique.rs`), so growing it where it
+                // is cannot change a value the program can still read - and the block is grown in
+                // place only when it ends exactly where the arena's next allocation starts, which
+                // is what stops the growth from overwriting anything else. The two conditions
+                // answer different questions: the analysis says the growth is unobservable, this
+                // check says it is possible, and a list that fails the check takes the copying
+                // path, which is always correct.
+                out.push_str(&format!(
+                    "    mov {}, %r9\n    mov (%r9), %r8\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    cmp yev_heap(%rip), %rcx\n    jne 7f\n    lea {stride}(%rcx), %rdx\n    lea yev_arena+{arena}(%rip), %rsi\n    cmp %rsi, %rdx\n    ja yev_fault_memory\n    mov %rdx, yev_heap(%rip)\n    inc %r8\n    mov %r8, (%r9)\n",
+                    layout.slot(*value),
+                    arena = ARENA
+                ));
+                for slot in 0..size {
+                    let from = if slot == 0 {
+                        layout.slot(*element)
+                    } else {
+                        layout.field(*element, slot - 1)
+                    };
+                    out.push_str(&format!(
+                        "    mov {from}, %rdi\n    mov %rdi, {}(%rcx)\n",
+                        8 * slot
+                    ));
+                }
+                out.push_str(&format!(
+                    "    mov %r9, {}\n    jmp 8f\n7:\n",
+                    layout.slot(*dst)
+                ));
+                out.push_str(&copy_path);
+                out.push_str("8:\n");
             }
         }
         Inst::Length { dst, value } => {
