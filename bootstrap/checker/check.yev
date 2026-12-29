@@ -1158,23 +1158,33 @@ fn index_at(tokens: List<Token>, at: Int64) -> Int64 {
 
 // A hint in front of a function - `inline fn`, `tailrec fn` - is a word of the language and not a name
 // a program reads, whatever the form records.
-fn is_a_hint(tokens: List<Token>, at: Int64) -> Bool {
+// The words the language writes in front of a function: a hint is part of the declaration that
+// follows it and never a name a program reads, whether or not a function follows it.
+fn is_a_hint_word(spelled: String) -> Bool {
+    return spelled == "inline" || spelled == "noinline" || spelled == "tailrec";
+}
+
+fn is_a_hint(tokens: List<Token>, at: Int64, spelled: String) -> Bool {
     let i: Int64 = index_at(tokens, at);
     if (i < 0) {
         return false;
     }
-    return begins_a_function(kind_at(tokens, i + 1));
+    return begins_a_function(kind_at(tokens, i + 1)) || is_a_hint_word(spelled);
 }
 
 // A name written where a type is written is resolved by the type checker and not by the name
 // resolution this code follows: `let x: Decimal = ...` names a type the compiler refuses with its own
-// code, and refusing the name here as well would say two things about one program.
+// code, and refusing the name here as well would say two things about one program. An attribute's name
+// is the same kind of thing: it is the name of an attribute and not a name a program reads.
 fn is_a_type_position(tokens: List<Token>, at: Int64) -> Bool {
     let i: Int64 = index_at(tokens, at);
     if (i <= 0) {
         return false;
     }
     let before: String = kind_at(tokens, i - 1);
+    if (before == "At") {
+        return true;
+    }
     return before == "Colon" || before == "Arrow" || before == "Lt" || before == "Comma" || before == "Amp";
 }
 
@@ -1572,7 +1582,10 @@ while (i2 < len(tokens)) {
             }
         } else {
             if (item_start) {
-                if (begins_a_statement(tokens, i2)) {
+                if (kind == "Ident" && is_a_hint_word(text_of(ALPHABET, payload_at(tokens, i2)))) {
+                    // A hint is a word of the language written in front of a declaration: the
+                    // declaration is what follows, and the hint is not a statement of its own.
+                } else if (begins_a_statement(tokens, i2)) {
                     if (first_begin < 0) {
                         first_begin = start_at(tokens, i2);
                     }
@@ -1584,8 +1597,9 @@ while (i2 < len(tokens)) {
                 } else if (kind == "Ident" && (kind_at(tokens, i2 - 1) == "At" || kind_at(tokens, i2 - 1) == "LParen" || kind_at(tokens, i2 - 1) == "Comma")) {
                     // The name of an attribute and the arguments written in it: the item can still
                     // follow, which is the rule fourteen attribute cases cost the resolver.
-                } else if (kind == "Ident" && begins_a_function(kind_at(tokens, i2 + 1))) {
-                    // A hint in front of a function is not a statement: the function is the item.
+                } else if (kind == "Ident" && (begins_a_function(kind_at(tokens, i2 + 1)) || is_a_hint_word(text_of(ALPHABET, payload_at(tokens, i2))))) {
+                    // A hint in front of a function is not a statement: the function is the item, and
+                    // a hint written where no function follows it is still a word of the language.
                 } else if (kind == "Pub" || kind == "At" || kind == "Async" || kind == "Sealed" || kind == "RParen") {
                     // The word that marks an item public, an attribute's `@`, or the `)` that closes
                     // one: the item can still follow.
@@ -1600,8 +1614,8 @@ while (i2 < len(tokens)) {
             item_start = true;
         } else if (kind == "Ident" && (kind_at(tokens, i2 - 1) == "At" || kind_at(tokens, i2 - 1) == "LParen" || kind_at(tokens, i2 - 1) == "Comma")) {
             // the name of an attribute and the arguments written in it
-        } else if (kind == "Ident" && begins_a_function(kind_at(tokens, i2 + 1))) {
-            // a hint in front of a function
+        } else if (kind == "Ident" && (begins_a_function(kind_at(tokens, i2 + 1)) || is_a_hint_word(text_of(ALPHABET, payload_at(tokens, i2))))) {
+            // a hint in front of a function, or a hint word on its own
         } else if (kind == "At" || kind == "Pub" || kind == "Async" || kind == "Sealed" || kind == "RParen") {
             // the word that marks an item public, an attribute's `@`, or the `)` that closes one
         } else {
@@ -1790,7 +1804,7 @@ while (r < len(read_lines)) {
             g = g + 1;
         }
     }
-    if (!defined && !is_a_hint(tokens, at) && !is_a_type_position(tokens, at) && !has_name(case_names, name) && !has_name(function_names, name) && !has_name(type_names, name) && !has_name(type_parameters, name) && !has_name(standard_types, spelled) && !is_builtin(builtin_functions, builtin_types, spelled)) {
+    if (!defined && !is_a_hint(tokens, at, spelled) && !is_a_type_position(tokens, at) && !has_name(case_names, name) && !has_name(function_names, name) && !has_name(type_names, name) && !has_name(type_parameters, name) && !has_name(standard_types, spelled) && !is_builtin(builtin_functions, builtin_types, spelled)) {
         errors = push(errors, "error " + hex("YEV3005") + " " + span_text(at, stop));
     }
     print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail_text);

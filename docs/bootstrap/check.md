@@ -113,16 +113,22 @@ or a case, a function, a type, a type parameter, a builtin or a standard library
 Two consequences are measured rather than assumed. The walk's own output is unchanged by this - the
 `use` lines still carry the form's resolution, and the comparison above holds - because definedness is a
 separate question from what the form records. And over the whole corpus the checker's answer equals the
-form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and three cases
-where the compiler refuses for another reason and the checker adds a `YEV3005` on a name it does not
-know - a hint word written where the language expects a function, and an attribute's name in the two
-cases where an attribute is written where the language does not allow one. Those three are the next
-thing to fix in the rule, and they are named here rather than left to be discovered.
+form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and one case
+where the two name different defects in one program: an attribute written in front of an `import`,
+where the compiler refuses the attribute and the checker refuses the import. Both are true of that
+program and the form stops at its first, so it is an ordering difference and not a false refusal.
 
-Two classes were fixed rather than named. A name written where a type is written is resolved by the
-type checker and not by this rule, so a type the compiler knows and has not implemented
-(`decimal_not_implemented`, `unknown_type`) no longer gets a second refusal about its name; and a hint
-in front of a function (`inline fn`) is a word of the language and not a read.
+Three classes were fixed rather than named, each because the rule was wrong and not because a table was
+missing. A name written where a type is written is resolved by the type checker, so a type the compiler
+knows and has not implemented no longer gets a second refusal about its name. An attribute's name is
+the name of an attribute and not a name a program reads. And a hint - `inline`, `noinline`, `tailrec` -
+is a word of the language, whether or not a function follows it, which also means the declaration after
+a stray hint is still a declaration.
+
+`compiler/tests/bootstrap_checker.rs` holds that count as a test over the whole corpus: the cases where
+the checker writes a diagnostic the form does not are named one by one, and a second name fails. That is
+the guard a list of claimed cases cannot be - a false refusal of a program the compiler accepts would
+never appear on such a list.
 
 `YEV3010` is the code after this one.
 

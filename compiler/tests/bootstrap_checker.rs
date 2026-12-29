@@ -440,3 +440,61 @@ fn the_checkers_walk_is_the_resolvers_walk() {
         "the read lines over those cases moved: the resolver's record names 3517"
     );
 }
+
+/// The checker and the form agree over the whole corpus, except where both name a defect.
+///
+/// The list of claimed cases cannot show a false positive: a program the checker refuses and the
+/// compiler accepts is not on the list. This walks all 548 cases and names the ones where the two
+/// disagree while the checker writes a diagnostic. One case is there: an attribute written in front of
+/// an `import`, where the compiler refuses the attribute and the checker refuses the import - two
+/// findings about one program, and the form stops at its first. A second name here is a defect to fix
+/// or to explain, which is what makes this the guard the claimed list is not.
+#[test]
+fn the_checker_and_the_form_agree_over_the_whole_corpus() {
+    let directory = common::scratch("bootstrap-checker-corpus");
+    let stream = directory.join("tokens.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut differing: Vec<String> = Vec::new();
+    for path in cases() {
+        let want = form(&path);
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let answered = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        let got: Vec<String> = written
+            .lines()
+            .filter(|line| line.starts_with("error "))
+            .map(|line| line.to_string())
+            .collect();
+        if got != want && !got.is_empty() {
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            differing.push(name);
+        }
+    }
+    assert_eq!(
+        differing,
+        vec!["an_attribute_before_an_import_is_refused.yev".to_string()],
+        "the cases where the checker writes a diagnostic the form does not, or a different one"
+    );
+}
