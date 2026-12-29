@@ -1941,6 +1941,18 @@ while (a + 1 < len(tokens)) {
     a = a + 1;
 }
 
+// A pattern that names a case names one the program declares: a name written before `(` after `when`
+// is a case and not a binding, and a case the program does not declare is refused where it is written.
+var w: Int64 = 0;
+while (w + 2 < len(tokens)) {
+    if (kind_at(tokens, w) == "When" && kind_at(tokens, w + 1) == "Ident" && kind_at(tokens, w + 2) == "LParen") {
+        if (!has_name(case_names, payload_at(tokens, w + 1))) {
+            errors = push(errors, "error " + hex("YEV3037") + " " + span_text(start_at(tokens, w + 1), end_at(tokens, w + 1)));
+        }
+    }
+    w = w + 1;
+}
+
 var e: Int64 = 0;
 while (e < len(errors)) {
     print(errors[e]);

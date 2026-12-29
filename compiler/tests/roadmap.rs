@@ -38,7 +38,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "a named follow-on item and not a gap in that form",
         "the 40 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
-        "twelve of the twenty-two codes over the twenty-two cases",
+        "thirteen of the twenty-two codes over the twenty-three cases",
         "1010 scopes, 838 bindings and 3517 reads",
     ] {
         assert!(

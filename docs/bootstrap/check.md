@@ -65,18 +65,18 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers twelve of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers thirteen of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
 declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
 (`YEV3161`), a declaration or a case that takes a builtin's name (`YEV3043`), a name read where no scope binds it
 (`YEV3005`), and four ways of assigning to a name that is bound once (`YEV3010` for `let`, `YEV3011`
-for a parameter, `YEV3012` for `const`, `YEV3093` for a name a closure captured as a copy). Over the
-corpus that is twenty-two cases,
+for a parameter, `YEV3012` for `const`, `YEV3093` for a name a closure captured as a copy), and a pattern that names a case the
+program does not declare (`YEV3037`). Over the corpus that is twenty-three cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 
-Two guards come with the list. A case that is not on it is not claimed, so the eighteen other cases
+Two guards come with the list. A case that is not on it is not claimed, so the seventeen other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
 elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
