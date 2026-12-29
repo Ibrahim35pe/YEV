@@ -17,10 +17,11 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 8] = [
+const CLAIMED: [&str; 9] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
+    "a_macro_takes_the_arguments_its_template_uses.yev",
     "a_main_function_beside_statements_is_refused.yev",
     "a_main_function_nothing_calls_is_refused.yev",
     "a_type_carries_one_derive_for_each_comparison.yev",
@@ -28,9 +29,9 @@ const CLAIMED: [&str; 8] = [
     "deprecated_is_written_once_on_a_declaration.yev",
 ];
 
-/// The codes the checker in YEV answers, pinned: five of the twenty-two the list of forty names, and
-/// a sixth would be a code this test does not hold.
-const CODES: usize = 5;
+/// The codes the checker in YEV answers, pinned: six of the twenty-two the list of forty names, and
+/// a seventh would be a code this test does not hold.
+const CODES: usize = 6;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");

@@ -65,21 +65,25 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers five of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers six of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
-declares (`YEV3160`). Over the corpus that is eight cases,
+declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
+(`YEV3161`). Over the corpus that is nine cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 
-Two guards come with the list. A case that is not on it is not claimed, so the thirty-two other cases
+Two guards come with the list. A case that is not on it is not claimed, so the thirty-one other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
 elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
 from the other side.
 
-The last of the five is the only one that is not about a declaration: the call's name is the thing
-that is not a macro, so the span is the name alone and the arguments are outside it.
+The two about a macro call are not about a declaration, and their spans go opposite ways. A call
+naming a name no macro declares spans the name alone, because the name is the thing that is not a
+macro. A call that passes the wrong number of arguments spans the whole call, from the name to the
+closing parenthesis, because the name and the arguments are one expression and either side of the
+mismatch alone would leave a reader looking at the other.
 
 The spans the form writes are not all the declaration's. A name declared twice spans from where it was
 first declared to where it is declared again, because the two declarations are the fact; an attribute
