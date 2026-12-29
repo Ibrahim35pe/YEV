@@ -57,8 +57,8 @@ failed 92 times in 44 of the 141 lowered cases before this fix and passes after 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
 of literals, names, arithmetic and a comparison; a call to one of five builtins - `print`,
 `text_slice`, `text_byte`, `text_length`, `range` - or to a function the file declares; a `let`, an
-assignment, an `if`, a `while` and a `for` over a range. It says `uncovered` for a file whose tree is
-anything else rather than guessing at a form it does not build.
+assignment, an `if`, a `while` and a `for` over a range or a list. It says `uncovered` for a file whose
+tree is anything else rather than guessing at a form it does not build.
 
 It claims 42 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
@@ -140,6 +140,7 @@ found.
 | `branch` | a test and two edges | the construct that branches - `branch v12 b2 b3 15..169` | same |
 | `length`, `- 1`, the index arithmetic | the iterator protocol of a `for` | the statement that runs the loop | the protocol is the statement's, not the source's |
 | `range_from`, `range_to` | the two bounds of a range, read out of the value | the last expression of the loop head's subtree - `for (i in range(0, 3))` writes both at `19..20`, where the `3` is | the compiler writes them where it was looking last, which is the end of the value it read, not the head |
+| `at` | the element a list holds at the step's index | where the loop's item is written - `for (item in [1, 2])` writes it at `5..9`, the `item` | the item is what that element is, and the tree prints the name in text and the statement's range, so the name's range is read from the source |
 | `const unit` | the value a statement answers | the statement's range - `v1 const unit 73..86` | the statement is what answers it |
 | the zero of a negation | `-x` as `0 - x` | the operand's range - `v6 const int 0 199..200` | the zero is the operand's value, written where the operand is |
 
@@ -225,9 +226,31 @@ bound at the top of the body.
 - what the loop leaves behind is the last statement of its body, which is the range `main`'s implicit
   `return` carries.
 
-A `for` over a list, a map or a set walks through a different protocol - `length` and `at`, or the
-keys a map was written with - and is a named follow-on, not a limitation of this shape: the blocks
-and the markers are the same, and what differs is the preheader's setup and the item's value.
+A list is walked by another protocol, and the blocks and markers are the same; what differs is the
+preheader and the item:
+
+    for (i in [1, 2]) { print(i); }
+      local 23666f72302e6974656d73 5b496e7436345d v3   <- `#for0.items`, the value the loop was given
+      local 23666f72302e636f756e74 496e743634 v4       <- `#for0.count`, read before the first turn
+      block 0 8..46
+        v3 list 5b496e7436345d (v1,v2) 21..27
+        v4 length v3 11..46                            <- the count, at the statement's range
+        v5 const int -1 11..46                         <- the counter starts at -1, not at a bound
+        v6 copy v5 11..46
+        jump b1 11..46
+      block 2 ...
+        v12 bin + v7 v11 11..46                        <- the step
+        v13 at v3 v12 16..17                           <- the item, at the name's own range
+        print (v13) 35..43
+
+- the test is `bin < v<step> v<count>`, and the item is `at v<items> v<step>`;
+- the item's type is the list's element type, so a text list binds a `String`;
+- the item's range is the one range in the form that is read from the source rather than from the
+  tree: the tree prints the item's name in text and gives the statement's range, so the program
+  reads the name's own range out of the loop head - past `for`, the spaces and the `(`.
+
+A `for` over a map or a set is a named follow-on, not a limitation of this shape: a map walks its
+keys and a set its values, both read into a list first, and then the list's protocol above runs.
 
 ### How a function is written
 

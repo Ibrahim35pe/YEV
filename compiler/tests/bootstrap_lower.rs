@@ -292,6 +292,11 @@ fn a_for_is_written() {
     let programs = [
         "for (i in range(0, 2)) {\n  print(i);\n}\n",
         "for (i in range(0, 2)) {\n  print(1);\n}\nfor (j in range(0, 2)) {\n  print(j);\n}\n",
+        // A list: the loop walks the value once, counts it, and reads the item out at the step's
+        // index - written where the item's name is, which the tree does not print.
+        "for (i in [1, 2]) {\n  print(i);\n}\n",
+        "let xs = [1, 2];\nfor (i in xs) {\n  print(i);\n}\n",
+        "for (s in [\"a\", \"bb\"]) {\n  print(s);\n}\n",
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");

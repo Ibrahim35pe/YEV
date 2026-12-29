@@ -365,6 +365,31 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " " + built + args + " " + span_text(start, end) + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
+    if (w [0] == "Expr::List") {
+        // A list literal is its elements and the type they are a list of, and the type is read from
+        // the elements rather than from the list, which the tree does not name.
+        let ty: String = list_type(lines, carry [7], i);
+        if (text_length(ty) == 0) {
+            return failed(carry);
+        }
+        var inner: List < String > = carry;
+        var at: Int64 = i + 1;
+        var args: String = "";
+        while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+            inner = walk_expr(src, lines, at, depth + 1, inner);
+            if (good_of(inner) == false) {
+                return inner;
+            }
+            if (text_length(args) > 0) {
+                args = args + ",";
+            }
+            args = args + "v" + inner [0];
+            at = text_int(inner [2]);
+        }
+        let value: Int64 = text_int(inner [1]);
+        let line: String = "    v" + int_text(value) + " list " + ty + " (" + args + ") " + span_text(start, end) + "\n";
+        return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+    }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
         if (good_of(left) == false) {
@@ -430,6 +455,14 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     if (w [0] == "Expr::Call" && len(w) > 2 && w [2] == "72616e6765") {
         return "52616e6765";
+    }
+    // A list is its element's type in brackets. An empty list names no element, so it has no type
+    // this reads and the caller refuses it.
+    if (w [0] == "Expr::List") {
+        if (i + 1 < len(lines) && indent_of(lines [i + 1]) > indent_of(lines [i])) {
+            return "5b" + type_of(lines, i + 1) + "5d";
+        }
+        return "";
     }
     return "496e743634";
 }
@@ -699,27 +732,65 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     // after it starts from - main's implicit `return` carries that, not the loop's own range.
     return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, locals, bind);
 }
-/// Whether the loop head walks a range: a `range(..)` written there, or a name bound to one.
-fn range_iterable(lines: List < String >, locals: String, i: Int64) -> Bool {
+/// The type a list is: its element's type in brackets, or nothing when the tree does not name one.
+fn list_type(lines: List < String >, locals: String, i: Int64) -> String {
+    let w: List < String > = words(lines [i]);
+    if (w [0] == "Expr::Var") {
+        let ty: String = bound_type(locals, w [2]);
+        if (text_length(ty) >= 4 && text_slice(ty, 0, 2) == "5b" && text_slice(ty, text_length(ty) - 2, text_length(ty)) == "5d") {
+            return ty;
+        }
+        return "";
+    }
+    if (w [0] == "Expr::List") {
+        let element: String = list_element(lines, locals, i);
+        if (text_length(element) == 0) {
+            return "";
+        }
+        return "5b" + element + "5d";
+    }
+    return "";
+}
+/// The type of a list's elements: the first element's, which is the one the tree prints.
+fn list_element(lines: List < String >, locals: String, i: Int64) -> String {
+    if (i + 1 < len(lines) && indent_of(lines [i + 1]) > indent_of(lines [i])) {
+        let w: List < String > = words(lines [i + 1]);
+        if (w [0] == "Expr::Var") {
+            return bound_type(locals, w [2]);
+        }
+        return type_of(lines, i + 1);
+    }
+    return "";
+}
+/// What a loop head walks: a range, a list, or nothing this lowering builds.
+fn iterable_kind(lines: List < String >, locals: String, i: Int64) -> String {
     let w: List < String > = words(lines [i]);
     if (len(w) > 2 && w [0] == "Expr::Call" && w [2] == "72616e6765") {
-        return true;
+        return "range";
     }
-    if (len(w) > 2 && w [0] == "Expr::Var" && bound_type(locals, w [2]) == "52616e6765") {
-        return true;
+    if (len(w) > 2 && w [0] == "Expr::Var") {
+        if (bound_type(locals, w [2]) == "52616e6765") {
+            return "range";
+        }
     }
-    return false;
+    if (text_length(list_type(lines, locals, i)) > 0) {
+        return "list";
+    }
+    return "";
 }
-/// How many loops this function has written: each one binds `#for<k>.from`, so the count of those
-/// locals is the number the next loop is written with.
+/// How many loops this function has written: each one binds `#for<k>.from` or `#for<k>.items`, so the
+/// count of those locals is the number the next loop is written with.
 fn for_number(locals: String) -> Int64 {
     let lines: List < String > = split_lines(locals);
     var n: Int64 = 0;
     var i: Int64 = 0;
     while (i < len(lines)) {
         let w: List < String > = words(lines [i]);
-        if (len(w) == 4 && text_length(w [1]) >= 20 && text_slice(w [1], 0, 8) == "23666f72" && text_slice(w [1], text_length(w [1]) - 10, text_length(w [1])) == "2e66726f6d") {
-            n = n + 1;
+        if (len(w) == 4 && text_length(w [1]) >= 20 && text_slice(w [1], 0, 8) == "23666f72") {
+            let tail: String = text_slice(w [1], text_length(w [1]) - 10, text_length(w [1]));
+            if (tail == "2e66726f6d" || tail == "2e6974656d73") {
+                n = n + 1;
+            }
         }
         i = i + 1;
     }
@@ -733,21 +804,38 @@ fn body_end(lines: List < String >, begin: Int64, depth: Int64) -> Int64 {
     }
     return at;
 }
-/// `for (item in <a range>) { .. }`, for a body that assigns nothing: the range's two bounds read out
-/// of the value, a counter one behind the item, a test against the end, and the item bound at the top
-/// of the body. A list, a map or a set walks through another protocol and is not built here.
+/// Where the loop's item is written. The tree prints the name in text and the statement's range, so
+/// the name's own range is read from the source: past `for`, then the spaces and the `(`.
+fn item_span(src: String, at: Int64, name: String) -> String {
+    var i: Int64 = at + 3;
+    var found: Int64 = -1;
+    while (i < text_length(src) && found < 0) {
+        let b: Int64 = text_byte(src, i);
+        if (b != 32 && b != 9 && b != 10 && b != 13 && b != 40) {
+            found = i;
+        }
+        i = i + 1;
+    }
+    if (found < 0) {
+        return "";
+    }
+    return span_text(found, found + text_length(name));
+}
+/// `for (item in <a range or a list>) { .. }`, for a body that assigns nothing: the value walked is
+/// read once before the counter starts, the counter is one behind the item, the test is against the
+/// end or the count, and the item is bound at the top of the body.
 fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
     let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
     let body_at: Int64 = after_expr(lines, i + 1, depth + 1);
-    if (range_iterable(lines, carry [7], i + 1) == false) {
+    let kind: String = iterable_kind(lines, carry [7], i + 1);
+    if (text_length(kind) == 0) {
         return failed(carry);
     }
-    if (assigns_inside(lines, body_at, body_end(lines, body_at, depth)) == false) {
-        // The only name the loop carries is its own counter; a body that assigns another name needs
-        // a `phi` per name, which this does not build.
-    } else {
+    // The only name the loop carries is its own counter; a body that assigns another name needs a
+    // `phi` per name, which this does not build.
+    if (assigns_inside(lines, body_at, body_end(lines, body_at, depth))) {
         return failed(carry);
     }
     let iterable: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
@@ -760,29 +848,58 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     let exit: Int64 = first + 2;
     let tag: String = "#for" + int_text(for_number(carry [7]));
     let for_span: String = span_text(start, end);
-    // The two bounds carry the range the compiler was looking at last, which is the last expression
-    // of the iterable's own subtree, not the range of the iterable.
-    let last: String = last_word(lines [body_at - 1]);
-    let bounds_span: String = span_text(span_start(last), span_end(last));
     var next: Int64 = text_int(iterable [1]);
-    let from_value: Int64 = next;
-    next = next + 1;
-    let to_value: Int64 = next;
-    next = next + 1;
-    var locals: String = iterable [7] + "  local " + to_hex(tag + ".from") + " 496e743634 v" + int_text(from_value) + "\n" + "  local " + to_hex(tag + ".to") + " 496e743634 v" + int_text(to_value) + "\n";
-    let one: Int64 = next;
-    next = next + 1;
-    let counter: Int64 = next;
-    next = next + 1;
-    var bind: String = carry [8] + tag + ".index " + int_text(counter) + "\n";
+    var locals: String = iterable [7];
+    var bind: String = carry [8];
+    var preheader: String = iterable [6];
+    // What the counter is tested against, the counter's first value, and the item's type.
+    var limit: String = "";
+    var counter: Int64 = 0;
+    var items_value: Int64 = 0;
+    var item_type: String = "496e743634";
+    if (kind == "range") {
+        // The two bounds carry the range the compiler was looking at last, which is the last
+        // expression of the iterable's own subtree, not the range of the iterable.
+        let last: String = last_word(lines [body_at - 1]);
+        let bounds_span: String = span_text(span_start(last), span_end(last));
+        let from_value: Int64 = next;
+        next = next + 1;
+        let to_value: Int64 = next;
+        next = next + 1;
+        preheader = preheader + "    v" + int_text(from_value) + " range_from v" + iterable [0] + " " + bounds_span + "\n";
+        preheader = preheader + "    v" + int_text(to_value) + " range_to v" + iterable [0] + " " + bounds_span + "\n";
+        locals = locals + "  local " + to_hex(tag + ".from") + " 496e743634 v" + int_text(from_value) + "\n";
+        locals = locals + "  local " + to_hex(tag + ".to") + " 496e743634 v" + int_text(to_value) + "\n";
+        let one: Int64 = next;
+        next = next + 1;
+        counter = next;
+        next = next + 1;
+        preheader = preheader + "    v" + int_text(one) + " const int 1 " + for_span + "\n";
+        preheader = preheader + "    v" + int_text(counter) + " bin - v" + int_text(from_value) + " v" + int_text(one) + " " + for_span + "\n";
+        limit = "v" + int_text(to_value);
+    } else {
+        let items_type: String = list_type(lines, carry [7], i + 1);
+        if (text_length(items_type) == 0) {
+            return failed(carry);
+        }
+        item_type = text_slice(items_type, 2, text_length(items_type) - 2);
+        items_value = text_int(iterable [0]);
+        locals = locals + "  local " + to_hex(tag + ".items") + " " + items_type + " v" + int_text(items_value) + "\n";
+        bind = bind + tag + ".items " + int_text(items_value) + "\n";
+        let count_value: Int64 = next;
+        next = next + 1;
+        preheader = preheader + "    v" + int_text(count_value) + " length v" + int_text(items_value) + " " + for_span + "\n";
+        locals = locals + "  local " + to_hex(tag + ".count") + " 496e743634 v" + int_text(count_value) + "\n";
+        bind = bind + tag + ".count " + int_text(count_value) + "\n";
+        counter = next;
+        next = next + 1;
+        preheader = preheader + "    v" + int_text(counter) + " const int -1 " + for_span + "\n";
+        limit = "v" + int_text(count_value);
+    }
     locals = locals + "  local " + to_hex(tag + ".index") + " 496e743634 v" + int_text(counter) + "\n";
+    bind = bind + tag + ".index " + int_text(counter) + "\n";
     let pre_copy: Int64 = next;
     next = next + 1;
-    var preheader: String = iterable [6];
-    preheader = preheader + "    v" + int_text(from_value) + " range_from v" + iterable [0] + " " + bounds_span + "\n";
-    preheader = preheader + "    v" + int_text(to_value) + " range_to v" + iterable [0] + " " + bounds_span + "\n";
-    preheader = preheader + "    v" + int_text(one) + " const int 1 " + for_span + "\n";
-    preheader = preheader + "    v" + int_text(counter) + " bin - v" + int_text(from_value) + " v" + int_text(one) + " " + for_span + "\n";
     preheader = preheader + "    v" + int_text(pre_copy) + " copy v" + int_text(counter) + " " + for_span + "\n";
     preheader = preheader + "    jump b" + int_text(header) + " " + for_span + "\n";
     // The counter is the name the loop carries, so the header names it again in a `phi` whose second
@@ -800,17 +917,25 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     next = next + 1;
     var header_text: String = "    v" + int_text(test_one) + " const int 1 " + for_span + "\n";
     header_text = header_text + "    v" + int_text(sum) + " bin + v" + int_text(phi) + " v" + int_text(test_one) + " " + for_span + "\n";
-    header_text = header_text + "    v" + int_text(test) + " bin < v" + int_text(sum) + " v" + int_text(to_value) + " " + for_span + "\n";
+    header_text = header_text + "    v" + int_text(test) + " bin < v" + int_text(sum) + " " + limit + " " + for_span + "\n";
     header_text = header_text + "    v" + int_text(test_copy) + " copy v" + int_text(phi) + " " + for_span + "\n";
     header_text = header_text + "    branch v" + int_text(test) + " b" + int_text(body_block) + " b" + int_text(exit) + " " + for_span + "\n";
-    // The body opens with the counter's step and the item it names on this turn.
+    // The body opens with the counter's step and the item this turn names.
     let body_one: Int64 = next;
     next = next + 1;
-    let item_value: Int64 = next;
+    let step_value: Int64 = next;
     next = next + 1;
-    locals = locals + "  local " + to_hex(w [2]) + " 496e743634 v" + int_text(item_value) + "\n";
     var body_head: String = "    v" + int_text(body_one) + " const int 1 " + for_span + "\n";
-    body_head = body_head + "    v" + int_text(item_value) + " bin + v" + int_text(phi) + " v" + int_text(body_one) + " " + for_span + "\n";
+    body_head = body_head + "    v" + int_text(step_value) + " bin + v" + int_text(phi) + " v" + int_text(body_one) + " " + for_span + "\n";
+    var item_value: Int64 = step_value;
+    if (kind == "list") {
+        // The item is the element the list holds at the step's index, written where the item's name
+        // is: the tree prints the name in text and the statement's range, not the name's range.
+        item_value = next;
+        next = next + 1;
+        body_head = body_head + "    v" + int_text(item_value) + " at v" + int_text(items_value) + " v" + int_text(step_value) + " " + item_span(src, start, w [2]) + "\n";
+    }
+    locals = locals + "  local " + to_hex(w [2]) + " " + item_type + " v" + int_text(item_value) + "\n";
     let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n"));
     if (good_of(body) == false) {
         return body;
@@ -820,7 +945,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     next = next + 1;
     let body_span: String = span_text(text_int(body [3]), text_int(body [4]));
     var body_text: String = body_head + body [6];
-    body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(item_value) + " " + body_span + "\n";
+    body_text = body_text + "    v" + int_text(back_copy) + " copy v" + int_text(step_value) + " " + body_span + "\n";
     body_text = body_text + "    jump b" + int_text(header) + " " + body_span + "\n";
     let exit_value: Int64 = next;
     next = next + 1;
@@ -919,9 +1044,13 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (good_of(stepped) == false) {
             return stepped;
         }
-        let local: String = "  local " + w [4] + " " + type_of(lines, i + 1) + " v" + stepped [0] + "\n";
-        let bound: String = w [4] + " " + stepped [0] + "\n";
-        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + bound);
+        let bound: String = type_of(lines, i + 1);
+        if (text_length(bound) == 0) {
+            return failed(stepped);
+        }
+        let local: String = "  local " + w [4] + " " + bound + " v" + stepped [0] + "\n";
+        let named: String = w [4] + " " + stepped [0] + "\n";
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7] + local, stepped [8] + named);
     }
     if (w [0] == "Stmt::Expr") {
         let call: List < String > = words(lines [i + 1]);
