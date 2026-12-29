@@ -1151,14 +1151,15 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         t = t + 1;
     }
     let header_text: String = condition [6] + test_copies + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]), table);
+    var body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]), table);
     if (good_of(body) == false) {
         return body;
     }
-    // A loop with nothing in its body has no statement to take the back edge's range from, and the
-    // compiler takes the braces'; that span is not in the tree, so the shape is refused.
-    if (text_int(body [3]) == 0 && text_int(body [4]) == 0) {
-        return failed(body);
+    // A loop with nothing in its body has no statement to take the back edge's range from, so the
+    // edge carries the condition's - the last thing lowered before it. The tree says whether the
+    // body is empty by what follows the condition: a statement at the body's own depth, or nothing.
+    if (body_at >= len(lines) || indent_of(lines [body_at]) != (depth + 1) * 2) {
+        body = step(- 1, text_int(body [1]), text_int(body [2]), text_int(condition [3]), text_int(condition [4]), true, body [6], body [7], body [8]);
     }
     // The value the name holds at the end of the body, copied on the edge back: that is the phi's
     // second incoming.

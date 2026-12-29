@@ -86,14 +86,20 @@ right line is exactly what a diff of two lowerings exists to show.
    program with a `true` or a `false` was refused - and every case that had one also had a shape the
    walk could not write, so the corpus never showed it. The fixed point found it because lower.yev's
    own source is full of them.
-10. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
+10. The span an empty loop body's back edge carries: the condition's, because it is the last thing
+   lowered before the edge. The tree says whether the body is empty by what follows the condition -
+   a statement at the body's own depth, or nothing - and the body is walked at the loop's depth plus
+   one, which is the detail that was wrong twice. Phase 13. Held by
+   `an_empty_loop_body_takes_the_conditions_range`, whose two programs are an empty loop and a loop
+   with a body, so the detector cannot pass by rewriting the wrong loop's span.
+11. A list grown by a value, `append <list> <value>`, and a `print` of several values as one
    instruction with an operand each. Phase 13. Held by `list_is_a_value`, which prints three
    values including one read from a position, and by `push_answers_a_new_list`.
-11. The range an empty list literal takes. A list of no values has no element type to read, so the
+12. The range an empty list literal takes. A list of no values has no element type to read, so the
    place it is written in says what it holds and the instruction keeps that place's range, not the
    brackets' own - the compiler emits it from the coercion and never stamps it. Phase 13. Held by
    `push_answers_a_new_list`, whose `var counted: List<Int64> = [];` writes the statement's range.
-12. The form's spelling of a type an annotation wrote, and of a type a signature names. A function's
+13. The form's spelling of a type an annotation wrote, and of a type a signature names. A function's
    parameters and its result are written in the form's spelling too - `List<String>` is `[String]`
    in the header and in the parameter's own local. Phase 13. Held by `a_signature_is_written`. No
    corpus case had a generic in a signature until the fixed point found this: every claimed
@@ -186,7 +192,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 77 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 78 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -225,14 +231,14 @@ three text builtins were, one when a `for` over a range was, one when a `for` ov
 when the lowering began to read the type table, three when a `for` began to carry the names
 its body assigns, four when a list began to be read by position, two when `push` and a
 `print` of several values were, seven when `as` was - five of them found by the second
-test rather than by me, three when a struct was, four when a `match` was, three when a bare block and a file were, three when an optional was, and four when a boolean literal was. Every time the second test found cases the author had not thought
+test rather than by me, three when a struct was, four when a `match` was, three when a bare block and a file were, three when an optional was, four when a boolean literal was, and one when an empty loop body was. Every time the second test found cases the author had not thought
 of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 What that means for this number, in the terms it deserves: until `list_index` was claimed, no
 claimed case annotated a local with a generic type, so the annotation path was never exercised by
 the claim test - and it was wrong. `written_type` wrote the checker's spelling (`List<Int64>`)
-where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 77 is a
+where the form writes `[Int64]`, and fifty claimed cases passed without touching it. The 78 is a
 floor on what is right rather than a certificate: a path the corpus does not walk is a path the
 claim says nothing about, however large the count is.
 

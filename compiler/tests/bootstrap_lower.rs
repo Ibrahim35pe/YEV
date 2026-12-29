@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - seventy-seven of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - seventy-eight of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 77] = [
+const CLAIMED: [&str; 78] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
@@ -32,6 +32,7 @@ const CLAIMED: [&str; 77] = [
     "a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev",
     "a_loop_that_cannot_leave_still_stops_on_a_division.yev",
     "a_loop_that_cannot_leave_still_stops_on_an_overflow.yev",
+    "a_loop_that_never_ends_is_stopped.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
     "a_map_is_walked_over_its_keys.yev",
     "a_negative_float_division_by_zero_stops.yev",
@@ -446,6 +447,29 @@ fn a_struct_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("struct.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn an_empty_loop_body_takes_the_conditions_range() {
+    let (tree, source, binary) = built("empty-body");
+    // The detection is the part that was wrong twice: a loop whose body is empty is told apart from
+    // one whose body is a single statement by what follows the condition in the tree, and both
+    // shapes are compared here so the detector cannot pass by rewriting the wrong loop's span.
+    let programs = [
+        "while (true) {\n}\nprint(1);\n",
+        "var i = 0;\nwhile (i < 2) {\n    print(i);\n    i = i + 1;\n}\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("empty-body.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");
