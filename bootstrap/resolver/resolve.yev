@@ -497,6 +497,15 @@ fn walk_statements(tokens: List<Token>, open: Int64, close: Int64, next_scope: I
         if (kind == "LBrace") {
             scope = walk_body(tokens, j, close_of(tokens, j), start_at(tokens, j), end, scope);
         }
+        if (kind == "For") {
+            // A `for` is the one loop whose scope is the whole statement rather than the body's
+            // statements, and it is the one that binds a name: `for (x in xs) { .. }` binds `x`.
+            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+            print("  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
+            scope = scope + 1;
+            let body: Int64 = open_brace(tokens, j);
+            scope = walk_statements(tokens, body, close_of(tokens, body), scope);
+        }
         j = next_statement(tokens, j + 1, end);
     }
     return scope;

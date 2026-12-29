@@ -29,7 +29,7 @@ const COMPARED: usize = 450;
 /// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
 /// only when that has been watched. A listed case that stops matching is a defect; a case that is not
 /// listed is not claimed.
-const SCOPED: [&str; 293] = [
+const SCOPED: [&str; 296] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -42,6 +42,7 @@ const SCOPED: [&str; 293] = [
     "a_channel_needs_the_type_of_its_values_written.yev",
     "a_child_that_awaits_its_parent_cannot_finish.yev",
     "a_clause_names_the_traits_argument.yev",
+    "a_collection_satisfies_an_iterable_clause.yev",
     "a_contract_that_holds_lets_the_call_run.yev",
     "a_conversion_to_a_type_that_takes_arguments.yev",
     "a_deprecated_function_that_is_never_called_runs.yev",
@@ -74,6 +75,7 @@ const SCOPED: [&str; 293] = [
     "a_main_function_nothing_calls_is_refused.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
     "a_map_literal_of_pairs.yev",
+    "a_map_written_in_yev_runs_once_per_element.yev",
     "a_may_suspend_function_called_from_the_program_is_refused.yev",
     "a_may_suspend_function_called_through_a_binding_from_the_program.yev",
     "a_may_suspend_function_passed_where_the_type_does_not_say_so.yev",
@@ -86,6 +88,7 @@ const SCOPED: [&str; 293] = [
     "a_parameter_change_declares_a_var.yev",
     "a_parameter_has_one_where_clause.yev",
     "a_parameter_shadows_a_deprecated_function.yev",
+    "a_parameter_without_the_iterable_clause_is_not_walkable.yev",
     "a_parent_does_not_finish_before_the_child_it_spawned.yev",
     "a_plain_struct_before_a_derived_one.yev",
     "a_plain_struct_between_two_derived_ones.yev",
