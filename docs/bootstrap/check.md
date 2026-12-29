@@ -65,16 +65,16 @@ claimed and a test that holds only a floor is the defect this phase has spent th
 
 ## The checker in YEV, as far as it goes
 
-`bootstrap/checker/check.yev` answers seven of the twenty-two codes: a program that declares `main`
+`bootstrap/checker/check.yev` answers eight of the twenty-two codes: a program that declares `main`
 (`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
 (`YEV3153`), an `import` in a file on its own (`YEV3125`), and a macro call naming a name no macro
 declares (`YEV3160`), and a macro call that passes a number of arguments its macro does not take
-(`YEV3161`), and a declaration or a case that takes a builtin's name (`YEV3043`). Over the corpus that
-is thirteen cases,
+(`YEV3161`), a declaration or a case that takes a builtin's name (`YEV3043`), and a name read where no scope binds
+it (`YEV3005`). Over the corpus that is fifteen cases,
 named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
 on exactly those: the same codes, the same spans, the same order.
 
-Two guards come with the list. A case that is not on it is not claimed, so the twenty-seven other cases
+Two guards come with the list. A case that is not on it is not claimed, so the twenty-five other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
 elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
@@ -104,9 +104,22 @@ found in and the binding it resolved to, not with its name and span alone. A rul
 missing line there, and an order that differs is a different scope number at the same position, which
 is what a name's visibility is read from.
 
-The checker now answers the whole of the resolver's form, which is what `YEV3005` was waiting for: a
-read whose resolution is `none`, whose name is not a bare case and is not a function, is an undefined
-name. No diagnostic rests on the walk yet - that is the next patch - and `YEV3010` follows it.
+`YEV3005` rests on it. The rule is not "the form says `binding none`": the form resolves in written
+order and the compiler does not, so a read inside a function body of a name bound at the top of the
+file below that body is recorded `none` and is defined. Defined, for this code, is: a binding in a
+scope the form resolved it to, or a binding in the file's own scope when the read is inside a function,
+or a case, a function, a type, a type parameter, a builtin or a standard library type the file names.
+
+Two consequences are measured rather than assumed. The walk's own output is unchanged by this - the
+`use` lines still carry the form's resolution, and the comparison above holds - because definedness is a
+separate question from what the form records. And over the whole corpus the checker's answer equals the
+form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and five cases
+where the compiler refuses for another reason and the checker adds a `YEV3005` on a name it does not
+know - a hint word, an attribute's name, and two type names the compiler knows and has not
+implemented. Those five are the next thing to fix in the rule, and they are named here rather than left
+to be discovered.
+
+`YEV3010` is the code after this one.
 
 The walk is the resolver's, with the scopes and the reads taken out: the resolver threads a scope
 number through its returns because its form carries one, and a checker that needs the names alone

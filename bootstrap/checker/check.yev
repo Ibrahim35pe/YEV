@@ -563,7 +563,14 @@ fn text_of(alphabet: String, hexed: String) -> String {
     var out: String = "";
     var i: Int64 = 0;
     while (i + 1 < text_length(hexed)) {
-        out = out + character(alphabet, byte_of_hex(digits, hexed, i));
+        let b: Int64 = byte_of_hex(digits, hexed, i);
+        // The names this is asked about are the builtins and the standard library's, and every one of
+        // them is printable ASCII. A name with any other byte in it is a name of the program's own, and
+        // it answers with a text no list holds rather than being read as one of them.
+        if (b < 32 || b > 126) {
+            return " ";
+        }
+        out = out + character(alphabet, b);
         i = i + 2;
     }
     return out;
@@ -1131,6 +1138,65 @@ fn bool_text(value: Bool) -> String {
     return "false";
 }
 
+// Every case an enum declares: an identifier inside its body followed by a comma, its closing brace or
+// the parenthesis of its fields.
+// The type parameters an item declares: the identifiers between the `<` written after its name and the
+// `>` that closes it. A name declared here is in scope for the item's whole body.
+// Whether a position lies inside one of the function or method spans.
+fn inside_a_function(spans: List<String>, at: Int64) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(spans)) {
+        if (span_start(spans[i]) <= at && at <= span_end(spans[i])) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn declared_type_parameters(tokens: List<Token>, name: Int64) -> List<String> {
+    var out: List<String> = [];
+    if (kind_at(tokens, name + 1) != "Lt") {
+        return out;
+    }
+    var i: Int64 = name + 2;
+    var angle: Int64 = 1;
+    while (i < len(tokens) && angle > 0) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "Lt") {
+            angle = angle + 1;
+        }
+        if (kind == "Gt") {
+            angle = angle - 1;
+        }
+        if (angle > 0 && kind == "Ident" && kind_at(tokens, i + 1) != "Colon") {
+            out = push(out, payload_at(tokens, i));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn enum_all_cases(tokens: List<Token>, keyword: Int64) -> List<String> {
+    let open: Int64 = open_brace(tokens, keyword);
+    let close: Int64 = close_of(tokens, open);
+    var out: List<String> = [];
+    var i: Int64 = open + 1;
+    while (i < close) {
+        if (kind_at(tokens, i) == "Ident") {
+            let after: String = kind_at(tokens, i + 1);
+            if (after == "Comma" || after == "RBrace" || after == "LParen") {
+                out = push(out, payload_at(tokens, i));
+            }
+            if (after == "LParen") {
+                i = close_of(tokens, i + 1);
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
 fn begins_an_item(kind: String) -> Bool {
     if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Record" || kind == "Extension" || kind == "Macro" || kind == "Import") {
         return true;
@@ -1213,6 +1279,16 @@ var builtin_types: List<String> = [
     "Float64"
 ];
 // builtin-types-end
+
+// builtin-std-types-begin: the names of the standard library's types, one per line.
+var standard_types: List<String> = [
+    "Vector",
+    "Map",
+    "Set",
+    "Channel",
+    "Stream"
+];
+// builtin-std-types-end
 
 // The token form the checker reads.
 let path: String = "/yev/checker/tokens.txt";
@@ -1384,6 +1460,19 @@ var top_statements: List<Int64> = [];
 var function_tokens: List<Int64> = [];
 var method_tokens: List<Int64> = [];
 var item_tokens: List<Int64> = [];
+// The names the file's functions declare: a read of one of them is not an undefined name.
+var function_names: List<String> = [];
+// The names the file's types declare, and every case its enums declare: a read of one of them names an
+// item and not a variable, and the compiler refuses none of them.
+var type_names: List<String> = [];
+var case_names: List<String> = [];
+// The type parameters the file's items declare: a name written in `<..>` is a name in scope, and a
+// read of it inside the item's body names the parameter and not a variable.
+var type_parameters: List<String> = [];
+// The spans of the functions and methods: a read inside one of them resolves against the file's whole
+// scope, because a function body is not read in the order it is written - the compiler checks the
+// file's statements first and the bodies after, so a top-level `let` below a body still binds it.
+var function_spans: List<String> = [];
 var first_begin: Int64 = 0 - 1;
 var last_end: Int64 = 0;
 var item_end_offset: Int64 = 0 - 1;
@@ -1426,9 +1515,16 @@ while (i2 < len(tokens)) {
                 item_tokens = push(item_tokens, i2);
                 if (kind == "Fn") {
                     function_tokens = push(function_tokens, i2);
+                    function_names = push(function_names, payload_at(tokens, i2 + 1));
+                    function_spans = push(function_spans, span_text(start_at(tokens, i2), item_end(tokens, i2)));
                 }
                 if (kind == "Enum") {
                     cases = enum_bare_cases(tokens, i2, cases);
+                    case_names = joined(case_names, enum_all_cases(tokens, i2));
+                }
+                if (kind == "Struct" || kind == "Trait" || kind == "Record" || kind == "Enum" || kind == "Type" || kind == "Extension" || kind == "Fn") {
+                    type_names = push(type_names, payload_at(tokens, i2 + 1));
+                    type_parameters = joined(type_parameters, declared_type_parameters(tokens, i2 + 1));
                 }
                 if (kind == "Extension") {
                     method_tokens = joined_int(method_tokens, extension_methods(tokens, i2));
@@ -1641,6 +1737,26 @@ while (r < len(read_lines)) {
     var tail_text: String = " none";
     if (resolved) {
         tail_text = " " + int_text(found_place);
+    }
+    // A name no enclosing scope binds, that is not a case the file declares bare and not a function
+    // the file declares, is undefined where it is read: the refusal spans the name alone.
+    let spelled: String = text_of(ALPHABET, name);
+    // Whether the name is defined is a different question from what the form records. A read inside a
+    // function body sees the file's whole scope, because the compiler checks the file's statements
+    // first and the bodies after, so a binding written below the body still binds it - and the form,
+    // which resolves in written order, records `none` for it.
+    var defined: Bool = resolved;
+    if (!defined && inside_a_function(function_spans, at)) {
+        var g: Int64 = 0;
+        while (g < len(binding_names) && defined == false) {
+            if (binding_scopes[g] == 0 && binding_names[g] == name) {
+                defined = true;
+            }
+            g = g + 1;
+        }
+    }
+    if (!defined && !has_name(case_names, name) && !has_name(function_names, name) && !has_name(type_names, name) && !has_name(type_parameters, name) && !has_name(standard_types, spelled) && !is_builtin(builtin_functions, builtin_types, spelled)) {
+        errors = push(errors, "error " + hex("YEV3005") + " " + span_text(at, stop));
     }
     print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail_text);
     r = r + 1;

@@ -172,6 +172,14 @@ pub const PUSH: &str = "push";
 /// `compiler/tests/bootstrap_checker.rs` reads this list and the checker's list and holds them equal
 /// in both directions. A name added to `builtin_arity` and not to this list is not caught here; a test
 /// below pins the count so that adding one is a change to a number rather than a silent widening.
+/// The standard library's type names, in one place a test can read.
+///
+/// The checker in YEV keeps its own copy, because a program in YEV cannot call into this file, and
+/// `compiler/tests/bootstrap_checker.rs` holds the two lists equal in both directions.
+pub fn standard_type_names() -> &'static [&'static str] {
+    &["Vector", "Map", "Set", "Channel", "Stream"]
+}
+
 pub fn builtin_function_names() -> &'static [&'static str] {
     &[
         "print",

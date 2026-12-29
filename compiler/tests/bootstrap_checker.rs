@@ -17,7 +17,7 @@ const CASES: usize = 548;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 13] = [
+const CLAIMED: [&str; 15] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -31,11 +31,13 @@ const CLAIMED: [&str; 13] = [
     "builtin_type_name_collision.yev",
     "a_type_is_reflected_once.yev",
     "deprecated_is_written_once_on_a_declaration.yev",
+    "case_sensitive_negative.yev",
+    "undefined_variable.yev",
 ];
 
-/// The codes the checker in YEV answers, pinned: seven of the twenty-two the list of forty names, and
-/// an eighth would be a code this test does not hold.
-const CODES: usize = 7;
+/// The codes the checker in YEV answers, pinned: eight of the twenty-two the list of forty names, and
+/// a ninth would be a code this test does not hold.
+const CODES: usize = 8;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -245,6 +247,29 @@ fn names_in(marker: &str) -> Vec<String> {
 fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
     let functions = names_in("builtin-functions");
     let types = names_in("builtin-types");
+    let standard = names_in("builtin-std-types");
+    let compiled_standard: Vec<String> = yev::checker::standard_type_names()
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(
+        standard.len(),
+        5,
+        "the checker lists {} standard type names where the compiler names 5",
+        standard.len()
+    );
+    for name in &compiled_standard {
+        assert!(
+            standard.contains(name),
+            "the compiler names the standard type `{name}` and the checker does not list it"
+        );
+    }
+    for name in &standard {
+        assert!(
+            compiled_standard.contains(name),
+            "the checker lists `{name}` as a standard type and the compiler does not name it"
+        );
+    }
     let compiled_functions: Vec<String> = yev::checker::builtin_function_names()
         .iter()
         .map(|name| name.to_string())
