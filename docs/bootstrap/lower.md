@@ -52,6 +52,31 @@ a range emits names the whole statement. The guard
 operands are written in different places is never written where its right operand is. It
 failed 92 times in 44 of the 141 lowered cases before this fix and passes after it.
 
+### Two spans, and their names
+
+Two spans travel through a lowering and they are not the same number, so the rest of this
+document names them apart:
+
+- **The instruction's range** is where the instruction was written: the last field of its
+  line. `lower_expression` sets it with `stamp(value, expression.span())`, the range of the
+  expression that emitted the instruction, and a name read is not stamped because it emits
+  nothing.
+- **The tail** is what a walk hands to whatever encloses it: the span of the last thing the
+  sub-walk looked at. No instruction of the expression's own carries it. In
+  `bootstrap/lower/lower.yev` a walk returns it in the same tuple as the value it answered,
+  and a call's tail is its last argument's range rather than the call's.
+
+The rule that ties them: a construct that synthesises an instruction stamps it from the
+tail. `walk_for` writes `range_from` and `range_to` with `bounds_span`, the span of the
+`range(0, 3)` the loop was given, and that span is the `range(0, 3)` call's tail; the call's
+own instruction keeps the call's range, which is the instruction's range. Read together with
+the paragraph above, that is the whole of it: an expression's instruction says where the
+expression is, and its tail says what it leaves for its parent.
+
+`a_binary_instruction_is_written_where_its_expression_is` and the claim test's byte-for-byte
+comparison of 48 cases are what hold both: a moved instruction range fails the first, and a
+moved tail fails the second where a `for` synthesises its bounds.
+
 ## The lowering in YEV, as far as it goes
 
 `bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
