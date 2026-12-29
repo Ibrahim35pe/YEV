@@ -23,6 +23,14 @@ right line is exactly what a diff of two lowerings exists to show.
    13. Held by `every_instruction_carries_a_span_inside_the_file` in
    `compiler/tests/lowering.rs`: every instruction has a span, and every span lies
    inside the file.
+2. A list read by position, `at <list> <index>`. Phase 13. Held by `an_index_is_written`
+   in `compiler/tests/bootstrap_lower.rs` and by the three corpus cases the claim test
+   compares byte for byte: `list_index`, `list_position_out_of_range`,
+   `a_position_at_the_length_is_past_the_last_value`.
+3. The form's spelling of a type an annotation wrote. A `let` with an annotation writes the
+   type in the form's spelling - `List<Int64>` is `[Int64]` and `Option<Int64>` is
+   `?Int64` - because `yir::Type::written` is the only home of that spelling. Phase 13.
+   Held by the claim test: `list_index` writes `[Int64]` for its annotated local.
 
 ## The form
 
@@ -85,7 +93,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 48 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 51 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -99,7 +107,8 @@ It claims 48 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `text_equality_after_a_choice`, `whitespace_free`, `a_parameter_change_declares_a_var`,
 `var_reassignment`, `a_range_is_a_value`, `a_map_is_walked_over_its_keys`, `list_literal`,
 `a_map_and_a_set_are_compared_by_what_they_hold`, `a_range_a_loop_was_given_does_not_change`,
-`for_over_list`, `for_over_range`.
+`for_over_list`, `for_over_range`, `list_index`,
+`list_position_out_of_range`, `a_position_at_the_length_is_past_the_last_value`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -107,8 +116,8 @@ compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 The number is a measurement of the program, not of the subset it was written for. Nine were found
 when the program was written for four, five more when `Expr::Binary` was added, seven when the
 three text builtins were, one when a `for` over a range was, one when a `for` over a map was, two
-when the lowering began to read the type table, and three when a `for` began to carry the names
-its body assigns. Every time the second test found cases the author had not thought of, which
+when the lowering began to read the type table, three when a `for` began to carry the names
+its body assigns, and four when a list began to be read by position. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 ### The type table a lowering reads

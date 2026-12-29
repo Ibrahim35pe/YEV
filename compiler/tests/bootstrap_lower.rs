@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - forty-eight of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - fifty-one of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 48] = [
+const CLAIMED: [&str; 51] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -32,6 +32,7 @@ const CLAIMED: [&str; 48] = [
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
     "a_parameter_change_declares_a_var.yev",
+    "a_position_at_the_length_is_past_the_last_value.yev",
     "a_pub_declaration_is_callable_in_its_own_module.yev",
     "a_range_a_loop_was_given_does_not_change.yev",
     "a_range_is_a_value.yev",
@@ -51,7 +52,9 @@ const CLAIMED: [&str; 48] = [
     "float_forms.yev",
     "for_over_list.yev",
     "for_over_range.yev",
+    "list_index.yev",
     "list_literal.yev",
+    "list_position_out_of_range.yev",
     "multiline_text.yev",
     "number_bases.yev",
     "number_ordering.yev",
@@ -344,6 +347,31 @@ fn a_for_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn an_index_is_written() {
+    let (tree, source, binary) = built("index");
+    let programs = [
+        // A position written as a constant and a position read from a name: `at <list> <index>`,
+        // written where the whole `items[i]` is rather than where the position is.
+        "let items: List<Int64> = [1, 2, 3];\nprint(items[1]);\n",
+        "let items: List<Int64> = [1, 2, 3];\nvar last = 2;\nprint(items[last]);\n",
+        // A position equal to the length is past the last value, and the form writes the read
+        // anyway: the fault is the runtime's answer, not the lowering's refusal.
+        "var xs = [10, 20, 30];\nprint(xs[len(xs)]);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("index.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");

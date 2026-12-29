@@ -508,6 +508,21 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
+    if (w [0] == "Expr::Index") {
+        // A list read by position: `at <list> <index>`, the index expression's own instruction,
+        // written where the whole `items[i]` is. It carries no type, so the table is not asked.
+        let source_list: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(source_list) == false) {
+            return source_list;
+        }
+        let source_index: List < String > = walk_expr(src, lines, text_int(source_list [2]), depth + 1, source_list, table);
+        if (good_of(source_index) == false) {
+            return source_index;
+        }
+        let value: Int64 = text_int(source_index [1]);
+        let line: String = "    v" + int_text(value) + " at v" + source_list [0] + " v" + source_index [0] + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, text_int(source_index [2]), start, end, true, source_index [6] + line, source_index [7], source_index [8]);
+    }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(left) == false) {
@@ -863,6 +878,15 @@ fn written_type(hex: String) -> String {
             out = out + " ";
         }
         i = i + 1;
+    }
+    // The checker spells a list `List<Int64>` and the form spells it `[Int64]`, and an optional
+    // `Option<Int64>` is `?Int64` there. `yir::Type::written` is the only home of the form's
+    // spelling, so an annotation is converted to it here rather than written as it was typed.
+    if (text_length(out) >= 6 && text_slice(out, 0, 5) == "List<" && text_byte(out, text_length(out) - 1) == 62) {
+        return "[" + text_slice(out, 5, text_length(out) - 1) + "]";
+    }
+    if (text_length(out) >= 8 && text_slice(out, 0, 7) == "Option<" && text_byte(out, text_length(out) - 1) == 62) {
+        return "?" + text_slice(out, 7, text_length(out) - 1);
     }
     return out;
 }
