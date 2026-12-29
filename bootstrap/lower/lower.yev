@@ -222,6 +222,9 @@ fn builtin_name(callee: String) -> String {
     if (callee == "746578745f6c656e677468") {
         return "text_length";
     }
+    if (callee == "696e745f74657874") {
+        return "int_text";
+    }
     if (callee == "72616e6765") {
         return "range";
     }

@@ -137,6 +137,11 @@ right line is exactly what a diff of two lowerings exists to show.
    `header - 1` because it writes a preheader block of its own and is entered from it. Phase 13.
    Held by `a_loop_carry_is_written`, four programs that differ only in where the second assignment
    sits, and by `an_if_carry_is_written`.
+17. A call to `int_text`, one instruction `int_text <value>` carrying the call's range. Phase 13.
+   Held by `an_int_text_is_written`. No corpus case calls it and the lowering's own `span_text`
+   does, which is where the fixed point stopped after the loop carry went in - the stop was a
+   missing builtin, not text concatenation: `+` over `String` was already written, and the
+   concatenation case answers once `int_text` does.
 
 ## The form
 

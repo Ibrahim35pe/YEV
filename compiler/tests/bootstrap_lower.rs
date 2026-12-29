@@ -698,6 +698,33 @@ fn a_loop_carry_is_written() {
     }
 }
 
+/// A call to `int_text`, the builtin that writes a number as text. Written here because the corpus
+/// has no case that calls it, and the lowering's own `span_text` does - which is where the fixed
+/// point stopped on it. A builtin is one instruction, `int_text <value>`, and its range is the
+/// call's, not the argument's.
+#[test]
+fn an_int_text_is_written() {
+    let (tree, source, binary) = built("inttext");
+    let programs = [
+        "print(int_text(7));\n",
+        "fn f(start: Int64) -> String {\n    return int_text(start);\n}\n\nprint(f(1));\n",
+        // A number written into text and joined to a literal, which is the shape the lowering's own
+        // `span_text` has.
+        "fn f(start: Int64, end: Int64) -> String {\n    return int_text(start) + \"..\" + int_text(end);\n}\n\nprint(f(1, 2));\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("inttext.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
 #[test]
 fn a_while_is_written() {
     let (tree, source, binary) = built("while");
