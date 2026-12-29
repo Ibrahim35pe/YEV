@@ -4,6 +4,20 @@ The third item of phase 13 is a parser written in YEV, and it is held to Stage 0
 lexer is held to Stage 0's tokens: both sides write the same lines and a test compares them a line at
 a time. This is the form Stage 0 writes, so that there is something exact to be held to.
 
+## What the form gained, in order
+
+The form grows by addition, and each addition belongs to a version of it. A comparison
+across two of these is a deliberate act: a tree written before one of them has no line
+for it, and a test that compares such a tree with one written after is comparing two
+different forms rather than two readings of one.
+
+1. A trait method's declared result: a `Result` line under every `Method` line, `type
+   <written type>` or `type none`. Phase 13, patch 0171. A method that states no result
+   says `none` rather than saying nothing.
+2. A `where` clause's type arguments: `trait_args <a,b>` on the `Where` line, or
+   `trait_args none`. Phase 13, patch 0172. The clause that names none says so.
+
+
 ## The form
 
 One line a node, in source order, indented two spaces for each level of nesting:
@@ -44,7 +58,7 @@ One line a node, in source order, indented two spaces for each level of nesting:
 | `Item::Trait` | `name`, `public <bool>`, `sealed <bool>`, `types <a,b>` when generic |
 | `Item::Macro` | `name`, `params <a,b>` |
 | `Attribute` | `name`, then `text <hex>` or `argument <name>` when it carries one |
-| `Where` | `parameter <name>`, `trait <name>` |
+| `Where` | `parameter <name>`, `trait <name>`, `trait_args <a,b>` or `trait_args none` |
 | `Param` | `name`, `type <written type>` or `type none` |
 | `Result` | `type <written type>` or `type none` |
 | `Method` | `name`, with a `Result` line under it carrying `type <written type>` or `type none` |

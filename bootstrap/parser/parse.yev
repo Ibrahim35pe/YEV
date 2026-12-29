@@ -360,6 +360,7 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
             // The form writes the trait's name and the name's span, not its arguments: a clause that
             // names `Iterable<Int64>` is written `trait Iterable` with the span of `Iterable`.
             var trait_stop: Int64 = trait_start + 1;
+            var args: String = "none";
             if (kind_at(tokens, trait_start + 1) == "Lt") {
                 var depth_count: Int64 = 0;
                 var scan: Int64 = trait_start + 1;
@@ -378,8 +379,29 @@ fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int
                     scan = scan + 1;
                 }
                 trait_stop = shut + 1;
+                // The arguments are written between the angle brackets and split at the commas at
+                // their own depth: `Iterable<Int64>` is one, `Map<String, Int64>` is two.
+                args = "";
+                var piece: Int64 = trait_start + 2;
+                var inner: Int64 = 0;
+                var scan_args: Int64 = piece;
+                while (scan_args < shut) {
+                    let k: String = kind_at(tokens, scan_args);
+                    if (k == "Lt") {
+                        inner = inner + 1;
+                    }
+                    if (k == "Gt") {
+                        inner = inner - 1;
+                    }
+                    if (k == "Comma" && inner == 0) {
+                        args = args + type_hex_at(tokens, piece, scan_args) + ",";
+                        piece = scan_args + 1;
+                    }
+                    scan_args = scan_args + 1;
+                }
+                args = args + type_hex_at(tokens, piece, shut);
             }
-            clauses = push(clauses, indent_text(depth + 1) + "Where parameter " + clause_parameter + " trait " + payload_at(tokens, trait_start) + " " + span_text(start_at(tokens, trait_start), end_at(tokens, trait_start)));
+            clauses = push(clauses, indent_text(depth + 1) + "Where parameter " + clause_parameter + " trait " + payload_at(tokens, trait_start) + " trait_args " + args + " " + span_text(start_at(tokens, trait_start), end_at(tokens, trait_start)));
             i = trait_stop;
             if (kind_at(tokens, i) == "Comma") {
                 i = i + 1;

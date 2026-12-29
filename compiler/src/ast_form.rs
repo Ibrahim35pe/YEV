@@ -160,10 +160,23 @@ fn write_item(out: &mut String, item: &Item, depth: usize) {
                     out,
                     depth + 1,
                     "Where",
-                    &[
-                        format!("parameter {}", hex(&clause.parameter)),
-                        format!("trait {}", hex(&clause.trait_name)),
-                    ],
+                    &{
+                        let mut facts = vec![
+                            format!("parameter {}", hex(&clause.parameter)),
+                            format!("trait {}", hex(&clause.trait_name)),
+                        ];
+                        // The trait's arguments, `Iterable<Int64>`: a clause that names none says
+                        // `none` rather than saying nothing, so a reader cannot mistake an absent
+                        // field for a constraint written without arguments.
+                        if clause.trait_args.is_empty() {
+                            facts.push("trait_args none".to_string());
+                        } else {
+                            let written: Vec<String> =
+                                clause.trait_args.iter().map(written_type).collect();
+                            facts.push(format!("trait_args {}", hex_list(&written)));
+                        }
+                        facts
+                    },
                     clause.trait_span,
                 );
             }

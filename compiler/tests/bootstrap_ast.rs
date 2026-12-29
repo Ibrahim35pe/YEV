@@ -233,3 +233,46 @@ fn every_method_line_says_what_it_returns() {
     );
     assert_eq!(methods, 39, "the corpus declares trait methods: {methods}");
 }
+
+/// Every `Where` line says which arguments its trait is named with, and says it once.
+///
+/// A clause that names `Iterable<Int64>` is what makes a `for` over `c.items()` answer an `Int64`,
+/// and the form wrote the trait's name without them until this field existed. A clause that names no
+/// arguments says `none`, so an absent field is a defect rather than a constraint written bare.
+#[test]
+fn every_where_line_says_what_its_trait_is_named_with() {
+    let mut clauses = 0usize;
+    let mut with_arguments = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let Answer::Form(lines) = form(&path) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        for line in lines
+            .iter()
+            .filter(|line| line.trim_start().starts_with("Where "))
+        {
+            clauses += 1;
+            let facts: Vec<&str> = line.split_whitespace().collect();
+            let at = facts.iter().position(|fact| *fact == "trait_args");
+            match at {
+                Some(index) if index + 1 < facts.len() => {
+                    if facts[index + 1] != "none" {
+                        with_arguments += 1;
+                    }
+                }
+                _ => defects.push(format!("{}: `{}` has no trait_args", name, line.trim())),
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert_eq!(clauses, 22, "the corpus writes where clauses: {clauses}");
+    assert_eq!(
+        with_arguments, 4,
+        "and at least one names its trait's arguments: {with_arguments}"
+    );
+}
