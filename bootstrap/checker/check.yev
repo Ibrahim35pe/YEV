@@ -762,6 +762,7 @@ fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, 
         header = start_at(tokens, j);
     }
     // The names the statement's own expression reads are recorded before the scopes its body opens.
+    lines = collect_reads(tokens, j, header, lines);
     let lambdas: List<String> = walk_lambdas(tokens, j, header, scope, cases, lines);
     scope = counter_of(lambdas);
     lines = without_counter(lambdas);
@@ -846,7 +847,8 @@ fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<
             // A guard written on the arm - `when On if (first)` - names values and is read before the
             // arm's body, while the pattern beside it names cases and bindings and is not read.
             let guard_at: Int64 = guard_between(tokens, i + 1, body);
-        if (false) {
+            if (guard_at >= 0) {
+                lines = collect_reads(tokens, guard_at, start_at(tokens, body), lines);
             }
             lines = push(lines, "scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
@@ -965,6 +967,168 @@ fn joined(lines: List<String>, more: List<String>) -> List<String> {
         i = i + 1;
     }
     return out;
+}
+
+fn is_read(tokens: List<Token>, i: Int64) -> Bool {
+    if (kind_at(tokens, i) != "Ident") {
+        return false;
+    }
+    let before: String = kind_at(tokens, i - 1);
+    let after: String = kind_at(tokens, i + 1);
+    if (before == "At" || before == "Dot" || before == "Dollar") {
+        return false;
+    }
+    if (before == "Fn" || before == "Struct" || before == "Enum" || before == "Trait" || before == "Record" || before == "Extension" || before == "Let" || before == "Var" || before == "Const" || before == "When" || before == "Macro" || before == "Import") {
+        return false;
+    }
+    if (before == "LParen" && kind_at(tokens, i - 2) == "For") {
+        return false;
+    }
+    if (after == "Colon") {
+        return false;
+    }
+    // `mut` in a borrow is part of the type written, not a name a program reads: `&mut File` reads
+    // `File`. The lexer hands the word back as an identifier, so it is excluded by the token before it
+    // rather than by position, because `mut` is a name a program may also declare.
+    if (before == "Amp" && payload_at(tokens, i) == "6d7574") {
+        return false;
+    }
+    return true;
+}
+
+fn collect_reads(tokens: List<Token>, begin: Int64, stop: Int64, uses: List<String>) -> List<String> {
+    var out: List<String> = uses;
+    var i: Int64 = begin;
+    // How deep the walk is inside a `[` and inside a bracket opened since it: a name written before a
+    // `:` is a key at the top of a `[` - `[double: "twice"]` reads the function it names - and a
+    // field's name everywhere else, `A(x: 1)` included.
+    var squares: Int64 = 0;
+    var since_square: Int64 = 0;
+    while (i < len(tokens)) {
+        if (start_at(tokens, i) >= stop) {
+            return out;
+        }
+        if (kind_at(tokens, i) == "LBracket") {
+            squares = squares + 1;
+            since_square = 0;
+        }
+        if (kind_at(tokens, i) == "RBracket") {
+            squares = squares - 1;
+            since_square = 0;
+        }
+        if (kind_at(tokens, i) == "LParen" || kind_at(tokens, i) == "LBrace") {
+            since_square = since_square + 1;
+        }
+        if (kind_at(tokens, i) == "RParen" || kind_at(tokens, i) == "RBrace") {
+            since_square = since_square - 1;
+        }
+        // A construct that declares or names rather than reads is stepped over as a region: what it
+        // writes between its own tokens is not read, and the pass reaches the token after it.
+        if (kind_at(tokens, i) == "Where") {
+            i = after_where(tokens, i);
+        } else if (kind_at(tokens, i) == "Ident" && (payload_at(tokens, i) == "7265717569726573" || payload_at(tokens, i) == "656e7375726573")) {
+            i = semi_after(tokens, i) + 1;
+        } else if (kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) == "Bang" && kind_at(tokens, i + 2) == "LParen") {
+            i = close_of(tokens, i + 2) + 1;
+        } else if (kind_at(tokens, i) == "As" || kind_at(tokens, i) == "AsQuestion") {
+            // The lexer writes `as` and `as?` as two token kinds, and a conversion that knew only the
+            // first left the fallible one's type read.
+            i = after_type(tokens, i + 1);
+        // A lambda written in the statement is stepped over: its own header is not read, and the reads
+        // inside its body are recorded when the walk reaches the lambda's scope, not here.
+        } else if (i > begin && kind_at(tokens, i) == "Fn") {
+            let lambda_body: Int64 = open_brace(tokens, i);
+            i = close_of(tokens, lambda_body) + 1;
+        } else {
+        // The name a statement assigns to is written, not read: `i = i + 1` reads the right-hand one.
+        // Only the statement's first token can be that name - a type written after a `:` is followed by
+        // `=` too, and it is a read.
+        let assigns: Bool = i == begin && kind_at(tokens, i + 1) == "Assign";
+        let key: Bool = squares > 0 && since_square == 0 && kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) == "Colon";
+        if (assigns == false && (is_read(tokens, i) || key)) {
+            out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+        }
+        i = i + 1;
+        }
+    }
+    return out;
+}
+
+fn words(text: String) -> List<String> {
+    var out: List<String> = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 32) {
+            if (i > begin) {
+                out = push(out, text_slice(text, begin, i));
+            }
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (i > begin) {
+        out = push(out, text_slice(text, begin, i));
+    }
+    return out;
+}
+
+fn span_start(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, 0, i));
+}
+
+fn span_end(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, i + 2, text_length(span)));
+}
+
+fn declaration_reads(tokens: List<Token>, keyword: Int64, kind: String, uses: List<String>) -> List<String> {
+    var out: List<String> = uses;
+    if (kind == "Extension") {
+        var i: Int64 = keyword + 1;
+        while (i < len(tokens) && kind_at(tokens, i) != "LBrace" && kind_at(tokens, i) != "Colon") {
+            if (is_read(tokens, i)) {
+                out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+    if (kind == "Struct" || kind == "Record" || kind == "Enum") {
+        let open: Int64 = open_brace(tokens, keyword);
+        let close: Int64 = close_of(tokens, open);
+        var i: Int64 = open + 1;
+        while (i < close) {
+            // A field's name is followed by `:`; its type is what comes after, and a case's fields are
+            // written the same way.
+            if (kind_at(tokens, i) == "Ident" && kind_at(tokens, i + 1) != "Colon") {
+                // A case's name declares the case, the way a type parameter declares a type: the pass
+                // reads the field's type in `Circle(radius: Int64)` and not the name `Circle`.
+                let before: String = kind_at(tokens, i - 1);
+                let declares: Bool = kind == "Enum" && (before == "LBrace" || before == "Comma");
+                if (declares == false) {
+                    out = push(out, "use " + payload_at(tokens, i) + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+                }
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+    return out;
+}
+
+fn bool_text(value: Bool) -> String {
+    if (value) {
+        return "true";
+    }
+    return "false";
 }
 
 fn begins_an_item(kind: String) -> Bool {
@@ -1219,6 +1383,7 @@ var cases: List<String> = [];
 var top_statements: List<Int64> = [];
 var function_tokens: List<Int64> = [];
 var method_tokens: List<Int64> = [];
+var item_tokens: List<Int64> = [];
 var first_begin: Int64 = 0 - 1;
 var last_end: Int64 = 0;
 var item_end_offset: Int64 = 0 - 1;
@@ -1258,6 +1423,7 @@ while (i2 < len(tokens)) {
                         first_begin = start_at(tokens, i2);
                     }
                 }
+                item_tokens = push(item_tokens, i2);
                 if (kind == "Fn") {
                     function_tokens = push(function_tokens, i2);
                 }
@@ -1332,8 +1498,24 @@ while (t0 < len(top_statements)) {
     }
     t0 = t0 + 1;
 }
+// A function's header is read before any statement's body: the types its parameters and its result
+// name are reads like any other, and the form records them first.
+var h: Int64 = 0;
+while (h < len(function_tokens)) {
+    let at: Int64 = function_tokens[h];
+    lines = collect_reads(tokens, params_open(tokens, at), start_at(tokens, open_brace(tokens, at + 1)), lines);
+    h = h + 1;
+}
+var d: Int64 = 0;
+while (d < len(item_tokens)) {
+    let at: Int64 = item_tokens[d];
+    if (kind_at(tokens, at) != "Fn") {
+        lines = declaration_reads(tokens, at, kind_at(tokens, at), lines);
+    }
+    d = d + 1;
+}
 var next_scope: Int64 = 1;
-t0 = 0;
+var t0: Int64 = 0;
 while (t0 < len(top_statements)) {
     let at: Int64 = top_statements[t0];
     let step: List<String> = walk_statement(tokens, at, statement_end(tokens, at), next_scope, cases, lines);
@@ -1367,10 +1549,101 @@ while (m2 < len(method_tokens)) {
     lines = without_counter(step);
     m2 = m2 + 1;
 }
+
+// The scopes and the names they bind are written first, and the reads after them, resolved against
+// what the walk has just written: a read's scope is the innermost one whose span contains it, and its
+// binding is the first binding of that name in that scope that begins at or before the read.
+var scope_lines: List<String> = [];
+var read_lines: List<String> = [];
+var q: Int64 = 0;
+while (q < len(lines)) {
+    if (text_slice(lines[q], 0, 4) == "use ") {
+        read_lines = push(read_lines, lines[q]);
+    } else {
+        scope_lines = push(scope_lines, lines[q]);
+    }
+    q = q + 1;
+}
 var b2: Int64 = 0;
-while (b2 < len(lines)) {
-    print(lines[b2]);
+while (b2 < len(scope_lines)) {
+    print(scope_lines[b2]);
     b2 = b2 + 1;
+}
+var scope_numbers: List<Int64> = [];
+var scope_firsts: List<Int64> = [];
+var scope_lasts: List<Int64> = [];
+var binding_scopes: List<Int64> = [];
+var binding_places: List<Int64> = [];
+var binding_names: List<String> = [];
+var binding_starts: List<Int64> = [];
+var s: Int64 = 0;
+var open_scope: Int64 = 0;
+var place: Int64 = 0;
+while (s < len(scope_lines)) {
+    let w: List<String> = words(scope_lines[s]);
+    if (w[0] == "scope") {
+        open_scope = text_int(w[1]);
+        scope_numbers = push(scope_numbers, open_scope);
+        scope_firsts = push(scope_firsts, span_start(w[2]));
+        scope_lasts = push(scope_lasts, span_end(w[2]));
+        place = 0;
+    } else {
+        binding_scopes = push(binding_scopes, open_scope);
+        binding_places = push(binding_places, place);
+        binding_names = push(binding_names, w[1]);
+        binding_starts = push(binding_starts, span_start(w[2]));
+        place = place + 1;
+    }
+    s = s + 1;
+}
+var r: Int64 = 0;
+while (r < len(read_lines)) {
+    let w: List<String> = words(read_lines[r]);
+    let name: String = w[1];
+    let at: Int64 = span_start(w[2]);
+    let stop: Int64 = span_end(w[2]);
+    var found_scope: Int64 = 0;
+    var found_place: Int64 = 0;
+    var resolved: Bool = false;
+    var tried: Int64 = 0 - 1;
+    var tried_scope: Int64 = 0 - 1;
+    while (resolved == false && tried >= 0 - 1) {
+        var best: Int64 = 0 - 1;
+        var best_size: Int64 = 0;
+        var k: Int64 = 0;
+        while (k < len(scope_numbers)) {
+            if (scope_firsts[k] <= at && stop <= scope_lasts[k]) {
+                let size: Int64 = scope_lasts[k] - scope_firsts[k];
+                let after: Bool = tried < 0 || size > tried || (size == tried && scope_numbers[k] > tried_scope);
+                if (after && (best < 0 || size < best_size || (size == best_size && scope_numbers[k] < scope_numbers[best]))) {
+                    best = k;
+                    best_size = size;
+                }
+            }
+            k = k + 1;
+        }
+        if (best < 0) {
+            tried = 0 - 2;
+        } else {
+            tried = best_size;
+            tried_scope = scope_numbers[best];
+            var j: Int64 = 0;
+            while (j < len(binding_names) && resolved == false) {
+                if (binding_scopes[j] == scope_numbers[best] && binding_names[j] == name && binding_starts[j] <= at) {
+                    found_scope = scope_numbers[best];
+                    found_place = binding_places[j];
+                    resolved = true;
+                }
+                j = j + 1;
+            }
+        }
+    }
+    var tail_text: String = " none";
+    if (resolved) {
+        tail_text = " " + int_text(found_place);
+    }
+    print("use " + name + " " + w[2] + " scope " + int_text(found_scope) + " binding" + tail_text);
+    r = r + 1;
 }
 
 var e: Int64 = 0;

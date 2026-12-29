@@ -99,13 +99,14 @@ lambda's parameters, and it reaches the bodies written inside a statement. It wr
 its diagnostics, in the resolver's own form - a scope line with the number the walk gave it and the span
 it covers, then the names it binds - and `compiler/tests/bootstrap_checker.rs` compares them line for
 line, in order, to the `scope` and `binding` lines of `yev resolve` over the 450 cases the resolver
-answers: 1010 scopes and 838 bindings, pinned. A rule the walk misses is a missing line there, and an
-order that differs is a different scope number at the same position, which is what a name's visibility
-is read from.
+answers: 1010 scopes, 838 bindings and 3517 reads, pinned. A read is compared with the scope it was
+found in and the binding it resolved to, not with its name and span alone. A rule the walk misses is a
+missing line there, and an order that differs is a different scope number at the same position, which
+is what a name's visibility is read from.
 
-No diagnostic rests on the walk yet. It is the base the next two stand on: an undefined name
-(`YEV3005`) and a binding assigned again (`YEV3010`) are both questions about the names a scope holds,
-and the scope's span is what says which names are open at a read.
+The checker now answers the whole of the resolver's form, which is what `YEV3005` was waiting for: a
+read whose resolution is `none`, whose name is not a bare case and is not a function, is an undefined
+name. No diagnostic rests on the walk yet - that is the next patch - and `YEV3010` follows it.
 
 The walk is the resolver's, with the scopes and the reads taken out: the resolver threads a scope
 number through its returns because its form carries one, and a checker that needs the names alone

@@ -291,7 +291,7 @@ fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
     }
 }
 
-/// The scope and binding lines of `yev resolve` for a case, in order.
+/// The walk's lines - scopes, bindings and reads - of `yev resolve` for a case, in order.
 fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("resolve")
@@ -301,20 +301,25 @@ fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
     output.status.success().then(|| {
         String::from_utf8_lossy(&output.stdout)
             .lines()
-            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
+            .filter(|line| {
+                line.starts_with("scope ")
+                    || line.starts_with("  binding ")
+                    || line.starts_with("use ")
+            })
             .map(|line| line.to_string())
             .collect()
     })
 }
 
-/// The checker's scopes and bindings are the resolver's, line for line and in the same order.
+/// The checker's walk is the resolver's walk: the same scopes, the same names, the same reads.
 ///
-/// The walk the checker carries is the resolver's, with the reads taken out, and this holds it to the
+/// The walk the checker carries is the resolver's, and this holds it to the
 /// resolver's own record: every scope line with its number and its span, every binding line under the
-/// scope it belongs to, over the 450 cases the resolver answers. A scope the walk opens in a different
-/// order is a different number at the same position, which is what a name's visibility is read from.
+/// scope it belongs to, and every read with the scope it was found in and the binding it resolved to,
+/// over the 450 cases the resolver answers. The read's resolution is compared and not only its name and
+/// span: a comparison that stopped at the first fields is how a wrong resolution would read as a pass.
 #[test]
-fn the_checkers_scopes_and_bindings_are_the_resolvers() {
+fn the_checkers_walk_is_the_resolvers_walk() {
     let directory = common::scratch("bootstrap-checker-scopes");
     let stream = directory.join("tokens.txt");
     let program = directory.join("check.yev");
@@ -339,6 +344,7 @@ fn the_checkers_scopes_and_bindings_are_the_resolvers() {
     let mut answered = 0usize;
     let mut scopes = 0usize;
     let mut bindings = 0usize;
+    let mut reads = 0usize;
     let mut defects: Vec<String> = Vec::new();
     for path in cases() {
         let Some(want) = resolver_scopes(&path) else {
@@ -350,7 +356,11 @@ fn the_checkers_scopes_and_bindings_are_the_resolvers() {
         let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
         let got: Vec<String> = written
             .lines()
-            .filter(|line| line.starts_with("scope ") || line.starts_with("  binding "))
+            .filter(|line| {
+                line.starts_with("scope ")
+                    || line.starts_with("  binding ")
+                    || line.starts_with("use ")
+            })
             .map(|line| line.to_string())
             .collect();
         scopes += got.iter().filter(|line| line.starts_with("scope ")).count();
@@ -358,9 +368,11 @@ fn the_checkers_scopes_and_bindings_are_the_resolvers() {
             .iter()
             .filter(|line| line.starts_with("  binding "))
             .count();
+        reads += got.iter().filter(|line| line.starts_with("use ")).count();
         for line in written.lines().filter(|line| !line.is_empty()) {
             if !line.starts_with("scope ")
                 && !line.starts_with("  binding ")
+                && !line.starts_with("use ")
                 && !line.starts_with("error ")
             {
                 defects.push(format!("{}: the checker wrote {line:?}", path.display()));
@@ -383,7 +395,7 @@ fn the_checkers_scopes_and_bindings_are_the_resolvers() {
     }
     assert!(
         defects.is_empty(),
-        "the checker's walk does not open the resolver's scopes or bind its names:\n{}",
+        "the checker's walk is not the resolver's walk:\n{}",
         defects.join("\n")
     );
     assert_eq!(
@@ -397,5 +409,9 @@ fn the_checkers_scopes_and_bindings_are_the_resolvers() {
     assert_eq!(
         bindings, 838,
         "the binding lines over those cases moved: the resolver's record names 838"
+    );
+    assert_eq!(
+        reads, 3517,
+        "the read lines over those cases moved: the resolver's record names 3517"
     );
 }
