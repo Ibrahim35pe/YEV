@@ -1,0 +1,257 @@
+// The lowering in YEV, as far as it goes: a program of `let` of a literal and `print` of a literal
+// or a bound name.
+//
+// `docs/bootstrap/lower.md` describes the form the lowering is held to, and the program here reads
+// the one `yev ast` prints and writes the one `yev lower` prints. It claims the nine cases of the
+// corpus whose whole tree is that shape, named in `compiler/tests/bootstrap_lower.rs`, and says
+// `uncovered` for every other file rather than guessing at a form it does not build.
+//
+// The rules below are read off `yev lower`'s output on real cases, not inferred from it:
+//
+//   - every statement ends with a `const unit` carrying the statement's range, the last one
+//     included, so unit constants interleave with the values and consume value numbers;
+//   - `return` in `main` carries no operand, and its range is the last expression lowered;
+//   - a `print` instruction carries its argument's range;
+//   - a block's range is the smallest range around the instructions in it;
+//   - a `let` of a literal emits the constant and nothing else;
+//   - `Expr::Var` emits nothing and answers the value its name holds.
+//
+// The path below is replaced by the test with the file holding the `yev ast` form of the case.
+//
+let TREE: String = "/yev/lower/tree.txt";
+
+fn split_lines(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 10) {
+            out = push(out, text_slice(text, begin, i));
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (i > begin) {
+        out = push(out, text_slice(text, begin, i));
+    }
+    return out;
+}
+
+fn indent_of(line: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(line) && text_byte(line, i) == 32) {
+        i = i + 1;
+    }
+    return i;
+}
+
+fn words(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 32) {
+            if (i > begin) {
+                out = push(out, text_slice(text, begin, i));
+            }
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (i > begin) {
+        out = push(out, text_slice(text, begin, i));
+    }
+    return out;
+}
+
+fn digit_value(b: Int64) -> Int64 {
+    return b - 48;
+}
+
+fn text_int(text: String) -> Int64 {
+    var value: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        value = value * 10 + digit_value(text_byte(text, i));
+        i = i + 1;
+    }
+    return value;
+}
+
+fn span_start(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, 0, i));
+}
+
+fn span_end(span: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(span) && text_byte(span, i) != 46) {
+        i = i + 1;
+    }
+    return text_int(text_slice(span, i + 2, text_length(span)));
+}
+
+fn span_text(start: Int64, end: Int64) -> String {
+    return int_text(start) + ".." + int_text(end);
+}
+
+fn last_word(line: String) -> String {
+    var w: List < String > = words(line);
+    return w [len(w) - 1];
+}
+
+fn uncovered() -> List < String > {
+    var out: List < String > = [];
+    return push(out, "uncovered");
+}
+
+fn held_value(bound: List < String >, held: List < Int64 >, key: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(bound)) {
+        if (bound [i] == key) {
+            return held [i];
+        }
+        i = i + 1;
+    }
+    return - 1;
+}
+
+fn lower(lines: List < String >) -> List < String > {
+    var insts: List < String > = [];
+    var locals: List < String > = [];
+    var bound: List < String > = [];
+    var held: List < Int64 > = [];
+    var next: Int64 = 0;
+    var i: Int64 = 0;
+    var have: Bool = false;
+    var last_start: Int64 = 0;
+    var last_end: Int64 = 0;
+    while (i < len(lines)) {
+        let line: String = lines [i];
+        if (text_length(line) == 0) {
+            i = i + 1;
+        } else {
+            let w: List < String > = words(line);
+            let at_top: Bool = indent_of(line) == 0;
+            if (at_top && w [0] == "Stmt::Let") {
+                if (i + 1 >= len(lines)) {
+                    return uncovered();
+                }
+                let child: List < String > = words(lines [i + 1]);
+                if (indent_of(lines [i + 1]) != 2 || len(child) < 3) {
+                    return uncovered();
+                }
+                var kind: String = "";
+                var ty: String = "";
+                if (child [0] == "Expr::Int") {
+                    kind = "int";
+                    ty = "496e743634";
+                } else if (child [0] == "Expr::Str") {
+                    kind = "str";
+                    ty = "537472696e67";
+                } else {
+                    return uncovered();
+                }
+                let value: Int64 = next;
+                next = next + 1;
+                let cs: Int64 = span_start(last_word(lines [i + 1]));
+                let ce: Int64 = span_end(last_word(lines [i + 1]));
+                locals = push(locals, "  local " + w [4] + " " + ty + " v" + int_text(value));
+                bound = push(bound, w [4]);
+                held = push(held, value);
+                insts = push(insts, "    v" + int_text(value) + " const " + kind + " " + child [1] + " " + span_text(cs, ce));
+                i = i + 2;
+            } else if (at_top && w [0] == "Stmt::Expr") {
+                if (i + 3 >= len(lines)) {
+                    return uncovered();
+                }
+                let ss: Int64 = span_start(last_word(line));
+                let se: Int64 = span_end(last_word(line));
+                let call: List < String > = words(lines [i + 1]);
+                let arg: List < String > = words(lines [i + 2]);
+                let leaf: List < String > = words(lines [i + 3]);
+                if (call [0] != "Expr::Call" || call [2] != "7072696e74" || arg [0] != "Arg") {
+                    return uncovered();
+                }
+                let as_: Int64 = span_start(last_word(lines [i + 2]));
+                let ae: Int64 = span_end(last_word(lines [i + 2]));
+                var operand: Int64 = - 1;
+                if (leaf [0] == "Expr::Int" || leaf [0] == "Expr::Str") {
+                    operand = next;
+                    next = next + 1;
+                    var kind2: String = "int";
+                    if (leaf [0] == "Expr::Str") {
+                        kind2 = "str";
+                    }
+                    let ls: Int64 = span_start(last_word(lines [i + 3]));
+                    let le: Int64 = span_end(last_word(lines [i + 3]));
+                    insts = push(insts, "    v" + int_text(operand) + " const " + kind2 + " " + leaf [1] + " " + span_text(ls, le));
+                } else if (leaf [0] == "Expr::Var") {
+                    operand = held_value(bound, held, leaf [2]);
+                } else {
+                    return uncovered();
+                }
+                if (operand < 0) {
+                    return uncovered();
+                }
+                insts = push(insts, "    print (v" + int_text(operand) + ") " + span_text(as_, ae));
+                let unit: Int64 = next;
+                next = next + 1;
+                insts = push(insts, "    v" + int_text(unit) + " const unit " + span_text(ss, se));
+                last_start = as_;
+                last_end = ae;
+                have = true;
+                i = i + 4;
+            } else {
+                return uncovered();
+            }
+        }
+    }
+    if (have == false) {
+        return uncovered();
+    }
+    insts = push(insts, "    return " + span_text(last_start, last_end));
+    var min_start: Int64 = 1000000;
+    var max_end: Int64 = 0;
+    var k: Int64 = 0;
+    while (k < len(insts)) {
+        let ws: List < String > = words(insts [k]);
+        let sp: String = ws [len(ws) - 1];
+        let s1: Int64 = span_start(sp);
+        let e1: Int64 = span_end(sp);
+        if (s1 < min_start) {
+            min_start = s1;
+        }
+        if (e1 > max_end) {
+            max_end = e1;
+        }
+        k = k + 1;
+    }
+    var out: List < String > = [];
+    out = push(out, "module structs 0 enums 0 functions 1");
+    out = push(out, "fn 6d61696e params () result Unit");
+    var l: Int64 = 0;
+    while (l < len(locals)) {
+        out = push(out, locals [l]);
+        l = l + 1;
+    }
+    out = push(out, "  block 0 " + span_text(min_start, max_end));
+    var m: Int64 = 0;
+    while (m < len(insts)) {
+        out = push(out, insts [m]);
+        m = m + 1;
+    }
+    return out;
+}
+
+let handle: File = open(TREE);
+let text: String = read_text(handle);
+let form: List < String > = lower(split_lines(text));
+var i: Int64 = 0;
+while (i < len(form)) {
+    print(form [i]);
+    i = i + 1;
+}

@@ -51,3 +51,18 @@ a range emits names the whole statement. The guard
 `a_binary_instruction_is_written_where_its_expression_is` says what holds: a `bin` whose
 operands are written in different places is never written where its right operand is. It
 failed 92 times in 44 of the 141 lowered cases before this fix and passes after it.
+
+## The lowering in YEV, as far as it goes
+
+`bootstrap/lower/lower.yev` reads the `yev ast` form and writes the form above. It builds a program
+of `let` of a literal and `print` of a literal or a bound name, and says `uncovered` for a file
+whose tree is anything else rather than guessing at a form it does not build.
+
+It claims 9 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `const_binding`,
+`doc_comments`, `escapes`, `multiline_text`, `number_bases`, `print_text`, `text_keeps_whitespace`.
+`compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
+runs every case in the corpus and requires that the program either answers exactly the form the
+compiler answers or says `uncovered` - so a case cannot be claimed by accident. The nine is a
+measurement of the program, not of the subset it was written for: five of the nine were found by that
+second test after the program was written, which is the same floor-in-a-claim shape the checker's
+corpus guard exists for.

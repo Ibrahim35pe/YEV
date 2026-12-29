@@ -1,0 +1,160 @@
+//! The lowering in YEV, held to `yev lower` case by case.
+//!
+//! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
+//! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
+//! and a `print` of a literal or a bound name - nine of the corpus's 548 - and says `uncovered` for
+//! every other file rather than guessing at a form it does not build.
+//!
+//! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
+//! keeps a case from being claimed by accident - it runs every case in the corpus and requires that
+//! the program either answers the form the compiler answers or says `uncovered`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+mod common;
+
+/// The cases in `tests/conformance/cases`, pinned.
+const CASES: usize = 548;
+
+/// The cases `yev lower` lowers at all, pinned: a case that starts or stops lowering without this
+/// number moving is a change to what the lowering in YEV is measured against.
+const LOWERING: usize = 141;
+
+/// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
+const CLAIMED: [&str; 9] = [
+    "arabic_identifiers.yev",
+    "case_sensitive.yev",
+    "const_binding.yev",
+    "doc_comments.yev",
+    "escapes.yev",
+    "multiline_text.yev",
+    "number_bases.yev",
+    "print_text.yev",
+    "text_keeps_whitespace.yev",
+];
+
+fn directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")
+}
+
+fn cases() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(directory())
+        .expect("the corpus is readable")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "yev").then_some(path)
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn program() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/lower/lower.yev"),
+    )
+    .expect("the lowering is there")
+}
+
+/// What `yev <command>` writes for a case, or nothing when it refuses it.
+fn run(command: &str, path: &Path) -> Option<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg(command)
+        .arg(path)
+        .output()
+        .expect("the compiler runs");
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// The lowering in YEV, built once with the path of the file it reads written into it.
+fn built() -> (PathBuf, PathBuf) {
+    let directory = common::scratch("bootstrap-lower");
+    let tree = directory.join("tree.txt");
+    let source = directory.join("lower.yev");
+    std::fs::write(
+        &source,
+        program().replace("/yev/lower/tree.txt", &tree.display().to_string()),
+    )
+    .expect("the lowering is written");
+    let binary = directory.join("lower");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the lowering builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    (tree, binary)
+}
+
+/// What the lowering in YEV writes for a case, with the tree of that case in front of it.
+fn lowered(tree: &Path, binary: &Path, path: &Path) -> String {
+    let ast = run("ast", path).expect("a case the lowering is run on parses");
+    std::fs::write(tree, ast).expect("the tree is written");
+    let run = common::output(binary, None).expect("the lowering runs");
+    String::from_utf8_lossy(&run.stdout).to_string()
+}
+
+#[test]
+fn the_lowering_in_yev_answers_the_cases_it_claims() {
+    let (tree, binary) = built();
+    let mut defects: Vec<String> = Vec::new();
+    let mut answered = 0usize;
+    for name in CLAIMED {
+        let path = directory().join(name);
+        let Some(want) = run("lower", &path) else {
+            defects.push(format!("{name}: the compiler does not lower it"));
+            continue;
+        };
+        let got = lowered(&tree, &binary, &path);
+        if got == want {
+            answered += 1;
+        } else {
+            defects.push(format!(
+                "{name}:\n  the lowering in YEV wrote:\n{}\n  and `yev lower` wrote:\n{}",
+                got.replace('\n', "\n  "),
+                want.replace('\n', "\n  ")
+            ));
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert_eq!(answered, CLAIMED.len(), "every claimed case is answered");
+}
+
+#[test]
+fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
+    let (tree, binary) = built();
+    let mut lowering = 0usize;
+    let mut claimed: Vec<String> = Vec::new();
+    for path in cases() {
+        let Some(want) = run("lower", &path) else {
+            continue;
+        };
+        lowering += 1;
+        let got = lowered(&tree, &binary, &path);
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if got == want {
+            claimed.push(name);
+        } else {
+            assert_eq!(
+                got, "uncovered\n",
+                "{name}: the lowering in YEV answered a form it does not build"
+            );
+        }
+    }
+    assert_eq!(lowering, LOWERING, "the corpus lowers");
+    assert_eq!(claimed, CLAIMED, "the cases the lowering in YEV answers");
+    assert_eq!(CASES, cases().len(), "the corpus is the corpus");
+}
