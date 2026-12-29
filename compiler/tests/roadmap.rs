@@ -1,0 +1,76 @@
+//! The public record and the build agree.
+//!
+//! `ROADMAP.md`'s phase-13 cell says what the tree carries of the phase, and a cell that names numbers
+//! the tests no longer measure is the file saying something untrue about the tree - the same class of
+//! defect as a test that names a boundary it cannot see. So the numbers this file's other tests pin are
+//! required here as well, in the cell that claims them, and the sentences that were true of an earlier
+//! tree are required to be gone.
+
+use std::path::Path;
+
+/// The phase-13 cell of `ROADMAP.md`: the row whose first column is 13.
+fn phase_thirteen() -> String {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    text.lines()
+        .find(|line| line.starts_with("| 13 |"))
+        .expect("the roadmap has a phase-13 row")
+        .to_string()
+}
+
+#[test]
+fn the_phase_thirteen_cell_names_what_the_tree_measures() {
+    let cell = phase_thirteen();
+    for claim in [
+        "509 of the corpus's 548 cases",
+        "450 of the 548 cases",
+        "1010 scopes",
+        "823 bindings",
+        "3517 uses",
+        "339 items",
+    ] {
+        assert!(
+            cell.contains(claim),
+            "the phase-13 cell does not say `{claim}`, which is what the tree measures"
+        );
+    }
+}
+
+#[test]
+fn the_phase_thirteen_cell_does_not_describe_an_earlier_tree() {
+    let cell = phase_thirteen();
+    for stale in [
+        "365 of the corpus's 545",
+        "230 of the 545",
+        "`Expr::Cast`, `Expr::Fallback`",
+        "a type that is not a plain name, a `where` clause, a contract or a generic function",
+    ] {
+        assert!(
+            !cell.contains(stale),
+            "the phase-13 cell still says `{stale}`, which stopped being true of the tree"
+        );
+    }
+}
+
+/// A document the phase's numbers are written in, by its path from the repository root.
+fn document(name: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(name))
+        .unwrap_or_else(|_| panic!("{name} is there"))
+}
+
+#[test]
+fn the_bootstrap_documents_count_the_same_corpus() {
+    // Two documents say how many of the corpus Stage 0 lexes, and the corpus grew by three cases when
+    // stated boundaries became watched ones. A count that did not move with it is the same defect as
+    // the cell above.
+    for name in ["docs/bootstrap/parser.md", "docs/bootstrap/tokens.md"] {
+        assert!(
+            document(name).contains("525 of the 548"),
+            "{name} does not say `525 of the 548`, which is what Stage 0 lexes"
+        );
+        assert!(
+            !document(name).contains("522 of the 545"),
+            "{name} still says `522 of the 545`, which stopped being true when the corpus grew"
+        );
+    }
+}
