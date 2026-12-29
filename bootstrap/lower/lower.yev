@@ -1050,13 +1050,30 @@ fn after_expr(lines: List < String >, i: Int64, depth: Int64) -> Int64 {
 /// The names a body assigns, in the order it first assigns them: a loop carries each of them through
 /// a `phi`, and the order is the order the phis are written in.
 fn carried_names(lines: List < String >, begin: Int64, until: Int64) -> List < String > {
+    // A name an arm *declares* is the arm's own, not one it carries: the arm's body is where the
+    // name comes into being, so there is nothing to copy into it on the way in. The scan covers the
+    // whole arm, nested blocks included, and an assignment inside a nested `if` is a carry of the
+    // outer arm - so the declarations are collected first and every one of them is skipped, rather
+    // than the scan stopping at the first block boundary.
+    var declared: List < String > = [];
+    var at: Int64 = begin;
+    while (at < until && at < len(lines)) {
+        let w: List < String > = words(lines [at]);
+        if (len(w) > 4 && w [0] == "Stmt::Let") {
+            let name: String = w [4];
+            if (in_list(declared, name) == false) {
+                declared = push(declared, name);
+            }
+        }
+        at = at + 1;
+    }
     var out: List < String > = [];
     var i: Int64 = begin;
     while (i < until && i < len(lines)) {
         let w: List < String > = words(lines [i]);
         if (len(w) > 2 && w [0] == "Stmt::Assign") {
             let key: String = to_hex(w [2]);
-            if (in_list(out, key) == false) {
+            if (in_list(declared, key) == false && in_list(out, key) == false) {
                 out = push(out, key);
             }
         }
