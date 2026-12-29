@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - seventy of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - seventy-three of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,10 +24,11 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 70] = [
+const CLAIMED: [&str; 73] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
+    "a_key_written_twice_keeps_its_place.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
     "a_map_is_walked_over_its_keys.yev",
     "a_negative_float_division_by_zero_stops.yev",
@@ -45,6 +46,7 @@ const CLAIMED: [&str; 70] = [
     "a_subsequence_of_structs_copies_every_slot.yev",
     "a_type_that_asks_for_its_description_runs.yev",
     "a_zero_over_zero_stops.yev",
+    "an_empty_option_of_a_handle_holds_no_handle.yev",
     "an_overflowing_division_stops.yev",
     "arabic_identifiers.yev",
     "case_sensitive.yev",
@@ -75,6 +77,7 @@ const CLAIMED: [&str; 70] = [
     "multiline_text.yev",
     "number_bases.yev",
     "number_ordering.yev",
+    "optional_fallback.yev",
     "precedence.yev",
     "print_text.yev",
     "push_answers_a_new_list.yev",
@@ -439,6 +442,30 @@ fn a_struct_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("struct.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn an_optional_is_written() {
+    let (tree, source, binary) = built("optional");
+    let programs = [
+        // `some` is one instruction; `none` carries the place's type and keeps the place's range.
+        "let present: ?Int64 = some(3);\nlet absent: ?Int64 = none;\nprint(present ?? 1, absent ?? 2);\n",
+        // `??` is `is_some`, a branch, `unwrap` on the some side and the right value copied on the
+        // other, joined by a phi.
+        "let present: ?Int64 = some(3);\nprint(present ?? 0);\n",
+        "let absent: ?Int64 = none;\nprint(absent ?? 7);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("optional.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");

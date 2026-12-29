@@ -503,7 +503,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " map_get " + answer + args + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8]);
         }
         if (w [2] == "73756273657175656e6365") {
             // `subsequence(xs, a, b)` carries the list's type the way `map_get` carries the map's:
@@ -529,7 +529,18 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(inner [1]);
             let line: String = "    v" + int_text(value) + " subsequence " + answer + args + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
+            return step(value, value + 1, at, text_int(inner [3]), text_int(inner [4]), true, inner [6] + line, inner [7], inner [8]);
+        }
+        // An optional is made: `some <value>`, and `none <type>` where the type is the place's,
+        // which the table has at the `none`'s own range.
+        if (w [2] == "736f6d65") {
+            let held: List < String > = walk_expr(src, lines, i + 2, depth + 2, carry, table);
+            if (good_of(held) == false) {
+                return held;
+            }
+            let value: Int64 = text_int(held [1]);
+            let line: String = "    v" + int_text(value) + " some v" + held [0] + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
         }
         // A file is opened rather than called: `open <path> create <true|false>`, where `create` is
         // the same instruction with `true`. A handle is read with `read_text <handle>`.
@@ -780,6 +791,58 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let value: Int64 = text_int(base [1]);
         let line: String = "    v" + int_text(value) + " field v" + base [0] + " " + int_text(slot) + " " + span_text(start, end) + "\n";
         return step(value, value + 1, text_int(base [2]), start, end, true, base [6] + line, base [7], base [8]);
+    }
+    if (w [0] == "Expr::None") {
+        // `none` carries the type the place gives it, which is the one thing the tree does not say.
+        let answer: String = type_at(table, start, end);
+        if (text_length(answer) == 0) {
+            return failed(carry);
+        }
+        let value: Int64 = text_int(carry [1]);
+        let line: String = "    v" + int_text(value) + " none " + answer + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8]);
+    }
+    if (w [0] == "Expr::Fallback") {
+        // `a ?? b`: the left value is tested with `is_some`, the some-branch unwraps it, the
+        // none-branch lowers the right and copies it, and a `phi` at the join takes whichever ran.
+        // The type is the value's own, which the table has at the fallback's range.
+        let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(left) == false) {
+            return left;
+        }
+        let right_at: Int64 = text_int(left [2]);
+        let first: Int64 = count_blocks(left [6]) + 1;
+        let some_block: Int64 = first;
+        let none_block: Int64 = first + 1;
+        let join: Int64 = first + 2;
+        let left_s: Int64 = text_int(left [3]);
+        let left_e: Int64 = text_int(left [4]);
+        let test_value: Int64 = text_int(left [1]);
+        var out: String = left [6];
+        out = out + "    v" + int_text(test_value) + " is_some v" + left [0] + " " + span_text(left_s, left_e) + "\n";
+        out = out + "    branch v" + int_text(test_value) + " b" + int_text(some_block) + " b" + int_text(none_block) + " " + span_text(left_s, left_e) + "\n";
+        out = out + "#block " + int_text(some_block) + "\n";
+        let unwrapped: Int64 = test_value + 1;
+        out = out + "    v" + int_text(unwrapped) + " unwrap v" + left [0] + " " + span_text(left_s, left_e) + "\n";
+        out = out + "    jump b" + int_text(join) + " " + span_text(left_s, left_e) + "\n";
+        out = out + "#block " + int_text(none_block) + "\n";
+        let right: List < String > = walk_expr(src, lines, right_at, depth + 1, step(- 1, unwrapped + 1, right_at, 0, 0, true, out, left [7], left [8]), table);
+        if (good_of(right) == false) {
+            return right;
+        }
+        let copied: Int64 = text_int(right [1]);
+        let right_s: Int64 = text_int(right [3]);
+        let right_e: Int64 = text_int(right [4]);
+        out = right [6] + "    v" + int_text(copied) + " copy v" + right [0] + " " + span_text(right_s, right_e) + "\n";
+        out = out + "    jump b" + int_text(join) + " " + span_text(right_s, right_e) + "\n";
+        out = out + "#block " + int_text(join) + "\n";
+        let answer: String = type_at(table, start, end);
+        if (text_length(answer) == 0) {
+            return failed(right);
+        }
+        let phi: Int64 = copied + 1;
+        out = out + "    v" + int_text(phi) + " phi " + answer + " (b" + int_text(some_block) + ":v" + int_text(unwrapped) + ",b" + int_text(none_block) + ":v" + int_text(copied) + ") " + span_text(start, end) + "\n";
+        return step(phi, phi + 1, text_int(right [2]), start, end, true, out, right [7], right [8]);
     }
     if (w [0] == "Expr::Cast") {
         // A conversion is `convert <value> <type>`, written where the whole `x as T` is, and the
@@ -1178,6 +1241,10 @@ fn written_type(hex: String) -> String {
     }
     if (text_length(out) >= 8 && text_slice(out, 0, 7) == "Option<" && text_byte(out, text_length(out) - 1) == 62) {
         return "?" + text_slice(out, 7, text_length(out) - 1);
+    }
+    // The checker also writes an optional as `Int64?`; the form writes `?Int64`.
+    if (text_length(out) >= 2 && text_byte(out, text_length(out) - 1) == 63) {
+        return "?" + text_slice(out, 0, text_length(out) - 1);
     }
     return out;
 }
@@ -1794,6 +1861,26 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         var annotation: String = "";
         if (w [5] == "type") {
             annotation = unhex(w [6]);
+        }
+        // A `none` keeps the range of the place it is written in, the way an empty list does: the
+        // compiler emits it from the coercion, which never stamps it. Its type is the place's.
+        if (value_words [0] == "Expr::None") {
+            var answer: String = "";
+            if (w [5] == "type" && w [6] != "none") {
+                answer = to_hex(written_type(w [6]));
+            }
+            if (text_length(answer) == 0) {
+                let value_span: String = last_word(lines [i + 1]);
+                answer = type_at(table, span_start(value_span), span_end(value_span));
+            }
+            if (text_length(answer) == 0) {
+                return failed(carry);
+            }
+            let value: Int64 = text_int(carry [1]);
+            let none_line: String = "    v" + int_text(value) + " none " + answer + " " + span_text(start, end) + "\n";
+            let local: String = "  local " + w [4] + " " + answer + " v" + int_text(value) + "\n";
+            let named: String = w [4] + " " + int_text(value) + "\n";
+            return step(- 1, value + 1, i + 2, start, end, true, carry [6] + none_line, carry [7] + local, carry [8] + named);
         }
         if (value_words [0] == "Expr::List" && (i + 2 >= len(lines) || indent_of(lines [i + 2]) <= indent_of(lines [i + 1])) && text_length(annotation) >= 5 && text_slice(annotation, 0, 5) == "List<") {
             let held: String = to_hex(written_type(w [6]));
