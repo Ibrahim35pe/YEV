@@ -7,6 +7,7 @@
 //! found them in, which is the order `yev check` reports them in, so the form and the human report are
 //! two renderings of one list rather than two lists.
 
+use crate::checker::Checked;
 use crate::diagnostic::Diagnostic;
 use crate::span::Span;
 
@@ -22,6 +23,23 @@ fn hex(text: &str) -> String {
 
 fn span_text(span: Span) -> String {
     format!("{}..{}", span.start, span.end)
+}
+
+/// The types the checker gave, as the form writes them: one line an expression, in the order the
+/// expressions are written.
+///
+/// The checker records the type of every arithmetic expression, which is the one table it answers
+/// with today; the map it keeps has no order of its own, so the order here is the source's - the start
+/// of the span, and then its end, because two expressions can begin at the same offset.
+pub fn write_types(checked: &Checked) -> String {
+    let mut typed: Vec<(&(usize, usize), &crate::types::Type)> =
+        checked.arithmetic.iter().collect();
+    typed.sort_by_key(|(span, _)| **span);
+    let mut out = String::new();
+    for ((start, end), kind) in typed {
+        out.push_str(&format!("type {start}..{end} {}\n", hex(&kind.to_string())));
+    }
+    out
 }
 
 /// The diagnostics as the form writes them: one line each, in the order they were found.

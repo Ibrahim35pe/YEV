@@ -34,6 +34,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "all 450 of those cases",
         "the checker's target is written down after it",
         "269 of them over the 259",
+        "143 lines over the 97 of the 289 cases",
     ] {
         assert!(
             cell.contains(claim),

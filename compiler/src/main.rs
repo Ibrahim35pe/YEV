@@ -2060,7 +2060,10 @@ fn print_types(path: &str) -> ExitCode {
         }
     };
     match compile_reporting(&source) {
-        Ok(_) => ExitCode::from(EXIT_OK),
+        Ok(compiled) => {
+            print!("{}", yev::check_form::write_types(compiled.checked()));
+            ExitCode::from(EXIT_OK)
+        }
         Err(diagnostics) => {
             print!("{}", yev::check_form::write(&diagnostics));
             ExitCode::from(EXIT_ERROR)

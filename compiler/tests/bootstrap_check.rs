@@ -49,7 +49,10 @@ fn run(command: &str, path: &Path) -> String {
 /// The code and the span of every line of the form.
 fn form(path: &Path) -> Vec<(String, usize, usize)> {
     let mut out = Vec::new();
-    for line in run("types", path).lines() {
+    for line in run("types", path)
+        .lines()
+        .filter(|line| line.starts_with("error "))
+    {
         let words: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(
             words.len(),
@@ -155,4 +158,97 @@ fn every_line_of_the_form_is_a_code_and_a_span_the_source_has() {
         "the form carries a line that is not a diagnostic:\n{}",
         wrong.join("\n")
     );
+}
+
+/// The cases the compiler accepts, pinned.
+const ACCEPTED: usize = 289;
+
+/// The cases that carry a type line, and the lines they carry, pinned: a form that stopped writing
+/// the type of an expression, or wrote one the checker did not answer, moves these.
+const TYPED_CASES: usize = 97;
+const TYPES: usize = 143;
+
+/// The distinct types the form names, pinned: the corpus's arithmetic reaches nine of them.
+const DISTINCT_TYPES: usize = 9;
+
+/// The type lines `yev types` writes for a case, in the order it writes them.
+fn types(path: &Path) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    for line in run("types", path)
+        .lines()
+        .filter(|line| line.starts_with("type "))
+    {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(words.len(), 3, "a type line is three words: {line:?}");
+        let (start, end) = words[1].split_once("..").expect("a span is two numbers");
+        let bytes: Vec<u8> = (0..words[2].len() / 2)
+            .map(|at| u8::from_str_radix(&words[2][at * 2..at * 2 + 2], 16).expect("hex"))
+            .collect();
+        out.push((
+            start.parse().expect("a start is a number"),
+            end.parse().expect("an end is a number"),
+            String::from_utf8(bytes).expect("a type is text"),
+        ));
+    }
+    out
+}
+
+#[test]
+fn the_form_writes_a_type_for_every_expression_the_checker_typed() {
+    let mut accepted = 0usize;
+    let mut typed_cases = 0usize;
+    let mut lines = 0usize;
+    let mut distinct: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut wrong: Vec<String> = Vec::new();
+    for path in cases() {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if !reported(&path).is_empty() {
+            // A refused program has diagnostics and no types: the two sections are answers to
+            // different questions and a case that carried both would be a form that answered neither.
+            if !types(&path).is_empty() {
+                wrong.push(format!("{name}: refused and carries a type line"));
+            }
+            continue;
+        }
+        accepted += 1;
+        let written = types(&path);
+        if !written.is_empty() {
+            typed_cases += 1;
+        }
+        lines += written.len();
+        let source = std::fs::read_to_string(&path).expect("the case is readable");
+        let mut previous: Option<(usize, usize)> = None;
+        for (start, end, kind) in &written {
+            distinct.insert(kind.clone());
+            if start > end || *end > source.len() {
+                wrong.push(format!(
+                    "{name}: a type at {start}..{end} is not a span of a {}-byte source",
+                    source.len()
+                ));
+            }
+            if let Some(before) = previous {
+                if (*start, *end) < before {
+                    wrong.push(format!(
+                        "{name}: the type at {start}..{end} comes after {before:?} and starts before it"
+                    ));
+                }
+            }
+            previous = Some((*start, *end));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the form's type lines are not what the checker answered:\n{}",
+        wrong.join("\n")
+    );
+    assert_eq!(accepted, ACCEPTED, "the cases the compiler accepts moved");
+    assert_eq!(
+        typed_cases, TYPED_CASES,
+        "the cases that carry a type moved"
+    );
+    assert_eq!(lines, TYPES, "the type lines the form writes moved");
+    assert_eq!(distinct.len(), DISTINCT_TYPES, "the distinct types moved");
 }

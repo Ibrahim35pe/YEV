@@ -32,9 +32,27 @@ diagnostics over the 259: ten of the cases carry more than one. Those four numbe
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.
 
+## The types the checker gave
+
+A program the compiler accepts writes one line per expression the checker typed:
+
+    type 23..32 496e743634
+
+The span of the expression and its type as a text in lowercase hex, so `496e743634` is `Int64`. The
+checker records the type of every arithmetic expression - it is the one table it answers with today,
+and the interpreter enforces a fixed width from it - and the form writes those.
+
+The map the checker keeps has no order of its own, so the order here is the source's: by the start of
+the span, and then by its end, because two expressions can begin at the same offset. A form that wrote
+the map's order would write a different file for the same program on a different day.
+
+Over the corpus: 289 cases are accepted, 97 of them carry a type line, and the lines number 143 over
+nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `Int32` 4, `Int16` 2,
+`Int128`, `Float16` and `Float32` once each. Those five numbers are pinned in the test.
+
 ## What the form does not carry yet
 
-What the compiler inferred: the type of an expression, the type of a binding, and the type a call
-resolves to. The checker's answer to a program it accepts is that table, and it is the next part of
-this form - `yev types` writes nothing for an accepted program because it has nothing to say about one
-yet, and a form that wrote `ok` would be saying the file is fine rather than saying what it is.
+The type of every other expression, and the type of a binding: the checker computes them and does not
+keep them, so there is nothing to write. A form that wrote what the checker does not keep would be a
+form of the specification rather than of the compiler, and the comparison the bootstrap needs is
+against what the compiler answers.
