@@ -1380,6 +1380,24 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
     if (begins_with(line, "Expr::Unary ")) {
         return tree_operand(lines, i, 1, names, types, results_names, results_types);
     }
+    if (begins_with(line, "Expr::Binary ")) {
+        // An arithmetic binary written inside another has the type its two sides agree on, which is what
+        // the table writes for it: `1 + 2 * 3` is an `Int64` on both sides of the `+`.
+        let w: List<String> = words(line);
+        var op: String = "";
+        if (len(w) > 1) {
+            op = w[1];
+        }
+        let arithmetic: Bool = op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
+        if (arithmetic) {
+            let left: String = tree_operand(lines, i, 1, names, types, results_names, results_types);
+            let right: String = tree_operand(lines, i, 2, names, types, results_names, results_types);
+            if (left != "" && left == right) {
+                return left;
+            }
+        }
+        return "";
+    }
     if (begins_with(line, "Expr::Field name ")) {
         // A field's type is the struct's, read off the field line: the receiver's type names the struct.
         let w: List<String> = words(line);
