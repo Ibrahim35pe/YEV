@@ -59,12 +59,13 @@ of `let` of a literal or a binary expression, and a call to one of four builtins
 `text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
 for a file whose tree is anything else rather than guessing at a form it does not build.
 
-It claims 21 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 23 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
 `text_length_counts_bytes`, `text_slice_inside_a_character`, `text_slice_is_a_range_of_bytes`,
-`text_slice_past_the_end`, `text_slice_that_ends_before_it_starts`.
+`text_slice_past_the_end`, `text_slice_that_ends_before_it_starts`,
+`a_remainder_at_the_edge_of_the_range`, `an_overflowing_division_stops`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -90,3 +91,14 @@ parentheses and is followed by the `const unit` every statement ends with. The t
 write their name and their operands like any other instruction, and the value they answer is
 stamped with the call's range like any other value. A callee that is not one of the four is not
 built: the program says `uncovered` rather than writing an instruction it cannot vouch for.
+
+### How a negation is written
+
+`-x` is not an instruction of its own: it is a zero of the operand's type and a subtraction from it.
+
+    print(1 - -1);     v5 const int 1 199..200
+                       v6 const int 0 199..200     <- the zero, at the operand's range
+                       v7 bin - v6 v5 198..200     <- the subtraction, at the `-`'s range
+
+Only an `Int64` operand is built. A negated `Float64` needs the zero written `0.0` and the float
+literal's shortest text, which the lowering in YEV does not have yet, so it says `uncovered`.

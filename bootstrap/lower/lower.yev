@@ -190,6 +190,24 @@ fn walk_expr(lines: List < String >, i: Int64, depth: Int64, carry: List < Strin
         }
         return step(value, text_int(carry [1]), i + 1, start, end, true, carry [6], carry [7], carry [8]);
     }
+    if (w [0] == "Expr::Unary") {
+        // A negation is a zero of the operand's type and a subtraction from it. Both carry the range
+        // the compiler gives them: the zero the range of the operand, the subtraction the range of
+        // the `-`. Only an Int64 is built here - a negated Float64 needs the renderer the literals
+        // do not have yet.
+        if (w [1] != "-" || type_of(lines, i + 1) != "496e743634") {
+            return failed(carry);
+        }
+        let inner: List < String > = walk_expr(lines, i + 1, depth + 1, carry);
+        if (good_of(inner) == false) {
+            return inner;
+        }
+        let zero: Int64 = text_int(inner [1]);
+        let zero_line: String = "    v" + int_text(zero) + " const int 0 " + inner [3] + ".." + inner [4] + "\n";
+        let value: Int64 = zero + 1;
+        let line: String = "    v" + int_text(value) + " bin - v" + int_text(zero) + " v" + inner [0] + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, text_int(inner [2]), start, end, true, inner [6] + zero_line + line, inner [7], inner [8]);
+    }
     if (w [0] == "Expr::Call") {
         let built: String = builtin_name(w [2]);
         if (text_length(built) == 0) {
