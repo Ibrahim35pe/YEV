@@ -2,7 +2,7 @@
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-eight of the corpus's 548 -
+//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - forty of the corpus's 548 -
 //! and says `uncovered` for
 //! every other file rather than guessing at a form it does not build.
 //!
@@ -23,11 +23,12 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 38] = [
+const CLAIMED: [&str; 40] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
+    "a_parameter_change_declares_a_var.yev",
     "a_pub_declaration_is_callable_in_its_own_module.yev",
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
@@ -61,6 +62,7 @@ const CLAIMED: [&str; 38] = [
     "text_slice_is_a_range_of_bytes.yev",
     "text_slice_past_the_end.yev",
     "text_slice_that_ends_before_it_starts.yev",
+    "var_reassignment.yev",
     "whitespace_free.yev",
 ];
 

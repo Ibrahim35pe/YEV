@@ -85,6 +85,18 @@ fn hex_digit(c: Int64) -> Int64 {
     }
     return - 1;
 }
+/// A text as the hex the tree writes a name in.
+fn to_hex(text: String) -> String {
+    let digits: String = "0123456789abcdef";
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        let b: Int64 = text_byte(text, i);
+        out = out + text_slice(digits, b / 16, b / 16 + 1) + text_slice(digits, b % 16, b % 16 + 1);
+        i = i + 1;
+    }
+    return out;
+}
 
 fn unhex(text: String) -> String {
     // The printable alphabet, so a byte can be turned back into the one character it is. A function
@@ -170,15 +182,17 @@ fn uncovered() -> List < String > {
 
 fn held_value(bind: String, key: String) -> Int64 {
     let lines: List < String > = split_lines(bind);
+    var found: Int64 = - 1;
     var i: Int64 = 0;
     while (i < len(lines)) {
         let w: List < String > = words(lines [i]);
+        // The last binding wins: a name assigned again holds the value it was given last.
         if (len(w) == 2 && w [0] == key) {
-            return text_int(w [1]);
+            found = text_int(w [1]);
         }
         i = i + 1;
     }
-    return - 1;
+    return found;
 }
 
 fn step(value: Int64, next: Int64, line_at: Int64, last_start: Int64, last_end: Int64, good: Bool, insts: String, locals: String, bind: String) -> List < String > {
@@ -544,6 +558,15 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         let unit: Int64 = text_int(stepped [1]);
         let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
         return step(- 1, unit + 1, text_int(stepped [2]), start, end, true, stepped [6] + unit_line, stepped [7], stepped [8]);
+    }
+    if (w [0] == "Stmt::Assign") {
+        // An assignment outside a loop emits nothing: the name holds the value the right-hand side
+        // produced, and every later read of the name answers that value.
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        if (good_of(stepped) == false) {
+            return stepped;
+        }
+        return step(- 1, text_int(stepped [1]), text_int(stepped [2]), start, end, true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n");
     }
     if (w [0] == "Stmt::If") {
         return walk_if(src, lines, i, depth, carry);
