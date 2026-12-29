@@ -508,6 +508,7 @@ fn next_statement(tokens: List<Token>, at: Int64, end: Int64) -> Int64 {
 // source order: that is the order the pass opens them in, and the order is what a scope's index means.
 fn walk_body(tokens: List<Token>, open: Int64, close: Int64, fallback_start: Int64, fallback_end: Int64, next_scope: Int64, cases: List<String>, uses: List<String>) -> List<String> {
     var scope: Int64 = next_scope;
+    var lines: List<String> = uses;
     var first: Int64 = -1;
     var last: Int64 = -1;
     var i: Int64 = open + 1;
@@ -523,9 +524,9 @@ fn walk_body(tokens: List<Token>, open: Int64, close: Int64, fallback_start: Int
         first = fallback_start;
         last = fallback_end;
     }
-    print("scope " + int_text(scope) + " " + span_text(first, last));
-    write_lines(body_bindings(tokens, open, close));
-    return walk_statements(tokens, open, close, scope + 1, cases, uses);
+    lines = push(lines, "scope " + int_text(scope) + " " + span_text(first, last));
+    lines = joined(lines, body_bindings(tokens, open, close));
+    return walk_statements(tokens, open, close, scope + 1, cases, lines);
 }
 
 // The scopes the statements between two braces open, in source order. It writes no scope of its own:
@@ -584,11 +585,11 @@ fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, 
     if (kind == "For") {
         // A `for` is the one loop whose scope is the whole statement rather than the body's
         // statements, and it is the one that binds a name: `for (x in xs) { .. }` binds `x`.
-        print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
-        print("  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
+        lines = push(lines, "scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+        lines = push(lines, "  binding " + payload_at(tokens, j + 2) + " " + span_text(start_at(tokens, j + 2), end_at(tokens, j + 2)));
         scope = scope + 1;
         let body: Int64 = open_brace(tokens, j);
-        write_lines(body_bindings(tokens, body, close_of(tokens, body)));
+        lines = joined(lines, body_bindings(tokens, body, close_of(tokens, body)));
         let step: List<String> = walk_statements(tokens, body, close_of(tokens, body), scope, cases, lines);
         scope = counter_of(step);
         lines = without_counter(step);
@@ -601,10 +602,10 @@ fn walk_statement(tokens: List<Token>, j: Int64, end: Int64, next_scope: Int64, 
     if (kind == "Guard" || kind == "Defer") {
         // A `guard`'s otherwise-block and a `defer`'s body are the two scopes the pass opens over
         // the whole statement rather than over the statements inside it, and neither binds a name.
-        print("scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
+        lines = push(lines, "scope " + int_text(scope) + " " + span_text(start_at(tokens, j), end));
         scope = scope + 1;
         let body: Int64 = open_brace(tokens, j);
-        write_lines(body_bindings(tokens, body, close_of(tokens, body)));
+        lines = joined(lines, body_bindings(tokens, body, close_of(tokens, body)));
         let step: List<String> = walk_statements(tokens, body, close_of(tokens, body), scope, cases, lines);
         scope = counter_of(step);
         lines = without_counter(step);
@@ -675,14 +676,15 @@ fn enum_bare_cases(tokens: List<Token>, keyword: Int64, cases: List<String>) -> 
 // `_` binds nothing. A case with fields binds the names written for them, and the pattern carries one
 // span for all of them, so that is the span each is recorded at. A bare name binds the value unless it
 // is a case, which is the rule the interpreter and the checker already follow.
-fn arm_bindings(tokens: List<Token>, pattern: Int64, cases: List<String>) {
+fn arm_bindings(tokens: List<Token>, pattern: Int64, cases: List<String>) -> List<String> {
+    var out: List<String> = [];
     if (kind_at(tokens, pattern) != "Ident") {
-        return;
+        return out;
     }
     let name: String = payload_at(tokens, pattern);
     let after: String = kind_at(tokens, pattern + 1);
     if (name == "5f") {
-        return;
+        return out;
     }
     if (after == "LParen") {
         let close: Int64 = close_of(tokens, pattern + 1);
@@ -690,15 +692,16 @@ fn arm_bindings(tokens: List<Token>, pattern: Int64, cases: List<String>) {
         var i: Int64 = pattern + 2;
         while (i < close) {
             if (kind_at(tokens, i) == "Ident" && payload_at(tokens, i) != "5f") {
-                print("  binding " + payload_at(tokens, i) + " " + span);
+                out = push(out, "  binding " + payload_at(tokens, i) + " " + span);
             }
             i = i + 1;
         }
-        return;
+        return out;
     }
     if (has_name(cases, name) == false) {
-        print("  binding " + name + " " + span_text(start_at(tokens, pattern), end_at(tokens, pattern)));
+        out = push(out, "  binding " + name + " " + span_text(start_at(tokens, pattern), end_at(tokens, pattern)));
     }
+    return out;
 }
 
 // The index of the `if` that guards the arm whose body opens at `body`, or -1 when the arm has none.
@@ -731,10 +734,10 @@ fn walk_match(tokens: List<Token>, start: Int64, next_scope: Int64, cases: List<
             if (guard_at >= 0) {
                 lines = collect_reads(tokens, guard_at, start_at(tokens, body), lines);
             }
-            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
+            lines = push(lines, "scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
-            arm_bindings(tokens, i + 1, cases);
-            write_lines(body_bindings(tokens, body, body_close));
+            lines = joined(lines, arm_bindings(tokens, i + 1, cases));
+            lines = joined(lines, body_bindings(tokens, body, body_close));
             let step: List<String> = walk_statements(tokens, body, body_close, scope, cases, lines);
             scope = counter_of(step);
             lines = without_counter(step);
@@ -763,21 +766,11 @@ fn walk_lambdas(tokens: List<Token>, begin: Int64, stop: Int64, next_scope: Int6
         if (kind_at(tokens, i) == "Fn") {
             let body: Int64 = open_brace(tokens, i);
             let body_close: Int64 = close_of(tokens, body);
-            // A guard written on the arm - `when On if (first)` - names values and is read before the
-            // arm's body, while the pattern beside it names cases and bindings and is not read.
-            let guard_at: Int64 = guard_between(tokens, i + 1, body);
-            if (guard_at >= 0) {
-                lines = collect_reads(tokens, guard_at, start_at(tokens, body), lines);
-            }
-            print("scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
+            lines = push(lines, "scope " + int_text(scope) + " " + span_text(start_at(tokens, i), end_at(tokens, body_close)));
             scope = scope + 1;
             let bound: List<String> = param_lines(tokens, params_open(tokens, i));
-            var b: Int64 = 0;
-            while (b < len(bound)) {
-                print(bound[b]);
-                b = b + 1;
-            }
-            write_lines(body_bindings(tokens, body, body_close));
+            lines = joined(lines, bound);
+            lines = joined(lines, body_bindings(tokens, body, body_close));
             let step: List<String> = walk_statements(tokens, body, body_close, scope, cases, lines);
             scope = counter_of(step);
             lines = without_counter(step);
@@ -829,6 +822,18 @@ fn body_bindings(tokens: List<Token>, open: Int64, close: Int64) -> List<String>
 }
 
 // One line of the form for each name, in the order they are written.
+// One list of lines followed by another: the walk carries the scopes and the bindings it has written
+// in the same list as the reads, so a helper that adds a whole scope's worth is what it needs.
+fn joined(lines: List<String>, more: List<String>) -> List<String> {
+    var out: List<String> = lines;
+    var i: Int64 = 0;
+    while (i < len(more)) {
+        out = push(out, more[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
 fn write_lines(lines: List<String>) {
     var i: Int64 = 0;
     while (i < len(lines)) {
@@ -1156,10 +1161,14 @@ while (i < len(tokens)) {
     i = i + 1;
 }
 
+// The scopes and the bindings the pass writes travel in the same list as the reads, in the order the
+// walk reaches them, and are separated at the end: a read resolves against them, so they have to be
+// data the pass can search rather than lines it has already printed.
+var reads: List<String> = [];
 if (first_begin < 0) {
-    print("scope 0 0..0");
+    reads = push(reads, "scope 0 0..0");
 } else {
-    print("scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
+    reads = push(reads, "scope 0 " + int_text(first_begin) + ".." + int_text(last_end));
 }
 // The file's own scope binds the names the statements at the top of the file declare, in the order
 // they are written, and the scopes those statements open are written after them.
@@ -1168,12 +1177,11 @@ while (t0 < len(top_statements)) {
     let at: Int64 = top_statements[t0];
     let kind: String = kind_at(tokens, at);
     if (kind == "Let" || kind == "Var" || kind == "Const") {
-        print("  binding " + payload_at(tokens, at + 1) + " " + span_text(start_at(tokens, at + 1), end_at(tokens, at + 1)));
+        reads = push(reads, "  binding " + payload_at(tokens, at + 1) + " " + span_text(start_at(tokens, at + 1), end_at(tokens, at + 1)));
     }
     t0 = t0 + 1;
 }
 var next_scope: Int64 = 1;
-var reads: List<String> = [];
 // An item's declaration is read: a function's HEADER - its parameters' types and its result type - and
 // the types a `struct`, a `record` or an `enum` declares, and the type an `extension` names. A method's
 // header is not read, which is the asymmetry a case taught.
@@ -1210,16 +1218,12 @@ while (t < len(top_statements)) {
 var f: Int64 = 0;
 while (f < len(function_tokens)) {
     let at: Int64 = function_tokens[f];
-    print("scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
+    reads = push(reads, "scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
     next_scope = next_scope + 1;
     let bound: List<String> = param_lines(tokens, params_open(tokens, at));
-    var b: Int64 = 0;
-    while (b < len(bound)) {
-        print(bound[b]);
-        b = b + 1;
-    }
+    reads = joined(reads, bound);
     let body: Int64 = open_brace(tokens, at + 1);
-    write_lines(body_bindings(tokens, body, close_of(tokens, body)));
+    reads = joined(reads, body_bindings(tokens, body, close_of(tokens, body)));
     let step: List<String> = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases, reads);
     next_scope = counter_of(step);
     reads = without_counter(step);
@@ -1228,23 +1232,33 @@ while (f < len(function_tokens)) {
 var m: Int64 = 0;
 while (m < len(method_tokens)) {
     let at: Int64 = method_tokens[m];
-    print("scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
+    reads = push(reads, "scope " + int_text(next_scope) + " " + span_text(start_at(tokens, at), item_end(tokens, at)));
     next_scope = next_scope + 1;
     let bound: List<String> = param_lines(tokens, params_open(tokens, at));
-    var b: Int64 = 0;
-    while (b < len(bound)) {
-        print(bound[b]);
-        b = b + 1;
-    }
+    reads = joined(reads, bound);
     let body: Int64 = open_brace(tokens, at + 1);
-    write_lines(body_bindings(tokens, body, close_of(tokens, body)));
+    reads = joined(reads, body_bindings(tokens, body, close_of(tokens, body)));
     let step: List<String> = walk_statements(tokens, body, close_of(tokens, body), next_scope, bare_cases, reads);
     next_scope = counter_of(step);
     reads = without_counter(step);
     m = m + 1;
 }
-// The reads come after every scope and before the items, which is where the form puts them.
-write_lines(reads);
+// The scopes and their bindings come first, in the order the walk opened them, and the reads after
+// them: the form puts the two sections in that order, and the list carries them in one.
+var scope_lines: List<String> = [];
+var read_lines: List<String> = [];
+var q: Int64 = 0;
+while (q < len(reads)) {
+    let line: String = reads[q];
+    if (text_slice(line, 0, 4) == "use ") {
+        read_lines = push(read_lines, line);
+    } else {
+        scope_lines = push(scope_lines, line);
+    }
+    q = q + 1;
+}
+write_lines(scope_lines);
+write_lines(read_lines);
 var k: Int64 = 0;
 while (k < len(items)) {
     print(items[k]);
