@@ -316,6 +316,25 @@ fn write_item(out: &mut String, item: &Item, depth: usize) {
                     }
                     line(out, depth + 2, "Param", &facts, param.span);
                 }
+                // A method's declared result, written the way a function's is: a signature that
+                // states none says `none` rather than saying nothing, so a reader of the form cannot
+                // mistake an absent line for a unit one.
+                match &method.return_type {
+                    Some(result) => line(
+                        out,
+                        depth + 2,
+                        "Result",
+                        &[format!("type {}", hex(&written_type(result)))],
+                        result.span,
+                    ),
+                    None => line(
+                        out,
+                        depth + 2,
+                        "Result",
+                        &["type none".to_string()],
+                        method.name_span,
+                    ),
+                }
             }
         }
         Item::Macro(macro_declaration) => {

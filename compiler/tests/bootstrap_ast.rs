@@ -179,3 +179,57 @@ fn every_node_sits_inside_the_node_that_carries_it() {
         "the cases the parser refuses are not the ones the lexer's record names"
     );
 }
+
+/// Every `Method` line says what the method returns, and says it once.
+///
+/// A trait method's result is what a call through a value answers, and the form did not carry it
+/// until this line existed: `fn items(value: Self) -> List<T>` reached the tree as a name and its
+/// parameters, and a reader could not tell a method that returns `Unit` from one that returns a list.
+/// A signature that states no result says `none`, so an absent line is a defect rather than a unit.
+#[test]
+fn every_method_line_says_what_it_returns() {
+    let mut methods = 0usize;
+    let mut with_one_result = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let Answer::Form(lines) = form(&path) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("Method ") {
+                continue;
+            }
+            methods += 1;
+            let depth = line.len() - trimmed.len();
+            let mut results = 0usize;
+            for next in lines.iter().skip(index + 1) {
+                let inside = next.trim_start();
+                let inner = next.len() - inside.len();
+                if inner <= depth {
+                    break;
+                }
+                if inner == depth + 2 && inside.starts_with("Result type ") {
+                    results += 1;
+                }
+            }
+            if results == 1 {
+                with_one_result += 1;
+            } else {
+                defects.push(format!(
+                    "{name}: `{trimmed}` carries {results} result lines"
+                ));
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert_eq!(
+        methods, with_one_result,
+        "every method line says what it returns, once"
+    );
+    assert_eq!(methods, 39, "the corpus declares trait methods: {methods}");
+}

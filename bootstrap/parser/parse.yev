@@ -272,7 +272,7 @@ fn item_at(alphabet: String, tokens: List<Token>, start: Int64) -> Int64 {
 //
 // It is one function because two things in the grammar are functions: the item at the top of a
 // program, at depth zero, and a method inside an extension, one level in. A method of a trait is
-// not: the form writes those as a `Method` line with their parameters and nothing else.
+// not: the form writes those as a `Method` line with its parameters and its result under it.
 fn function_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth: Int64, item_start: Int64, public: Bool, asynchronous: Bool, hints: List<String>, attributes: List<String>) -> Int64 {
     var i: Int64 = keyword;
     var beginning: Int64 = item_start;
@@ -622,10 +622,15 @@ fn trait_method_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth:
     let shut: Int64 = close_of(tokens, i);
     var after: Int64 = shut + 1;
     var finish: Int64 = end_at(tokens, shut);
+    var has_result: Bool = false;
+    var result_from: Int64 = 0;
+    var result_stop: Int64 = 0;
     if (kind_at(tokens, after) == "Arrow") {
-        // The form prints neither a method's result nor its body, so the result is read to find where
-        // the method ends and is not printed: printing it would be a line the form does not write.
-        let result_stop: Int64 = type_end(tokens, after + 1, len(tokens));
+        // The form prints a method's declared result, so it is read here: it is also where the method
+        // ends, since the body or the `;` comes after it.
+        has_result = true;
+        result_from = after + 1;
+        result_stop = type_end(tokens, after + 1, len(tokens));
         finish = end_at(tokens, result_stop - 1);
         after = result_stop;
     }
@@ -657,6 +662,11 @@ fn trait_method_at(alphabet: String, tokens: List<Token>, keyword: Int64, depth:
         if (kind_at(tokens, p) == "Comma") {
             p = p + 1;
         }
+    }
+    if (has_result) {
+        print(indent_text(depth + 1) + "Result type " + type_hex_at(tokens, result_from, result_stop) + " " + span_text(start_at(tokens, result_from), end_at(tokens, result_stop - 1)));
+    } else {
+        print(indent_text(depth + 1) + "Result type none " + span_text(start_at(tokens, keyword + 1), end_at(tokens, keyword + 1)));
     }
     return after;
 }

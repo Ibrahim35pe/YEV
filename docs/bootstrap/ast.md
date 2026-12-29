@@ -47,7 +47,7 @@ One line a node, in source order, indented two spaces for each level of nesting:
 | `Where` | `parameter <name>`, `trait <name>` |
 | `Param` | `name`, `type <written type>` or `type none` |
 | `Result` | `type <written type>` or `type none` |
-| `Method` | `name` |
+| `Method` | `name`, with a `Result` line under it carrying `type <written type>` or `type none` |
 | `Case` | `name` |
 | `Field` | `name`, `type <written type>` |
 | `Stmt::Let` | `kind let\|var\|const`, `name`, `type <written type>` or `type none` |
