@@ -1541,6 +1541,29 @@ fn is_numeric_name(name: String) -> Bool {
     return false;
 }
 
+// The type a builtin's call answers when the answer does not depend on what it is handed. A builtin
+// whose result is written from its argument's type - `keys`, `get`, `next`, `spawn` - is not here,
+// because its result is not a rule about the name; it is a rule about the argument, and this answers
+// nothing for it rather than guessing.
+fn builtin_result(name: String) -> String {
+    if (name == "read_text" || name == "int_text" || name == "float_text" || name == "text_slice") {
+        return "String";
+    }
+    if (name == "text_length" || name == "text_byte") {
+        return "Int64";
+    }
+    if (name == "open" || name == "create") {
+        return "File";
+    }
+    if (name == "range") {
+        return "Range";
+    }
+    if (name == "group") {
+        return "TaskGroup";
+    }
+    return "";
+}
+
 fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     if (i >= len(lines)) {
         return "";
@@ -1647,6 +1670,9 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
                 }
                 k = k + 1;
             }
+            // Not a function this file declares: a builtin's constant result, or nothing.
+            let alphabet: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+            return builtin_result(text_of(alphabet, w[2]));
         }
         return "";
     }
