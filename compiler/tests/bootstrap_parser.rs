@@ -22,7 +22,7 @@ const CASES: usize = 545;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 352;
+const COVERED: usize = 432;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
@@ -198,6 +198,11 @@ fn outside_the_grammar(tree: &str, source: &str) -> Option<String> {
                     "Field",
                     "Index",
                     "MacroParam",
+                    "Cast",
+                    "Fallback",
+                    "Element",
+                    "Borrow",
+                    "MacroCall",
                 ];
                 if !read.contains(&name) {
                     return Some(format!(

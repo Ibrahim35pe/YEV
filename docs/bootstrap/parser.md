@@ -162,30 +162,57 @@ else in the form.
 A statement's expression is printed node by node, in the form's words and at the form's depth:
 values (`Expr::Int`, `Float`, `Str`, `Bool`, `None`, `Var`), containers (`List`, `Tuple`, `Map` with
 its `Entry` lines), `Expr::Unary`, `Expr::Binary`, `Expr::Call` with an `Arg` line per argument,
-`Expr::Field`, `Expr::Index`, and `Expr::Lambda` with its `Param` and `Result` lines and its body's
-statements one level in. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
+`Expr::Field`, `Expr::Index`, `Expr::Element` with its `Position` line, `Expr::Borrow`,
+`Expr::Cast`, `Expr::Fallback`, `Expr::MacroCall`, and `Expr::Lambda` with its `Param` and `Result`
+lines and its body's statements one level in. The binary levels are the parser's own - `||`, `&&`, equality, comparison,
 addition, multiplication - and each is split at its last operator at that level, which is what makes
 the tree lean left the way Stage 0's does: `a * b % c` is `(a * b) % c`.
 
 Two rules of the form are worth naming because a parser that gets them wrong prints a line that
 looks right: a bracket is not part of an expression node's span (`(1 + 2) * 3` spans from the `1`),
-and a `-` or `!` after an operator is a prefix and not a split (`a - -1` splits at the first `-`). A
-float is printed the way the form prints one - the shortest decimal that reads back, never an
-exponent - so a literal written `1e3` is printed `1000.0`.
+and a `-` or `!` after an operator is a prefix and not a split (`a - -1` splits at the first `-`, and
+so does `a ?? -1`). A float is printed the way the form prints one - the shortest decimal that reads
+back, never an exponent - so a literal written `1e3` is printed `1000.0`.
+
+Four more of the form's rules came out of this increment, and every one of them was found by a case
+refusing a plausible guess:
+
+- A `)` at the end of a value is a grouping bracket and not part of the node's span, but only when
+  nothing in front of it names a call, an index or a macro: `(message ?? 0)` ends at the `0`,
+  `addOne(2)` at its `)`, `nope!(1)` at its `)`, and `(1, 2)` at its own `)` because a tuple owns its
+  brackets. A `[` is never a grouping bracket, so a list and an index both own theirs.
+- A grouping bracket is not part of an expression's span at either end, and a value that continues
+  after the group - `(nested.1).0` - is read from the last `.` at its own depth, which is what makes
+  two positions in a row two nodes.
+- An `Arg`'s span is its value's span, by the same rules, so a tuple argument keeps its brackets and
+  a parenthesised single expression loses them.
+- `??` is the loosest level, and it is an operator when the question is whether the `-` after it
+  begins a value: `get(map, "a") ?? -1` is a fallback whose right side is `-1`. Without that, the
+  `-` splits the fallback in two and leaves its right side empty.
+
+A cast, a fallback, a position, a borrow and a macro call each have their own shape in the form: a
+cast carries `fallible` and its target type in hex and reads tighter than every binary level, so
+`a < b as T` is `a < (b as T)`; a position carries its number and a `Position` line with the
+number's span; a borrow carries `mutable` and begins at its `&`; and a macro call prints its name as
+text and its arguments as expressions with no `Arg` line over them.
 
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
-lines for the same case, patterns and the item kinds it reads included. It covers 352 of the 545
+lines for the same case, patterns and the item kinds it reads included. It covers 432 of the 545
 cases, fewer than the header alone covered, because every case it covers now has to match everything
 under its header too.
 
+Thirty-nine of the 545 cases are not measured at all: Stage 0 refuses them, so there is no stream or
+no tree to compare against, and the comparison has nothing to say about them. The 432 covered and the
+74 below are the 506 cases Stage 0 answers both halves for.
+
 The ones it does not cover are not skipped silently: the test requires that each stops at a boundary
 it can see in Stage 0's tree, and that every boundary it names is one the parser actually stops on.
-Over this corpus there are thirteen of them: a statement written inside an expression (59 cases), a
-generic function (19), an expression this increment does not read - `Fallback` (14), `Cast` (11),
-`MacroCall` (10), `Borrow` (8), `CallValue` (7), `Element` (4), `Try` (3) - an enum case whose field
-has a name (10), a struct field whose type is not a plain name (5), a contract (3), and a `record`
-item (1). A case its grammar covers that it stops on is a defect and the test says so.
+Over the 74 there are eight of them: a statement written inside an expression (26 cases), a generic
+function (19), an enum case whose field has a name (10), an expression this increment does not read -
+`CallValue` (7) and `Try` (3) - a struct field whose type is not a plain name (5), a contract (3),
+and a `record` item (1). A case its grammar covers that it stops on is a defect and the test says
+so.
 
 The reasons are counted over the cases the parser does not cover, so they are the shape of what is
 left rather than a count of constructs: one case stops at the first boundary in its tree, and a case
@@ -201,10 +228,10 @@ and which one the program meant is a question for the parser being replaced.
 
 ## What is not built
 
-The rest of the grammar: a `record` item, which the form writes as a struct and the parser does not
-dispatch on its keyword; a struct field's type that is more than a plain name, and an enum case's
-field written with a name, which are the two shapes `record_at` refuses; the expression nodes listed
-above, which is also what brings in the statements written inside a `spawn` or a `with_timeout`; and
-the `where` clauses, the contracts and the type parameters of a generic function. Each is the next
-piece, compared the same way: against the form, over the cases it covers, with the uncovered ones
-named.
+The rest of the grammar: the statements written inside an expression - a lambda's body, a `spawn`, a
+`with_timeout` - which is the largest group left; a `record` item, which the form writes as a struct
+and the parser does not dispatch on its keyword; a struct field's type that is more than a plain
+name, and an enum case's field written with a name, which are the two shapes `record_at` refuses; the
+two expression nodes it does not read, `Expr::CallValue` and `Expr::Try`; and the `where` clauses, the
+contracts and the type parameters of a generic function. Each is the next piece, compared the same
+way: against the form, over the cases it covers, with the uncovered ones named.
