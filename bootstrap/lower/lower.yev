@@ -2468,7 +2468,10 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
             let written: List < String > = lower_function(src, lines, at, table);
             if (len(written) == 1) {
-                return uncovered("fn " + unhex(words(lines [at]) [2]));
+                // The walk already said which line of the tree it stopped on; the refusal carries
+                // that line rather than replacing it with the function's name alone, because a name
+                // without a place is a search (part 30 §30.2).
+                return written;
             }
             let next: Int64 = text_int(written [len(written) - 1]);
             var k: Int64 = 0;
