@@ -123,7 +123,12 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for 151 of the 450 cases, 633 reads, on a list of their own.
+The reads are written by name and span for 339 of the 450 cases, 2755 reads, on a list of their own.
+A read is a name in value position or a name a written type mentions. A function's header is read - its
+parameters' types and its result type, before any statement, which is why they come first in the form -
+while a method's header and a struct's field types are not, and neither is a lambda's header. The name a
+statement assigns to is written rather than read, and a lambda's body is stepped over where it is
+written so its reads are recorded once, in its own scope.
+
 What is not written is what a read resolves to - the scope it was found in and the binding it resolved
-to - and the reads of the other 299 cases, where a type written in a statement and the order inside a
-statement are not yet the same as the form's.
+to - and the reads of the other 111 cases.
