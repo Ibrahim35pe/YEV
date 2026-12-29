@@ -73,6 +73,14 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        Some("lower") => match args.get(1) {
+            Some(path) => print_lower(path),
+            None => {
+                eprintln!("error: `yev lower` needs a file to work on");
+                eprintln!("usage: yev lower <file>");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         Some("resolve") => match args.get(1) {
             Some(path) => print_resolve(path),
             None => {
@@ -2027,6 +2035,34 @@ fn print_tokens(path: &str) -> ExitCode {
 
 /// Prints the tree the parser built, in the written form the bootstrap comparison reads
 /// (`docs/bootstrap/ast.md`): one line a node, its facts, and its span.
+/// Print the lowering, as `docs/bootstrap/lower.md` writes it.
+fn print_lower(path: &str) -> ExitCode {
+    let source = match read_source(path) {
+        Ok(source) => source,
+        Err(diagnostic) => {
+            report_unreadable(&diagnostic, path);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let compiled = match yev::compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    match yev::lower::lower(compiled.program(), compiled.source()) {
+        Ok(module) => {
+            print!("{}", yev::lower_form::write_module(&module));
+            ExitCode::from(EXIT_OK)
+        }
+        Err(diagnostic) => {
+            report(&diagnostic, &source);
+            ExitCode::from(EXIT_ERROR)
+        }
+    }
+}
+
 fn print_ast(path: &str) -> ExitCode {
     let source = match read_source(path) {
         Ok(source) => source,

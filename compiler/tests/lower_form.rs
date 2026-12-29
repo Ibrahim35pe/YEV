@@ -1,0 +1,125 @@
+//! The lowering written down (`docs/bootstrap/lower.md`), over the corpus.
+//!
+//! The fourth item of phase 13 is the lowering written in YEV, and it is held to Stage 0's the way
+//! the lexer is held to its tokens: both sides write the same lines and a test compares them. This
+//! is the test of Stage 0's side of that comparison, and it holds two things the form has to be
+//! worth comparing against: the spelling of a small program, pinned exactly, and the shape of every
+//! case in the corpus, where an instruction's span has to lie inside the file.
+
+use std::path::{Path, PathBuf};
+
+use yev::source::Source;
+
+/// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
+/// number moving is a change to what the comparison is held to.
+const CASES: usize = 548;
+
+/// The cases the lowering answers, pinned for the same reason.
+const LOWERED: usize = 141;
+
+/// The instructions those cases carry, pinned: the form is worth comparing only if it has lines.
+const INSTRUCTIONS: usize = 2713;
+
+fn cases() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is readable")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "yev").then_some(path)
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The form of one program.
+fn form(text: &str) -> Option<String> {
+    let source = Source::new("case.yev", text);
+    let compiled = yev::compile(&source).ok()?;
+    let module = yev::lower::lower(compiled.program(), compiled.source()).ok()?;
+    Some(yev::lower_form::write_module(&module))
+}
+
+#[test]
+fn the_spelling_of_a_small_program_is_pinned() {
+    let written = form("let a = 1;\nprint(a + 2);\n").expect("the program lowers");
+    assert_eq!(
+        written,
+        "module structs 0 enums 0 functions 1\n\
+         fn 6d61696e params () result Unit\n\
+         \x20 local 61 496e743634 v0\n\
+         \x20 block 0 8..22\n\
+         \x20   v0 const int 1 8..9\n\
+         \x20   v1 const int 2 21..22\n\
+         \x20   v2 bin + v0 v1 21..22\n\
+         \x20   print (v2) 21..22\n\
+         \x20   v3 const unit 21..22\n\
+         \x20   return 21..22\n",
+        "the form of a small program"
+    );
+}
+
+#[test]
+fn every_case_that_lowers_writes_a_form_with_its_spans_inside_the_file() {
+    let mut lowered = 0usize;
+    let mut instructions = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        let Some(written) = form(&text) else {
+            continue;
+        };
+        lowered += 1;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        for line in written.lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("fn ")
+                || trimmed.starts_with("module ")
+                || trimmed.starts_with("local ")
+                || trimmed.starts_with("struct ")
+                || trimmed.starts_with("enum ")
+            {
+                continue;
+            }
+            if trimmed.starts_with("block ") {
+                let span = trimmed.rsplit(' ').next().unwrap_or("");
+                if !span.contains("..") {
+                    defects.push(format!("{name}: `{trimmed}` has no span"));
+                }
+                continue;
+            }
+            instructions += 1;
+            let Some(span) = trimmed.rsplit(' ').next() else {
+                defects.push(format!("{name}: `{trimmed}` has no span"));
+                continue;
+            };
+            let Some((start, end)) = span.split_once("..") else {
+                defects.push(format!("{name}: `{trimmed}` ends in `{span}`, not a span"));
+                continue;
+            };
+            let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>()) else {
+                defects.push(format!(
+                    "{name}: `{trimmed}` ends in `{span}`, not two numbers"
+                ));
+                continue;
+            };
+            if start > end || end > text.len() {
+                defects.push(format!(
+                    "{name}: `{trimmed}` names {start}..{end} in a file of {} bytes",
+                    text.len()
+                ));
+            }
+        }
+    }
+    assert!(defects.is_empty(), "{}", defects.join("\n"));
+    assert_eq!(cases().len(), CASES, "the corpus moved");
+    assert_eq!(lowered, LOWERED, "the cases the lowering answers moved");
+    assert_eq!(
+        instructions, INSTRUCTIONS,
+        "the instructions those cases carry moved"
+    );
+}

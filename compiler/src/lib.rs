@@ -37,6 +37,7 @@ pub mod link;
 pub mod linker;
 pub mod lint;
 pub mod lower;
+pub mod lower_form;
 pub mod lsp;
 pub mod lsp_stdio;
 pub mod macros;
