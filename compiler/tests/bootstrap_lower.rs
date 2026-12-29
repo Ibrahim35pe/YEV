@@ -279,13 +279,16 @@ fn the_harness_reports_a_source_from_another_case() {
 
 /// A `while`, written here because no case in the corpus has one this lowering builds yet: the loops
 /// there carry more than a name or use a `break`. Two programs, because they are two forms - one whose
-/// body assigns nothing, and one that carries a name through a `phi`.
+/// body assigns nothing, one that carries a name through a `phi`, one that carries two, and one that
+/// leaves through a `break`.
 #[test]
 fn a_while_is_written() {
     let (tree, source, binary) = built();
     let programs = [
         "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\nprint(2);\n",
         "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n}\nprint(i);\n",
+        "var i = 0;\nvar j = 1;\nwhile (i < 3) {\n  i = i + 1;\n  j = j + i;\n}\nprint(j);\n",
+        "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n  break;\n}\nprint(i);\n",
     ];
     for program in programs {
         let path = source.with_file_name("while.yev");

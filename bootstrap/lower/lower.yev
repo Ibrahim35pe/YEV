@@ -427,6 +427,46 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     return "496e743634";
 }
+/// Whether the text ends with a `break` marker.
+fn ends_with_break(insts: String) -> Bool {
+    let lines: List < String > = split_lines(insts);
+    var i: Int64 = len(lines);
+    while (i > 0) {
+        i = i - 1;
+        if (text_length(lines [i]) > 0) {
+            let w: List < String > = words(lines [i]);
+            return len(w) == 2 && w [0] == "#break";
+        }
+    }
+    return false;
+}
+/// The range a `break` in the text was written at, or nothing when there is none.
+fn break_span(insts: String) -> String {
+    let lines: List < String > = split_lines(insts);
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 2 && w [0] == "#break") {
+            return w [1];
+        }
+        i = i + 1;
+    }
+    return "";
+}
+/// The text without its `#break` marker, which the loop writes its own jump in place of.
+fn without_break(insts: String) -> String {
+    let lines: List < String > = split_lines(insts);
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (!(len(w) == 2 && w [0] == "#break")) {
+            out = out + lines [i] + "\n";
+        }
+        i = i + 1;
+    }
+    return out;
+}
 /// Whether the last instruction written is a `return`: a block that ends with one has already left,
 /// so no `jump` is written after it.
 fn ends_with_return(insts: String) -> Bool {
@@ -600,9 +640,24 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         back_ids = back_ids + int_text(value) + "\n";
         b = b + 1;
     }
-    var body_text: String = body [6] + back_copies;
-    if (ends_with_return(body_text) == false) {
-        body_text = body_text + "    jump b" + int_text(header) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+    var body_text: String = body [6];
+    let broken: String = break_span(body [6]);
+    var exit_from_body: String = "";
+    if (text_length(broken) > 0) {
+        // A `break` that ends the body: the copies the exit's phi takes are written where the jump
+        // is, and the jump leaves the loop rather than going round it. A break anywhere else needs a
+        // block of its own, which is not built here.
+        if (ends_with_break(body [6]) == false) {
+            return failed(carry);
+        }
+        body_text = without_break(body [6]) + back_copies;
+        exit_from_body = ",b" + int_text(body_block) + ":v" + kinds_index(back_ids, 0);
+        body_text = body_text + "    jump b" + int_text(exit) + " " + broken + "\n";
+    } else {
+        body_text = body_text + back_copies;
+        if (ends_with_return(body_text) == false) {
+            body_text = body_text + "    jump b" + int_text(header) + " " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+        }
     }
     // Now the phis, which could not be written before.
     var exit_phis: String = "";
@@ -611,10 +666,20 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
     while (p < len(carried)) {
         let phi_value: Int64 = text_int(kinds_index(phi_ids, p));
         let back_value: Int64 = text_int(kinds_index(back_ids, p));
-        phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(first - 1) + ":v" + kinds_index(copy_ids, p) + ",b" + int_text(body_block) + ":v" + int_text(back_value) + ") " + span_text(start, end) + "\n";
+        // A body that always breaks never goes round the loop, so the header's phi has no incoming
+        // from the body.
+        var around: String = ",b" + int_text(body_block) + ":v" + int_text(back_value);
+        if (text_length(broken) > 0) {
+            around = "";
+        }
+        phis = phis + "    v" + int_text(phi_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(first - 1) + ":v" + kinds_index(copy_ids, p) + around + ") " + span_text(start, end) + "\n";
         let out_value: Int64 = next;
         next = next + 1;
-        exit_phis = exit_phis + "    v" + int_text(out_value) + " phi " + kinds_index(kinds, p) + " (b" + int_text(header) + ":v" + kinds_index(test_ids, p) + ") " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
+        var incoming: String = "b" + int_text(header) + ":v" + kinds_index(test_ids, p);
+        if (text_length(exit_from_body) > 0) {
+            incoming = incoming + ",b" + int_text(body_block) + ":v" + kinds_index(back_ids, p);
+        }
+        exit_phis = exit_phis + "    v" + int_text(out_value) + " phi " + kinds_index(kinds, p) + " (" + incoming + ") " + span_text(text_int(body [3]), text_int(body [4])) + "\n";
         exit_ids = exit_ids + int_text(out_value) + "\n";
         locals = locals + "  local " + carried [p] + " " + kinds_index(kinds, p) + " v" + int_text(out_value) + "\n";
         bind = bind + carried [p] + " " + int_text(out_value) + "\n";
@@ -751,6 +816,11 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     }
     if (w [0] == "Stmt::If") {
         return walk_if(src, lines, i, depth, carry);
+    }
+    if (w [0] == "Stmt::Break") {
+        // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
+        // exit's phi takes are written where the jump is, once the loop knows its exit.
+        return step(- 1, text_int(carry [1]), i + 1, start, end, true, carry [6] + "#break " + span_text(start, end) + "\n", carry [7], carry [8]);
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
