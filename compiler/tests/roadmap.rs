@@ -37,6 +37,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "143 lines over the 97 of the 289 cases",
         "a named follow-on item and not a gap in that form",
         "the 40 of the 259 refusals",
+        "the checker in YEV is `bootstrap/checker/check.yev`",
     ] {
         assert!(
             cell.contains(claim),

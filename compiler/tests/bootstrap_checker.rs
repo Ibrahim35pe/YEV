@@ -1,0 +1,196 @@
+//! The checker in YEV, held to the form over the cases it claims.
+//!
+//! `docs/bootstrap/check.md` names what the checker claims first: the refusals a walk with names,
+//! scopes, signatures and the item table can decide. This test builds `bootstrap/checker/check.yev`
+//! with `yev build`, runs it over the corpus, and holds it to `yev types` - the form - on the cases
+//! named here. A case not named is not claimed, and the second test is what keeps the checker from
+//! claiming one by accident: it raises nothing where the compiler accepts.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+mod common;
+
+/// The cases in `tests/conformance/cases`, pinned.
+const CASES: usize = 548;
+
+/// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
+/// the form, code for code, span for span, in the same order. A case joins when that has been
+/// watched, and a case that is not on the list is not claimed.
+const CLAIMED: [&str; 7] = [
+    "a_file_on_its_own_cannot_import.yev",
+    "a_macro_is_declared_once.yev",
+    "a_main_function_beside_statements_is_refused.yev",
+    "a_main_function_nothing_calls_is_refused.yev",
+    "a_type_carries_one_derive_for_each_comparison.yev",
+    "a_type_is_reflected_once.yev",
+    "deprecated_is_written_once_on_a_declaration.yev",
+];
+
+/// The codes the checker in YEV answers, pinned: four of the twenty-two the list of forty names, and
+/// a fifth would be a code this test does not hold.
+const CODES: usize = 4;
+
+fn cases() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is readable")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "yev").then_some(path)
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The checker in YEV, as it is written: the token form's path is the one thing the build rewrites.
+fn checker() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/checker/check.yev"),
+    )
+    .expect("the checker is there")
+}
+
+/// What `yev <command>` writes for a case.
+fn run(command: &str, path: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg(command)
+        .arg(path)
+        .output()
+        .expect("the compiler runs");
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    text
+}
+
+/// The diagnostics the form names for a case, one line each.
+fn form(path: &Path) -> Vec<String> {
+    run("types", path)
+        .lines()
+        .filter(|line| line.starts_with("error "))
+        .map(|line| line.to_string())
+        .collect()
+}
+
+#[test]
+fn the_checker_answers_the_cases_it_claims() {
+    let directory = common::scratch("bootstrap-checker");
+    let stream = directory.join("tokens.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut answered = 0usize;
+    let mut codes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut defects: Vec<String> = Vec::new();
+    for name in CLAIMED {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases")
+            .join(name);
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let answered_run = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
+        let got: Vec<String> = written
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(|line| line.to_string())
+            .collect();
+        let want = form(&path);
+        if got != want {
+            defects.push(format!(
+                "{name}: the checker wrote {got:?} and the form says {want:?}"
+            ));
+        }
+        answered += 1;
+        for line in &got {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let bytes: Vec<u8> = (0..words[1].len() / 2)
+                .map(|at| u8::from_str_radix(&words[1][at * 2..at * 2 + 2], 16).expect("hex"))
+                .collect();
+            codes.insert(String::from_utf8(bytes).expect("a code is text"));
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the checker does not answer what the form answers:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(
+        cases().len(),
+        CASES,
+        "the corpus is not the size it was measured at"
+    );
+    assert_eq!(
+        answered,
+        CLAIMED.len(),
+        "a case on the list was not compared"
+    );
+    assert_eq!(codes.len(), CODES, "the codes the checker answers moved");
+}
+
+#[test]
+fn the_checker_raises_nothing_where_the_compiler_accepts() {
+    let directory = common::scratch("bootstrap-checker-quiet");
+    let stream = directory.join("tokens.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut accepted = 0usize;
+    let mut wrong: Vec<String> = Vec::new();
+    for path in cases() {
+        if !form(&path).is_empty() {
+            continue;
+        }
+        accepted += 1;
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let answered = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        if !written.trim().is_empty() {
+            wrong.push(format!(
+                "{}: the compiler accepts it and the checker wrote {written:?}",
+                path.display()
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the checker refuses a program the compiler accepts:\n{}",
+        wrong.join("\n")
+    );
+    assert_eq!(
+        accepted, 289,
+        "the cases the compiler accepts moved, so this guard covers a different set"
+    );
+}

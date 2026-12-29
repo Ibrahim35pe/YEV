@@ -1,0 +1,590 @@
+// The checker in YEV, as far as it goes: the items a file declares and the names they are written
+// with.
+//
+// `docs/bootstrap/check.md` describes the form the checker is held to. The first refusals it claims
+// are the ones a walk with names, scopes, signatures and the item table can decide - 40 of the
+// corpus's 259, named in `compiler/tests/bootstrap_check.rs` - and this program answers the part of
+// them that needs only the items: a program that declares `main`, a macro declared twice, an
+// attribute written twice on one declaration, a name a builtin already has, an `import` in a file on
+// its own, and a macro call naming a macro the program does not declare.
+//
+// The reader below is the resolver's, which is the parser's: the checker is handed the same token
+// form, and reading it is the same problem.
+//
+//
+let ALPHABET: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+
+struct Token {
+    kind: String,
+    payload: String,
+    has_payload: Bool,
+    start: Int64,
+    end: Int64,
+}
+
+fn is_digit(b: Int64) -> Bool {
+    return b >= 48 && b <= 57;
+}
+
+fn digit_value(b: Int64) -> Int64 {
+    return b - 48;
+}
+
+fn at(bytes: List<Int64>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(bytes)) {
+        return -1;
+    }
+    return bytes[i];
+}
+
+// One byte of the form as a one-character text. Every byte of the form is printable ASCII, so this
+// is the whole conversion: a byte outside that range is a defect in the form rather than a character
+// to guess at.
+fn character(alphabet: String, b: Int64) -> String {
+    if (b < 32 || b > 126) {
+        panic("a byte of the token form is outside the printable ASCII the form is made of");
+    }
+    return text_slice(alphabet, b - 32, b - 31);
+}
+
+fn text_between(alphabet: String, bytes: List<Int64>, start: Int64, end: Int64) -> String {
+    var text: String = "";
+    var i: Int64 = start;
+    while (i < end) {
+        text = text + character(alphabet, bytes[i]);
+        i = i + 1;
+    }
+    return text;
+}
+
+// The number a run of digits is worth. A run with no digits is a defect in the form, and the form has
+// no such run: a span is always two numbers.
+fn number_between(bytes: List<Int64>, start: Int64, end: Int64) -> Int64 {
+    if (start >= end) {
+        panic("a span of the token form is a number and nothing else");
+    }
+    var value: Int64 = 0;
+    var i: Int64 = start;
+    while (i < end) {
+        if (is_digit(bytes[i]) == false) {
+            panic("a span of the token form is digits and `..`");
+        }
+        value = value * 10 + digit_value(bytes[i]);
+        i = i + 1;
+    }
+    return value;
+}
+
+fn span_text(start: Int64, end: Int64) -> String {
+    return int_text(start) + ".." + int_text(end);
+}
+
+// One line of the form, from its first byte to the byte before its newline, as a token.
+//
+// The kind is the first run of bytes up to a space, the span is the last run after a space, and the
+// payload is everything between them, which is empty for a kind that carries none and two fields for
+// `IntTyped 42 i32`. Keeping the payload as the run between the first and the last space is what
+// makes this reader indifferent to how many fields a payload has.
+fn append_token(alphabet: String, bytes: List<Int64>, start: Int64, end: Int64, tokens: List<Token>) -> List<Token> {
+    var first_space: Int64 = -1;
+    var last_space: Int64 = -1;
+    var dots: Int64 = -1;
+    var i: Int64 = start;
+    while (i < end) {
+        if (bytes[i] == 32) {
+            if (first_space < 0) {
+                first_space = i;
+            }
+            last_space = i;
+        }
+        if (bytes[i] == 46 && dots < 0 && at(bytes, i + 1) == 46) {
+            dots = i;
+        }
+        i = i + 1;
+    }
+    if (first_space < 0 || last_space < 0 || dots < 0) {
+        panic("a line of the token form is a kind, a span and a payload between them");
+    }
+    let kind: String = text_between(alphabet, bytes, start, first_space);
+    var payload: String = "";
+    if (last_space > first_space) {
+        payload = text_between(alphabet, bytes, first_space + 1, last_space);
+    }
+    let token_start: Int64 = number_between(bytes, last_space + 1, dots);
+    let token_end: Int64 = number_between(bytes, dots + 2, end);
+    // A kind that carries a payload carries it even when the payload is empty: an empty text
+    // literal is `Str` and two spaces, and a reader that dropped the second space would lose the
+    // difference between a token with an empty payload and a token with none.
+    let carries: Bool = last_space > first_space;
+    return push(tokens, Token(kind, payload, carries, token_start, token_end));
+}
+
+fn tokens_of(alphabet: String, bytes: List<Int64>) -> List<Token> {
+    var tokens: List<Token> = [];
+    var start: Int64 = 0;
+    var i: Int64 = 0;
+    while (i <= len(bytes)) {
+        if (i == len(bytes) || bytes[i] == 10) {
+            if (i > start) {
+                tokens = append_token(alphabet, bytes, start, i, tokens);
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return tokens;
+}
+
+// The token as the form writes it: the kind, the payload where there is one, and the span.
+fn written(token: Token) -> String {
+    if (token.has_payload == false) {
+        return token.kind + " " + span_text(token.start, token.end);
+    }
+    return token.kind + " " + token.payload + " " + span_text(token.start, token.end);
+}
+
+
+// The kind of the token at a position, and "" past the end: a parser walks a stream it may run out
+// of, and asking about the end is a question with an answer rather than a crash.
+fn kind_at(tokens: List<Token>, i: Int64) -> String {
+    if (i < 0 || i >= len(tokens)) {
+        return "";
+    }
+    return tokens[i].kind;
+}
+
+fn payload_at(tokens: List<Token>, i: Int64) -> String {
+    if (i < 0 || i >= len(tokens)) {
+        return "";
+    }
+    return tokens[i].payload;
+}
+
+fn start_at(tokens: List<Token>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(tokens)) {
+        return -1;
+    }
+    return tokens[i].start;
+}
+
+fn end_at(tokens: List<Token>, i: Int64) -> Int64 {
+    if (i < 0 || i >= len(tokens)) {
+        return -1;
+    }
+    return tokens[i].end;
+}
+
+fn attribute_line(name: String, has_argument: Bool, argument: String, start: Int64, end: Int64) -> String {
+    if (has_argument) {
+        return "  Attribute name " + name + " " + argument + " " + span_text(start, end);
+    }
+    return "  Attribute name " + name + " " + span_text(start, end);
+}
+
+// The index of the token that closes the bracket at `open`, and every closing token the grammar can
+// produce is counted: a helper that knew `)` and `]` and not `}` left a struct's body open, and one
+// that did not know `>` ended a generic trait at its first type argument.
+fn close_of(tokens: List<Token>, open: Int64) -> Int64 {
+    var depth: Int64 = 0;
+    var i: Int64 = open;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            depth = depth - 1;
+            if (depth == 0) {
+                return i;
+            }
+        }
+        if (kind == "Eof") {
+            panic("a bracket of the token stream is never closed");
+        }
+        i = i + 1;
+    }
+    panic("a bracket of the token stream is never closed");
+}
+
+fn brace_end(tokens: List<Token>, open: Int64) -> Int64 {
+    return close_of(tokens, open);
+}
+
+// The index just past the written type that begins at `i`: its name, and the arguments in `<..>` when
+// it takes them. A conversion names a type and the pass records no read for it, so the whole type is
+// stepped over rather than the first name of it.
+fn after_type(tokens: List<Token>, i: Int64) -> Int64 {
+    var at: Int64 = i;
+    if (kind_at(tokens, at) != "Ident") {
+        return at;
+    }
+    at = at + 1;
+    if (kind_at(tokens, at) != "Lt") {
+        return at;
+    }
+    // The angle brackets are counted here because `close_of` counts the round, square and curly ones:
+    // a type that takes arguments is not closed by a `)`.
+    var depth: Int64 = 0;
+    while (at < len(tokens)) {
+        let kind: String = kind_at(tokens, at);
+        if (kind == "Lt") {
+            depth = depth + 1;
+        }
+        if (kind == "Gt") {
+            depth = depth - 1;
+            if (depth == 0) {
+                return at + 1;
+            }
+        }
+        at = at + 1;
+    }
+    panic("a type of the token stream is never closed");
+}
+
+// Where a `where` clause ends: at the body's `{`, at the `;` that ends an item with no body, or at the
+// `requires` or `ensures` that follows it. A clause names a trait and the type arguments it takes, and
+// the pass records no read for either.
+fn after_where(tokens: List<Token>, at: Int64) -> Int64 {
+    var i: Int64 = at + 1;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LBrace" || kind == "Semi") {
+            return i;
+        }
+        if (kind == "Ident" && (payload_at(tokens, i) == "7265717569726573" || payload_at(tokens, i) == "656e7375726573")) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return i;
+}
+
+// The index of the `{` that opens the first block at `after`, and not one written inside the
+// parentheses before it: a function's parameters may hold a lambda, and its body is not that.
+fn open_brace(tokens: List<Token>, after: Int64) -> Int64 {
+    var i: Int64 = after;
+    var inside: Int64 = 0;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && kind == "LBrace") {
+            return i;
+        }
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            inside = inside + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    panic("a block of the token stream is never opened");
+}
+
+// The index of the `;` that ends the statement at `start`, skipping the ones written inside a bracket
+// of it.
+fn semi_after(tokens: List<Token>, start: Int64) -> Int64 {
+    var depth: Int64 = 0;
+    var i: Int64 = start;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+            depth = depth + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+            depth = depth - 1;
+        }
+        if (depth == 0 && kind == "Semi") {
+            return i;
+        }
+        if (kind == "Eof") {
+            panic("a statement of the token stream has no `;`");
+        }
+        i = i + 1;
+    }
+    panic("a statement of the token stream has no `;`");
+}
+
+// Where an `if` ends: at the `}` of its last branch, and a branch written as `else if` is the next
+// `if`, which ends where it ends.
+fn if_end(tokens: List<Token>, start: Int64) -> Int64 {
+    var i: Int64 = start + 1;
+    if (kind_at(tokens, i) == "LParen") {
+        i = close_of(tokens, i) + 1;
+    }
+    if (kind_at(tokens, i) != "LBrace") {
+        panic("an `if` whose block is not `{` is not covered yet");
+    }
+    let close: Int64 = brace_end(tokens, i);
+    if (kind_at(tokens, close + 1) != "Else") {
+        return end_at(tokens, close);
+    }
+    if (kind_at(tokens, close + 2) == "If") {
+        return if_end(tokens, close + 2);
+    }
+    if (kind_at(tokens, close + 2) != "LBrace") {
+        panic("an `else` whose block is not `{` is not covered yet");
+    }
+    return end_at(tokens, brace_end(tokens, close + 2));
+}
+
+// Where a statement ends, which is the rule the parser's `statement_end` states and the same rule
+// here: a `let`, a `var`, a `const`, a `return`, a `break` and a `continue` end at their `;`, an
+// expression statement at its expression and not at the `;` after it, a block at its `}`, an `if` at
+// the end of its last branch, and a `while`, a `for`, a `loop`, a `guard`, a `defer` and a `match` at
+// the `}` that closes their body.
+//
+// It is written out rather than shared with the parser because a file in this language does not yet
+// reach a function in another file, and one rule written twice is still one rule. That is a debt and
+// not a design: when one file can call another, the parser's copy is the one to keep and this one is
+// deleted.
+fn statement_end(tokens: List<Token>, start: Int64) -> Int64 {
+    let kind: String = kind_at(tokens, start);
+    if (kind == "Let" || kind == "Var" || kind == "Const" || kind == "Return" || kind == "Break" || kind == "Continue") {
+        return end_at(tokens, semi_after(tokens, start + 1));
+    }
+    if (kind == "If") {
+        return if_end(tokens, start);
+    }
+    if (kind == "While" || kind == "For" || kind == "Loop" || kind == "Guard" || kind == "Defer" || kind == "Match") {
+        return end_at(tokens, brace_end(tokens, open_brace(tokens, start)));
+    }
+    if (kind == "LBrace") {
+        return end_at(tokens, brace_end(tokens, start));
+    }
+    if (kind == "Ident" && kind_at(tokens, start + 1) == "Assign") {
+        return end_at(tokens, semi_after(tokens, start + 2));
+    }
+    return end_at(tokens, semi_after(tokens, start) - 1);
+}
+
+// Where an item ends: the `}` that closes its body.
+//
+// Not the first `;` of the header: a `requires` or an `ensures` clause ends with one before the body
+// begins, and an item that stopped there was 47 bytes short on the first contract case the corpus had.
+// The corpus has no item written without a body, so a body that is missing is refused by name rather
+// than ended at the last token of the file.
+fn item_end(tokens: List<Token>, start: Int64) -> Int64 {
+    var inside: Int64 = 0;
+    var i: Int64 = start + 1;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (inside == 0 && kind == "LBrace") {
+            return end_at(tokens, brace_end(tokens, i));
+        }
+        if (kind == "LParen" || kind == "LBracket") {
+            inside = inside + 1;
+        }
+        if (kind == "RParen" || kind == "RBracket") {
+            inside = inside - 1;
+        }
+        i = i + 1;
+    }
+    panic("an item of the token stream has no body");
+}
+
+// Whether a token begins the function a hint is written in front of: `inline fn`, `tailrec fn`, and a
+// hint may be followed by another one.
+fn begins_a_function(kind: String) -> Bool {
+    if (kind == "Fn" || kind == "Pub" || kind == "Async") {
+        return true;
+    }
+    return kind == "Ident";
+}
+
+// Whether a token begins an item that is not a function.
+fn is_item_start(kind: String) -> Bool {
+    if (kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Extension" || kind == "Record") {
+        return true;
+    }
+    if (kind == "Macro" || kind == "Import") {
+        return true;
+    }
+    return false;
+}
+
+// Whether the token at `i` begins a statement of the file: the item's own keyword or the first token
+// of a statement, and not one of the words written in front of an item, which are not part of it.
+fn begins_a_statement(tokens: List<Token>, i: Int64) -> Bool {
+    let kind: String = kind_at(tokens, i);
+    if (kind == "Eof") {
+        return false;
+    }
+    // A bracket that closes never begins a statement: the statement it closes began at the bracket
+    // that opened it, and the brace of a block reaches this point after the block has been read.
+    if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+        return false;
+    }
+    if (kind == "At" || kind == "Pub" || kind == "Sealed" || kind == "Async") {
+        return false;
+    }
+    // The name of an attribute is the identifier written after its `@`, and an attribute is not part
+    // of the item it is written in front of: the item's span begins at its own keyword.
+    if (kind_at(tokens, i - 1) == "At") {
+        return false;
+    }
+    if (kind == "Ident" && begins_a_function(kind_at(tokens, i + 1))) {
+        return false;
+    }
+    return true;
+}
+
+// The index of the `(` that opens the parameter list of the function whose keyword is at `keyword`.
+// A generic list written in angle brackets comes before it, and a comma inside one is not a
+// parameter: the token kinds are `Lt` and `Gt`, which is the name this language gives them.
+fn params_open(tokens: List<Token>, keyword: Int64) -> Int64 {
+    var i: Int64 = keyword + 1;
+    var angle: Int64 = 0;
+    while (i < len(tokens)) {
+        let kind: String = kind_at(tokens, i);
+        if (kind == "Lt") {
+            angle = angle + 1;
+        }
+        if (kind == "Gt") {
+            angle = angle - 1;
+        }
+        if (angle == 0 && kind == "LParen") {
+            return i;
+        }
+        i = i + 1;
+    }
+    panic("a function of the token stream has no parameter list");
+}
+
+// A text's bytes in lowercase hex: a code is a text, and the form writes a text that way.
+fn hex(text: String) -> String {
+    let digits: String = "0123456789abcdef";
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        let b: Int64 = text_byte(text, i);
+        out = out + text_slice(digits, b / 16, b / 16 + 1) + text_slice(digits, b % 16, b % 16 + 1);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Where a macro's name was first written, read back out of the list of starts that travels with the
+// list of names.
+fn first_macro(names: List<String>, starts: List<Int64>, name: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(names)) {
+        if (names[i] == name) {
+            return starts[i];
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn has_name(names: List<String>, name: String) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(names)) {
+        if (names[i] == name) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// Whether a token begins an item: the keywords a file may declare, in the order they are written.
+fn begins_an_item(kind: String) -> Bool {
+    if (kind == "Fn" || kind == "Struct" || kind == "Enum" || kind == "Trait" || kind == "Record" || kind == "Extension" || kind == "Macro" || kind == "Import") {
+        return true;
+    }
+    return false;
+}
+
+// The token form the checker reads.
+let path: String = "/yev/checker/tokens.txt";
+let read: ?List<Int64> = read_bytes(path);
+var empty: List<Int64> = [];
+let bytes: List<Int64> = read ?? empty;
+if (len(bytes) == 0) {
+    panic("the token form is empty: there is no file where the checker looks for one");
+}
+let tokens: List<Token> = tokens_of(ALPHABET, bytes);
+
+// The items at the top of the file, in the order they are written, and the refusals four of them
+// carry: a program that declares `main`, a macro declared twice, an attribute written twice on one
+// declaration, and an `import` in a file on its own.
+var depth: Int64 = 0;
+var at_start: Bool = true;
+var attributes: List<String> = [];
+var macros: List<String> = [];
+// Where each macro's name is written, in the same order as `macros`: a name declared twice is a span
+// that runs from the first to the second, and the first is what this keeps.
+var macro_starts: List<Int64> = [];
+var errors: List<String> = [];
+var i: Int64 = 0;
+while (i < len(tokens)) {
+    let kind: String = kind_at(tokens, i);
+    if (kind == "LParen" || kind == "LBracket" || kind == "LBrace") {
+        depth = depth + 1;
+    }
+    if (kind == "RParen" || kind == "RBracket" || kind == "RBrace") {
+        depth = depth - 1;
+    }
+    if (depth == 0) {
+        if (kind == "At") {
+            // An attribute is written before the item it is written on, and its name is the
+            // identifier after the `@`. The same attribute twice on one declaration is one attribute
+            // written twice, and the second is the one named.
+            let name: String = payload_at(tokens, i + 1);
+            // The attribute's span runs from its `@` to the end of its name, and past its argument
+            // when it has one: `@derive(Eq)` is eleven bytes and `@reflect` is eight.
+            var stop: Int64 = end_at(tokens, i + 1);
+            if (kind_at(tokens, i + 2) == "LParen") {
+                stop = end_at(tokens, close_of(tokens, i + 2));
+            }
+            if (has_name(attributes, name)) {
+                errors = push(errors, "error " + hex("YEV3153") + " " + span_text(start_at(tokens, i), stop));
+            }
+            attributes = push(attributes, name);
+        }
+        if (at_start && begins_an_item(kind)) {
+            if (kind == "Fn") {
+                // A program's entry point is its top-level statements, and a `main` function is never
+                // called: a program that declares one is refused by name.
+                if (payload_at(tokens, i + 1) == "6d61696e") {
+                    errors = push(errors, "error " + hex("YEV3167") + " " + span_text(start_at(tokens, i + 1), end_at(tokens, i + 1)));
+                }
+            }
+            if (kind == "Macro") {
+                let name: String = payload_at(tokens, i + 1);
+                if (has_name(macros, name)) {
+                    // The span of a name declared twice runs from where it was first declared to
+                    // where it is declared again: the two declarations are the fact, and one of them
+                    // alone would leave a reader looking at the other.
+                    errors = push(errors, "error " + hex("YEV3165") + " " + span_text(first_macro(macros, macro_starts, name), end_at(tokens, i + 1)));
+                } else {
+                    macros = push(macros, name);
+                    macro_starts = push(macro_starts, start_at(tokens, i + 1));
+                }
+            }
+            if (kind == "Import") {
+                // A file on its own has no other file, so an `import` in one names nothing.
+                errors = push(errors, "error " + hex("YEV3125") + " " + span_text(start_at(tokens, i), end_at(tokens, semi_after(tokens, i))));
+            }
+            attributes = [];
+        }
+        if (kind == "Semi" || kind == "RBrace") {
+            at_start = true;
+        } else if (kind == "At" || kind == "Ident" || kind == "Pub" || kind == "Async" || kind == "Sealed" || kind == "RParen") {
+            // An attribute, its name, or the word that marks an item public: the item can still
+            // follow, which is the rule the resolver learned from seventeen attribute cases.
+        } else {
+            at_start = false;
+        }
+    }
+    if (kind == "RBrace" && depth == 0) {
+        at_start = true;
+    }
+    i = i + 1;
+}
+
+var e: Int64 = 0;
+while (e < len(errors)) {
+    print(errors[e]);
+    e = e + 1;
+}

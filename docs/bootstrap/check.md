@@ -63,6 +63,25 @@ Those four numbers are held by the test - 40 claimed, 180 unclaimed, 39 the fron
 so that the first 40 cannot later be read as the checker being done. A document that says how much is
 claimed and a test that holds only a floor is the defect this phase has spent the night on.
 
+## The checker in YEV, as far as it goes
+
+`bootstrap/checker/check.yev` answers four of the twenty-two codes: a program that declares `main`
+(`YEV3167`), a macro declared twice (`YEV3165`), an attribute written twice on one declaration
+(`YEV3153`), and an `import` in a file on its own (`YEV3125`). Over the corpus that is seven cases,
+named one by one in `compiler/tests/bootstrap_checker.rs`, and the test holds the checker to the form
+on exactly those: the same codes, the same spans, the same order.
+
+Two guards come with the list. A case that is not on it is not claimed, so the thirty-three other cases
+the list of forty names and the checker does not answer are outside this comparison and counted
+elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
+refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
+from the other side.
+
+The spans the form writes are not all the declaration's. A name declared twice spans from where it was
+first declared to where it is declared again, because the two declarations are the fact; an attribute
+written twice spans the second attribute alone, from its `@` to the end of its argument when it has
+one. Both were read off the form rather than chosen.
+
 ## A richer table is a named follow-on, not a gap here
 
 The form carries the types the checker answers with, and no more: the type of every other expression
