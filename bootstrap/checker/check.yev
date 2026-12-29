@@ -1374,6 +1374,40 @@ fn tree_expr_type(lines: List<String>, i: Int64, names: List<String>, types: Lis
 
 // The n-th expression written inside a node, at its own depth: the operands of a binary operation, and
 // what a negation negates.
+// The node a child expression is, so a rule can tell a literal from a value: `Expr::Int`, `Expr::Var`.
+fn tree_operand_node(lines: List<String>, i: Int64, n: Int64) -> String {
+    let depth: Int64 = indentation(lines[i]);
+    var seen: Int64 = 0;
+    var k: Int64 = i + 1;
+    while (k < len(lines)) {
+        if (indentation(lines[k]) <= depth) {
+            return "";
+        }
+        if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::")) {
+            seen = seen + 1;
+            if (seen == n) {
+                let w: List<String> = words(trimmed(lines[k]));
+                if (len(w) > 0) {
+                    return w[0];
+                }
+                return "";
+            }
+        }
+        k = k + 1;
+    }
+    return "";
+}
+
+// A literal written with a minus in front of it is not a value with a type of its own: the form takes
+// the type from the place it is written in, so `-128` is an `Int8` where an `Int8` is wanted and an
+// `Int64` where an `Int64` is. The table the form writes has no line for one, and neither does this.
+fn is_a_literal_node(node: String) -> Bool {
+    if (node == "Expr::Int" || node == "Expr::IntTyped" || node == "Expr::Float" || node == "Expr::FloatTyped") {
+        return true;
+    }
+    return false;
+}
+
 fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     let depth: Int64 = indentation(lines[i]);
     var seen: Int64 = 0;
@@ -2204,7 +2238,8 @@ while (tb < len(tree_lines)) {
     }
     if (begins_with(line, "Expr::Unary - ")) {
         let operand: String = tree_operand(tree_lines, tb, 1, tree_names, tree_types, fn_names, fn_results);
-        if (operand != "") {
+        let negated: String = tree_operand_node(tree_lines, tb, 1);
+        if (operand != "" && !is_a_literal_node(negated)) {
             tree_typed = push(tree_typed, "type " + last_word(line) + " " + hex(operand));
         }
     }

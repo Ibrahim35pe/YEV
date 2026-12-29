@@ -518,7 +518,7 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
 /// it negates - and these are the cases where that answer is the form's answer. A case not named is not
 /// claimed: its table differs, and the difference is a span this does not compute or an operand it
 /// cannot type.
-const TYPED: [&str; 46] = [
+const TYPED: [&str; 57] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_break_ends_a_while_that_can_only_end_that_way.yev",
     "a_break_in_a_while_leaves_the_inner_loop_only.yev",
@@ -565,10 +565,21 @@ const TYPED: [&str; 46] = [
     "runaway_recursion.yev",
     "var_reassignment.yev",
     "whitespace_free.yev",
+    "a_guard_leaves_the_function_when_it_fails.yev",
+    "a_negative_float_division_by_zero_stops.yev",
+    "a_negative_float_is_the_number_it_writes.yev",
+    "a_precondition_is_checked_when_the_function_is_called.yev",
+    "a_receive_inside_a_while_loop_keeps_its_iteration.yev",
+    "convert_a_negative_value_computed_at_run_time_stops.yev",
+    "convert_a_value_at_run_time_truncates.yev",
+    "int16_negation_overflow.yev",
+    "int32_negation_overflow.yev",
+    "int64_negation_overflow.yev",
+    "int8_negation_overflow.yev",
 ];
 
 /// The type lines over those cases, pinned.
-const TYPE_LINES: usize = 65;
+const TYPE_LINES: usize = 76;
 
 /// The checker's type table is the form's, over the cases it claims.
 ///
@@ -808,4 +819,91 @@ fn split_span(line: &str) -> (&str, (usize, usize)) {
             end.parse().expect("a span ends with a number"),
         ),
     )
+}
+
+/// The checker writes no type line the form does not, over the whole corpus.
+///
+/// The list above names the cases where the table is the form's line for line. This one is the guard
+/// that keeps a wrong line out of the cases not on it: a type at a span the form does not type is
+/// worse than a missing line, because a code above it could be claimed on it. It failed with
+/// twenty-seven lines over twenty cases before a negated literal stopped being typed: the form takes
+/// a negated literal's type from the place it is written in and writes no line for it.
+#[test]
+fn the_checkers_type_table_writes_no_line_the_form_does_not() {
+    let directory = common::scratch("bootstrap-checker-type-guard");
+    let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
+    let program = directory.join("check.yev");
+    std::fs::write(
+        &program,
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
+    )
+    .expect("the checker is written");
+    let binary = directory.join("check");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the checker builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut with_a_table = 0usize;
+    let mut defects: Vec<String> = Vec::new();
+    for path in cases() {
+        let form = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("types")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        let want: Vec<String> = format!(
+            "{}{}",
+            String::from_utf8_lossy(&form.stdout),
+            String::from_utf8_lossy(&form.stderr)
+        )
+        .lines()
+        .filter(|line| line.starts_with("type "))
+        .map(|line| line.to_string())
+        .collect();
+        if want.is_empty() {
+            continue;
+        }
+        with_a_table += 1;
+        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
+        let answered = common::output(&binary, None).expect("the checker runs");
+        let written = String::from_utf8_lossy(&answered.stdout).to_string();
+        let got: Vec<String> = written
+            .lines()
+            .filter(|line| line.starts_with("type "))
+            .map(|line| line.to_string())
+            .collect();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        for line in got.iter().filter(|line| !want.contains(line)) {
+            defects.push(format!(
+                "{name}: the checker wrote {line}, the form does not"
+            ));
+        }
+    }
+    assert!(
+        defects.is_empty(),
+        "the checker's type table has lines the form does not:\n{}",
+        defects.join("\n")
+    );
+    assert_eq!(
+        with_a_table, 97,
+        "the cases with a type table moved: {with_a_table}"
+    );
 }

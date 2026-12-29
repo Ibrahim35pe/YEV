@@ -167,16 +167,20 @@ second thing to keep right.
 From the tree it writes the type of every arithmetic expression whose operands it can type: a literal's
 own type, a typed literal's suffix, a name's from the binding the tree records for it - a `let`'s
 declared type, a parameter's type, or the type of the expression the binding was given - and a
-negation's from what it negates. The comparison is against the `type` lines of `yev types`, in order, over
-the 46 cases named one by one in `compiler/tests/bootstrap_checker.rs`: 65 of the form's 143 lines. A
-call to a function the file declares has that function's declared result type, which the tree carries on
-the item.
+negation's from what it negates, unless what it negates is a literal: a negated literal takes the type of
+the place it is written in, so `-128` is an `Int8` in an `Int8` place, and the form writes no line for
+one. The comparison is against the `type` lines of `yev types`, in order, over the 57 cases named one by
+one in `compiler/tests/bootstrap_checker.rs`: 76 of the form's 143 lines. A call to a function the file
+declares has that function's declared result type, which the tree carries on the item.
 
-The other 52 cases carrying a type table are not claimed, and the reason is measured: the form's span for
-an expression is the AST's, and this reads it from the tree, so a line that differs differs in its span
-or in an operand the tree does not type - an operand that is a call's result or a `??` fallback. One
-thing this does not do: a call to a function outside the file - a builtin, or a method - has no type
-here, and a line whose operand is one is not written.
+The other 40 cases carrying a type table are not claimed, and the reason is measured: the form's span for
+an expression is the AST's, and this reads it from the tree, so a line that is missing is an operand the
+tree does not type - an operand that is a call's result or a `??` fallback. No case carries a line the
+form does not: `the_checkers_type_table_writes_no_line_the_form_does_not` holds every one of the 97 cases
+with a table to that, which is a stronger thing than the list of claimed cases, and it is what caught
+twenty-seven lines over twenty cases before a negated literal stopped being typed. One thing this does
+not do: a call to a function outside the file - a builtin, or a method - has no type here, and a line
+whose operand is one is not written.
 
 ## The memory a run has
 
