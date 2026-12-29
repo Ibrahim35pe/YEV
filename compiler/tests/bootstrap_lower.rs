@@ -33,6 +33,10 @@ const LOWERING: usize = 141;
 ///
 /// The words are the whole answer, tree line included: a refusal names where it happened, and a
 /// refusal that starts naming somewhere else is a different refusal.
+///
+/// The rule for joining this list: a case joins it when the refusal is intended, and a case that is
+/// merely not yet lowered must not join it. A construct the walk has not been taught is supposed to
+/// become a form, and pinning it would turn that into a two-line diff and hide the day it arrives.
 const REFUSED: [(&str, &str); 1] = [(
     "a_break_ends_a_while_that_can_only_end_that_way.yev",
     "uncovered main tree line 2",

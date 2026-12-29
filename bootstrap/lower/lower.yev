@@ -1691,7 +1691,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     }
     // A `break` inside a `for` body needs the loop's exit threaded through the walk, which the
     // `while` does and this does not: a body that leaves by one is refused rather than written.
-    if (text_length(break_span(body [6])) > 0) {
+    if (text_length(body [11]) > 0) {
         return failed(carry);
     }
     next = text_int(body [1]);
