@@ -413,6 +413,98 @@ fn type_of(lines: List < String >, i: Int64) -> String {
     }
     return "496e743634";
 }
+/// Whether the last instruction written is a `return`: a block that ends with one has already left,
+/// so no `jump` is written after it.
+fn ends_with_return(insts: String) -> Bool {
+    let lines: List < String > = split_lines(insts);
+    var i: Int64 = len(lines);
+    while (i > 0) {
+        i = i - 1;
+        if (text_length(lines [i]) > 0) {
+            return words(lines [i]) [0] == "return";
+        }
+    }
+    return false;
+}
+/// How many blocks the instructions so far have opened: block 0 is the first, and every `#block`
+/// marker opens another.
+fn count_blocks(insts: String) -> Int64 {
+    let lines: List < String > = split_lines(insts);
+    var n: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 2 && w [0] == "#block") {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    return n;
+}
+/// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
+fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+    let w: List < String > = words(lines [i]);
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+    if (good_of(condition) == false) {
+        return condition;
+    }
+    let first: Int64 = count_blocks(condition [6]) + 1;
+    var then_block: Int64 = first;
+    var else_block: Int64 = first + 1;
+    var join: Int64 = first + 2;
+    var at: Int64 = text_int(condition [2]);
+    var has_else: Bool = false;
+    if (at + 1 < len(lines) && words(lines [at + 1]) [0] == "Else") {
+        has_else = true;
+    }
+    if (has_else == false) {
+        join = first + 1;
+        else_block = join;
+    }
+    var insts: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
+    insts = insts + "#block " + int_text(then_block) + "\n";
+    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, text_int(condition [1]), at, 0, 0, true, insts, condition [7], condition [8]));
+    if (good_of(then_body) == false) {
+        return then_body;
+    }
+    var after: Int64 = text_int(then_body [2]);
+    var out: String = then_body [6];
+    if (ends_with_return(then_body [6]) == false) {
+        out = out + "    jump b" + int_text(join) + " " + span_text(text_int(then_body [3]), text_int(then_body [4])) + "\n";
+    }
+    var next: Int64 = text_int(then_body [1]);
+    var else_start: Int64 = 0;
+    var else_end: Int64 = 0;
+    var locals: String = then_body [7];
+    var bind: String = then_body [8];
+    if (has_else) {
+        out = out + "#block " + int_text(else_block) + "\n";
+        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, next, after, 0, 0, true, out, locals, bind));
+        if (good_of(else_body) == false) {
+            return else_body;
+        }
+        after = text_int(else_body [2]);
+        next = text_int(else_body [1]);
+        else_start = text_int(else_body [3]);
+        else_end = text_int(else_body [4]);
+        locals = else_body [7];
+        bind = else_body [8];
+        out = else_body [6];
+        if (ends_with_return(else_body [6]) == false) {
+            out = out + "    jump b" + int_text(join) + " " + span_text(text_int(else_body [3]), text_int(else_body [4])) + "\n";
+        }
+    }
+    out = out + "#block " + int_text(join) + "\n";
+    // What the construct leaves behind is the last statement of the arm that ran last: main's
+    // implicit `return` carries that range, not the range of the `if`.
+    var tail_start: Int64 = text_int(then_body [3]);
+    var tail_end: Int64 = text_int(then_body [4]);
+    if (has_else) {
+        tail_start = else_start;
+        tail_end = else_end;
+    }
+    return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind);
+}
 /// One statement at the depth it is written at. The step answers the next line in its third slot.
 fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
     if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
@@ -452,6 +544,9 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         let unit: Int64 = text_int(stepped [1]);
         let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
         return step(- 1, unit + 1, text_int(stepped [2]), start, end, true, stepped [6] + unit_line, stepped [7], stepped [8]);
+    }
+    if (w [0] == "Stmt::If") {
+        return walk_if(src, lines, i, depth, carry);
     }
     if (w [0] == "Stmt::Return") {
         // A `return` is one rule with a case: it carries a value when it has one and none when it
@@ -512,26 +607,50 @@ fn write_function(header: String, locals: String, insts: String) -> List < Strin
         out = push(out, local_lines [l]);
         l = l + 1;
     }
-    var body: List < String > = split_lines(insts);
-    var min_start: Int64 = 1000000;
-    var max_end: Int64 = 0;
+    // The instructions carry a marker line `#block <n>` where a block starts. Each block's header
+    // names the smallest range around the instructions in it, which is what the form prints.
+    var current: String = "0";
+    var body: List < String > = [];
+    let all: List < String > = split_lines(insts);
     var k: Int64 = 0;
-    while (k < len(body)) {
-        let ws: List < String > = words(body [k]);
-        let sp: String = ws [len(ws) - 1];
-        if (span_start(sp) < min_start) {
-            min_start = span_start(sp);
+    while (k <= len(all)) {
+        let at_end: Bool = k == len(all);
+        var marked: Bool = false;
+        if (at_end == false) {
+            let w: List < String > = words(all [k]);
+            if (len(w) == 2 && w [0] == "#block") {
+                marked = true;
+            }
         }
-        if (span_end(sp) > max_end) {
-            max_end = span_end(sp);
+        if (at_end || marked) {
+            var min_start: Int64 = 1000000;
+            var max_end: Int64 = 0;
+            var m: Int64 = 0;
+            while (m < len(body)) {
+                let ws: List < String > = words(body [m]);
+                let sp: String = ws [len(ws) - 1];
+                if (span_start(sp) < min_start) {
+                    min_start = span_start(sp);
+                }
+                if (span_end(sp) > max_end) {
+                    max_end = span_end(sp);
+                }
+                m = m + 1;
+            }
+            out = push(out, "  block " + current + " " + span_text(min_start, max_end));
+            var n: Int64 = 0;
+            while (n < len(body)) {
+                out = push(out, body [n]);
+                n = n + 1;
+            }
+            body = [];
+            if (at_end == false) {
+                current = words(all [k]) [1];
+            }
+        } else {
+            body = push(body, all [k]);
         }
         k = k + 1;
-    }
-    out = push(out, "  block 0 " + span_text(min_start, max_end));
-    var m: Int64 = 0;
-    while (m < len(body)) {
-        out = push(out, body [m]);
-        m = m + 1;
     }
     return out;
 }

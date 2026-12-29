@@ -2,7 +2,7 @@
 //!
 //! `bootstrap/lower/lower.yev` reads the `yev ast` form of a file and writes the lowering form
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree is a `let` of a literal
-//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-five of the corpus's 548 -
+//! and a call to `print`, `text_slice`, `text_byte` or `text_length` - thirty-eight of the corpus's 548 -
 //! and says `uncovered` for
 //! every other file rather than guessing at a form it does not build.
 //!
@@ -23,12 +23,13 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 35] = [
+const CLAIMED: [&str; 38] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
     "a_pub_declaration_is_callable_in_its_own_module.yev",
+    "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
     "a_statement_after_a_return_never_runs.yev",
     "a_zero_over_zero_stops.yev",
@@ -51,6 +52,7 @@ const CLAIMED: [&str; 35] = [
     "runaway_recursion.yev",
     "text_byte_past_the_end.yev",
     "text_byte_reads_one_byte.yev",
+    "text_equality_after_a_choice.yev",
     "text_equality_reads_every_byte.yev",
     "text_equality_through_a_parameter.yev",
     "text_keeps_whitespace.yev",
@@ -59,6 +61,7 @@ const CLAIMED: [&str; 35] = [
     "text_slice_is_a_range_of_bytes.yev",
     "text_slice_past_the_end.yev",
     "text_slice_that_ends_before_it_starts.yev",
+    "whitespace_free.yev",
 ];
 
 fn directory() -> PathBuf {

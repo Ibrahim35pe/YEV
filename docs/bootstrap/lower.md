@@ -59,7 +59,7 @@ of `let` of a literal or a binary expression, and a call to one of four builtins
 `text_slice`, `text_byte`, `text_length` - over literals, names and each other. It says `uncovered`
 for a file whose tree is anything else rather than guessing at a form it does not build.
 
-It claims 35 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 38 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -69,7 +69,8 @@ It claims 35 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `a_float_division_by_zero_stops`, `a_float_that_leaves_its_range_stops`, `a_zero_over_zero_stops`,
 `exponent_forms`, `float_forms`, `number_ordering`, `a_negative_float_division_by_zero_stops`, `a_negative_float_is_the_number_it_writes`,
 `a_pub_declaration_is_callable_in_its_own_module`, `a_statement_after_a_return_never_runs`,
-`runaway_recursion`, `text_equality_through_a_parameter`.
+`runaway_recursion`, `text_equality_through_a_parameter`, `a_recursion_at_the_depth_the_language_allows_answers`,
+`text_equality_after_a_choice`, `whitespace_free`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
@@ -142,6 +143,26 @@ found.
 A range in that table that is decided by something other than the sentence on line 32 is the
 exception written down, and a fourth kind of synthesised instruction belongs in the same table rather
 than in a comment.
+
+### How an `if` is written
+
+`if (cond) { .. } else { .. }` is a branch, a block for each arm, and a block the arms join in. The
+blocks are numbered from the count of the ones already open, so an `if` inside an arm numbers its own
+after its parent's.
+
+    block 0 8..21
+      v2 bin == v0 v1 15..21
+      branch v2 b1 b2 20..21      <- the branch carries the range of the last expression lowered
+    block 1 27..35                <- the `then` arm
+      print (v3) 27..35
+      jump b2 27..35              <- the jump carries the range of the arm's last statement
+    block 2 39..47                <- with no `else`, the join is the arm's own block number + 1
+      return 39..47
+
+- an `if` with no `else` branches to the join directly, so the join takes the `else` block's number;
+- an arm that ends with a `return` has already left, and no `jump` is written after it;
+- the last statement of the arm that runs last is what the construct leaves behind: `main`'s implicit
+  `return` carries that range, not the range of the `if`.
 
 ### How a function is written
 
