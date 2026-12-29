@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - fifty-three of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - sixty of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,7 +24,7 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 53] = [
+const CLAIMED: [&str; 60] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_map_and_a_set_are_compared_by_what_they_hold.yev",
@@ -45,6 +45,13 @@ const CLAIMED: [&str; 53] = [
     "case_sensitive.yev",
     "comments.yev",
     "const_binding.yev",
+    "convert_a_fraction_out_of_range.yev",
+    "convert_a_fraction_truncates.yev",
+    "convert_a_negative_fraction_below_the_range_stops.yev",
+    "convert_a_negative_value_computed_at_run_time_stops.yev",
+    "convert_a_value_at_run_time_truncates.yev",
+    "convert_a_whole_number_at_run_time_widens.yev",
+    "convert_the_top_of_int64_is_out_of_range.yev",
     "division_by_zero.yev",
     "doc_comments.yev",
     "escapes.yev",
@@ -349,6 +356,28 @@ fn a_for_is_written() {
     ];
     for program in programs {
         let path = source.with_file_name("for.yev");
+        std::fs::write(&path, program).expect("the program is written");
+        let got = lowered(&tree, &source, &binary, &path);
+        let want = run("lower", &path).expect("the compiler lowers it");
+        assert!(
+            difference(&got, &want).is_none(),
+            "{program:?}: {}",
+            difference(&got, &want).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn a_conversion_is_written() {
+    let (tree, source, binary) = built("convert");
+    let programs = [
+        // A whole number widened to a fraction, and a fraction cut towards zero: `convert <value>
+        // <type>`, written where the whole `x as T` is.
+        "let whole = [7];\nprint(whole[0] as Float64);\n",
+        "let values = [2.7, -2.7];\nprint(values[1] as Int64);\n",
+    ];
+    for program in programs {
+        let path = source.with_file_name("convert.yev");
         std::fs::write(&path, program).expect("the program is written");
         let got = lowered(&tree, &source, &binary, &path);
         let want = run("lower", &path).expect("the compiler lowers it");

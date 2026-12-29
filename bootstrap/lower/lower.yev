@@ -511,6 +511,20 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         let line: String = "    v" + int_text(value) + " map " + to_hex("Map<" + key_type + ", " + value_type + ">") + " (" + keys + ") (" + values + ") " + span_text(start, end) + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
+    if (w [0] == "Expr::Cast") {
+        // A conversion is `convert <value> <type>`, written where the whole `x as T` is, and the
+        // type is the target the tree prints - already in the form's spelling.
+        let held: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+        if (good_of(held) == false) {
+            return held;
+        }
+        if (len(w) < 5 || w [3] != "target") {
+            return failed(held);
+        }
+        let value: Int64 = text_int(held [1]);
+        let line: String = "    v" + int_text(value) + " convert v" + held [0] + " " + w [4] + " " + span_text(start, end) + "\n";
+        return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8]);
+    }
     if (w [0] == "Expr::Index") {
         // A list read by position: `at <list> <index>`, the index expression's own instruction,
         // written where the whole `items[i]` is. It carries no type, so the table is not asked.
@@ -574,6 +588,10 @@ fn bound_type(locals: String, key: String) -> String {
 fn type_of(lines: List < String >, i: Int64) -> String {
     var j: Int64 = i;
     var w: List < String > = words(lines [j]);
+    // A conversion has the type it converts to, which the tree prints on the cast's own line.
+    if (w [0] == "Expr::Cast" && len(w) >= 5 && w [3] == "target") {
+        return w [4];
+    }
     // A binary expression and a negation have the type of their leftmost operand: the lowering's
     // arithmetic is on one type at a time.
     while (w [0] == "Expr::Binary" || w [0] == "Expr::Unary") {
