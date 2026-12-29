@@ -27,6 +27,10 @@ let TREE: String = "/yev/lower/tree.txt";
 // The source the tree was made from: a call to a function the file declares names the line it is
 // written on, and a line is a property of the source, not of the tree.
 let SOURCE: String = "/yev/lower/source.txt";
+// The types the checker gave, one line an expression: `type <start>..<end> <hex of the type>`. The
+// tree prints where an expression is and not what type it is, and an instruction like `map_get`
+// carries the type in its own text, so this is the third thing the lowering reads.
+let TYPES: String = "/yev/lower/types.txt";
 // What a walk has produced so far, carried from one step to the next because a function cannot reach
 // a binding outside it. It is eight texts in a list - the value, the next value, the range of the
 // last expression lowered (two), whether the walk is still good, then the instructions, the locals
@@ -221,6 +225,15 @@ fn builtin_name(callee: String) -> String {
     if (callee == "72616e6765") {
         return "range";
     }
+    if (callee == "686173") {
+        return "map_has";
+    }
+    if (callee == "6b657973") {
+        return "map_keys";
+    }
+    if (callee == "6c656e") {
+        return "length";
+    }
     return "";
 }
 
@@ -241,7 +254,7 @@ fn declared(lines: List < String >, callee: String) -> Bool {
     return false;
 }
 
-fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
         return failed(carry);
     }
@@ -303,7 +316,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             zero_kind = "float";
             zero_text = "0.0";
         }
-        let inner: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        let inner: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(inner) == false) {
             return inner;
         }
@@ -316,6 +329,34 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
     if (w [0] == "Expr::Call") {
         if (w [2] == "7072696e74") {
             return failed(carry);
+        }
+        if (w [2] == "676574") {
+            // `get(m, k)` is `map_get` with the type the call answers written into the instruction -
+            // `?Int64` for a map of `Int64` - and that type is the one thing here the tree does not
+            // print. The table has it at the call's own range; a range it records twice, or does not
+            // record, is refused rather than guessed at.
+            var inner: List < String > = carry;
+            var at: Int64 = i + 1;
+            var args: String = "";
+            while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
+                let head: List < String > = words(lines [at]);
+                if (head [0] != "Arg") {
+                    return failed(inner);
+                }
+                inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
+                if (good_of(inner) == false) {
+                    return inner;
+                }
+                args = args + " v" + inner [0];
+                at = text_int(inner [2]);
+            }
+            let answer: String = type_at(table, start, end);
+            if (text_length(answer) == 0) {
+                return failed(carry);
+            }
+            let value: Int64 = text_int(inner [1]);
+            let line: String = "    v" + int_text(value) + " map_get " + answer + args + " " + span_text(start, end) + "\n";
+            return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
         }
         let built: String = builtin_name(w [2]);
         if (text_length(built) == 0) {
@@ -332,7 +373,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
                 if (head [0] != "Arg") {
                     return failed(inner);
                 }
-                inner = walk_expr(src, lines, at + 1, depth + 2, inner);
+                inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
                 if (good_of(inner) == false) {
                     return inner;
                 }
@@ -354,7 +395,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             if (head [0] != "Arg") {
                 return failed(inner);
             }
-            inner = walk_expr(src, lines, at + 1, depth + 2, inner);
+            inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
             if (good_of(inner) == false) {
                 return inner;
             }
@@ -366,17 +407,23 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::List") {
-        // A list literal is its elements and the type they are a list of, and the type is read from
-        // the elements rather than from the list, which the tree does not name.
-        let ty: String = list_type(lines, carry [7], i);
+        // A list literal is its elements and the type they are a list of. The table answers that
+        // type, which is the type the literal's place wanted - a `[1, 2]` under a `Set<Int64>` is a
+        // set and not a list - and the elements answer it when the table has nothing to say.
+        var ty: String = type_at(table, start, end);
+        if (text_length(ty) == 0) {
+            ty = list_type(lines, carry [7], i);
+        }
         if (text_length(ty) == 0) {
             return failed(carry);
         }
         var inner: List < String > = carry;
         var at: Int64 = i + 1;
         var args: String = "";
+        var last_start: Int64 = start;
+        var last_end: Int64 = end;
         while (at < len(lines) && indent_of(lines [at]) == (depth + 1) * 2) {
-            inner = walk_expr(src, lines, at, depth + 1, inner);
+            inner = walk_expr(src, lines, at, depth + 1, inner, table);
             if (good_of(inner) == false) {
                 return inner;
             }
@@ -384,10 +431,25 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
                 args = args + ",";
             }
             args = args + "v" + inner [0];
+            last_start = text_int(inner [3]);
+            last_end = text_int(inner [4]);
             at = text_int(inner [2]);
         }
+        // A set is written where its last element is, not where the brackets are, and its name in
+        // the form is `set`; everything else about the line is the list's. A bracket literal of any
+        // other type is not a list - an empty one under a `Map` type is the map's - and this does
+        // not build those.
+        var kind: String = "list";
+        var written_at: String = span_text(start, end);
+        if (text_length(ty) > 8 && text_slice(ty, 0, 8) == "5365743c") {
+            kind = "set";
+            written_at = span_text(last_start, last_end);
+        }
+        if (kind == "list" && text_slice(ty, 0, 2) != "5b") {
+            return failed(carry);
+        }
         let value: Int64 = text_int(inner [1]);
-        let line: String = "    v" + int_text(value) + " list " + ty + " (" + args + ") " + span_text(start, end) + "\n";
+        let line: String = "    v" + int_text(value) + " " + kind + " " + ty + " (" + args + ") " + written_at + "\n";
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::Map") {
@@ -403,7 +465,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             if (words(lines [at]) [0] != "Entry") {
                 return failed(inner);
             }
-            inner = walk_expr(src, lines, at + 1, depth + 2, inner);
+            inner = walk_expr(src, lines, at + 1, depth + 2, inner, table);
             if (good_of(inner) == false) {
                 return inner;
             }
@@ -415,7 +477,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             keys = keys + "v" + inner [0];
             let value_at: Int64 = text_int(inner [2]);
-            inner = walk_expr(src, lines, value_at, depth + 2, inner);
+            inner = walk_expr(src, lines, value_at, depth + 2, inner, table);
             if (good_of(inner) == false) {
                 return inner;
             }
@@ -436,11 +498,11 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         return step(value, value + 1, at, start, end, true, inner [6] + line, inner [7], inner [8]);
     }
     if (w [0] == "Expr::Binary") {
-        let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(left) == false) {
             return left;
         }
-        let right: List < String > = walk_expr(src, lines, text_int(left [2]), depth + 1, left);
+        let right: List < String > = walk_expr(src, lines, text_int(left [2]), depth + 1, left, table);
         if (good_of(right) == false) {
             return right;
         }
@@ -631,7 +693,7 @@ fn assigns_inside(lines: List < String >, begin: Int64, until: Int64) -> Bool {
 }
 /// `while (cond) { .. }`, for a body that assigns nothing: a jump into the header, the condition and
 /// a branch, the body and a jump back, and the block the loop leaves through.
-fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
     let first: Int64 = count_blocks(carry [6]) + 1;
@@ -686,7 +748,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         bind = bind + carried [k] + " " + int_text(value) + "\n";
         k = k + 1;
     }
-    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, next, i + 1, 0, 0, true, "", locals, bind));
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, step(- 1, next, i + 1, 0, 0, true, "", locals, bind), table);
     if (good_of(condition) == false) {
         return condition;
     }
@@ -703,7 +765,7 @@ fn walk_while(src: String, lines: List < String >, i: Int64, depth: Int64, carry
         t = t + 1;
     }
     let header_text: String = condition [6] + test_copies + "    branch v" + condition [0] + " b" + int_text(body_block) + " b" + int_text(exit) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]));
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", condition [7], condition [8]), table);
     if (good_of(body) == false) {
         return body;
     }
@@ -945,7 +1007,7 @@ fn item_span(src: String, at: Int64, name: String) -> String {
 /// `for (item in <a range or a list>) { .. }`, for a body that assigns nothing: the value walked is
 /// read once before the counter starts, the counter is one behind the item, the test is against the
 /// end or the count, and the item is bound at the top of the body.
-fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
@@ -959,7 +1021,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     if (assigns_inside(lines, body_at, body_end(lines, body_at, depth))) {
         return failed(carry);
     }
-    let iterable: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+    let iterable: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
     if (good_of(iterable) == false) {
         return iterable;
     }
@@ -1072,7 +1134,7 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
         body_head = body_head + "    v" + int_text(item_value) + " at v" + int_text(items_value) + " v" + int_text(step_value) + " " + item_span(src, start, w [2]) + "\n";
     }
     locals = locals + "  local " + to_hex(w [2]) + " " + item_type + " v" + int_text(item_value) + "\n";
-    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n"));
+    let body: List < String > = walk_body(src, lines, body_at, depth + 1, step(- 1, next, body_at, 0, 0, true, "", locals, bind + to_hex(w [2]) + " " + int_text(item_value) + "\n"), table);
     if (good_of(body) == false) {
         return body;
     }
@@ -1095,6 +1157,33 @@ fn walk_for(src: String, lines: List < String >, i: Int64, depth: Int64, carry: 
     // after it starts from.
     return step(- 1, next, text_int(body [2]), text_int(body [3]), text_int(body [4]), true, out, out_locals, body [8] + tag + ".index " + int_text(exit_value) + "\n");
 }
+/// The type the table gives the expression covering `start..end`, or nothing when the table has no
+/// answer or records that range twice.
+///
+/// A range recorded twice is two expressions' and the table cannot say which is meant - a function a
+/// `@derive` writes is generated source whose ranges are the template's - so it answers nothing and
+/// the caller refuses rather than writing a type it cannot vouch for.
+fn type_at(table: String, start: Int64, end: Int64) -> String {
+    let key: String = int_text(start) + ".." + int_text(end);
+    let lines: List < String > = split_lines(table);
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 2 && w [0] == "shared" && w [1] == key) {
+            return "";
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < len(lines)) {
+        let w: List < String > = words(lines [i]);
+        if (len(w) == 3 && w [0] == "type" && w [1] == key) {
+            return w [2];
+        }
+        i = i + 1;
+    }
+    return "";
+}
 /// The line a name is on in a text that holds one word per line.
 fn kinds_index(text: String, at: Int64) -> String {
     let lines: List < String > = split_lines(text);
@@ -1103,9 +1192,9 @@ fn kinds_index(text: String, at: Int64) -> String {
     }
     return "";
 } /// `if (cond) { .. } else { .. }`: a branch, a block for each arm, and a block the two arms join in.
-fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     let w: List < String > = words(lines [i]);
-    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+    let condition: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
     if (good_of(condition) == false) {
         return condition;
     }
@@ -1124,7 +1213,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     }
     var insts: String = condition [6] + "    branch v" + condition [0] + " b" + int_text(then_block) + " b" + int_text(else_block) + " " + span_text(text_int(condition [3]), text_int(condition [4])) + "\n";
     insts = insts + "#block " + int_text(then_block) + "\n";
-    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, text_int(condition [1]), at, 0, 0, true, insts, condition [7], condition [8]));
+    let then_body: List < String > = walk_body(src, lines, at + 1, depth + 2, step(- 1, text_int(condition [1]), at, 0, 0, true, insts, condition [7], condition [8]), table);
     if (good_of(then_body) == false) {
         return then_body;
     }
@@ -1140,7 +1229,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var bind: String = then_body [8];
     if (has_else) {
         out = out + "#block " + int_text(else_block) + "\n";
-        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, next, after, 0, 0, true, out, locals, bind));
+        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, next, after, 0, 0, true, out, locals, bind), table);
         if (good_of(else_body) == false) {
             return else_body;
         }
@@ -1167,7 +1256,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     return step(- 1, next, after, tail_start, tail_end, true, out, locals, bind);
 }
 /// One statement at the depth it is written at. The step answers the next line in its third slot.
-fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
         return failed(carry);
     }
@@ -1176,20 +1265,23 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     let start: Int64 = span_start(last_word(line));
     let end: Int64 = span_end(last_word(line));
     if (w [0] == "Stmt::Let") {
-        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;
         }
-        var bound: String = type_of(lines, i + 1);
-        // A `let` that writes its type says what the name holds, and the form writes that type.
+        // What the name holds, in the order of who knows: the type the `let` writes, then the table
+        // the checker answers at the value's own range, and only then a guess from the shape of the
+        // expression. The table is the checker's answer and `type_of` is this lowering's guess, so
+        // the guess is asked last, never first.
+        var bound: String = "";
         if (w [5] == "type" && w [6] != "none") {
-            let written: String = written_type(w [6]);
-            // A set literal is a list written under a `Set` type, and the form writes a `set`
-            // instruction for it: that is not built here, so the file is not answered at all.
-            if (text_length(written) > 4 && text_slice(written, 0, 4) == "Set<" && words(lines [i + 1]) [0] == "Expr::List") {
-                return failed(stepped);
-            }
-            bound = to_hex(written);
+            bound = to_hex(written_type(w [6]));
+        }
+        if (text_length(bound) == 0) {
+            bound = type_at(table, text_int(stepped [3]), text_int(stepped [4]));
+        }
+        if (text_length(bound) == 0) {
+            bound = type_of(lines, i + 1);
         }
         if (text_length(bound) == 0) {
             return failed(stepped);
@@ -1201,7 +1293,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Expr") {
         let call: List < String > = words(lines [i + 1]);
         if (call [0] == "Expr::Call" && call [2] == "7072696e74") {
-            let printed: List < String > = walk_expr(src, lines, i + 3, depth + 3, carry);
+            let printed: List < String > = walk_expr(src, lines, i + 3, depth + 3, carry, table);
             if (good_of(printed) == false) {
                 return printed;
             }
@@ -1211,7 +1303,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
             let unit_line: String = "    v" + int_text(unit) + " const unit " + span_text(start, end) + "\n";
             return step(- 1, unit + 1, text_int(printed [2]), start, end, true, printed [6] + line_out + unit_line, printed [7], printed [8]);
         }
-        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;
         }
@@ -1223,20 +1315,20 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     if (w [0] == "Stmt::Assign") {
         // An assignment outside a loop emits nothing: the name holds the value the right-hand side
         // produced, and every later read of the name answers that value.
-        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry);
+        let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;
         }
         return step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8] + to_hex(w [2]) + " " + stepped [0] + "\n");
     }
     if (w [0] == "Stmt::While") {
-        return walk_while(src, lines, i, depth, carry);
+        return walk_while(src, lines, i, depth, carry, table);
     }
     if (w [0] == "Stmt::If") {
-        return walk_if(src, lines, i, depth, carry);
+        return walk_if(src, lines, i, depth, carry, table);
     }
     if (w [0] == "Stmt::For") {
-        return walk_for(src, lines, i, depth, carry);
+        return walk_for(src, lines, i, depth, carry, table);
     }
     if (w [0] == "Stmt::Break") {
         // A `break` leaves the loop: it is written as a jump to the loop's exit, and the copies the
@@ -1251,7 +1343,7 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         var next: Int64 = text_int(carry [1]);
         var after: Int64 = i + 1;
         if (i + 1 < len(lines) && indent_of(lines [i + 1]) == (depth + 1) * 2) {
-            stepped = walk_expr(src, lines, i + 1, depth + 1, carry);
+            stepped = walk_expr(src, lines, i + 1, depth + 1, carry, table);
             if (good_of(stepped) == false) {
                 return stepped;
             }
@@ -1265,14 +1357,14 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     return failed(carry);
 }
 /// A body: every statement at `depth`, until a line that is not one.
-fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >) -> List < String > {
+fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     var held: List < String > = carry;
     var at: Int64 = i;
     var moved: Bool = true;
     while (moved) {
         if (at < len(lines) && indent_of(lines [at]) == depth * 2 && words(lines [at]) [0] != "Item::Fn") {
             let ends: Bool = words(lines [at]) [0] == "Stmt::Return";
-            let stepped: List < String > = walk_statement(src, lines, at, depth, held);
+            let stepped: List < String > = walk_statement(src, lines, at, depth, held, table);
             if (good_of(stepped) == false) {
                 return stepped;
             }
@@ -1364,7 +1456,7 @@ fn param_types(lines: List < String >, i: Int64) -> String {
     return out;
 }
 /// One `Item::Fn`, as the lines of its form. The first element is the line after it.
-fn lower_function(src: String, lines: List < String >, i: Int64) -> List < String > {
+fn lower_function(src: String, lines: List < String >, i: Int64, table: String) -> List < String > {
     let w: List < String > = words(lines [i]);
     var at: Int64 = i + 1;
     var insts: String = "";
@@ -1392,7 +1484,7 @@ fn lower_function(src: String, lines: List < String >, i: Int64) -> List < Strin
     }
     let header: String = "fn " + w [2] + " params (" + param_types(lines, i + 1) + ") result " + written_result;
     let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind);
-    let stepped: List < String > = walk_body(src, lines, at, 1, opening);
+    let stepped: List < String > = walk_body(src, lines, at, 1, opening, table);
     if (good_of(stepped) == false) {
         return uncovered();
     }
@@ -1402,7 +1494,7 @@ fn lower_function(src: String, lines: List < String >, i: Int64) -> List < Strin
 }
 /// The whole file: the module line, then each function, then the top-level statements, which are
 /// `main`'s body.
-fn lower(src: String, lines: List < String >) -> List < String > {
+fn lower(src: String, lines: List < String >, table: String) -> List < String > {
     var functions: Int64 = 0;
     var main: Bool = false;
     var i: Int64 = 0;
@@ -1428,7 +1520,7 @@ fn lower(src: String, lines: List < String >) -> List < String > {
     var at: Int64 = 0;
     while (at < len(lines)) {
         if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
-            let written: List < String > = lower_function(src, lines, at);
+            let written: List < String > = lower_function(src, lines, at, table);
             if (len(written) == 1) {
                 return uncovered();
             }
@@ -1449,7 +1541,7 @@ fn lower(src: String, lines: List < String >) -> List < String > {
         while (start_line < len(lines) && !(text_length(lines [start_line]) > 0 && indent_of(lines [start_line]) == 0 && words(lines [start_line]) [0] != "Item::Fn")) {
             start_line = start_line + 1;
         }
-        let stepped: List < String > = walk_body(src, lines, start_line, 0, opening);
+        let stepped: List < String > = walk_body(src, lines, start_line, 0, opening, table);
         if (good_of(stepped) == false) {
             return uncovered();
         }
@@ -1470,7 +1562,9 @@ let handle: File = open(TREE);
 let tree_text: String = read_text(handle);
 let source_handle: File = open(SOURCE);
 let src: String = read_text(source_handle);
-let form: List < String > = lower(src, split_lines(tree_text));
+let types_handle: File = open(TYPES);
+let table: String = read_text(types_handle);
+let form: List < String > = lower(src, split_lines(tree_text), table);
 var i: Int64 = 0;
 while (i < len(form)) {
     print(form [i]);

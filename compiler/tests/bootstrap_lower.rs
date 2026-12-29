@@ -4,7 +4,7 @@
 //! `docs/bootstrap/lower.md` describes. It claims the cases whose whole tree it builds - literals,
 //! names, arithmetic and a comparison, the five builtins `print`, `text_slice`, `text_byte`,
 //! `text_length` and `range`, a map, a function the file declares, a `let`, an assignment, an `if`,
-//! a `while` and a `for` over a range, a list or a map - forty-three of the corpus's 548, and says `uncovered` for every
+//! a `while` and a `for` over a range, a list or a map - forty-five of the corpus's 548, and says `uncovered` for every
 //! other file rather than guessing at a form it does not build.
 //!
 //! Two tests: the first holds the claimed cases to `yev lower` byte for byte, and the second is what
@@ -24,9 +24,10 @@ const CASES: usize = 548;
 const LOWERING: usize = 141;
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 43] = [
+const CLAIMED: [&str; 45] = [
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
+    "a_map_and_a_set_are_compared_by_what_they_hold.yev",
     "a_map_is_walked_over_its_keys.yev",
     "a_negative_float_division_by_zero_stops.yev",
     "a_negative_float_is_the_number_it_writes.yev",
@@ -47,6 +48,7 @@ const CLAIMED: [&str; 43] = [
     "escapes.yev",
     "exponent_forms.yev",
     "float_forms.yev",
+    "list_literal.yev",
     "multiline_text.yev",
     "number_bases.yev",
     "number_ordering.yev",
@@ -117,11 +119,14 @@ fn built(test: &str) -> (PathBuf, PathBuf, PathBuf) {
     let tree = directory.join("tree.txt");
     let source = directory.join("source.txt");
     let program_path = directory.join("lower.yev");
+    // The third input sits beside the other two, in this test's own directory.
+    let types = source.with_file_name("types.txt");
     std::fs::write(
         &program_path,
         program()
             .replace("/yev/lower/tree.txt", &tree.display().to_string())
-            .replace("/yev/lower/source.txt", &source.display().to_string()),
+            .replace("/yev/lower/source.txt", &source.display().to_string())
+            .replace("/yev/lower/types.txt", &types.display().to_string()),
     )
     .expect("the lowering is written");
     let binary = directory.join("lower");
@@ -145,6 +150,11 @@ fn lowered(tree: &Path, source: &Path, binary: &Path, path: &Path) -> String {
     let ast = run("ast", path).expect("a case the lowering is run on parses");
     std::fs::write(tree, ast).expect("the tree is written");
     std::fs::copy(path, source).expect("the source is written");
+    // The types, for the cases the checker accepts: a case it refuses has no table, and the
+    // lowering then answers from the tree alone or says `uncovered`.
+    let types = source.with_file_name("types.txt");
+    let table = run("typetable", path).unwrap_or_default();
+    std::fs::write(types, table).expect("the table is written");
     let run = common::output(binary, None).expect("the lowering runs");
     String::from_utf8_lossy(&run.stdout).to_string()
 }

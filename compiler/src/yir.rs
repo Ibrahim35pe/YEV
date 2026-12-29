@@ -53,6 +53,50 @@ pub enum Type {
 }
 
 impl Type {
+    /// The IR type a checked type lowers to, or nothing when the IR has no spelling for it.
+    ///
+    /// The form writes a type the way this file writes one - `[Int64]`, `Map<String, Int64>`,
+    /// `?Int64` - and the checker names the same types its own way (`List<Int64>`), so a table that
+    /// printed the checker's spelling would spell a type the form never writes. One spelling, and it
+    /// is this one.
+    pub fn from_checked(ty: &crate::types::Type) -> Option<Type> {
+        use crate::types::{Type as Checked, Width};
+        match ty {
+            Checked::Bool => Some(Type::Bool),
+            Checked::Int(Width::W64) => Some(Type::I64),
+            Checked::Float(Width::W64) => Some(Type::F64),
+            Checked::String => Some(Type::String),
+            Checked::Unit => Some(Type::Unit),
+            Checked::File => Some(Type::File),
+            Checked::Option(inner) => Some(Type::Optional(Box::new(Type::from_checked(inner)?))),
+            Checked::List(element) => Some(Type::List(Box::new(Type::from_checked(element)?))),
+            Checked::Range => Some(Type::Range),
+            Checked::Map(key, value) => Some(Type::Map(
+                Box::new(Type::from_checked(key)?),
+                Box::new(Type::from_checked(value)?),
+            )),
+            Checked::Set(element) => Some(Type::Set(Box::new(Type::from_checked(element)?))),
+            Checked::Struct(name) => Some(Type::Struct(name.clone())),
+            Checked::Enum(name) => Some(Type::Enum(name.clone())),
+            Checked::Tuple(elements) => {
+                let mut out = Vec::new();
+                for element in elements {
+                    out.push(Type::from_checked(element)?);
+                }
+                Some(Type::Tuple(out))
+            }
+            Checked::Function(inputs, output, _) => {
+                let mut out = Vec::new();
+                for input in inputs {
+                    out.push(Type::from_checked(input)?);
+                }
+                Some(Type::Function(out, Box::new(Type::from_checked(output)?)))
+            }
+            Checked::Task(inner) => Some(Type::Task(Box::new(Type::from_checked(inner)?))),
+            _ => None,
+        }
+    }
+
     /// The type as a diagnostic writes it.
     pub fn written(&self) -> String {
         match self {

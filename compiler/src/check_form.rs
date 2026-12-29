@@ -48,14 +48,28 @@ pub fn write_types(checked: &Checked) -> String {
 /// This is the table the lowering reads a third input for, and it is a second function rather than a
 /// wider `write_types` because the two answer different questions: `write_types` prints the
 /// arithmetic map, which is what `yev check` has always printed and what the bootstrap comparison is
-/// held to, and this prints the whole table. Both spell a type the same way - `Display`, then hex -
-/// so the lines here and the local lines of the lowering form are one spelling, not two.
+/// held to, and this prints the whole table. The two spell a type differently and deliberately: the
+/// check form writes the checker's `Display`, which names a list `List<Int64>`, and this writes the
+/// IR's `written`, which is what a local line of the lowering form writes - `[Int64]`. One spelling
+/// where it matters: the table and the form it feeds, not the table and a diagnostic.
 pub fn write_all_types(checked: &Checked) -> String {
+    let mut out = String::new();
+    // A range two expressions answer at is written first and written as itself: a reader that took
+    // the type line would be reading one of the two, and nothing here can say which.
+    let mut shared = checked.shared_spans.clone();
+    shared.sort_unstable();
+    for (start, end) in shared {
+        out.push_str(&format!("shared {start}..{end}\n"));
+    }
     let mut typed: Vec<(&(usize, usize), &crate::types::Type)> = checked.types.iter().collect();
     typed.sort_by_key(|(span, _)| **span);
-    let mut out = String::new();
     for ((start, end), kind) in typed {
-        out.push_str(&format!("type {start}..{end} {}\n", hex(&kind.to_string())));
+        // A type the IR has no spelling for has no line: the form cannot write it either, so a
+        // lowering that reads this table refuses rather than inventing one.
+        let Some(ir) = crate::yir::Type::from_checked(kind) else {
+            continue;
+        };
+        out.push_str(&format!("type {start}..{end} {}\n", hex(&ir.written())));
     }
     out
 }

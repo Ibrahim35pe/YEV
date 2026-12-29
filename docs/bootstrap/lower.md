@@ -60,7 +60,7 @@ of literals, names, arithmetic and a comparison; a call to one of five builtins 
 assignment, an `if`, a `while` and a `for` over a range, a list or a map. It says `uncovered` for a file whose
 tree is anything else rather than guessing at a form it does not build.
 
-It claims 43 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
+It claims 45 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`, `comments`,
 `const_binding`, `division_by_zero`, `doc_comments`, `escapes`, `multiline_text`, `number_bases`,
 `precedence`, `print_text`, `reserved_word_neighbours`, `text_byte_past_the_end`,
 `text_byte_reads_one_byte`, `text_equality_reads_every_byte`, `text_keeps_whitespace`,
@@ -72,14 +72,16 @@ It claims 43 of the 141 cases that lower: `arabic_identifiers`, `case_sensitive`
 `a_pub_declaration_is_callable_in_its_own_module`, `a_statement_after_a_return_never_runs`,
 `runaway_recursion`, `text_equality_through_a_parameter`, `a_recursion_at_the_depth_the_language_allows_answers`,
 `text_equality_after_a_choice`, `whitespace_free`, `a_parameter_change_declares_a_var`,
-`var_reassignment`, `a_range_is_a_value`, `a_map_is_walked_over_its_keys`.
+`var_reassignment`, `a_range_is_a_value`, `a_map_is_walked_over_its_keys`, `list_literal`,
+`a_map_and_a_set_are_compared_by_what_they_hold`.
 `compiler/tests/bootstrap_lower.rs` holds it to `yev lower` byte for byte on those, and a second test
 runs every case in the corpus and requires that the program either answers exactly the form the
 compiler answers or says `uncovered` - so a case cannot be claimed by accident.
 
 The number is a measurement of the program, not of the subset it was written for. Nine were found
 when the program was written for four, five more when `Expr::Binary` was added, seven when the
-three text builtins were, one when a `for` over a range was, and one when a `for` over a map was. Every time the second test found cases the author had not thought of, which
+three text builtins were, one when a `for` over a range was, one when a `for` over a map was, and two
+when the lowering began to read the type table. Every time the second test found cases the author had not thought of, which
 is the same shape as the checker's corpus guard: a list of cases cannot catch what it does not name.
 
 ### The type table a lowering reads
@@ -90,9 +92,12 @@ typetable <file>` writes the third input: one line an expression,
 
     type 44..55 3f496e743634      <- `get(m, "a")`, which lowers to `map_get 3f496e743634`
 
-in the shape the check form already writes its arithmetic types in, and in one spelling: the type is
-`Display`, then hex, which is exactly what a local line writes. One spelling for the table and the
-form, or the two drift.
+in the shape the check form already writes its arithmetic types in, and in the spelling a local line
+writes: `yir::Type::written`, so a list is `[Int64]` here and in the form. The check form's own lines
+keep the checker's `Display`, which names the same type `List<Int64>` - that is what the bootstrap
+comparison is pinned to, and it is a diagnostic's spelling, not the form's. One spelling where it
+matters: the table and the form it feeds. A type the IR has no spelling for has no line at all, so a
+lowering that reads this table refuses rather than inventing one.
 
 The key is the expression's range. Over the corpus's 289 compiling cases a range names one
 expression, with one exception that is pinned rather than assumed: four cases use `@derive`, and the
@@ -100,6 +105,13 @@ function a derive writes is generated source whose ranges are the template's, so
 records a range the declaration already recorded. `compiler/tests/types_table.rs` holds both halves -
 those four cases and their counts, and the requirement that every other case has none - so a
 hand-written collision fails there instead of reaching a lowering.
+
+**The table is asked first, always.** The table is the checker's answer and the lowering's own
+`type_of` is a guess from the shape of an expression, so every place that needs a type asks the table
+at the expression's range and falls back to `type_of` only when the table has no line for it - and
+refuses, saying `uncovered`, when neither answers. The order is the rule, not the order the code
+happens to run in: the next node added will reach for `type_of` first, because it is the function
+that is already there.
 
 The arithmetic map the checker already kept stays: it answers a question the general table cannot,
 because the type an expression has is not always the type its place wanted, and `literal_kinds`
@@ -115,6 +127,10 @@ call. Read off real cases:
     print(text_byte("abc", 3)); v2 text_byte v0 v1 79..98
     print(text_length("yev"));  v1 text_length v0 99..117
     print(text_slice("é", 0, 1)); v3 text_slice v0 v1 v2 104..126
+
+A callee's instruction is the table's business when the instruction carries a type: `get(m, k)` is
+`map_get <type>` where the type is the call's own, and the call's own type is exactly what the tree
+cannot say.
 
 `print` is the one callee whose form is its own: it writes `print (v)` with the operand in
 parentheses and is followed by the `const unit` every statement ends with. The three text builtins
