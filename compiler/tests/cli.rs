@@ -1028,3 +1028,36 @@ fn every_program_a_test_runs_goes_through_the_helper() {
         offenders.join("\n")
     );
 }
+
+/// `--max-steps` is a parameter and the default is unchanged.
+///
+/// Two runs of the same program: the one that asks for five statements stops on `YEV4042` naming
+/// five, and the one that asks for nothing finishes. The pair is the guard - a flag that was parsed
+/// and then ignored would fail the first, and a default that had moved would fail the second.
+#[test]
+fn max_steps_is_a_parameter_and_the_default_is_the_default() {
+    let directory = common::scratch("cli-max-steps");
+    let program = directory.join("steps.yev");
+    fs::write(
+        &program,
+        "var i = 0;\nwhile (i < 100) {\n  i = i + 1;\n}\nprint(i);\n",
+    )
+    .expect("the program is written");
+    let path = program.to_string_lossy().into_owned();
+
+    let stopped = yev(&["run", &path, "--max-steps", "5"]);
+    assert!(!stopped.status.success(), "five statements is not enough");
+    assert!(
+        stderr(&stopped).contains("YEV4042") && stderr(&stopped).contains("5 statements"),
+        "the stop names the budget that was asked for: {}",
+        stderr(&stopped)
+    );
+
+    let finished = yev(&["run", &path]);
+    assert!(
+        finished.status.success(),
+        "the default budget finishes this program: {}",
+        stderr(&finished)
+    );
+    assert_eq!(stdout(&finished).trim(), "100");
+}

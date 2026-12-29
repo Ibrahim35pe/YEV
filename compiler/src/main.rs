@@ -38,6 +38,27 @@ const EXIT_WOULD_CHANGE: u8 = 3;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The two limits a run can be given more room under: the interpreter's statement budget and the
+    // arena a build gives a program. Both default to the numbers the language states, so a command
+    // that asks for nothing runs exactly as it did before these existed.
+    if let Some(asked) = limit(&args, "--max-steps") {
+        match asked.parse::<u64>() {
+            Ok(steps) if steps > 0 => yev::interp::set_max_steps(Some(steps)),
+            _ => {
+                eprintln!("error: `--max-steps` needs a positive number of statements");
+                return ExitCode::from(EXIT_USAGE);
+            }
+        }
+    }
+    if let Some(asked) = limit(&args, "--arena-bytes") {
+        match asked.parse::<usize>() {
+            Ok(bytes) if bytes > 0 => yev::native::set_arena_bytes(Some(bytes)),
+            _ => {
+                eprintln!("error: `--arena-bytes` needs a positive number of bytes");
+                return ExitCode::from(EXIT_USAGE);
+            }
+        }
+    }
     match args.first().map(String::as_str) {
         None => {
             print_usage();
@@ -622,6 +643,12 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_USAGE)
         }
     }
+}
+
+/// The value written after `name` in the arguments, when it is written there.
+fn limit(args: &[String], name: &str) -> Option<String> {
+    let at = args.iter().position(|arg| arg == name)?;
+    args.get(at + 1).cloned()
 }
 
 fn execute(command: &str, path: &str) -> ExitCode {

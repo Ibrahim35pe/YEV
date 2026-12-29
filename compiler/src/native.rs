@@ -24,6 +24,7 @@
 //! value is the allocation this stage has.
 
 use crate::yir::{Constant, Function, Inst, Module, Op, Type, ValueId};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The target this back end emits for, as part 31 §31.2 and §31.7 name it: the architecture, the
 /// system and the ABI, because an architecture alone does not say how a call is made.
@@ -72,6 +73,28 @@ pub const MEMORY: &str =
 
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 pub const ARENA: usize = 8 * 1024 * 1024;
+
+/// The arena a build was asked for on the command line, or 0 when it was asked for nothing.
+///
+/// The constant above is the default and stays the default: a program that fits in it fits exactly
+/// as it did before this existed. What changed is that a caller can ask for more room, which is the
+/// difference between a limit and a wall (part 16 §16.5).
+static ARENA_ASKED: AtomicUsize = AtomicUsize::new(0);
+
+/// The arena this build uses: what was asked for, or the default.
+pub fn arena_bytes() -> usize {
+    let asked = ARENA_ASKED.load(Ordering::Relaxed);
+    if asked == 0 {
+        ARENA
+    } else {
+        asked
+    }
+}
+
+/// Ask for an arena. `None` puts the default back.
+pub fn set_arena_bytes(asked: Option<usize>) {
+    ARENA_ASKED.store(asked.unwrap_or(0), Ordering::Relaxed);
+}
 
 /// The most bytes one `read_bytes` call will hold: a file larger than this stops the run rather than
 /// answering a shortened file, because a shortened file is a wrong answer and not a small one.
@@ -297,7 +320,8 @@ pub fn assembly_with_breaks(
 fn arena_directive() -> String {
     format!(
         "    .bss\nyev_arena:\n    .space {}\nyev_read_scratch:\n    .space {}\n",
-        ARENA, READ_SCRATCH
+        arena_bytes(),
+        READ_SCRATCH
     )
 }
 
@@ -6069,7 +6093,7 @@ yev_pf_done:
 "#,
         division = DIVISION.len(),
         overflow = OVERFLOW.len(),
-        arena = ARENA,
+        arena = arena_bytes(),
         memory = MEMORY.len(),
         float_head = FLOAT_RANGE_HEAD.len(),
         convert_tail = CONVERT_TAIL.len(),
@@ -6509,6 +6533,16 @@ mod emission {
 mod arena_tests {
     use super::*;
 
+    /// The default the promise is about: a build that asks for nothing gets 8 MiB.
+    ///
+    /// This is the assertion that makes a change to the default a visible decision in a diff rather
+    /// than something that happens while someone is threading a parameter.
+    #[test]
+    fn the_default_arena_is_eight_mebibytes() {
+        set_arena_bytes(None);
+        assert_eq!(arena_bytes(), 8 * 1024 * 1024, "the default arena is 8 MiB");
+    }
+
     /// The emitted `.space` is the constant, and it is read back out of the text rather than trusted.
     ///
     /// One ceiling written in two places is a ceiling that can drift: this parses the number out of the
@@ -6526,8 +6560,10 @@ mod arena_tests {
             .collect();
         let written: usize = digits.parse().expect("the directive writes a number");
         assert_eq!(
-            written, ARENA,
-            "the emitted arena is {written} bytes and the constant is {ARENA}"
+            written,
+            arena_bytes(),
+            "the emitted arena is {written} bytes and the size asked for is {}",
+            arena_bytes()
         );
     }
 }

@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, BufWriter, Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::{BinOp, ElseBranch, Expr, FnDecl, Pattern, Program, Stmt, UnOp};
 use crate::checker::{
@@ -52,6 +53,30 @@ struct OpenFile {
 /// better than a run that never ends. It is high enough that a real loop is not
 /// mistaken for one that does not end.
 pub const MAX_STEPS: u64 = 20_000_000;
+
+/// The budget a run was given on the command line, or 0 when it was given none.
+///
+/// The number above is the default and stays the default: a program that fits in the default fits
+/// exactly as it did before this existed. What changed is that a caller can ask for more room - a
+/// language whose compiler cannot compile itself because of a hard-coded number has a defect in its
+/// design, not a program that is too big - and that asking is a decision in the command line rather
+/// than an edit to the compiler.
+static MAX_STEPS_ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// The budget this run uses: what was asked for, or the default.
+pub fn max_steps() -> u64 {
+    let asked = MAX_STEPS_ASKED.load(Ordering::Relaxed);
+    if asked == 0 {
+        MAX_STEPS
+    } else {
+        asked
+    }
+}
+
+/// Ask for a budget. `None` puts the default back.
+pub fn set_max_steps(asked: Option<u64>) {
+    MAX_STEPS_ASKED.store(asked.unwrap_or(0), Ordering::Relaxed);
+}
 
 /// How deep calls may nest before the interpreter stops with an error, so a
 /// runaway recursion reports a YEV error instead of overflowing the host stack.
@@ -2149,12 +2174,13 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
     /// Count one step of the program, and stop it when the budget is spent.
     fn tick(&mut self, span: Span) -> Result<(), Diagnostic> {
         self.steps += 1;
-        if self.steps > MAX_STEPS {
+        let budget = max_steps();
+        if self.steps > budget {
             return Err(Diagnostic::new(
                 Phase::Runtime,
                 "YEV4042",
                 format!(
-                    "this program ran {MAX_STEPS} statements, the most this interpreter runs: a program that needs more is one this bootstrap cannot run yet"
+                    "this program ran {budget} statements, the most this interpreter runs: a program that needs more is one this bootstrap cannot run yet"
                 ),
                 span,
             ));
@@ -4731,5 +4757,20 @@ if (maybe != none) {
         assert_eq!(output("print(300 as UInt8);"), "44\n");
         assert_eq!(output("print((200 as UInt8) as? UInt8 ?? 0);"), "200\n");
         assert_eq!(output("print((300 as? UInt8) ?? 9);"), "9\n");
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    /// The default the promise is about: a run that asks for nothing gets 20 million statements.
+    ///
+    /// This is the assertion that makes a change to the default a visible decision in a diff rather
+    /// than something that happens while someone is threading a parameter.
+    #[test]
+    fn the_default_budget_is_twenty_million() {
+        set_max_steps(None);
+        assert_eq!(max_steps(), 20_000_000, "the default budget is 20 million");
     }
 }
