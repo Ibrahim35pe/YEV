@@ -142,6 +142,15 @@ fn the_checker_answers_the_cases_it_claims() {
             .join("../tests/conformance/cases")
             .join(name);
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         // The checker reads the tree as well as the stream: a refusal it decides from the tree - a
         // value in the wrong place - is decided from the file this writes, and a case run with a stale
         // tree is a case run against another program.
@@ -196,10 +205,13 @@ fn the_checker_answers_the_cases_it_claims() {
 fn the_checker_raises_nothing_where_the_compiler_accepts() {
     let directory = common::scratch("bootstrap-checker-quiet");
     let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
     std::fs::write(
         &program,
-        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
     )
     .expect("the checker is written");
     let binary = directory.join("check");
@@ -223,6 +235,15 @@ fn the_checker_raises_nothing_where_the_compiler_accepts() {
         }
         accepted += 1;
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let answered = common::output(&binary, None).expect("the checker runs");
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
         let refused: Vec<&str> = written
@@ -387,10 +408,13 @@ fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
 fn the_checkers_walk_is_the_resolvers_walk() {
     let directory = common::scratch("bootstrap-checker-scopes");
     let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
     std::fs::write(
         &program,
-        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
     )
     .expect("the checker is written");
     let binary = directory.join("check");
@@ -417,6 +441,15 @@ fn the_checkers_walk_is_the_resolvers_walk() {
         };
         answered += 1;
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let answered_run = common::output(&binary, None).expect("the checker runs");
         let written = String::from_utf8_lossy(&answered_run.stdout).to_string();
         let got: Vec<String> = written
@@ -495,10 +528,13 @@ fn the_checkers_walk_is_the_resolvers_walk() {
 fn the_checker_and_the_form_agree_over_the_whole_corpus() {
     let directory = common::scratch("bootstrap-checker-corpus");
     let stream = directory.join("tokens.txt");
+    let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
     std::fs::write(
         &program,
-        checker().replace("/yev/checker/tokens.txt", &stream.display().to_string()),
+        checker()
+            .replace("/yev/checker/tokens.txt", &stream.display().to_string())
+            .replace("/yev/checker/tree.txt", &tree.display().to_string()),
     )
     .expect("the checker is written");
     let binary = directory.join("check");
@@ -518,6 +554,15 @@ fn the_checker_and_the_form_agree_over_the_whole_corpus() {
     for path in cases() {
         let want = form(&path);
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let answered = common::output(&binary, None).expect("the checker runs");
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
         let got: Vec<String> = written
@@ -687,6 +732,15 @@ fn the_checkers_type_table_is_the_forms_over_the_cases_it_claims() {
         .map(|line| line.to_string())
         .collect();
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
             .arg("ast")
             .arg(&path)
@@ -927,6 +981,15 @@ fn the_checkers_type_table_writes_no_line_the_form_does_not() {
         }
         with_a_table += 1;
         std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        // The checker reads the tree as well as the stream, so a run with a stale tree is a run
+        // against another program.
+        let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
+            .arg("ast")
+            .arg(&path)
+            .output()
+            .expect("the compiler runs");
+        std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
+            .expect("the tree is written");
         let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
             .arg("ast")
             .arg(&path)
