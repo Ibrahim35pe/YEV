@@ -225,6 +225,72 @@ pub fn output_within(command: &mut std::process::Command) -> std::process::Outpu
     output_within_for(command, COMMAND_TIMEOUT)
 }
 
+/// Run a command to completion, failing the test if it writes nothing for `stall`.
+///
+/// A ceiling on the whole run measures the box rather than the command: the doc command took two
+/// seconds here and a hundred and eight on a slower machine, so a ceiling tight enough to catch a
+/// hang is a coin toss against a machine that is merely slow. What a hang looks like and slowness
+/// does not is silence - the doc command prints a path for every file it writes - so this waits while
+/// the command keeps producing output and fails when it stops producing any.
+///
+/// A real hang is still caught: a command that stops writing for `stall` is killed and named, and a
+/// command that loops forever without printing anything is a hang by this rule. What it does not
+/// catch is a command that prints steadily and never finishes; that is what the caller's own
+/// assertions on what it wrote are for.
+pub fn output_with_stall(
+    command: &mut std::process::Command,
+    stall: std::time::Duration,
+) -> std::process::Output {
+    use std::process::{Output, Stdio};
+    use std::time::{Duration, Instant};
+
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let name = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = scratch(&format!("stall-{name}"));
+    let out_path = directory.join("stdout");
+    let err_path = directory.join("stderr");
+    let out = std::fs::File::create(&out_path).expect("a file for the command's stdout");
+    let err = std::fs::File::create(&err_path).expect("a file for the command's stderr");
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .spawn()
+        .expect("the command starts");
+    let written =
+        |path: &std::path::Path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    let mut seen = 0u64;
+    let mut last = Instant::now();
+    loop {
+        match child.try_wait().expect("the command is waited for") {
+            Some(status) => {
+                let output = Output {
+                    status,
+                    stdout: std::fs::read(&out_path).unwrap_or_default(),
+                    stderr: std::fs::read(&err_path).unwrap_or_default(),
+                };
+                let _ = std::fs::remove_dir_all(&directory);
+                return output;
+            }
+            None => {
+                let now = written(&out_path) + written(&err_path);
+                if now != seen {
+                    seen = now;
+                    last = Instant::now();
+                } else if last.elapsed() >= stall {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!(
+                        "the command wrote nothing for {stall:?}: {command:?} (what it wrote is in {})",
+                        directory.display()
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
 /// [`output_within`] with the deadline given, so the guard on the deadline can be watched firing in a test
 /// that does not have to wait two minutes for it.
 pub fn output_within_for(

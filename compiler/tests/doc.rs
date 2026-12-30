@@ -257,12 +257,17 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     let second = directory.join("second");
     let mut runs = Vec::new();
     for out in [&first, &second] {
-        let run = common::output_within(
+        // The ceiling is on silence, not on the clock: this command wrote 530 pages in two seconds
+        // here and took a hundred and eight on a slower box, so a wall-clock ceiling is a coin toss
+        // against the machine. It prints a path per page, so a run that has stopped printing is a run
+        // that has stopped.
+        let run = common::output_with_stall(
             Command::new(env!("CARGO_BIN_EXE_yev"))
                 .arg("doc")
                 .arg(root())
                 .arg("--out")
                 .arg(out),
+            std::time::Duration::from_secs(120),
         );
         runs.push(run);
     }
@@ -618,6 +623,50 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
 ///
 /// The marker file is the part that matters: the child sleeps and then writes it, so if the kill did not
 /// happen the file appears and this test fails too, rather than the test passing on the panic alone.
+#[test]
+fn a_command_that_writes_steadily_is_not_killed_for_being_slow() {
+    let marker = common::scratch("steady-marker").join("the child ran to the end");
+    let mut command = std::process::Command::new("sh");
+    // Six writes, one every 200 ms, for longer than the stall: a command that is slow and busy is
+    // not a command that has hung, and this is the case the doc command's box turned into.
+    command.arg("-c").arg(format!(
+        "i=0; while [ $i -lt 6 ]; do echo $i; sleep 0.2; i=$((i+1)); done; touch '{}'",
+        marker.display()
+    ));
+    let output = common::output_with_stall(&mut command, std::time::Duration::from_millis(600));
+    assert!(
+        output.status.success(),
+        "the steady command was allowed to finish"
+    );
+    assert!(marker.exists(), "the steady command ran to the end");
+}
+
+#[test]
+fn a_command_that_stops_writing_is_killed_and_named() {
+    let marker = common::scratch("stall-marker").join("the child ran to the end");
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("sleep 2; touch '{}'", marker.display()));
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        common::output_with_stall(&mut command, std::time::Duration::from_millis(300))
+    }));
+    let payload = caught.expect_err("a command that stopped writing was not stopped");
+    let message = payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string()))
+        .unwrap_or_default();
+    assert!(
+        message.contains("wrote nothing for 300ms"),
+        "the failure says what it waited for: {message}"
+    );
+    assert!(
+        message.contains("sh"),
+        "the failure names the command: {message}"
+    );
+}
+
 #[test]
 fn a_command_that_outlives_its_ceiling_is_killed_and_named() {
     let marker = common::scratch("ceiling-marker").join("the child ran to the end");
