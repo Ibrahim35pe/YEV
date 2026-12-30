@@ -2039,6 +2039,11 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     var else_start: Int64 = 0;
     var else_end: Int64 = 0;
     var locals: String = then_body [7];
+    // The reference restores every name the `if` carries to the value it held before the branch
+    // once the then arm is lowered and before the else arm starts (`lower_if`'s `for (name,
+    // binding) in &before { self.set(..) }`), and that binding is where the name's `local` line is
+    // written. So the declared lines go after the then arm's text and before the else arm's.
+    locals = locals + declared_carried;
     var bind: String = then_body [8];
     var else_ids: String = "";
     // The block each arm ended in, which is where the join's `phi` takes its value from.
@@ -2095,7 +2100,6 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         phi_s = else_start;
         phi_e = else_end;
     }
-    locals = locals + declared_carried;
     let then_end_block: Int64 = text_int(then_body [10]);
     var at_p: Int64 = 0;
     while (at_p < len(carried)) {
