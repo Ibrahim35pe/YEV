@@ -115,7 +115,35 @@ enum Shape {
 
 fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shape) {
     match statement {
-        Stmt::Let { value, .. } => walk_expression(value, names),
+        Stmt::Let {
+            name, value, span, ..
+        } => {
+            walk_expression(value, names);
+            // A `let` or a `var` binds a second name to a value that may already have one, so the
+            // name it binds is written - and that write is not the growing shape. Without this a
+            // program like `var b: String = a; b = b + "x"; print(a);` would prove `b` unique and
+            // grow it where it is, changing what `a` reads. The binding is the one write that makes
+            // the name's history unprovable, which is the answer the rule should give.
+            // A literal builds its own value, so a name bound to one is the only name that has
+            // it; anything else - a name, a field, an index, a call, a join - may be a second name
+            // for a value something else still holds, and the rule must decline.
+            let fresh = matches!(
+                value,
+                Expr::Str(..)
+                    | Expr::Int(..)
+                    | Expr::Float(..)
+                    | Expr::Bool(..)
+                    | Expr::List(..)
+                    | Expr::Map(..)
+                    | Expr::Tuple(..)
+            );
+            if !fresh {
+                entry(names, name).writes.push(Write {
+                    span: *span,
+                    pushes_self: false,
+                });
+            }
+        }
         Stmt::Assign {
             name,
             value,
@@ -321,6 +349,23 @@ mod tests {
             ),
             0,
             "`seen` reads the text before the append"
+        );
+    }
+
+    /// A text bound to a second name and then grown is not in place: the other name still reads
+    /// the value, and growing it where it is would change what that name reads.
+    ///
+    /// This is the hole a binding makes, and it is why a `let` or a `var` counts as a write that is
+    /// not the growing shape unless its value is a literal: `var b: String = a;` gives two names
+    /// one text, and the rule must see it before it proves anything about `b`.
+    #[test]
+    fn a_text_bound_from_another_name_does_not_append_in_place() {
+        assert_eq!(
+            text_places(
+                "fn f() -> Int64 {\n    let a: String = \"a\";\n    var b: String = a;\n    b = b + \"x\";\n    return text_length(a) + text_length(b);\n}\n\nprint(f());\n"
+            ),
+            0,
+            "`b` is bound from `a`, so growing `b` would change `a`"
         );
     }
 
