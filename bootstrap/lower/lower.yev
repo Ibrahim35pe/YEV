@@ -2090,7 +2090,13 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
             out = out + "    jump b" + int_text(join) + " " + span_text(text_int(else_body [3]), text_int(else_body [4])) + "\n";
         }
     }
-    out = out + "#block " + int_text(join) + "\n";
+    // An `if` neither of whose arms reaches the join has no join: the reference returns before it
+    // opens the block (`lower_if`'s `if incoming.is_empty() { return Ok(()); }`), so nothing is
+    // written for it here either.
+    let no_join: Bool = has_else && then_leaves && else_leaves;
+    if (no_join == false) {
+        out = out + "#block " + int_text(join) + "\n";
+    }
     // One `phi` at the join for each carried name: the then arm's copy and either the else arm's or,
     // with no else, the copy of the incoming value taken before the branch. Its range is the last
     // statement of the arm that ran last.
@@ -2102,7 +2108,7 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     }
     let then_end_block: Int64 = text_int(then_body [10]);
     var at_p: Int64 = 0;
-    while (at_p < len(carried)) {
+    while (at_p < len(carried) && no_join == false) {
         var from_else: String = kinds_index(else_ids, at_p);
         var else_block_id: Int64 = else_end_block;
         if (has_else == false) {

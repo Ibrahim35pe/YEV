@@ -129,3 +129,29 @@ fn a_name_a_loop_carries_is_declared_where_the_reference_declares_it() {
         "no line differs: {stdout}"
     );
 }
+
+/// An `if` with no `else` of its own followed in the next function by an `if` that has one, and an
+/// `if`/`else` whose arms both leave the function: the else search stays inside its own `if`, and a
+/// join no arm reaches is not written at all.
+const NO_ELSE: &str = "fn first(n: Int64) -> Int64 {\n    if (n > 0) {\n        return n;\n    }\n    return 0;\n}\n\nfn second(n: Int64) -> Int64 {\n    if (n > 0) {\n        return 1;\n    } else {\n        return 2;\n    }\n}\n\nlet start: Int64 = first(1) + second(2);\n";
+
+#[test]
+fn a_join_no_arm_reaches_is_not_written_and_the_else_search_stays_inside_its_if() {
+    let dir = scratch("no-else");
+    std::fs::write(dir.join("case.yev"), NO_ELSE).expect("the case file");
+    let out = gate(&dir, "0\n3\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 3 of 3"),
+        "every function matches the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
