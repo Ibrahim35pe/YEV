@@ -2409,6 +2409,63 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
     return failed(carry);
 }
 /// A body: every statement at `depth`, until a line that is not one.
+/// The module's statements, in the order they are written.
+///
+/// The tree does not keep source order for them: the module's `let` constants come first, then every
+/// function, and the statements that follow the functions come last. A walk that takes the tree's
+/// order stops at the first function, which is where `main` used to stop after its three constants.
+/// The statements are ordered by where each one starts instead, which is the order the reference
+/// lowers them in - and that is why its `main` block reaches from the first constant to the last
+/// statement, with every function's lines in between skipped.
+fn walk_top(src: String, lines: List < String >, carry: List < String >, table: String) -> List < String > {
+    var found: List < Int64 > = [];
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0) {
+            let w: List < String > = words(lines [at]);
+            // A statement's own line is the one at the left margin: its operands and its body are
+            // indented under it. A declaration is not a statement of the module.
+            if (w [0] != "Item::Fn" && w [0] != "Item::Struct" && w [0] != "Item::Enum") {
+                found = push(found, at);
+            }
+        }
+        at = at + 1;
+    }
+    // In source order: the smallest span start left, taken out of the list each time. There is no
+    // sort in the form, and the list is as long as the module has statements.
+    var ordered: List < Int64 > = [];
+    while (len(found) > 0) {
+        var best: Int64 = 0;
+        var k: Int64 = 1;
+        while (k < len(found)) {
+            if (span_start(last_word(lines [found [k]])) < span_start(last_word(lines [found [best]]))) {
+                best = k;
+            }
+            k = k + 1;
+        }
+        ordered = push(ordered, found [best]);
+        var rest: List < Int64 > = [];
+        var r: Int64 = 0;
+        while (r < len(found)) {
+            if (r != best) {
+                rest = push(rest, found [r]);
+            }
+            r = r + 1;
+        }
+        found = rest;
+    }
+    var held: List < String > = carry;
+    var n: Int64 = 0;
+    while (n < len(ordered)) {
+        let stepped: List < String > = walk_statement(src, lines, ordered [n], 0, held, table);
+        if (good_of(stepped) == false) {
+            return stepped;
+        }
+        held = step(- 1, text_int(stepped [1]), text_int(stepped [2]), text_int(stepped [3]), text_int(stepped [4]), true, stepped [6], stepped [7], stepped [8], text_int(stepped [9]), text_int(stepped [10]), first_break(held [11], stepped [11]), stepped [12]);
+        n = n + 1;
+    }
+    return step(- 1, text_int(held [1]), text_int(held [2]), text_int(held [3]), text_int(held [4]), true, held [6], held [7], held [8], text_int(held [9]), text_int(held [10]), held [11], held [12]);
+}
 fn walk_body(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     var held: List < String > = carry;
     var at: Int64 = i;
@@ -2666,13 +2723,7 @@ fn lower(src: String, lines: List < String >, types: String) -> List < String > 
     }
     if (main) {
         let opening: List < String > = step(- 1, 0, 0, 0, 0, true, "", "", "", 1, 0, "", "");
-        var start_line: Int64 = 0;
-        // The first top-level statement, which is the first line at the left margin that is not a
-        // declaration: a struct or an enum is written on the module's own lines, not in `main`.
-        while (start_line < len(lines) && !(text_length(lines [start_line]) > 0 && indent_of(lines [start_line]) == 0 && words(lines [start_line]) [0] != "Item::Fn" && words(lines [start_line]) [0] != "Item::Struct" && words(lines [start_line]) [0] != "Item::Enum")) {
-            start_line = start_line + 1;
-        }
-        let stepped: List < String > = walk_body(src, lines, start_line, 0, opening, table);
+        let stepped: List < String > = walk_top(src, lines, opening, table);
         if (good_of(stepped) == false) {
             return uncovered("main tree line " + int_text(text_int(stepped [2])));
         }
