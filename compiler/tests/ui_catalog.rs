@@ -53,6 +53,9 @@ fn delivered() -> BTreeMap<String, (String, String)> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        if line.starts_with("helper ") {
+            continue;
+        }
         let parts: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(
             parts.len(),
@@ -70,6 +73,53 @@ fn delivered() -> BTreeMap<String, (String, String)> {
         assert!(previous.is_none(), "`{}` is named twice", parts[0]);
     }
     out
+}
+
+/// The helper lines of the catalogue: functions the library has that are not components.
+fn helpers() -> Vec<String> {
+    let text = fs::read_to_string(root().join("docs/bootstrap/ui-catalog.txt"))
+        .expect("the catalogue file is readable");
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("helper ") {
+            out.push(name.trim().to_string());
+        }
+    }
+    out
+}
+
+/// Every function the library declares is named in the catalogue, as a delivered component's
+/// function or as a helper. This is the direction the file was missing: without it, a component can
+/// be named as not delivered while the library delivers it, and the catalogue still passes.
+#[test]
+fn every_function_in_the_library_is_in_the_catalogue() {
+    let library =
+        fs::read_to_string(root().join("bootstrap/ui/tree.yev")).expect("the library is readable");
+    let mut named: Vec<String> = delivered()
+        .values()
+        .filter(|(status, _)| status == "delivered")
+        .map(|(_, function)| function.clone())
+        .collect();
+    named.extend(helpers());
+    let mut unnamed: Vec<String> = Vec::new();
+    for line in library.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("fn ") else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !named.iter().any(|known| known == &name) {
+            unnamed.push(name);
+        }
+    }
+    assert!(
+        unnamed.is_empty(),
+        "the library declares functions the catalogue does not name, as a component or a helper: {unnamed:?}"
+    );
 }
 
 /// Every component the specification names is in the file exactly once, and the file names nothing
