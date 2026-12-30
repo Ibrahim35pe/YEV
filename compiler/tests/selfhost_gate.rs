@@ -180,3 +180,31 @@ fn an_outer_if_does_not_take_a_nested_ifs_else_arm() {
         "no line differs: {stdout}"
     );
 }
+
+/// A short-circuit whose right side opens blocks of its own. `&&` parses right-deep, so
+/// `a && (b && c)` gives the right operand a block pair of its own, reserved after the outer join. The walk returned `join + 1` as the free block number, which is below the blocks the
+/// right side reserved, so the `if` that followed numbered its arms from inside that range: the same
+/// ids twice, and a `phi` naming a block a value never came from. Watched failing before the fix -
+/// this source gave `identical 1 of 2` with `block 2` and `block 3` each written twice.
+const SHORT_CIRCUIT: &str = "fn chained(a: Bool, b: Bool, c: Bool, d: Bool) -> Int64 {\n    var n: Int64 = 0;\n    if (a && (b && c)) {\n        n = n + 1;\n    }\n    if (d) {\n        n = n + 2;\n    }\n    return n;\n}\n\nlet start: Int64 = chained(true, false, true, false);\n";
+
+#[test]
+fn a_short_circuits_right_side_does_not_renumber_the_next_construct() {
+    let dir = scratch("short-circuit");
+    std::fs::write(dir.join("case.yev"), SHORT_CIRCUIT).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
