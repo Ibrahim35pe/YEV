@@ -155,3 +155,28 @@ fn a_join_no_arm_reaches_is_not_written_and_the_else_search_stays_inside_its_if(
         "no line differs: {stdout}"
     );
 }
+
+/// A loop whose body is an `if` with a nested `if` that has an `else`: the else arm belongs to the
+/// inner `if`, and an outer `if` that takes it for its own walks its arm from inside the then arm.
+const NESTED_ELSE: &str = "fn h(lines: List < String >) -> Int64 {\n    var a: Int64 = 0;\n    var b: Int64 = 0;\n    var i: Int64 = 0;\n    while (i < len(lines)) {\n        if (i > 0) {\n            if (i == 1) {\n                a = a + 1;\n            } else {\n                b = b + 1;\n            }\n        }\n        i = i + 1;\n    }\n    return a + b;\n}\n\nlet start: Int64 = h([\"x\", \"y\"]);\n";
+
+#[test]
+fn an_outer_if_does_not_take_a_nested_ifs_else_arm() {
+    let dir = scratch("nested-else");
+    std::fs::write(dir.join("case.yev"), NESTED_ELSE).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
