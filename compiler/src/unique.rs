@@ -8,8 +8,10 @@
 //!
 //! Growing a list in place is sound only where the list the `push` was handed is owned by that
 //! `push` alone - no other name, no argument, no element of another list can still read it. This
-//! module answers that question and nothing else: it changes no instruction and nothing calls it
-//! yet, so the rule can be proven before anything depends on it.
+//! module answers that question and nothing else: it changes no instruction itself. The lowering
+//! asks it which spans may grow in place (`compiler/src/lower.rs:3817`), acts on the spans it
+//! answers (`compiler/src/lower.rs:2841`), and the back end chooses the routine from the flag
+//! (`compiler/src/native.rs:3438`).
 //!
 //! The rule is dominance-shaped rather than mention-shaped. A name is in place at its `push` when
 //!
