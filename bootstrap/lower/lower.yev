@@ -2045,7 +2045,10 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         out = out + "#block " + int_text(else_block) + "\n";
         // The else arm starts from the names as they were before the `if`: what the then arm assigned
         // is that arm's alone. Its declarations are kept, since they are the function's.
-        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, copies_next, after, 0, 0, true, out, locals, condition [8], join + 1, else_block, "", ""), table);
+        // The else arm's blocks start where the then arm's left off, not at the join: the reference
+        // reserves as it lowers, so a construct nested in the else arm is numbered after everything
+        // the then arm reserved.
+        let else_body: List < String > = walk_body(src, lines, after + 1, depth + 2, step(- 1, copies_next, after, 0, 0, true, out, locals, condition [8], free_after, else_block, "", ""), table);
         if (good_of(else_body) == false) {
             return else_body;
         }

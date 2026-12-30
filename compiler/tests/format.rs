@@ -35,7 +35,7 @@ const FILES: usize = 570;
 const FILES_WITH_COMMENTS: usize = 525;
 
 /// The comments in the repository, pinned.
-const COMMENTS: usize = 2620;
+const COMMENTS: usize = 2623;
 
 /// The files the lexer refuses, by name and code.
 ///
