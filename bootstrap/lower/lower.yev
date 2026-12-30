@@ -975,8 +975,18 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         tail = tail + "    jump b" + int_text(join) + " " + right_span + "\n";
         tail = tail + "#block " + int_text(join) + "\n";
         let value: Int64 = copied + 1;
-        tail = tail + "    v" + int_text(value) + " phi 426f6f6c (b" + int_text(text_int(left [10])) + ":v" + int_text(decided) + ",b" + int_text(right_block) + ":v" + int_text(copied) + ") " + span_text(start, end) + "\n";
-        return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, tail, right [7], right [8], join + 1, join, "", "");
+        tail = tail + "    v" + int_text(value) + " phi 426f6f6c (b" + int_text(text_int(left [10])) + ":v" + int_text(decided) + ",b" + int_text(text_int(right [10])) + ":v" + int_text(copied) + ") " + span_text(start, end) + "\n";
+        // The blocks the right side opened are numbered after the join, because the right side is
+        // lowered after it: the free number leaving here is the higher of the join and whatever the
+        // right side left. Returning `join + 1` alone loses every block a nested short-circuit
+        // reserved, and returning the right side alone loses the join when the right side handed
+        // back a number below the block it was given - both leave the next construct in the
+        // function numbering from where an earlier one started.
+        var free: Int64 = join + 1;
+        if (text_int(right [9]) > free) {
+            free = text_int(right [9]);
+        }
+        return step(value, value + 1, text_int(right [2]), text_int(right [3]), text_int(right [4]), true, tail, right [7], right [8], free, join, "", "");
     }
     if (w [0] == "Expr::Binary") {
         let left: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
