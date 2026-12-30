@@ -208,3 +208,30 @@ fn a_short_circuits_right_side_does_not_renumber_the_next_construct() {
         "no line differs: {stdout}"
     );
 }
+
+/// The same shape through `||`, whose arms are swapped in the form: the right operand is the block
+/// reached when the left did not decide, and the join is the block that says the answer is `true`.
+/// The free number and the phi incoming are the same two places, and a swap that only fixed `&&`
+/// would leave this one numbering the next construct from inside the short-circuit's range.
+const OR_SHORT_CIRCUIT: &str = "fn pick(a: Bool, b: Bool, c: Bool, d: Bool) -> Int64 {\n    var n: Int64 = 0;\n    if (a || (b || c)) {\n        n = n + 1;\n    }\n    if (d) {\n        n = n + 2;\n    }\n    return n;\n}\n\nlet start: Int64 = pick(true, false, false, true);\n";
+
+#[test]
+fn a_short_circuit_or_with_a_nested_right_side_numbers_like_the_reference() {
+    let dir = scratch("or-short-circuit");
+    std::fs::write(dir.join("case.yev"), OR_SHORT_CIRCUIT).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
