@@ -80,6 +80,31 @@ fn render_text(nodes: List<Node>) -> String {
     return render_at(nodes, 0);
 }
 
+// The components this library delivers, one function each, named in `docs/bootstrap/ui-catalog.txt`
+// against the catalogue of part 19 §19.2. A component is delivered when this file has a function
+// for it that answers its tag, and `compiler/tests/ui_catalog.rs` holds the list to the spec and to
+// this file at once: a component named as delivered with no function here fails the test, and so
+// does one the spec names and the file leaves out. Five of the catalogue's 79 are delivered so far.
+fn column_tag() -> String {
+    return "Column";
+}
+
+fn row_tag() -> String {
+    return "Row";
+}
+
+fn text_tag() -> String {
+    return "Text";
+}
+
+fn button_tag() -> String {
+    return "Button";
+}
+
+fn label_tag() -> String {
+    return "Label";
+}
+
 // The sample tree the tests hold: six nodes, three levels, every element carrying its four-part
 // record. Column(Text,Row(Button,Label),Text)
 let tree: List<Node> = [

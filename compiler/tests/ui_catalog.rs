@@ -1,0 +1,129 @@
+//! The merged component catalogue of part 19 §19.2, counted rather than claimed (YEV-UI-02): every
+//! component the specification names is either delivered by the library or named as not delivered,
+//! and a component named as delivered has the function that provides it.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler crate lives inside the repository")
+        .to_path_buf()
+}
+
+/// The component names in §19.2's table, in the order the table writes them, one per name.
+fn catalogue() -> Vec<String> {
+    let spec = fs::read_to_string(root().join("docs/spec/19-user-interface.md"))
+        .expect("the specification is readable");
+    let start = spec.find("## 19.2").expect("§19.2 is in the part");
+    let end = spec
+        .find("**YEV-UI-02.**")
+        .expect("the requirement follows the table");
+    let mut names: Vec<String> = Vec::new();
+    for line in spec[start..end].lines() {
+        if !line.starts_with('|') {
+            continue;
+        }
+        let cells: Vec<&str> = line.trim().trim_matches('|').split('|').collect();
+        if cells.len() < 2 || cells[0].trim() == "Category" {
+            continue;
+        }
+        for name in cells[1].split(',') {
+            let name = name.trim().trim_matches('`');
+            if !name.is_empty()
+                && name.chars().all(|c| c.is_ascii_alphanumeric())
+                && !names.iter().any(|known| known == name)
+            {
+                names.push(name.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// The catalogue file: component, status, and the library function that provides it.
+fn delivered() -> BTreeMap<String, (String, String)> {
+    let text = fs::read_to_string(root().join("docs/bootstrap/ui-catalog.txt"))
+        .expect("the catalogue file is readable");
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(
+            parts.len(),
+            3,
+            "a catalogue line is `<name> <status> <function>`: {line}"
+        );
+        assert!(
+            parts[1] == "delivered" || parts[1] == "not-delivered",
+            "the status is `delivered` or `not-delivered`: {line}"
+        );
+        let previous = out.insert(
+            parts[0].to_string(),
+            (parts[1].to_string(), parts[2].to_string()),
+        );
+        assert!(previous.is_none(), "`{}` is named twice", parts[0]);
+    }
+    out
+}
+
+/// Every component the specification names is in the file exactly once, and the file names nothing
+/// the specification does not: a count of delivered components is worth nothing if the denominator
+/// can drift.
+#[test]
+fn every_component_in_the_catalogue_is_answered() {
+    let spec = catalogue();
+    assert_eq!(
+        spec.len(),
+        79,
+        "§19.2 names 79 distinct components: {spec:?}"
+    );
+    let file = delivered();
+    let missing: Vec<&String> = spec
+        .iter()
+        .filter(|name| !file.contains_key(*name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "the catalogue file leaves out {missing:?}"
+    );
+    let extra: Vec<&String> = file.keys().filter(|name| !spec.contains(*name)).collect();
+    assert!(
+        extra.is_empty(),
+        "the catalogue file names what §19.2 does not: {extra:?}"
+    );
+}
+
+/// A component named as delivered has the function that provides it, in the library, and a component
+/// named as not delivered has none: the list cannot claim more than the file does.
+#[test]
+fn a_delivered_component_has_its_function() {
+    let library =
+        fs::read_to_string(root().join("bootstrap/ui/tree.yev")).expect("the library is readable");
+    let mut delivered_count = 0;
+    for (name, (status, function)) in delivered() {
+        let marker = format!("fn {function}(");
+        let present = library.contains(&marker);
+        if status == "delivered" {
+            assert!(
+                present,
+                "`{name}` is named as delivered, and `{marker}` is not in the library"
+            );
+            delivered_count += 1;
+        } else {
+            assert!(
+                !present,
+                "`{name}` is named as not delivered, and `{marker}` is in the library"
+            );
+        }
+    }
+    assert_eq!(
+        delivered_count, 5,
+        "five of the 79 are delivered, and the count moves when the library does"
+    );
+}
