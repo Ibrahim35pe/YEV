@@ -1428,12 +1428,15 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     }
                 }
                 Inst::Print { values: printed } => {
-                    // The source `print` writes a number, a `Bool` or a `String` and nothing else,
-                    // so a module that prints an optional, a tuple, a struct, an enum or a unit is
-                    // refused here rather than printing a value the source could not.
+                    // The source `print` writes a number, a `Bool`, a `String` or a `List<Int64>`
+                    // and nothing else, so a module that prints an optional, a tuple, a struct, an
+                    // enum or a unit is refused here rather than printing a value the source could
+                    // not.
                     for used in printed {
                         let found = types[used.0 as usize].clone();
-                        if !matches!(found, Type::I64 | Type::F64 | Type::Bool | Type::String) {
+                        if !matches!(found, Type::I64 | Type::F64 | Type::Bool | Type::String)
+                            && found != Type::List(Box::new(Type::I64))
+                        {
                             return Err(Violation::at(
                                 OPERAND_TYPE,
                                 function,

@@ -2127,6 +2127,16 @@ fn emit_inst(
                             layout.read(*value)
                         ));
                     }
+                    // A list of `Int64` prints as `[1, 2, 3]`, the form the interpreter writes
+                    // and the form the language writes a list literal in (part 16 §16.5). The
+                    // routine walks the run: the length is its first slot and the elements are the
+                    // slots after it.
+                    Type::List(element) if **element == Type::I64 => {
+                        out.push_str(&format!(
+                            "    mov {}, %rdi\n    call yev_print_i64_list\n",
+                            layout.read(*value)
+                        ));
+                    }
                     other => {
                         return Err(crate::diagnostic::Diagnostic::new(
                             crate::diagnostic::Phase::Lower,
@@ -3800,6 +3810,12 @@ yev_true:
     .ascii "true"
 yev_false:
     .ascii "false"
+yev_list_open:
+    .ascii "["
+yev_list_comma:
+    .ascii ", "
+yev_list_close:
+    .ascii "]"
 "#,
     );
     // Every text the program writes, with its length in front of it: a `String` value is a handle
@@ -5047,6 +5063,52 @@ yev_print_i64:
     sub %r9, %rdx
     mov %r9, %rsi
     mov $1, %rdi
+    call yev_write
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# print_i64_list: %rdi is a list of Int64, written as `[1, 2, 3]`. The run's first slot is its
+# length and the elements are the slots after it, so the walk is a position and a compare. The
+# handle, the length and the position live in this frame rather than in registers: `yev_print_i64`
+# is called once per element and clobbers every argument register, and the caller-saved ones are
+# the whole of what a leaf routine has. The brackets and the separator are written with
+# `yev_write`, which is what every other routine in this file writes text with.
+yev_print_i64_list:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, -8(%rbp)
+    mov (%rdi), %rax
+    mov %rax, -16(%rbp)
+    movq $0, -24(%rbp)
+    mov $1, %rdi
+    lea yev_list_open(%rip), %rsi
+    mov $1, %rdx
+    call yev_write
+1:
+    mov -24(%rbp), %rax
+    cmp -16(%rbp), %rax
+    jae 2f
+    test %rax, %rax
+    jz 3f
+    mov $1, %rdi
+    lea yev_list_comma(%rip), %rsi
+    mov $2, %rdx
+    call yev_write
+3:
+    mov -8(%rbp), %rcx
+    mov -24(%rbp), %rax
+    mov 8(%rcx,%rax,8), %rdi
+    call yev_print_i64
+    mov -24(%rbp), %rax
+    inc %rax
+    mov %rax, -24(%rbp)
+    jmp 1b
+2:
+    mov $1, %rdi
+    lea yev_list_close(%rip), %rsi
+    mov $1, %rdx
     call yev_write
     mov %rbp, %rsp
     pop %rbp

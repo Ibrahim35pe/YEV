@@ -3270,7 +3270,7 @@ impl Checker {
                             Phase::Resolve,
                             "YEV3023",
                             format!(
-                                "`print` cannot write a value of type `{found}`: a program prints a number, a `Bool` or a `String`"
+                                "`print` cannot write a value of type `{found}`: a program prints a number, a `Bool`, a `String` or a `List<Int64>`"
                             ),
                             argument.value.span(),
                         ));
@@ -4959,6 +4959,12 @@ fn printable(found: &Type) -> bool {
         found,
         Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::String
     ) || *found == Type::Error
+        // A list of `Int64` prints as `[1, 2, 3]`: the form the interpreter's display function
+        // already writes, and the form the language writes a list literal in (part 16 §16.5).
+        // `Int64` only, for now: a list of anything else - of texts, of lists, of a struct - is
+        // refused with the sentence that names the element type, rather than printed in a form
+        // nothing has decided yet.
+        || matches!(found, Type::List(element) if **element == Type::Int(crate::types::Width::W64))
 }
 
 fn mismatch(expected: &Type, found: &Type, span: Span) -> Diagnostic {
