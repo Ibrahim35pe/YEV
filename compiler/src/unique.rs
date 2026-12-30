@@ -33,11 +33,23 @@ struct Write {
     binding: bool,
 }
 
+/// One read of a name, and whether the call it is an argument of returns this function's value.
+///
+/// A read that is an argument of a call in tail position is safe to accept: no write to the name
+/// can follow it on any path, because the call answers the function and the name is dead. The value
+/// moves into the callee, and the callee's own accumulator binds from its parameter and copies on
+/// its first append, so nothing the callee does can be seen through the caller's name. What makes it
+/// safe is what happens after the read, which is the condition the rule was already expressing.
+struct Read {
+    span: Span,
+    tail: bool,
+}
+
 /// One name's writes and reads in one function.
 #[derive(Default)]
 struct Name {
     writes: Vec<Write>,
-    reads: Vec<Span>,
+    reads: Vec<Read>,
 }
 
 /// The spans of the assignments whose `push` may grow its list in place.
@@ -101,11 +113,11 @@ fn in_place_writes(function: &FnDecl, shape: Shape) -> Vec<Span> {
             .max()
             .unwrap_or(0);
         let reads_are_fine = name.reads.iter().all(|read| {
-            read.start >= last
-                || name
-                    .writes
-                    .iter()
-                    .any(|write| read.start >= write.span.start && read.end <= write.span.end)
+            read.tail
+                || read.span.start >= last
+                || name.writes.iter().any(|write| {
+                    read.span.start >= write.span.start && read.span.end <= write.span.end
+                })
         });
         if !reads_are_fine {
             continue;
@@ -246,7 +258,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
         }
         Stmt::Return { value, .. } => {
             if let Some(value) = value {
-                walk_expression(value, names);
+                walk_returned_expression(value, names);
             }
         }
         Stmt::For { iterable, body, .. } => {
@@ -311,9 +323,34 @@ fn grows_itself(value: &Expr, name: &str, shape: Shape) -> bool {
     }
 }
 
+/// The reads in an expression a `return` answers with: a name passed straight to that call is a
+/// read the rule accepts, because the call answers the function and no write can follow it.
+///
+/// Only the arguments of the returned call itself are tail reads. A call inside one of those
+/// arguments is not: its answer is still to be used, and the name it was given may be read again
+/// after it returns, which is the same reason a call before the append is declined.
+fn walk_returned_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
+    if let Expr::Call { args, .. } = expression {
+        for argument in args {
+            match &argument.value {
+                Expr::Var { name, span } => entry(names, name).reads.push(Read {
+                    span: *span,
+                    tail: true,
+                }),
+                other => walk_expression(other, names),
+            }
+        }
+    } else {
+        walk_expression(expression, names);
+    }
+}
+
 fn walk_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
     match expression {
-        Expr::Var { name, span } => entry(names, name).reads.push(*span),
+        Expr::Var { name, span } => entry(names, name).reads.push(Read {
+            span: *span,
+            tail: false,
+        }),
         Expr::Call { args, .. } => {
             for argument in args {
                 walk_expression(&argument.value, names);
@@ -436,6 +473,36 @@ mod tests {
             ),
             0,
             "the call reads the text before the append"
+        );
+    }
+
+    /// A text whose last read is an argument of a call that answers the function appends in place:
+    /// the call is the end of the name's life, so no append can follow the read.
+    ///
+    /// This is the shape the bootstrap walk's accumulator has, and the reason the rule accepts it
+    /// is about what happens after the read rather than about the call.
+    #[test]
+    fn a_text_passed_to_a_call_that_answers_the_function_appends_in_place() {
+        assert_eq!(
+            text_places(
+                "fn step(n: Int64, s: String) -> String {\n    return s;\n}\n\nfn f(a: String, c: Bool) -> String {\n    var acc: String = a;\n    if (c) {\n        acc = acc + \"x\";\n        return step(1, acc);\n    }\n    acc = acc + \"y\";\n    return step(2, acc);\n}\n\nprint(f(\"a\", false));\n"
+            ),
+            1,
+            "the second append grows; the first copies because the binding is a write"
+        );
+    }
+
+    /// The guard on the widening: a call that is not the function's answer does not end the name's
+    /// life, so the read is an ordinary one and the rule declines. Without this the widening would
+    /// be "any call argument", which is not what was proved.
+    #[test]
+    fn a_text_passed_to_a_call_that_does_not_answer_the_function_does_not() {
+        assert_eq!(
+            text_places(
+                "fn take(s: String) -> Int64 {\n    return text_length(s);\n}\n\nfn f(a: String) -> Int64 {\n    var acc: String = a;\n    acc = acc + \"x\";\n    let n: Int64 = take(acc);\n    acc = acc + \"y\";\n    return n + text_length(acc);\n}\n\nprint(f(\"a\"));\n"
+            ),
+            0,
+            "the call is a binding's value, so the name is read again after it"
         );
     }
 
