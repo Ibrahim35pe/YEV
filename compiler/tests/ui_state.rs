@@ -44,35 +44,35 @@ fn a_change_reruns_only_what_read_it() {
     let run = common::output(&binary, None).expect("the binary runs");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
-        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \nrefused: 3 is not a field of this screen\n64 pairs, 0 wrong\n",
-        "the count, the components, the refusal of a field that is not a power of two, and every field and mask of a four-field screen held to a bit test"
+        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \nrefused: 3 is not a field of this screen\n120 pairs, 0 wrong\nrefused: 4611686018427387904 is not a field of this screen\n",
+        "the count, the components, the refusal of a field that is not a power of two, every valid field from 1 to 2^61 against every mask from -8 to 15 held to a bit test, and the refusal of 2^62"
     );
 }
 
-/// The four updates and the exhaustive check cost twenty-six text copies, which is what "only the affected part is updated"
+/// The updates and the exhaustive check cost twenty-eight text copies, which is what "only the affected part is updated"
 /// buys: the same three changes over five components each would be more.
 #[test]
 fn the_updates_copy_twenty_one_times() {
     let (_dir, binary) = build("counters", &["--count-pushes"]);
     let run = common::output(&binary, None).expect("the binary runs");
     let text = String::from_utf8_lossy(&run.stdout);
-    let counters: Vec<&str> = text.lines().skip(5).collect();
+    let counters: Vec<&str> = text.lines().skip(6).collect();
     assert_eq!(
         counters,
-        vec!["0", "0", "0", "26", "0"],
+        vec!["0", "0", "0", "28", "0"],
         "push in place, push copy, push unique copy, text copies, text grows: {text}"
     );
 }
 
-/// The bytes are a bracket: the run fits in a kilobyte and not in five hundred.
+/// The bytes are a bracket: the run fits in two kilobytes and not in one.
 #[test]
 fn the_updates_fit_a_kilobyte_and_not_five_hundred() {
-    let (_dir, fits) = build("arena-fits", &["--arena-bytes", "1024"]);
+    let (_dir, fits) = build("arena-fits", &["--arena-bytes", "2048"]);
     let run = common::output(&fits, None).expect("the binary runs");
-    assert_eq!(run.status.code(), Some(0), "the run fits in 1024 bytes");
-    let (_dir2, small) = build("arena-small", &["--arena-bytes", "512"]);
+    assert_eq!(run.status.code(), Some(0), "the run fits in 2048 bytes");
+    let (_dir2, small) = build("arena-small", &["--arena-bytes", "1024"]);
     let refused = common::output(&small, None).expect("the binary runs");
-    assert_ne!(refused.status.code(), Some(0), "512 bytes is not enough");
+    assert_ne!(refused.status.code(), Some(0), "1024 bytes is not enough");
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
         "the run stops at the end of its arena"

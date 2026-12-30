@@ -25,8 +25,14 @@ struct Component {
 // refuses with. `compiler/tests/ui_state.rs` walks every field and every mask of a four-field
 // screen and holds `reads` to a shift-by-division reference, so the range the arithmetic is valid
 // over is a case rather than an argument.
+// A field is valid when it is a positive power of two AND `field * 2` cannot overflow: the largest
+// one is 2^61, because 2^62 doubled is 2^63, which an Int64 cannot hold. Without the second half of
+// the rule a field of 2^62 walks through the door and the mask arithmetic wraps.
 fn field_ok(field: Int64) -> Bool {
     if (field < 1) {
+        return false;
+    }
+    if (field > 2305843009213693952) {
         return false;
     }
     var f: Int64 = field;
@@ -39,19 +45,36 @@ fn field_ok(field: Int64) -> Bool {
     return true;
 }
 
+// Total for any Int64 mask, including a negative one: `%` truncates toward zero, so a negative
+// remainder is moved into the period before it is compared. `reads(-1, 1)` is true because bit 0 of
+// -1 is set, which the plain comparison answered false.
 fn reads(mask: Int64, field: Int64) -> Bool {
-    return mask % (field * 2) >= field;
+    var period: Int64 = field * 2;
+    var m: Int64 = mask % period;
+    if (m < 0) {
+        m = m + period;
+    }
+    return m >= field;
 }
 
 // The reference the arithmetic is held to: shift the mask down by log2(field) and read its low bit.
+// The reference, written as floor division and a low bit rather than as the same arithmetic: shift
+// the mask down by log2(field) with a floor, then read the low bit of the quotient the same way.
 fn bit(mask: Int64, field: Int64) -> Bool {
-    var m: Int64 = mask;
+    var shifted: Int64 = mask;
     var f: Int64 = field;
     while (f > 1) {
-        m = m / 2;
+        if (shifted % 2 != 0 && shifted < 0) {
+            shifted = shifted - 1;
+        }
+        shifted = shifted / 2;
         f = f / 2;
     }
-    return m % 2 == 1;
+    var low: Int64 = shifted % 2;
+    if (low < 0) {
+        low = low + 2;
+    }
+    return low == 1;
 }
 
 fn render_count(s: State) -> String {
@@ -136,18 +159,22 @@ print(update(4, State(1, "Count: 1")));
 print(update(3, State(1, "Count: 1")));
 
 // Every field of a four-field screen against every mask it can be handed, held to the reference.
-var field: Int64 = 1;
+// Every valid field - including the largest one, 2^61 - against every mask from -8 to 15, and the
+// first invalid field, 2^62, refused.
+var fields: List<Int64> = [1, 2, 4, 8, 2305843009213693952];
 var checked: Int64 = 0;
 var wrong: Int64 = 0;
-while (field <= 8) {
-    var mask: Int64 = 0;
+var f: Int64 = 0;
+while (f < len(fields)) {
+    var mask: Int64 = -8;
     while (mask < 16) {
-        if (reads(mask, field) != bit(mask, field)) {
+        if (reads(mask, fields[f]) != bit(mask, fields[f])) {
             wrong = wrong + 1;
         }
         checked = checked + 1;
         mask = mask + 1;
     }
-    field = field * 2;
+    f = f + 1;
 }
 print(int_text(checked) + " pairs, " + int_text(wrong) + " wrong");
+print(update(4611686018427387904, State(1, "Count: 1")));
