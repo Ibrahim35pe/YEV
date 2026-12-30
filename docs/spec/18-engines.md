@@ -47,6 +47,35 @@ when they mature.
 | YEV ABI Engine | Type and call layout, symbols, compatible linking between modules. | P0, essential |
 | YEV Debugger Engine | Breakpoints, stepping, task tracing, variables and resources. | P1 |
 
+**Which rows this tree already answers.** The table names 34 engines, and a reader who counts them
+against a bootstrap compiler will read every row as a gap. Twelve of them this tree answers in whole
+or in part, under other names, and it is worth naming which:
+
+- the **compiler engine** is `compiler/src` - the lexer, the parser, the resolver, the checker, the
+  lowering and the back end, each with its own document under `docs/`;
+- the **runtime engine** is the emitted runtime in `compiler/src/native.rs` - the allocator, the
+  fault paths a run stops in, and the print path;
+- the **memory engine** is that allocator and the arena it bumps through, together with the ownership
+  rules the checker enforces (part 11);
+- the **task engine** is `Inst::Spawn` in the module and the task tree the debugger prints (part 13);
+- the **build engine** is `yev build`, and `yev build <dir>` for a project;
+- the **package engine** is the `import` resolution in `compiler/src/modules.rs`; there is no registry;
+- the **diagnostics engine** is the code table in `docs/diagnostics.md`, the spans every pass raises,
+  and the line map in YDI (`docs/ydi.md`);
+- the **test engine** is `yev test`;
+- the **native back end engine** is the emitter that writes YMA and the ELF object;
+- the **ABI engine** is the calling convention `docs/bootstrap/core.md` states and the back end emits;
+- the **debugger engine** is `yev debug` and YDI;
+- the **observability engine** is `yev profile`, which measures the interpreter rather than a compiled
+  binary and says so in its own document.
+
+Two more rows are answered by a host tool rather than by this tree: the **assembler engine** is the
+host `as` and the **linker engine** is the host `ld`, which is what part 31 says the bootstrap
+depends on until it carries its own. The remaining twenty - the native bridge, the UI, layout,
+rendering, animation, navigation, state, resource, input, accessibility, localisation, network,
+storage, security, media, graphics 3D, device, plugin, ML and cloud engines - are not built, and
+phase 16 begins the interface ones.
+
 **YEV-ENG-01.** Adding an engine's name to this specification does not create it.
 An engine does not become "YEV's own" until it has a defined API, an execution
 owner, tests, documentation and independent maintenance.
@@ -76,7 +105,10 @@ author decides.
 
 ## 18.3 The implemented subset
 
-None of these engines exists. The bootstrap compiler has one builtin, `print`, and
-no engine interface. The engine work begins with Phase 16 in
+None of these engines exists *as an engine*: none has the API, the execution owner, the tests and
+the independent maintenance YEV-ENG-01 asks for, and the bootstrap compiler has no engine interface
+at all - its only builtin is `print`. What the catalogue asks for is partly answered all the same,
+and §18.1 names which rows and where: twelve in this tree under other names, and the assembler and
+linker by the host tools. The twenty that are not built are the ones this part's UI engines sit in. The engine work begins with Phase 16 in
 [../ROADMAP.md](../../ROADMAP.md), after the language, the compiler and the native
 toolchain can carry it.

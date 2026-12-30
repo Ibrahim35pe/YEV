@@ -64,6 +64,12 @@ application ExampleApp {
 The example above illustrates the proposed YEV interface syntax. It is not a
 running program.
 
+No compiler in this tree reads that syntax: the checker has no `application` keyword, the parser has
+no `screen` or `layout` form, and the lowering has no instruction for either. Phase 16's decision,
+recorded in §19.7, is that YEV-UI-01's "YEV source" is held in the sense that the interface is values
+and functions written in the language; this syntax becomes specified when this part defines it, and
+a parser written before that would be a claim about a document that does not exist.
+
 ## 19.4 Design and theming
 
 - A `Theme` system for colours, fonts, spacing and shapes.
@@ -110,5 +116,17 @@ the semantics tree and whether interaction is possible.
 ## 19.7 The implemented subset
 
 There is no interface framework, no state, no navigation and no rendering. The
-bootstrap compiler's only output is text on standard output. This part is Phase 16
-in [../ROADMAP.md](../../ROADMAP.md).
+bootstrap compiler's only output is text on standard output.
+
+**What phase 16 holds, and the alternative it declines.** YEV-UI-01 says the interface MUST be YEV
+source, and two readings of that are possible: the interface is written in a syntax this part
+defines - the proposed form of §19.3 - or it is written as values and functions in the language,
+with the component tree a value the program builds. The first reading needs this part to define the
+syntax before anything can read it, and no compiler in this tree does; the second is the one phase
+16 builds, because it can be held by tests from this tree today. The alternative is named here so it
+is not lost: if this syntax is defined, a parser, a checker rule, a lowering and a formatter rule
+follow it, and the component library keeps the values it has. What phase 16 delivers of the
+catalogue in §19.2 - 80 entries, 79 distinct names, because `SafeArea` appears under two categories -
+is stated as a list under YEV-UI-02 rather than as a count, and the engines of part 18 that an
+interface needs are the twenty §18.1 names as not built. This part is Phase 16 in
+[../ROADMAP.md](../../ROADMAP.md).
