@@ -71,22 +71,39 @@ fn the_render_copies_twelve_times() {
     );
 }
 
-/// The bytes the sample needs are a bracket this test holds: it runs inside a kilobyte, and a
-/// five-hundred-byte arena stops it with `YEV5029` rather than answering a shorter render.
+/// The arena bracket the tree sample is measured at: it runs in `RUNS_AT` bytes and stops below
+/// `STOPS_BELOW`. The two are the claim this case makes; the bisected minimum is the measurement -
+/// 882 bytes when it was taken - and it is recorded here rather than in the case's name, because a
+/// name that carries a number goes stale the moment the sample moves.
+///
+/// The state sample's bracket is twice this one (`compiler/tests/ui_state.rs`: 2048 and 1024, with a
+/// minimum of 1078). That is not the two cases tracking each other: this one renders a six-node tree
+/// and prints three lines, and the state one prints four more, including the 2^62 refusal, which is
+/// what takes it past a kilobyte. The constants make the difference visible; they do not make it
+/// equal.
+const RUNS_AT: &str = "1024";
+const STOPS_BELOW: &str = "512";
+
+/// The sample fits the arena bracket it is measured at, and stops below it rather than answering a
+/// shorter render.
 #[test]
-fn the_sample_fits_a_kilobyte_and_not_five_hundred() {
+fn the_sample_fits_the_measured_arena_bracket() {
     let dir = dir("arena");
-    let fits = build(&dir, &["--arena-bytes", "1024"]).expect("the build at 1024");
+    let fits = build(&dir, &["--arena-bytes", RUNS_AT]).expect("the build at the measured bracket");
     let run = common::output(&fits, None).expect("the binary runs");
     assert_eq!(
         run.status.code(),
         Some(0),
-        "the sample runs inside 1024 bytes: {}",
+        "the sample runs inside {RUNS_AT} bytes: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let small = build(&dir, &["--arena-bytes", "512"]).expect("the build at 512");
+    let small = build(&dir, &["--arena-bytes", STOPS_BELOW]).expect("the build below the bracket");
     let refused = common::output(&small, None).expect("the binary runs");
-    assert_ne!(refused.status.code(), Some(0), "512 bytes is not enough");
+    assert_ne!(
+        refused.status.code(),
+        Some(0),
+        "{STOPS_BELOW} bytes is not enough"
+    );
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
         "the run stops at the end of its arena: {}",
