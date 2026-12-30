@@ -22,6 +22,13 @@ it pins in a comment at the top, so a reader can go from a failure to the
 specification section that decided it. When a rule changes, the case changes with
 it, in the same commit, and the specification part changes too.
 
+**A `.err` is the only thing holding a diagnostic's words.** `compiler/tests/diagnostics_doc.rs`
+checks that a code the compiler raises has a row in `docs/diagnostics.md`, that the row's anchor is
+there, and that one condition keeps one code; it does not compare the table's message column against
+the code. So changing a message is a two-file change - the compiler and the `.err` here - and this
+suite is what fails when only the first one changed. Changing the row in `docs/diagnostics.md` fails
+nothing, which is a gap rather than a rule.
+
 ## Adding a case
 
 1. Write `cases/<name>.yev`, with a comment naming the rule it pins.
