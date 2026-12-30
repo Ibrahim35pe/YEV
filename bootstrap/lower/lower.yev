@@ -1942,8 +1942,11 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     }
     var carried: List < String > = carried_names(lines, at, if_stop);
     if (has_else) {
-        var else_line: Int64 = if_stop;
-        while (else_line < len(lines) && words(lines [else_line]) [0] != "Else") {
+        // The `Else` is inside the `if`'s own span, so the search starts at the arm the condition
+        // led to rather than after it: a search from `if_stop` finds the next `Else` in the file,
+        // which is another function's, and the names it carries are not this one's.
+        var else_line: Int64 = at;
+        while (else_line < if_stop && words(lines [else_line]) [0] != "Else") {
             else_line = else_line + 1;
         }
         if (else_line < len(lines)) {
