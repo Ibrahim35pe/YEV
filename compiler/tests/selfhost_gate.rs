@@ -235,3 +235,31 @@ fn a_short_circuit_or_with_a_nested_right_side_numbers_like_the_reference() {
         "no line differs: {stdout}"
     );
 }
+
+/// A module whose statements are split around a function. The tree puts the module's `let` constants
+/// first, then every function, then the statements written after them, so a walk that takes the
+/// tree's order stops at the first function and writes `main` in part - the constants and a `return`,
+/// with the two statements that follow the function missing. Watched failing before the fix: this
+/// source gave `identical 1 of 2`, `main` 5 lines against the oracle's 9, 14 diff lines.
+const SPLIT_AROUND_A_FUNCTION: &str = "let greeting: String = \"hi\";\n\nfn pick(n: Int64) -> Int64 {\n    return n + 1;\n}\n\nlet answer: Int64 = pick(1);\nlet echo: String = greeting;\n";
+
+#[test]
+fn a_modules_statements_are_walked_in_source_order_not_tree_order() {
+    let dir = scratch("split-around-a-function");
+    std::fs::write(dir.join("case.yev"), SPLIT_AROUND_A_FUNCTION).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
