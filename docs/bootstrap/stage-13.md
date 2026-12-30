@@ -55,7 +55,7 @@ commits new ones, and a document that names a hash the tree does not carry is a 
 
 | Patch | What it changed | The number |
 | --- | --- | --- |
-| 0289 | The free block number leaving `&&`/`||` is the higher of the join and what the right side left; the join's second `phi` incoming names the block the right side ended in | 1,135 diff lines to 53; red4's duplicate `block 14`/`block 15` gone |
+| 0289 | The free block number leaving `&&`/`||` is the higher of the join and what the right side left; the join's second `phi` incoming names the block the right side ended in | 1,990 diff lines to 53; red4's duplicate `block 14`/`block 15` gone |
 | 0290 | The case: `if (a && (b && c))` followed by another `if` | watched failing on `43d306f`'s walk: `identical 1 of 2`, 37 diff lines |
 | 0291 | The case: `if (a || (b || c))`, whose arms are swapped in the form | same, 37 diff lines |
 | 0292 | `walk_top` walks the module's statements in source order, not tree order | 60 of 61 to 62 of 62; 53 diff lines to 0 |
@@ -138,6 +138,32 @@ made.
    the phase, through every green run. A set check in one direction is a floor, not a
    guard. The reverse check is in 0297 and failed on that line before the table was
    regenerated.
+
+## Corrections to the record
+
+**0287's commit message quotes a baseline that is not its own tree's.** It says "identical 57 of
+the 60 declared functions (unchanged), `main` separate at 53, total diff lines 2,093 -> 1,135".
+Measured on 0287's own tree, one run, tree and types and source and oracle from that one file:
+identical **56 of 61**, total **1,990** - `walk_expr` 175, `walk_if` 855, `walk_statement` 836,
+`lower` 71, `main` 53. The same measurement on 0288's tree gives the same numbers, because 0288
+adds a test and not a lowering change; a reader who sees the pair equal should read that as the
+case being a case.
+
+1,135 is 1,990 minus `walk_if`'s 855: the number quoted had `walk_if` counted as identical, which
+it was not. The cause is a baseline measured on a tree that is not the patch's tree - the same
+trap as the 2,168 that this phase already corrected once, in the same message. Twice is a pattern
+rather than an incident, and the pattern is: **a number is only worth quoting when the tree it was
+measured on is the tree the patch produces, generated in the same run as the comparison.**
+
+`walk_if` at 855 is coverage, not regression, for the reason the message already gives for
+`walk_expr` and `walk_statement`: the function is now walked past its first nested `if` with an
+`else` instead of stopping there. The original message's silence about `walk_if` is what let the
+wrong identical count stand - a function that had gone from identical to 855 diff lines was not
+mentioned, so nothing in the message contradicted the claim that the identical count had not
+moved.
+
+The message itself cannot be edited without rewriting the commit, and a rewrite after landing is
+worse than a correction on top. This section is the correction.
 
 ## What is owed
 
