@@ -19,8 +19,8 @@ use std::process::ExitCode;
 
 use yev::source::Source;
 use yev::{
-    compile, compile_reporting, execute as run_compiled, Diagnostic, CHANNEL, COMPILER_VERSION,
-    LANGUAGE_EDITION, LANGUAGE_VERSION,
+    compile, compile_path, compile_reporting, execute as run_compiled, Diagnostic, Failure,
+    CHANNEL, COMPILER_VERSION, LANGUAGE_EDITION, LANGUAGE_VERSION,
 };
 
 /// Exit code for a successful run.
@@ -760,26 +760,23 @@ fn execute(command: &str, path: &str) -> ExitCode {
     if Path::new(path).is_dir() {
         return execute_project(command, Path::new(path));
     }
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(diagnostic) => {
-            report_unreadable(&diagnostic, path);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
+    // A file that cannot be read has no text to point into, so the message alone has to say
+    // which file it is; every other failure renders against the text its span is in.
+    if let Err(diagnostic) = read_source(path) {
+        report_unreadable(&diagnostic, path);
+        return ExitCode::from(EXIT_ERROR);
+    }
 
     if command == "check" {
         // Every error the checker found, in the order it found them: fixing a file is one
         // pass over the whole list, not one build per mistake.
-        return match compile_reporting(&source) {
+        return match compile_path(Path::new(path)) {
             Ok(compiled) => {
-                report_warnings(compiled.warnings(), &source);
+                report_warnings(compiled.warnings(), compiled.source());
                 ExitCode::from(EXIT_OK)
             }
-            Err(diagnostics) => {
-                for diagnostic in &diagnostics {
-                    report(diagnostic, &source);
-                }
+            Err(failure) => {
+                report_failure(&failure);
                 ExitCode::from(EXIT_ERROR)
             }
         };
@@ -787,14 +784,14 @@ fn execute(command: &str, path: &str) -> ExitCode {
 
     // A warning is a property of the program, not of the run, so it is reported
     // before the program starts.
-    let compiled = match compile(&source) {
+    let compiled = match compile_path(Path::new(path)) {
         Ok(compiled) => compiled,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
+        Err(failure) => {
+            report_failure(&failure);
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    report_warnings(compiled.warnings(), &source);
+    report_warnings(compiled.warnings(), compiled.source());
 
     // `Stdout` is `Send`, so the interpreter can write to it from its own
     // thread; a locked handle is not, and the interpreter runs on a thread with
@@ -804,7 +801,7 @@ fn execute(command: &str, path: &str) -> ExitCode {
     // Flush whatever the program printed before reporting a runtime error.
     let flush = out.flush();
     if let Err(diagnostic) = result {
-        report(&diagnostic, &source);
+        report(&diagnostic, compiled.source());
         return ExitCode::from(EXIT_ERROR);
     }
     if let Err(error) = flush {
@@ -883,21 +880,18 @@ fn build(
             freestanding,
         );
     }
-    let source = match read_source(path) {
-        Ok(source) => source,
-        Err(diagnostic) => {
-            report_unreadable(&diagnostic, path);
-            return ExitCode::from(EXIT_ERROR);
-        }
-    };
-    let compiled = match compile(&source) {
+    if let Err(diagnostic) = read_source(path) {
+        report_unreadable(&diagnostic, path);
+        return ExitCode::from(EXIT_ERROR);
+    }
+    let compiled = match compile_path(Path::new(path)) {
         Ok(compiled) => compiled,
-        Err(diagnostic) => {
-            report(&diagnostic, &source);
+        Err(failure) => {
+            report_failure(&failure);
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    report_warnings(compiled.warnings(), &source);
+    report_warnings(compiled.warnings(), compiled.source());
     let binary = match output {
         Some(path) => Path::new(path).to_path_buf(),
         None => Path::new(path).with_extension(""),
@@ -909,7 +903,7 @@ fn build(
     };
     emit(
         &compiled,
-        &source,
+        compiled.source(),
         debug_file,
         profile,
         &binary,
@@ -1203,6 +1197,26 @@ fn report_unreadable(diagnostic: &Diagnostic, path: &str) {
 
 fn report(diagnostic: &Diagnostic, source: &Source) {
     eprint!("{}", diagnostic.render(source));
+}
+
+/// Report every diagnostic a compile from a path found, against the text their spans are in.
+///
+/// A file that imports its siblings is compiled from one merged source, so the text to render
+/// against is the failure's own, not the entry file's: a span rendered against the wrong text
+/// names the wrong file and the wrong line, and a diagnostic that states a false cause is a defect.
+fn report_failure(failure: &Failure) {
+    match &failure.source {
+        Some(source) => {
+            for diagnostic in &failure.diagnostics {
+                report(diagnostic, source);
+            }
+        }
+        None => {
+            for diagnostic in &failure.diagnostics {
+                eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            }
+        }
+    }
 }
 
 fn report_warnings(warnings: &[yev::checker::Warning], source: &Source) {

@@ -189,6 +189,60 @@ fn build_takes_a_project_and_writes_one_program_from_its_modules() {
 }
 
 #[test]
+fn build_takes_a_file_that_imports_its_siblings() {
+    // A file that imports a module beside it is a directory of modules with this file as the entry,
+    // with no manifest: `yev check`, `yev build` and the binary are one path, and the module's
+    // function is a symbol in the program the build wrote. The symbol is the check that matters,
+    // because a call the back end eliminated would leave the exit code green and prove nothing.
+    let directory = common::scratch("build-sibling");
+    fs::write(
+        directory.join("lib.yev"),
+        "pub fn twice(n: Int64) -> Int64 {\n    return n * 2;\n}\n",
+    )
+    .expect("a module");
+    let source = directory.join("main.yev");
+    fs::write(&source, "import lib.{twice};\nprint(twice(21));\n").expect("the entry");
+    let checked = yev(&["check", source.to_str().expect("a path")]);
+    assert!(
+        checked.status.success(),
+        "check accepts it, stderr: {}",
+        stderr(&checked)
+    );
+    let binary = directory.join("prog");
+    let output = yev(&[
+        "build",
+        source.to_str().expect("a path"),
+        "-o",
+        binary.to_str().expect("a path"),
+    ]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let ran = common::output(&binary, None).expect("the program runs");
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "42\n");
+    let bytes = fs::read(&binary).expect("the program the build wrote");
+    let symbol = b"yev_lib__twice";
+    assert!(
+        bytes.windows(symbol.len()).any(|window| window == symbol),
+        "the module's function is a symbol in the binary, not a call that was eliminated"
+    );
+    fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
+fn build_refuses_a_file_whose_import_has_no_sibling() {
+    let directory = common::scratch("build-missing-sibling");
+    let source = directory.join("main.yev");
+    fs::write(&source, "import gone;\nprint(1);\n").expect("the entry");
+    let output = yev(&["build", source.to_str().expect("a path")]);
+    assert!(!output.status.success(), "the import has no module to read");
+    assert!(
+        stderr(&output).contains("gone"),
+        "the refusal names the module: {}",
+        stderr(&output)
+    );
+    fs::remove_dir_all(&directory).expect("cleanup");
+}
+
+#[test]
 fn build_refuses_a_construct_the_back_end_cannot_emit() {
     let directory = common::scratch("build-refusal");
     // A comparison of two lists is refused by name; `print` of a `Float64` was the construct this

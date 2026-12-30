@@ -193,62 +193,196 @@ pub fn compile_reporting(source: &Source) -> Result<Compiled, Vec<Diagnostic>> {
     })
 }
 
-/// Compile a file, reading the modules beside it when it imports one.
+/// Why a compile from a path failed: every diagnostic it found, and the text their spans are in.
 ///
-/// A file with no import is compiled exactly as before. A file that imports its siblings is a
-/// directory of modules with this file as the entry: the modules are read from the file's own
-/// directory, merged in the order their imports give, and the file's statements run last. That is
-/// the shape a library is - `bootstrap/ui/` is one - and it is why `import` no longer means "a
-/// project, and nothing else".
-pub fn compile_path(path: &std::path::Path) -> Result<Compiled, Vec<Diagnostic>> {
-    let one = |diagnostic: Diagnostic| vec![diagnostic];
+/// A multi-file compile reports into the *merged* source, so a caller that renders a span against
+/// the entry file's text would place it in the wrong file. The failure carries the source that was
+/// current when it happened, which is the only thing that makes the span mean what it says.
+#[derive(Debug)]
+pub struct Failure {
+    /// What went wrong, in the order it was found.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The text the diagnostics point into: the entry file's before the modules are merged, every
+    /// module's after. `None` when there was no text to read, so there is nothing to point at.
+    pub source: Option<Source>,
+}
+
+/// Compile a file, reading the modules its imports reach.
+///
+/// A file with no import is compiled exactly as before. A file that imports a module beside it is
+/// the entry of the modules its imports reach: each is read from the file's own directory, linked
+/// and merged in the order the imports give, and the entry file's statements run last. That is the
+/// shape a library is - `bootstrap/ui/` is one - and it is why `import` no longer means "a project,
+/// and nothing else". An import that names no file beside the entry reads nothing: the file is on
+/// its own, and the single-file path refuses it with the code it already had.
+///
+/// The sequence a directory of modules takes is the one `project::read_project_reading` takes, in
+/// the same order: expand each module's macros and derivations before the linker gives a generated
+/// method its module, link, rewrite, and only then merge. A program merged before the rewrite has
+/// unqualified names in it that nothing afterwards qualifies.
+pub fn compile_path(path: &std::path::Path) -> Result<Compiled, Failure> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) => return Err(one(project::unreadable(path, &error))),
+        Err(error) => {
+            return Err(Failure {
+                diagnostics: vec![project::unreadable(path, &error)],
+                source: None,
+            })
+        }
     };
     let source = Source::new(path.display().to_string(), text);
+    let one = |diagnostic: Diagnostic| Failure {
+        diagnostics: vec![diagnostic],
+        source: Some(source.clone()),
+    };
     let tokens = lexer::tokenize(&source).map_err(one)?;
     let mut program = parser::parse(tokens).map_err(one)?;
     macros::expand(&mut program).map_err(one)?;
     derive::expand(&mut program.items).map_err(one)?;
+    // A file with no import is a program on its own, and the single-file path is what compiles it.
     if program.imports().next().is_none() {
-        return compile_reporting(&source);
+        return compile_reporting(&source).map_err(|diagnostics| Failure {
+            diagnostics,
+            source: Some(source.clone()),
+        });
     }
-    // The modules beside this file, with this file as the entry.
+    // This file as a module, and every module its imports reach.
+    //
+    // Only what is imported joins the program. A directory holds files that are not part of this
+    // one - `tests/conformance/cases/` is a directory of one-file programs, and one of them names
+    // a module - and a program is what its imports reach, not what happens to sit beside it. The
+    // walk over the whole directory that this replaced merged every case in that corpus into one
+    // program and answered a parse error in a file the case never mentions.
     let directory = match path.parent() {
         Some(directory) if !directory.as_os_str().is_empty() => directory.to_path_buf(),
         _ => std::path::PathBuf::from("."),
     };
-    let files = project::modules(&directory).map_err(one)?;
-    let here = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let entry = files
-        .iter()
-        .find(|file| {
-            std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone()) == here
-        })
-        .map(|file| file.name.clone());
-    // A file that is not one of the modules beside it - a name the walk does not reach - takes the
-    // single-file path, which refuses the import with the code it already has.
-    let Some(entry) = entry else {
-        return compile_reporting(&source);
+    // A file whose own name is not a module name is not a module, and an import in it is still the
+    // refusal it always was.
+    let Some(entry) = project::module_name(&directory, path) else {
+        return compile_reporting(&source).map_err(|diagnostics| Failure {
+            diagnostics,
+            source: Some(source.clone()),
+        });
     };
+    let mut files: Vec<project::Module> = vec![project::Module {
+        name: entry.clone(),
+        path: path.to_path_buf(),
+    }];
+    let mut seen: std::collections::BTreeSet<String> = std::iter::once(entry.clone()).collect();
+    let mut next = 0;
+    while next < files.len() {
+        let file = files[next].clone();
+        next += 1;
+        let text = if file.path == path {
+            source.text.clone()
+        } else {
+            match std::fs::read_to_string(&file.path) {
+                Ok(text) => text,
+                Err(error) => {
+                    return Err(Failure {
+                        diagnostics: vec![project::unreadable(&file.path, &error)],
+                        source: Some(source.clone()),
+                    })
+                }
+            }
+        };
+        let mine = Source::new(file.path.display().to_string(), text);
+        let tokens = lexer::tokenize(&mine).map_err(|diagnostic| Failure {
+            diagnostics: vec![diagnostic],
+            source: Some(mine.clone()),
+        })?;
+        let parsed = parser::parse(tokens).map_err(|diagnostic| Failure {
+            diagnostics: vec![diagnostic],
+            source: Some(mine.clone()),
+        })?;
+        for import in parsed.imports() {
+            if !seen.insert(import.module.clone()) {
+                continue;
+            }
+            // An import that names no file beside this one is left to the linker: it refuses a
+            // module the program does not hold, and it is the one place that refusal is written.
+            let Some(imported) = project::module_path(&directory, &import.module) else {
+                continue;
+            };
+            if !imported.is_file() {
+                continue;
+            }
+            files.push(project::Module {
+                name: import.module.clone(),
+                path: imported,
+            });
+        }
+    }
+    // Nothing was imported that this directory holds: the file is on its own, and the single-file
+    // path refuses the import with the code it already has.
+    if files.len() == 1 {
+        return compile_reporting(&source).map_err(|diagnostics| Failure {
+            diagnostics,
+            source: Some(source.clone()),
+        });
+    }
     let mut sources = Vec::new();
     for file in &files {
-        let text = match std::fs::read_to_string(&file.path) {
-            Ok(text) => text,
-            Err(error) => return Err(one(project::unreadable(&file.path, &error))),
+        let text = if file.path == path {
+            source.text.clone()
+        } else {
+            match std::fs::read_to_string(&file.path) {
+                Ok(text) => text,
+                Err(error) => {
+                    return Err(Failure {
+                        diagnostics: vec![project::unreadable(&file.path, &error)],
+                        source: Some(source.clone()),
+                    })
+                }
+            }
         };
         sources.push(Source::new(file.path.display().to_string(), text));
     }
     let merged = Source::merge(sources);
-    let parsed = modules::parse_modules(&merged, &files).map_err(one)?;
-    let ordered = modules::order(&parsed).map_err(one)?;
-    let program = modules::merge(&ordered, &entry).map_err(one)?;
-    resolver::resolve(&program).map_err(one)?;
-    let (checked, errors) = checker::check_in(&program, &std::collections::HashMap::new(), &entry);
+    let after = |diagnostic: Diagnostic| Failure {
+        diagnostics: vec![diagnostic],
+        source: Some(merged.clone()),
+    };
+    let parsed = modules::parse_modules(&merged, &files).map_err(after)?;
+    let ordered = modules::order(&parsed).map_err(after)?;
+    // `@derive` is expanded module by module, before the linker runs, so a generated method
+    // carries the module it belongs to and the name the linker gives its type (part 14 §14.4).
+    let mut with_derives = Vec::with_capacity(ordered.len());
+    for module in ordered {
+        let mut program = module.program.clone();
+        macros::expand(&mut program).map_err(after)?;
+        derive::expand(&mut program.items).map_err(after)?;
+        with_derives.push(modules::ModuleSource {
+            name: module.name.clone(),
+            program,
+        });
+    }
+    let ordered: Vec<modules::ModuleSource> = with_derives;
+    let link = link::analyse(&ordered, &entry).map_err(after)?;
+    let rewritten = link::rewrite(&ordered, &link).map_err(after)?;
+    // The module each declaration belongs to, which the checker needs to know whether a method of
+    // a private extension is reachable where it is called.
+    let declaration_modules: std::collections::HashMap<String, String> = rewritten
+        .iter()
+        .flat_map(|module| {
+            link::declared_names(&module.program)
+                .into_iter()
+                .map(move |name| (name.to_string(), module.name.clone()))
+        })
+        .collect();
+    let ordered: Vec<&modules::ModuleSource> = rewritten.iter().collect();
+    let program = modules::merge(&ordered, &entry).map_err(after)?;
+    resolver::resolve(&program).map_err(after)?;
+    let (checked, errors) = checker::check_in(&program, &declaration_modules, &entry);
     let checked = match checked {
         Some(checked) => checked,
-        None => return Err(errors),
+        None => {
+            return Err(Failure {
+                diagnostics: errors,
+                source: Some(merged),
+            })
+        }
     };
     Ok(Compiled {
         program,
