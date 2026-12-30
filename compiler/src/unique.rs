@@ -42,9 +42,24 @@ struct Name {
 ///
 /// The spans are the assignments' own, so a caller can match them against the statements it walks.
 pub fn in_place_pushes(function: &FnDecl) -> Vec<Span> {
+    in_place_writes(function, Shape::Push)
+}
+
+/// The spans of the assignments whose `+` may append to its text in place.
+///
+/// A text's run ends where the arena's next allocation begins exactly as a list's does, and its
+/// length is the word before its bytes, so appending where it is needs no capacity and changes no
+/// reader. The rule is the list's rule, word for word; only the expression that grows the name
+/// differs. Nothing acts on these spans yet, so this is the rule proven before anything depends on
+/// it, the way the list's was.
+pub fn in_place_text_appends(function: &FnDecl) -> Vec<Span> {
+    in_place_writes(function, Shape::TextAppend)
+}
+
+fn in_place_writes(function: &FnDecl, shape: Shape) -> Vec<Span> {
     let mut names: Vec<(String, Name)> = Vec::new();
     for statement in &function.body {
-        walk_statement(statement, &mut names);
+        walk_statement(statement, &mut names, shape);
     }
     let mut out: Vec<Span> = Vec::new();
     for (_, name) in &names {
@@ -86,7 +101,19 @@ fn entry<'a>(names: &'a mut Vec<(String, Name)>, name: &str) -> &'a mut Name {
     &mut names.last_mut().expect("just pushed").1
 }
 
-fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
+/// Which way a name grows itself: a `push` that answers the list, or a `+` that answers the text.
+///
+/// The two are the same question with the same rule - every assignment to the name is that shape,
+/// every read of it is the operand of one of them or comes after the last - and only the expression
+/// that counts as "grows itself" differs. A text's limit is the arena's next allocation, which is
+/// the list's check in a different dress, so the analysis that decides one decides the other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Push,
+    TextAppend,
+}
+
+fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shape) {
     match statement {
         Stmt::Let { value, .. } => walk_expression(value, names),
         Stmt::Assign {
@@ -95,9 +122,15 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
             span: span_statement,
             ..
         } => {
-            let pushes_self = pushes_itself(value, name);
+            let pushes_self = grows_itself(value, name, shape);
             if !pushes_self {
                 walk_expression(value, names);
+            } else if shape == Shape::TextAppend {
+                // The left operand is this assignment's own read of the name; the right one is an
+                // ordinary read.
+                if let Expr::Binary { rhs, .. } = value {
+                    walk_expression(rhs, names);
+                }
             } else if let Expr::Call { args, .. } = value {
                 // The list argument is this assignment's own read of the name; the other arguments
                 // are ordinary reads.
@@ -109,6 +142,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
             // instruction it emits; the assignment's span is the statement around it.
             let at = match value {
                 Expr::Call { span, .. } => *span,
+                Expr::Binary { span, .. } => *span,
                 _ => *span_statement,
             };
             entry(names, name).writes.push(Write {
@@ -124,22 +158,22 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
         } => {
             walk_expression(cond, names);
             for statement in then_branch {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
             match else_branch {
                 Some(ElseBranch::Block(statements)) => {
                     for statement in statements {
-                        walk_statement(statement, names);
+                        walk_statement(statement, names, shape);
                     }
                 }
-                Some(ElseBranch::If(statement)) => walk_statement(statement, names),
+                Some(ElseBranch::If(statement)) => walk_statement(statement, names, shape),
                 None => {}
             }
         }
         Stmt::While { cond, body, .. } => {
             walk_expression(cond, names);
             for statement in body {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
         }
         Stmt::Return { value, .. } => {
@@ -150,12 +184,12 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
         Stmt::For { iterable, body, .. } => {
             walk_expression(iterable, names);
             for statement in body {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
         }
         Stmt::Loop { body, .. } | Stmt::Defer { body, .. } => {
             for statement in body {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
         }
         Stmt::Guard {
@@ -165,20 +199,20 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
         } => {
             walk_expression(condition, names);
             for statement in otherwise {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
         }
         Stmt::Match { value, arms, .. } => {
             walk_expression(value, names);
             for MatchArm { body, .. } in arms {
                 for statement in body {
-                    walk_statement(statement, names);
+                    walk_statement(statement, names, shape);
                 }
             }
         }
         Stmt::Block { stmts, .. } => {
             for statement in stmts {
-                walk_statement(statement, names);
+                walk_statement(statement, names, shape);
             }
         }
         Stmt::Break(_) | Stmt::Continue(_) => {}
@@ -186,15 +220,27 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>) {
     }
 }
 
-/// Whether the expression is `push(<name>, ...)` for this name.
-fn pushes_itself(value: &Expr, name: &str) -> bool {
-    let Expr::Call { callee, args, .. } = value else {
-        return false;
-    };
-    if callee != "push" || args.is_empty() {
-        return false;
+/// Whether the expression grows this name itself: `push(<name>, ...)` for a list, or
+/// `<name> + ...` for a text.
+fn grows_itself(value: &Expr, name: &str, shape: Shape) -> bool {
+    match shape {
+        Shape::Push => {
+            let Expr::Call { callee, args, .. } = value else {
+                return false;
+            };
+            if callee != "push" || args.is_empty() {
+                return false;
+            }
+            matches!(&args[0].value, Expr::Var { name: other, .. } if other == name)
+        }
+        Shape::TextAppend => {
+            let Expr::Binary { op, lhs, .. } = value else {
+                return false;
+            };
+            *op == crate::ast::BinOp::Add
+                && matches!(**lhs, Expr::Var { name: ref other, .. } if other == name)
+        }
     }
-    matches!(&args[0].value, Expr::Var { name: other, .. } if other == name)
 }
 
 fn walk_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
@@ -242,6 +288,55 @@ mod tests {
     use crate::source::Source;
 
     /// The first function of a program, parsed, and its in-place pushes.
+    /// The first function of a program, parsed, and its in-place text appends.
+    fn text_places(text: &str) -> usize {
+        let source = Source::new("unique.yev", text);
+        let tokens = crate::lexer::tokenize(&source).expect("the program lexes");
+        let program = crate::parser::parse(tokens).expect("the program parses");
+        let function = program
+            .functions()
+            .find(|function| function.name == "f")
+            .expect("the program declares `f`");
+        in_place_text_appends(function).len()
+    }
+
+    /// A text built by `+` and read only when it is finished appends where it is.
+    #[test]
+    fn a_text_accumulator_read_only_when_finished_appends_in_place() {
+        assert_eq!(
+            text_places(
+                "fn f(n: Int64) -> String {\n    var out: String = \"\";\n    var i: Int64 = 0;\n    while (i < n) {\n        out = out + \"x\";\n        i = i + 1;\n    }\n    return out;\n}\n\nprint(f(2));\n"
+            ),
+            1,
+            "the one `out = out + ...` is the append"
+        );
+    }
+
+    /// A text another name holds is not: appending would change what that name reads.
+    #[test]
+    fn a_text_another_name_holds_does_not_append_in_place() {
+        assert_eq!(
+            text_places(
+                "fn f() -> Int64 {\n    var out: String = \"a\";\n    let seen: String = out;\n    out = out + \"b\";\n    return text_length(seen) + text_length(out);\n}\n\nprint(f());\n"
+            ),
+            0,
+            "`seen` reads the text before the append"
+        );
+    }
+
+    /// A text handed to a call before the append does not append in place either: the callee was
+    /// given the bytes, and a call copies because a text is a value.
+    #[test]
+    fn a_text_handed_to_a_call_does_not_append_in_place() {
+        assert_eq!(
+            text_places(
+                "fn take(text: String) -> Int64 {\n    return text_length(text);\n}\n\nfn f() -> Int64 {\n    var out: String = \"a\";\n    let n: Int64 = take(out);\n    out = out + \"b\";\n    return n + text_length(out);\n}\n\nprint(f());\n"
+            ),
+            0,
+            "the call reads the text before the append"
+        );
+    }
+
     fn places(text: &str) -> usize {
         let source = Source::new("unique.yev", text);
         let tokens = crate::lexer::tokenize(&source).expect("the program lexes");
