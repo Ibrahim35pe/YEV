@@ -1,0 +1,121 @@
+// The component tree in its natural shape: an element is a struct whose children are a list of
+// elements (part 19 §19.1, YEV-UI-01).
+//
+// `bootstrap/ui/tree.yev` holds the flat form - a pre-order list where each node carries where its
+// children start, how many there are and how large its subtree is - and it stays, because it is the
+// shape the sample was first built and measured in and every test that holds it still holds. This
+// file adds the shape a reader would write first: `struct Element { children: List<Element> }`,
+// which was refused with `YEV5016` until the lowering registered a struct's name before its fields.
+// Both forms render the same tree to the same text, and `compiler/tests/ui_tree.rs` holds them to
+// the same bytes and states what each costs.
+//
+// Every element carries the accessibility record part 19 §19.6 asks for (YEV-UI-10): a name, a role,
+// a value and a state. `element` takes all four, so an element without one is not expressible here.
+struct Element {
+    tag: String,
+    name: String,
+    role: String,
+    value: String,
+    status: String,
+    children: List<Element>,
+}
+
+fn element(tag: String, name: String, role: String, value: String, status: String, children: List<Element>) -> Element {
+    return Element(tag, name, role, value, status, children);
+}
+
+fn leaf(tag: String, name: String, role: String, value: String, status: String) -> Element {
+    return Element(tag, name, role, value, status, []);
+}
+
+// The record is complete when none of its four parts is empty, for this element and every element
+// under it.
+fn record_complete(here: Element) -> Bool {
+    if (text_length(here.name) == 0 || text_length(here.role) == 0 || text_length(here.value) == 0 || text_length(here.status) == 0) {
+        return false;
+    }
+    var i: Int64 = 0;
+    while (i < len(here.children)) {
+        if (!record_complete(here.children[i])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn count_elements(here: Element) -> Int64 {
+    var total: Int64 = 1;
+    var i: Int64 = 0;
+    while (i < len(here.children)) {
+        total = total + count_elements(here.children[i]);
+        i = i + 1;
+    }
+    return total;
+}
+
+// Four texts per element: the record's four parts.
+fn records(here: Element) -> Int64 {
+    return count_elements(here) * 4;
+}
+
+// `Tag` for a leaf, `Tag(child,child)` for a node - the same form the flat renderer writes, so the
+// two shapes can be compared as text.
+fn render_text(here: Element) -> String {
+    var out: String = here.tag;
+    if (len(here.children) == 0) {
+        return out;
+    }
+    out = out + "(";
+    var i: Int64 = 0;
+    while (i < len(here.children)) {
+        if (i > 0) {
+            out = out + ",";
+        }
+        out = out + render_text(here.children[i]);
+        i = i + 1;
+    }
+    return out + ")";
+}
+
+// The components this file delivers, one function each, named in `docs/bootstrap/ui-catalog.txt`
+// against the catalogue of part 19 §19.2. A component is delivered when the library has a function
+// for it that answers its tag.
+fn column_tag() -> String {
+    return "Column";
+}
+
+fn row_tag() -> String {
+    return "Row";
+}
+
+fn text_tag() -> String {
+    return "Text";
+}
+
+fn button_tag() -> String {
+    return "Button";
+}
+
+fn label_tag() -> String {
+    return "Label";
+}
+
+// The same sample tree `bootstrap/ui/tree.yev` holds, in this shape: six elements, three levels,
+// every one carrying its four-part record. Column(Text,Row(Button,Label),Text)
+let tree: Element = element("Column", "main column", "group", "3 children", "idle", [
+    leaf("Text", "greeting", "text", "hello", "idle"),
+    element("Row", "actions", "group", "2 children", "idle", [
+        leaf("Button", "increase", "button", "Increase", "enabled"),
+        leaf("Label", "count label", "text", "0", "idle")
+    ]),
+    leaf("Text", "footer", "text", "bye", "idle")
+]);
+
+print(render_text(tree));
+if (record_complete(tree)) {
+    print("records complete");
+} else {
+    print("records incomplete");
+}
+print(int_text(records(tree)));

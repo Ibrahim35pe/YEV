@@ -89,13 +89,35 @@ fn helpers() -> Vec<String> {
     out
 }
 
+/// Every file in the library directory, in name order, as one text.
+///
+/// The guard walks the directory rather than one file. A second file that delivered a component the
+/// catalogue calls not delivered was invisible to the version of this test that read `tree.yev`
+/// alone, which is the same one-directional shape the catalogue test had before: the file was held
+/// to the spec, and the directory was not held to the file.
+fn library_text() -> String {
+    let directory = root().join("bootstrap/ui");
+    let mut files: Vec<PathBuf> = fs::read_dir(&directory)
+        .expect("the library directory is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|other| other.to_str()) == Some("yev"))
+        .collect();
+    files.sort();
+    let mut text = String::new();
+    for path in files {
+        text.push_str(&fs::read_to_string(&path).expect("the library file is readable"));
+        text.push('\n');
+    }
+    text
+}
+
 /// Every function the library declares is named in the catalogue, as a delivered component's
 /// function or as a helper. This is the direction the file was missing: without it, a component can
 /// be named as not delivered while the library delivers it, and the catalogue still passes.
 #[test]
 fn every_function_in_the_library_is_in_the_catalogue() {
-    let library =
-        fs::read_to_string(root().join("bootstrap/ui/tree.yev")).expect("the library is readable");
+    let library = library_text();
     let mut named: Vec<String> = delivered()
         .values()
         .filter(|(status, _)| status == "delivered")
@@ -153,8 +175,7 @@ fn every_component_in_the_catalogue_is_answered() {
 /// named as not delivered has none: the list cannot claim more than the file does.
 #[test]
 fn a_delivered_component_has_its_function() {
-    let library =
-        fs::read_to_string(root().join("bootstrap/ui/tree.yev")).expect("the library is readable");
+    let library = library_text();
     let mut delivered_count = 0;
     for (name, (status, function)) in delivered() {
         let marker = format!("fn {function}(");

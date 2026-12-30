@@ -111,6 +111,86 @@ fn the_sample_fits_the_measured_arena_bracket() {
     );
 }
 
+/// Builds one of the library's files with `extra` and answers the binary, or the refusal's stderr.
+fn build_file(file: &str, dir: &Path, extra: &[&str]) -> Result<PathBuf, String> {
+    let binary = dir.join("file.bin");
+    let out = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(root().join(file))
+        .args(extra)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the yev binary should run");
+    if out.status.success() {
+        Ok(binary)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
+    }
+}
+
+/// The natural shape, in the library rather than in a test: `bootstrap/ui/element.yev` holds the
+/// same sample tree as a struct whose children are a list of elements, renders the same bytes as
+/// the flat form, and states what it costs.
+///
+/// It costs twice the arena and the same copying: the render copies twelve texts either way,
+/// because the text is built the same way, but the flat form fits 888 bytes and this one needs
+/// 1,752 - each element carries a list of its own instead of integers in one run. Both numbers are
+/// this tree's, bisected here, so the price of the shape a reader would write first is a number and
+/// not a preference.
+#[test]
+fn the_natural_shape_in_the_library_renders_what_the_flat_form_renders() {
+    let dir = dir("library-natural");
+    let flat = build(&dir, &[]).expect("the flat form builds");
+    let flat_run = common::output(&flat, None).expect("the flat binary runs");
+    let natural =
+        build_file("bootstrap/ui/element.yev", &dir, &[]).expect("the natural form builds");
+    let natural_run = common::output(&natural, None).expect("the natural binary runs");
+    assert_eq!(
+        String::from_utf8_lossy(&natural_run.stdout),
+        String::from_utf8_lossy(&flat_run.stdout),
+        "the two shapes answer the same bytes"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&natural_run.stdout),
+        "Column(Text,Row(Button,Label),Text)\nrecords complete\n24\n"
+    );
+
+    let counted = build_file("bootstrap/ui/element.yev", &dir, &["--count-pushes"])
+        .expect("the counted build");
+    let counted_run = common::output(&counted, None).expect("the counted binary runs");
+    let text = String::from_utf8_lossy(&counted_run.stdout);
+    let counters: Vec<&str> = text.lines().skip(3).collect();
+    assert_eq!(
+        counters,
+        vec!["0", "0", "0", "12", "0"],
+        "the same twelve text copies as the flat form: {text}"
+    );
+
+    let fits = build_file("bootstrap/ui/element.yev", &dir, &["--arena-bytes", "1792"])
+        .expect("the build at 1792");
+    let runs = common::output(&fits, None).expect("the binary runs");
+    assert_eq!(
+        runs.status.code(),
+        Some(0),
+        "the natural form runs inside 1,752 bytes: {}",
+        String::from_utf8_lossy(&runs.stderr)
+    );
+    let small = build_file("bootstrap/ui/element.yev", &dir, &["--arena-bytes", "1728"])
+        .expect("the build at 1728");
+    let refused = common::output(&small, None).expect("the binary runs");
+    assert_ne!(
+        refused.status.code(),
+        Some(0),
+        "1,744 bytes is not enough for the natural form, where the flat form fits 888"
+    );
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
+        "the run stops at the end of its arena: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+}
+
 /// An element without one of its four parts is not expressible: the record is positional, so a
 /// constructor call that leaves one out is refused by the checker rather than defaulted. The case
 /// below is a four-part record on its own - the library's `Node` cannot be imported into a file on

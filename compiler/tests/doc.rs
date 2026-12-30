@@ -240,8 +240,8 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// The property is the command's, not `page()`'s: two calls to the same function on the same string
 /// in one process cannot catch an ordering that comes from the walk, a path that comes from the
 /// filesystem, or a page written twice. So this runs the command twice, into two directories, and
-/// compares every file it wrote, and it counts what it wrote: 570 `.yev` files, 530 of them with a
-/// page and 40 refused for not parsing, plus the index - 531 files written, and 530 + 40 = 570.
+/// compares every file it wrote, and it counts what it wrote: 574 `.yev` files, 534 of them with a
+/// page and 40 refused for not parsing, plus the index - 535 files written, and 534 + 40 = 574.
 ///
 /// The run answers 1, and that is the contract rather than a fault: a file the parser refuses cannot
 /// be documented, the command names it and carries on with the other five hundred and thirty, and it
@@ -287,8 +287,8 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len(),
-        534,
-        "the run wrote {} files; the measurement is 533 - 532 pages (the record's 529, `bootstrap/ui/tree.yev`, `bootstrap/ui/state.yev`, `bootstrap/ui/layout.yev`, and the index for `bootstrap/ui/`) and the root index",
+        535,
+        "the run wrote {} files; the measurement is 535 - 534 pages (the record's 529, `bootstrap/ui/tree.yev`, `bootstrap/ui/state.yev`, `bootstrap/ui/layout.yev`, `bootstrap/ui/element.yev`, and the index for `bootstrap/ui/`) and the root index",
         written.len()
     );
     assert_eq!(
@@ -297,7 +297,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len() - 1 + refused,
-        573,
+        574,
         "the pages and the refusals have to be the files: {} pages, {refused} refused",
         written.len() - 1
     );

@@ -83,14 +83,35 @@ ColorScheme not-delivered -
 DynamicType not-delivered -
 DarkMode not-delivered -
 
-# Helpers: functions the library has that are not catalogue components. Every function in
-# `bootstrap/ui/tree.yev` is either a delivered component above or a helper here, and a function in
-# neither fails `compiler/tests/ui_catalog.rs` - which is the direction the first version of that
-# test was missing: a `fn stack_tag(` added to the library while `Stack` stayed not delivered passed
-# the catalogue test, because nothing linked the library's functions to the file.
+# Helpers: functions the library has that are not catalogue components. Every function in every
+# `.yev` file under `bootstrap/ui/` is either a delivered component above or a helper here, and a
+# function in neither fails `compiler/tests/ui_catalog.rs` - which is the direction the first version
+# of that test was missing: a `fn stack_tag(` added to the library while `Stack` stayed not delivered
+# passed the catalogue test, because nothing linked the library's functions to the file. The test now
+# walks the directory rather than one file, so `state.yev`'s and `layout.yev`'s functions are here
+# too: they are machinery the components are built on, not components.
+helper element
 helper node
 helper leaf
 helper record_complete
+helper count_elements
 helper records
 helper render_at
 helper render_text
+helper bit
+helper components
+helper field_ok
+helper mask_of
+helper offsets
+helper padding
+helper reads
+helper render_badge
+helper render_button
+helper render_count
+helper render_footer
+helper render_title
+helper report
+helper rerun
+helper spacing
+helper total_height
+helper update
