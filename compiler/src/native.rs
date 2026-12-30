@@ -24,7 +24,7 @@
 //! value is the allocation this stage has.
 
 use crate::yir::{Constant, Function, Inst, Module, Op, Type, ValueId};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The target this back end emits for, as part 31 §31.2 and §31.7 name it: the architecture, the
 /// system and the ABI, because an architecture alone does not say how a call is made.
@@ -96,20 +96,26 @@ pub fn set_arena_bytes(asked: Option<usize>) {
     ARENA_ASKED.store(asked.unwrap_or(0), Ordering::Relaxed);
 }
 
-/// Whether a build counts the pushes it makes: one count for the pushes that grew a list where it
-/// was, one for the pushes that copied. A build that asks for them prints both when the program
-/// ends, which is how a list that never grows is found - a site that never got the end word takes
-/// the copying path silently, and the design makes that safe rather than visible.
-static COUNT_PUSHES: AtomicBool = AtomicBool::new(false);
+// Whether a build counts the pushes it makes: one count for the pushes that grew a list where it
+// was, one for the pushes that copied. A build that asks for them prints them when the program
+// ends, which is how a list that never grows is found - a site that never got the end word takes
+// the copying path silently, and the design makes that safe rather than visible.
+//
+// The answer belongs to the thread that builds, not to the process: assembling is what reads it,
+// and a test that assembles the same module twice - once as a program is built and once with the
+// counters on - must not change what another test's build emits at the same moment.
+thread_local! {
+    static COUNT_PUSHES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// Whether this build counts its pushes.
 pub fn count_pushes() -> bool {
-    COUNT_PUSHES.load(Ordering::Relaxed)
+    COUNT_PUSHES.with(|asked| asked.get())
 }
 
 /// Ask a build to count its pushes, or stop asking.
 pub fn set_count_pushes(asked: bool) {
-    COUNT_PUSHES.store(asked, Ordering::Relaxed);
+    COUNT_PUSHES.with(|flag| flag.set(asked));
 }
 
 /// The most bytes one `read_bytes` call will hold: a file larger than this stops the run rather than
@@ -2483,7 +2489,7 @@ fn emit_inst(
                 layout.slot(*value),
                 layout.slot(*dst),
                 count = if count_pushes() {
-                    "incq yev_push_copy(%rip)\n    "
+                    COUNT_PUSH_COPY
                 } else {
                     ""
                 }
@@ -2516,7 +2522,7 @@ fn emit_inst(
                     "    {count}mov {}, %r9\n    mov (%r9), %r8\n    mov -16(%r9), %rdx\n    mov %r8, %rax\n    imul ${stride}, %rax\n    lea 8(%r9,%rax), %rcx\n    lea {stride}(%rcx), %rsi\n    cmp %rdx, %rsi\n    ja 7f\n    inc %r8\n    mov %r8, (%r9)\n",
                     layout.slot(*value),
                     count = if count_pushes() {
-                        "incq yev_push_in_place(%rip)\n    "
+                        COUNT_PUSH_IN_PLACE
                     } else {
                         ""
                     }
@@ -2537,7 +2543,7 @@ fn emit_inst(
                     layout.slot(*dst)
                 ));
                 if count_pushes() {
-                    out.push_str("    incq yev_push_unique_copy(%rip)\n");
+                    out.push_str(COUNT_PUSH_UNIQUE_COPY);
                 }
                 out.push_str(&copy_path);
                 out.push_str("8:\n");
@@ -3113,6 +3119,14 @@ fn successors(inst: &Inst) -> Vec<u32> {
         _ => Vec::new(),
     }
 }
+
+/// The counter increments a build that counts its pushes writes. `inc` has no memory form in the
+/// encoder this toolchain ships (`compiler/src/yma_forms.rs`), so a count is a load, an increment
+/// and a store, and the copy path holds `%rax` and the in-place path holds `%rcx` at the sites
+/// below - hence the push and the pop, which leave every register as they found it.
+const COUNT_PUSH_COPY: &str = "push %rax\n    mov yev_push_copy(%rip), %rax\n    inc %rax\n    mov %rax, yev_push_copy(%rip)\n    pop %rax\n    ";
+const COUNT_PUSH_IN_PLACE: &str = "push %rax\n    mov yev_push_in_place(%rip), %rax\n    inc %rax\n    mov %rax, yev_push_in_place(%rip)\n    pop %rax\n    ";
+const COUNT_PUSH_UNIQUE_COPY: &str = "    push %rax\n    mov yev_push_unique_copy(%rip), %rax\n    inc %rax\n    mov %rax, yev_push_unique_copy(%rip)\n    pop %rax\n";
 
 /// An arithmetic operation or a comparison, with the fault it can raise.
 #[allow(clippy::too_many_arguments)]

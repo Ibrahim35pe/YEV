@@ -4417,6 +4417,21 @@ pub(crate) mod emission_coverage {
         programs
     }
 
+    /// The instruction lines of one assembly, trimmed, with the directives and labels left out.
+    fn collect(program: &str, assembly: &str, lines: &mut Vec<(String, String)>) {
+        for line in assembly.lines() {
+            let line = line.trim();
+            if line.is_empty()
+                || line.starts_with('#')
+                || line.starts_with('.')
+                || line.ends_with(':')
+            {
+                continue;
+            }
+            lines.push((program.to_string(), line.to_string()));
+        }
+    }
+
     /// The kinds these programs reach, and every line the emitter writes for them.
     fn reached() -> (BTreeSet<&'static str>, Vec<(String, String)>) {
         let mut kinds = BTreeSet::new();
@@ -4444,16 +4459,19 @@ pub(crate) mod emission_coverage {
             let Ok(assembly) = crate::native::assembly(&module) else {
                 continue;
             };
-            for line in assembly.lines() {
-                let line = line.trim();
-                if line.is_empty()
-                    || line.starts_with('#')
-                    || line.starts_with('.')
-                    || line.ends_with(':')
-                {
-                    continue;
-                }
-                lines.push((program.to_string(), line.to_string()));
+            collect(program, &assembly, &mut lines);
+            // The counting paths are emitted only when a build asks for them, and nothing here
+            // built with the flag until this line: `incq yev_push_in_place(%rip)` sat in that path
+            // writing a mnemonic the encoder does not have, and the check below never saw it
+            // because the assembly it read never held it. A flagged path is the emitter's output
+            // as much as an unflagged one, so the module is assembled a second time with the
+            // counters on and its lines go through the same check. The flag is the thread's, so
+            // this does not change what another test's build emits while it runs.
+            crate::native::set_count_pushes(true);
+            let counted = crate::native::assembly(&module);
+            crate::native::set_count_pushes(false);
+            if let Ok(assembly) = counted {
+                collect(program, &assembly, &mut lines);
             }
         }
         (kinds, lines)
