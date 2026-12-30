@@ -64,6 +64,19 @@ with the copying path reserving twice the length or four entries, whichever is m
 bytes (832 MiB) stops with `YEV5029`; 939,524,096 bytes (896 MiB) runs to the end of the walk and
 prints its refusal (`uncovered fn walk_expr`). The need is therefore between those two.
 
+## What the walk needs today
+
+Measured on the tree of commit `fb44f6f`, the last commit before this paragraph that changes code,
+by bisection over `--arena-bytes` with `YEV5029` as the probe: 805,306,368 bytes (768 MiB) stops the
+walk with `YEV5029`, and 806,354,944 bytes (769 MiB) runs it to the end, lowering its own source to
+`identical 62 of 62` with 0 diff lines from `tools/selfhost/gate.sh`. The need is therefore between
+those two numbers, and the default arena of 8,388,608 bytes is about ninety-six times too small for
+it. Each step of the bisection is a real build at that size and a real run - the harness's own, with
+its window at the whole file - so the number is the smallest `.space` at which the walk finishes,
+not a report from inside the runtime, and no surface was added to measure it. The paragraphs above
+are the earlier measurement, kept as the record of it: that walk stopped at `uncovered fn walk_expr`
+and needed between 832 and 896 MiB, and the walk that finishes needs less.
+
 Three settings of that floor, measured on the same tree: with no floor (twice the length only) the
 walk copied 15,427,892 times and needed between 1,152 and 1,280 MiB; with a floor of two it did not
 finish at 896 MiB; with a floor of four it copied 6,657,563 times and finished at 896 MiB; with a

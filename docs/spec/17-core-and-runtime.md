@@ -45,9 +45,14 @@ fixed region rather than a heap. What the bootstrap does have is a back end and 
 smallest runtime that back end needs. `yev build` writes an ELF object for
 `x86_64-unknown-linux-gnu`, links it with the host `as` and `ld`, and the result runs; a
 compiled program allocates from a `.bss` arena of 8,388,608 bytes by default, set at build
-time with `--arena-bytes` and at run time with `YEV_ARENA_BYTES`, clamped to a region
-ceiling of 1,610,612,736 bytes, and a run that uses it up is stopped with `YEV5029` rather
-than walking past its own arena. `docs/bootstrap/limits.md` states both ceilings and the
+time with `--arena-bytes` and fixed there: the size is a `.space` in the emitted text, so the
+arena is a link-time property and there is no run-time knob - an earlier revision of this
+part named a `YEV_ARENA_BYTES` environment variable, and no build of this tree ever read one.
+The most a build has been given here is 1,610,612,736 bytes, measured rather than declared:
+`--arena-bytes 1610612736` links and runs on this machine and `--arena-bytes 2147483648`
+fails at the link, because every reference to the arena is PC-relative and reaches 2 GiB and
+no further. A run that uses the arena up is stopped with `YEV5029` rather than walking past
+its own arena. `docs/bootstrap/limits.md` states both ceilings and the
 tests that hold them. The rest of this part is Phase 15 in
 [../ROADMAP.md](../../ROADMAP.md).
 
