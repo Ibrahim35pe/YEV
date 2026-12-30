@@ -55,6 +55,7 @@ commits new ones, and a document that names a hash the tree does not carry is a 
 | 0293 | The case: statements split around a function | watched failing: `identical 1 of 2`, `main` 5 lines against 9, 14 diff lines |
 | 0294 | `open`/`read_text` return the argument's range as the last lowered range, so `release` and the bare `return` carry the path's span | the `open` cut goes from 10 diff lines to 0; the full source stays at 0 |
 | 0295 | The case: a handle opened at the top level | watched failing: `release v1 close true 67..94` against the oracle's `72..93` |
+| 0297 | The measured instruction table held to the emitter in both directions | 2,105 lines to 2,104; a line no case emits removed |
 
 Records that moved with them, each in the patch whose change moved it: the comment pin
 2,643 to 2,649 to 2,659 to 2,662, and `selfhost_gate`'s `declared 60, lowered 61` and
@@ -122,6 +123,14 @@ made.
    copy the build makes, so editing a `.yev` file does not move it until the test crate
    rebuilds - a passing pin can be a stale green. Any claim about that pin is only good
    on a build made after the last edit.
+
+3. **A check that only ran one way.** `every_line_the_emitter_writes_is_in_the_measured_table`
+   looked the emitter's lines up in the measured table. That catches a line the table has
+   never seen and says nothing about a line in the table that no case emits - and one such
+   line, `lea yev_arena+8388608(%rip), %rdx`, sat in the committed table for the whole of
+   the phase, through every green run. A set check in one direction is a floor, not a
+   guard. The reverse check is in 0297 and failed on that line before the table was
+   regenerated.
 
 ## What is owed
 
