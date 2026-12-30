@@ -1857,6 +1857,20 @@ fn emit_inst(
             // order they are read in, so the first slot of the first argument is nearest the return
             // address (part 16 §16.5).
             let mut pushed = 0;
+            // A result wider than one slot is stored by the callee through a pointer the caller
+            // passes: the address of the destination is pushed before the arguments, so it sits at
+            // `16 + 8 * <the parameters' slots>`(%rbp) in the callee - past every argument, at a
+            // position the callee can compute from its own parameter list. One convention, and a
+            // discarded result needs no second path: the lowering gives every call a destination,
+            // so there is always somewhere to point.
+            let result_slots = slots_of(module, &callee.result);
+            if result_slots > 1 {
+                out.push_str(&format!(
+                    "    lea {}, %rax\n    push %rax\n",
+                    layout.slot(*dst)
+                ));
+                pushed += 1;
+            }
             for arg in args.iter().rev() {
                 let size = slots_of(module, &types[arg.0 as usize]);
                 for slot in (0..size).rev() {
@@ -1884,22 +1898,9 @@ fn emit_inst(
             if pushed > 0 {
                 out.push_str(&format!("    add ${}, %rsp\n", 8 * pushed));
             }
-            let result = slots_of(module, &callee.result);
-            if result > 1 {
-                // A result wider than one slot has no convention yet, so it is refused by name rather
-                // than read from a register that holds only its first slot.
-                return Err(crate::diagnostic::Diagnostic::new(
-                    crate::diagnostic::Phase::Lower,
-                    NOT_COMPILED,
-                    format!(
-                        "a `{}` returned from a function is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
-                        callee.result.written(),
-                        function.name
-                    ),
-                    crate::span::Span { start: 0, end: 0 },
-                ));
+            if result_slots <= 1 {
+                out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
             }
-            out.push_str(&format!("    mov %rax, {}\n", layout.slot(*dst)));
         }
         // A task queued here, not run here: `spawn` answers the identity it was given and the child
         // waits until a `join` drains the queue or the run ends (part 13 §13.4). The queue holds the
@@ -3117,7 +3118,32 @@ fn emit_inst(
             ));
         }
         Inst::Return { value } => {
+            let slots = value
+                .map(|value| slots_of(module, &types[value.0 as usize]))
+                .unwrap_or(0);
             match value {
+                Some(value) if slots > 1 => {
+                    // The caller passed the address of its destination as a hidden first argument,
+                    // so it is past every parameter's slots. Each slot of the result is stored
+                    // through it, and `%rax` carries nothing.
+                    let arguments: usize = function
+                        .params
+                        .iter()
+                        .map(|parameter| slots_of(module, parameter))
+                        .sum();
+                    out.push_str(&format!("    mov {}(%rbp), %rcx\n", 16 + 8 * arguments));
+                    for slot in 0..slots {
+                        let from = if slot == 0 {
+                            layout.slot(*value)
+                        } else {
+                            layout.field(*value, slot - 1)
+                        };
+                        out.push_str(&format!(
+                            "    mov {from}, %rax\n    mov %rax, {}(%rcx)\n",
+                            8 * slot
+                        ));
+                    }
+                }
                 Some(value) => out.push_str(&format!("    mov {}, %rax\n", layout.slot(*value))),
                 None => out.push_str("    xor %eax, %eax\n"),
             }
