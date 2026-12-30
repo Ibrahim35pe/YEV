@@ -420,6 +420,12 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
     let w: List < String > = words(lines [i]);
     let start: Int64 = span_start(last_word(lines [i]));
     let end: Int64 = span_end(last_word(lines [i]));
+    // The text this invocation is building. Every branch that appends to it writes the same name,
+    // so the analysis sees one binding followed by the appends, which is the sequence it answers
+    // from the second append on (`compiler/src/unique.rs`); the binding is a write, so the first
+    // append after it copies and the rest may grow where they are. Each `step(...)` below answers
+    // the function, so passing `acc` to it is a tail read the rule accepts.
+    var acc: String = carry [6];
     if (w [0] == "Expr::Int" || w [0] == "Expr::Str" || w [0] == "Expr::Float") {
         var kind: String = "int";
         if (w [0] == "Expr::Str") {
@@ -445,7 +451,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             payload = float_text(number);
         }
         let line: String = "    v" + int_text(value) + " const " + kind + " " + payload + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
+        acc = acc + line;
+        return step(value, value + 1, i + 1, start, end, true, acc, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
     }
     if (w [0] == "Expr::Var") {
         // A case with no fields is written as its bare name, and the form builds it like any other
@@ -454,7 +461,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         if (text_length(owner) > 0) {
             let value: Int64 = text_int(carry [1]);
             let line: String = "    v" + int_text(value) + " case " + owner + " " + w [2] + " () " + span_text(start, end) + "\n";
-            return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
+            acc = acc + line;
+        return step(value, value + 1, i + 1, start, end, true, acc, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
         }
         let value: Int64 = held_value(carry [8], w [2]);
         if (value < 0) {
@@ -820,7 +828,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         let value: Int64 = text_int(carry [1]);
         let line: String = "    v" + int_text(value) + " none " + answer + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
+        acc = acc + line;
+        return step(value, value + 1, i + 1, start, end, true, acc, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
     }
     if (w [0] == "Expr::Fallback") {
         // `a ?? b`: the left value is tested with `is_some`, the some-branch unwraps it, the
@@ -882,7 +891,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         // A boolean literal is a constant, and the tree prints the value itself.
         let value: Int64 = text_int(carry [1]);
         let line: String = "    v" + int_text(value) + " const bool " + w [1] + " " + span_text(start, end) + "\n";
-        return step(value, value + 1, i + 1, start, end, true, carry [6] + line, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
+        acc = acc + line;
+        return step(value, value + 1, i + 1, start, end, true, acc, carry [7], carry [8], text_int(carry [9]), text_int(carry [10]), "", "");
     }
     if (w [0] == "Expr::Index") {
         // A list read by position: `at <list> <index>`, the index expression's own instruction,
