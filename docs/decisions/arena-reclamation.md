@@ -1,7 +1,9 @@
 # Decision: reclaiming the arena at a function's return
 
-Status: proposal. Nothing here is built. Tree: `d0e6733` (tree `d25e2ff`); every number was measured
-on that content, in a scratch worktree, with the tree untouched.
+Status: decided. The unit below is chosen and scheduled (stage 21, after the vocabulary freeze); the
+alternatives are rejected or deferred with their costs kept. Nothing is built. Tree: `d0e6733`
+(tree `d25e2ff`); every number was measured on that content, in a scratch worktree, with the tree
+untouched.
 
 ## What this answers
 
@@ -13,6 +15,29 @@ roughly linear in the work done.
 
 So the question is whether the arena can be given back. This document is the design for one answer:
 reclaim at a function's return.
+
+## The decision
+
+**Chosen: (a1), reclaiming the arena at a function's return.** It is scheduled, not pending: stage
+21, after the vocabulary freeze. The order is not caution for its own sake. A reclaim needs
+inter-procedural knowledge of what a return carries, and every escape route proven absent once for
+the language, and the language is still moving: on the night this was written, a field of a declared
+list type was refused, a function returning a struct was refused, and a library could not be two
+files. Building the reclaim against a language that cannot yet express a struct return or a two-file
+library would mean building it twice.
+
+**Rejected for good: a bigger or growable arena.** 1.5 GiB links and 2 GiB fails on a relocation
+overflow, so the ceiling is about 2.5x the current need, against a cost that is roughly linear in
+the work done. The next doubling of the compiler's own source would spend it.
+
+**Rejected for now, with their costs kept:** (a2) per-iteration reclaim of the walk's outer loop,
+which would return nearly the same for this one program and is much cheaper to build, but is a rule
+about a program rather than about the language; (a3) reference counting, whose cost lands on the
+hottest path; (a4) precise mark and sweep, which is a subsystem rather than a patch.
+
+**Approved on its own merits: (b)**, the twenty-one line-building sites in
+`bootstrap/lower/lower.yev`, as a small stage-16 item. It changes one program's source with no
+backend risk and returns roughly 40% of today's need. The 460 MB is an estimate, not a measurement.
 
 ## 1. The unit, and the argument for it
 
@@ -126,7 +151,11 @@ What catches it, in order of cost:
 - **The self-host gate.** 62 of 62 functions compared against the reference lowering, byte for byte.
   A reclaimed value that was live shows up as a wrong form almost immediately, because every
   function is compared.
-- **The suite.** 843 tests over 68 targets, run once with the reclaim on.
+- **The suite.** 862 tests passed over 69 result lines in one unfiltered run at `d0e6733` (tree
+  `d25e2ff`). The landing gate reports 861 for the same tree because it runs one `tests/doc.rs` case,
+  `two_runs_of_the_command_over_the_repository_write_the_same_tree`, in its own doc-alone stage; with
+  that case skipped the same run answers 861 over the same 69 result lines. Run once with the reclaim
+  on.
 - **A differential harness.** Build and run every case twice, with and without the reclaim, and
   compare the output. This is the cheapest guard that is not a coincidence, and it is a build flag
   and a loop over the suite, not a new subsystem.
