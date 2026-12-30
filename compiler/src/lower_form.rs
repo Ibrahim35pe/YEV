@@ -69,7 +69,9 @@ fn instruction(inst: &Inst) -> String {
         } => {
             format!("{} const {}", value(*dst), constant(constant_value))
         }
-        Inst::Bin { dst, op, lhs, rhs } => format!(
+        Inst::Bin {
+            dst, op, lhs, rhs, ..
+        } => format!(
             "{} bin {} {} {}",
             value(*dst),
             operator(*op),

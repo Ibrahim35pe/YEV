@@ -3525,7 +3525,13 @@ impl<'a> Body<'a> {
 
     fn binary(&mut self, op: Op, lhs: ValueId, rhs: ValueId) -> ValueId {
         let dst = self.value();
-        self.emit(Inst::Bin { dst, op, lhs, rhs });
+        self.emit(Inst::Bin {
+            dst,
+            op,
+            lhs,
+            rhs,
+            in_place: false,
+        });
         dst
     }
 

@@ -1658,7 +1658,9 @@ fn emit_inst(
                 layout.slot(*dst)
             ));
         }
-        Inst::Bin { dst, op, lhs, rhs } => emit_bin(out, layout, op, *dst, *lhs, *rhs, types)?,
+        Inst::Bin {
+            dst, op, lhs, rhs, ..
+        } => emit_bin(out, layout, op, *dst, *lhs, *rhs, types)?,
         Inst::Call {
             dst,
             function: callee,
@@ -6290,6 +6292,7 @@ mod emission {
         for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
             shapes.push((
                 Inst::Bin {
+                    in_place: false,
                     dst: ValueId(0),
                     op,
                     lhs: ValueId(0),
@@ -6301,6 +6304,7 @@ mod emission {
         for op in [Op::Eq, Op::Lt, Op::Le] {
             shapes.push((
                 Inst::Bin {
+                    in_place: false,
                     dst: ValueId(0),
                     op,
                     lhs: ValueId(0),
@@ -6374,7 +6378,7 @@ mod emission {
 
     every_variant! {
         Const => (Inst::Const { dst: ValueId(0), value: Constant::Int(5) }, t(&[Type::I64])),
-        Bin => (Inst::Bin { dst: ValueId(0), op: Op::Add, lhs: ValueId(0), rhs: ValueId(1) }, t(&[Type::I64, Type::I64])),
+        Bin => (Inst::Bin { in_place: false, dst: ValueId(0), op: Op::Add, lhs: ValueId(0), rhs: ValueId(1) }, t(&[Type::I64, Type::I64])),
         Param => (Inst::Param { dst: ValueId(0), index: 0 }, t(&[Type::I64])),
         Call => (Inst::Call { dst: ValueId(0), function: "f".to_string(), args: vec![ValueId(1)], offset: 0, line: 1 }, t(&[Type::I64, Type::I64])),
         Spawn => (Inst::Spawn { dst: ValueId(0), function: "f".to_string(), offset: 0, line: 1 }, t(&[Type::I64])),

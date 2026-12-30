@@ -593,7 +593,9 @@ fn call(
                 Inst::Param { dst, index } => {
                     define(&mut values, *dst, args[*index].clone());
                 }
-                Inst::Bin { dst, op, lhs, rhs } => {
+                Inst::Bin {
+                    dst, op, lhs, rhs, ..
+                } => {
                     let left = values[lhs.0 as usize].clone();
                     let right = values[rhs.0 as usize].clone();
                     let value = binary(function, *op, left, right)?;
@@ -1543,6 +1545,7 @@ mod tests {
                         index: 1,
                     },
                     Inst::Bin {
+                        in_place: false,
                         dst: ValueId(2),
                         op: Op::Add,
                         lhs: ValueId(0),
@@ -1691,6 +1694,7 @@ mod tests {
     fn a_division_by_zero_is_a_fault_rather_than_a_value() {
         let mut broken = module();
         broken.functions[0].blocks[0].insts[2] = Inst::Bin {
+            in_place: false,
             dst: ValueId(2),
             op: Op::Div,
             lhs: ValueId(0),
@@ -1779,6 +1783,7 @@ mod tests {
                             incoming: vec![(BlockId(0), ValueId(2)), (BlockId(2), ValueId(8))],
                         },
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(5),
                             op: Op::Lt,
                             lhs: ValueId(4),
@@ -1799,12 +1804,14 @@ mod tests {
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(7),
                             op: Op::Add,
                             lhs: ValueId(3),
                             rhs: ValueId(4),
                         },
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(8),
                             op: Op::Add,
                             lhs: ValueId(4),

@@ -237,6 +237,12 @@ pub enum Inst {
         op: Op,
         lhs: ValueId,
         rhs: ValueId,
+        /// Whether a `+` on two texts may append to the left one where it is, because the value is
+        /// uniquely owned (`compiler/src/unique.rs`) and its run ends where the arena's next
+        /// allocation begins. False unless the lowering set it: a struct variant has no partial
+        /// default, so every construction has to say which side it is on, and an instruction built
+        /// without the analysis copies - which is always correct and only slower.
+        in_place: bool,
     },
     /// The parameter at `index`.
     Param { dst: ValueId, index: usize },
@@ -1299,7 +1305,9 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                     parameters += 1;
                     push_value(&mut types, &mut defined_in, *dst, ty, function, block)?;
                 }
-                Inst::Bin { dst, op, lhs, rhs } => {
+                Inst::Bin {
+                    dst, op, lhs, rhs, ..
+                } => {
                     let left = types[lhs.0 as usize].clone();
                     let right = types[rhs.0 as usize].clone();
                     if left != right || !op.takes(&left) {
@@ -2926,6 +2934,7 @@ mod tests {
                         index: 1,
                     },
                     Inst::Bin {
+                        in_place: false,
                         dst: ValueId(2),
                         op: Op::Add,
                         lhs: ValueId(0),
@@ -2983,6 +2992,7 @@ mod tests {
                             incoming: vec![(BlockId(0), ValueId(2)), (BlockId(2), ValueId(8))],
                         },
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(5),
                             op: Op::Lt,
                             lhs: ValueId(4),
@@ -3003,12 +3013,14 @@ mod tests {
                     insts: vec![
                         constant(6, 1),
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(7),
                             op: Op::Add,
                             lhs: ValueId(3),
                             rhs: ValueId(4),
                         },
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(8),
                             op: Op::Add,
                             lhs: ValueId(4),
@@ -3304,6 +3316,7 @@ mod tests {
         let mut broken = module();
         broken.functions[0].blocks[0].insts = vec![
             Inst::Bin {
+                in_place: false,
                 dst: ValueId(0),
                 op: Op::Add,
                 lhs: ValueId(0),

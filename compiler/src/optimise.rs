@@ -506,7 +506,9 @@ fn fold_inst(inst: &Inst, known: &[Option<Constant>]) -> Option<Inst> {
         known.get(value.0 as usize).and_then(Option::as_ref)
     };
     match inst {
-        Inst::Bin { dst, op, lhs, rhs } => {
+        Inst::Bin {
+            dst, op, lhs, rhs, ..
+        } => {
             let value = binary(*op, constant(lhs)?, constant(rhs)?)?;
             Some(Inst::Const { dst: *dst, value })
         }
@@ -645,6 +647,7 @@ mod tests {
                 value: Constant::Int(3),
             },
             Inst::Bin {
+                in_place: false,
                 dst: ValueId(2),
                 op: Op::Add,
                 lhs: ValueId(0),
@@ -674,6 +677,7 @@ mod tests {
                 value: Constant::Int(1),
             },
             Inst::Bin {
+                in_place: false,
                 dst: ValueId(2),
                 op: Op::Add,
                 lhs: ValueId(0),
@@ -708,6 +712,7 @@ mod tests {
                     value: right,
                 },
                 Inst::Bin {
+                    in_place: false,
                     dst: ValueId(2),
                     op,
                     lhs: ValueId(0),
@@ -752,6 +757,7 @@ mod tests {
                             value: Constant::Int(1),
                         },
                         Inst::Bin {
+                            in_place: false,
                             dst: ValueId(2),
                             op: Op::Add,
                             lhs: ValueId(0),
@@ -802,6 +808,7 @@ mod tests {
                 value: Constant::Float(10.0),
             },
             Inst::Bin {
+                in_place: false,
                 dst: ValueId(2),
                 op: Op::Mul,
                 lhs: ValueId(0),
@@ -852,6 +859,7 @@ mod tests {
                 value: Constant::Int(3),
             },
             Inst::Bin {
+                in_place: false,
                 dst: ValueId(2),
                 op: Op::Lt,
                 lhs: ValueId(0),
