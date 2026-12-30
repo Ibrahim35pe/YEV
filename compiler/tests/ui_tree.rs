@@ -1,0 +1,95 @@
+//! The component tree as values (part 19 §19.1, YEV-UI-01): the sample tree renders in one fixed
+//! form, the render's copying is counted rather than described, and the bytes it needs are a number
+//! this test holds.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[path = "common/mod.rs"]
+mod common;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler crate lives inside the repository")
+        .to_path_buf()
+}
+
+fn dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("yev-ui-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("the case directory");
+    dir
+}
+
+/// Builds `bootstrap/ui/tree.yev` with `extra` and answers the binary, or the refusal's stderr.
+fn build(dir: &Path, extra: &[&str]) -> Result<PathBuf, String> {
+    let binary = dir.join("ui.bin");
+    let out = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(root().join("bootstrap/ui/tree.yev"))
+        .args(extra)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the yev binary should run");
+    if out.status.success() {
+        Ok(binary)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).to_string())
+    }
+}
+
+/// The sample tree renders in one fixed form, and the same tree writes the same bytes.
+#[test]
+fn the_sample_tree_renders_in_one_fixed_form() {
+    let dir = dir("render");
+    let binary = build(&dir, &[]).expect("the sample builds");
+    let run = common::output(&binary, None).expect("the binary runs");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "Column(Text,Row(Button,Label),Text)\n",
+        "the render is one fixed form"
+    );
+    assert_eq!(run.status.code(), Some(0), "the sample exits 0");
+}
+
+/// The render's copying is a number: the sample's six nodes cost twelve text copies and no text
+/// growth, and the push counters stay at zero because the tree is built as a list literal.
+#[test]
+fn the_render_copies_twelve_times() {
+    let dir = dir("counters");
+    let binary = build(&dir, &["--count-pushes"]).expect("the counted build");
+    let run = common::output(&binary, None).expect("the binary runs");
+    let text = String::from_utf8_lossy(&run.stdout);
+    let counters: Vec<&str> = text.lines().skip(1).collect();
+    assert_eq!(
+        counters,
+        vec!["0", "0", "0", "12", "0"],
+        "push in place, push copy, push unique copy, text copies, text grows: {text}"
+    );
+}
+
+/// The bytes the sample needs are a bracket this test holds: it runs inside a kilobyte, and a
+/// five-hundred-byte arena stops it with `YEV5029` rather than answering a shorter render.
+#[test]
+fn the_sample_fits_a_kilobyte_and_not_five_hundred() {
+    let dir = dir("arena");
+    let fits = build(&dir, &["--arena-bytes", "1024"]).expect("the build at 1024");
+    let run = common::output(&fits, None).expect("the binary runs");
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the sample runs inside 1024 bytes: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let small = build(&dir, &["--arena-bytes", "512"]).expect("the build at 512");
+    let refused = common::output(&small, None).expect("the binary runs");
+    assert_ne!(refused.status.code(), Some(0), "512 bytes is not enough");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
+        "the run stops at the end of its arena: {}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+}
