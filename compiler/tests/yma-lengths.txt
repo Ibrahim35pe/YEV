@@ -1678,6 +1678,7 @@
 7	mov $111, %rdx
 7	mov $112, %rdx
 7	mov $12, %rdx
+7	mov $120, %rdi
 7	mov $14, %rdx
 7	mov $15, %r11
 7	mov $15, %rdx

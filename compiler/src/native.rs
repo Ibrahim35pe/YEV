@@ -2116,7 +2116,11 @@ fn emit_inst(
             // handle, and `-8` is reserved and written by nothing, so every reader of a list - the
             // length at `(%ptr)` and the elements at `8(%ptr)` - reads what it always read, and a
             // text value's length at `-8` stays a text value's alone (part 16 §16.5).
-            let bytes = 8 * (3 + size * values.len());
+            // An empty list literal is given room for four elements: `words` in the bootstrap walk
+            // builds one per call and pushes once, and a literal with no room made every one of
+            // those pushes copy - 6,700,841 copies asking for 371 MiB on a 26-function window.
+            let reserved = if values.is_empty() { 4 } else { values.len() };
+            let bytes = 8 * (3 + size * reserved);
             out.push_str(&format!(
                 "    mov ${bytes}, %rdi\n    call yev_alloc\n    lea (%rax,%rdi), %r11\n    add $16, %rax\n    mov %r11, -16(%rax)\n    mov %rax, {}\n    movq ${}, (%rax)\n",
                 layout.slot(*dst),
