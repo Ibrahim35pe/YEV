@@ -1,0 +1,251 @@
+//! Every number the corpus writes down, checked against the tree that produces it.
+//!
+//! The corpus size lives in ten test files as `const CASES`, and the counts derived from it live in
+//! four more consts and in the prose of `docs/bootstrap/*.md` and `ROADMAP.md`. Nothing watched the
+//! prose: adding one case to `tests/conformance/cases` and bumping every const left `roadmap.rs` and
+//! `conformance` green while the docs still said the old number, so a stale count could sit in the
+//! record looking true. This test is what watches them.
+//!
+//! Three things, in one failure rather than one per run:
+//!
+//! 1. The corpus size is counted from the directory, not written down here, and every `const CASES`
+//!    in `compiler/tests` must equal it, as must every prose sentence that names it.
+//! 2. Every other number is read from the const that pins it - the test is the tree's record of what
+//!    it measured - and the prose that quotes it must quote the same number. Two consts that name the
+//!    same quantity must agree with each other.
+//! 3. What this does not cover is printed, so the next person knows which numbers are still
+//!    remembered rather than checked.
+//!
+//! It does not run the compiler. A count whose value only a run can produce is covered here only in
+//! the sense that its const and its prose agree; whether the const is still the right measurement is
+//! the job of the test that made it, which is the only thing that can know.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The directory the corpus lives in, from the crate root.
+const CASES_DIR: &str = "../tests/conformance/cases";
+
+/// The test files that pin a count, from the crate root.
+const TEST_DIR: &str = "tests";
+
+/// A number that lives in a const and in a sentence: (test file, const, doc, the sentence around it).
+///
+/// The sentence is given with `{}` where the number goes, so the expected value comes from the const
+/// rather than from this table. A row whose doc no longer carries the sentence at all is a failure
+/// too, because a sentence that was rewritten is a number nobody is checking.
+const QUOTED: [(&str, &str, &str, &str); 11] = [
+    (
+        "bootstrap_parser.rs",
+        "COVERED",
+        "../docs/bootstrap/parser.md",
+        "answers - {} of the",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "ANSWERED",
+        "../docs/bootstrap/resolve.md",
+        "answers {} of the",
+    ),
+    (
+        "bootstrap_resolver.rs",
+        "COMPARED",
+        "../docs/bootstrap/resolve.md",
+        "answers - {} of the",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "SCOPES",
+        "../docs/bootstrap/resolve.md",
+        "{} scopes",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "BINDINGS",
+        "../docs/bootstrap/resolve.md",
+        "{} bindings",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "USES",
+        "../docs/bootstrap/resolve.md",
+        "{} uses",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "ITEMS",
+        "../docs/bootstrap/resolve.md",
+        "{} items",
+    ),
+    (
+        "bootstrap_check.rs",
+        "ACCEPTED",
+        "../docs/bootstrap/check.md",
+        "accepts {}",
+    ),
+    (
+        "bootstrap_check.rs",
+        "REFUSED",
+        "../docs/bootstrap/check.md",
+        "refuses {}",
+    ),
+    (
+        "bootstrap_check.rs",
+        "TYPED_CASES",
+        "../docs/bootstrap/check.md",
+        "{} of them carry a type line",
+    ),
+    (
+        "bootstrap_check.rs",
+        "TYPES",
+        "../docs/bootstrap/check.md",
+        "the lines number {}",
+    ),
+];
+
+/// Two consts that name the same quantity, and must agree: (file, const, file, const).
+const SAME_QUANTITY: [(&str, &str, &str, &str); 3] = [
+    (
+        "bootstrap_resolve.rs",
+        "ANSWERED",
+        "bootstrap_resolver.rs",
+        "COMPARED",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "USES",
+        "bootstrap_resolver.rs",
+        "READS",
+    ),
+    (
+        "bootstrap_resolve.rs",
+        "BINDINGS",
+        "bootstrap_resolver.rs",
+        "BINDINGS",
+    ),
+];
+
+/// The numbers this test does not check, and why. Printed on every failure so the gap is visible.
+const NOT_COVERED: [&str; 3] = [
+    "the instruction lines lower_form pins (2713) - no sentence in the docs quotes them",
+    "the type lines the checker's own test pins (TYPE_LINES, 118) - its prose is in the test, not the docs",
+    "the comment and file counts in format.rs - they count the repository, not the corpus",
+];
+
+fn corpus_cases() -> usize {
+    let entries = fs::read_dir(CASES_DIR).unwrap_or_else(|e| panic!("{CASES_DIR}: {e}"));
+    entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().map(|x| x == "yev").unwrap_or(false))
+        .count()
+}
+
+/// The value of `const NAME: usize = N;` in a test file, if the file has it.
+fn pinned(file: &str, name: &str) -> Option<usize> {
+    let path = Path::new(TEST_DIR).join(file);
+    let text = fs::read_to_string(&path).ok()?;
+    let needle = format!("const {name}: usize = ");
+    for line in text.lines() {
+        if let Some(rest) = line.trim().strip_prefix(&needle) {
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            return digits.parse().ok();
+        }
+    }
+    None
+}
+
+/// Every test file that pins a count, sorted so the failure reads the same way twice.
+fn test_files() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = fs::read_dir(TEST_DIR)
+        .unwrap_or_else(|e| panic!("{TEST_DIR}: {e}"))
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "rs").unwrap_or(false))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn every_number_the_corpus_writes_down_is_the_number_the_tree_holds() {
+    let cases = corpus_cases();
+    let mut wrong: Vec<String> = Vec::new();
+
+    // 1. The corpus size, from the directory: every const that pins it.
+    for path in test_files() {
+        let text = fs::read_to_string(&path).expect("a test file is readable");
+        for line in text.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("const CASES: usize = ") {
+                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if let Ok(n) = digits.parse::<usize>() {
+                    if n != cases {
+                        wrong.push(format!(
+                            "{}: const CASES is {n}, and {CASES_DIR} holds {cases} cases",
+                            path.display()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 1b. The corpus size in prose.
+    for (doc, sentence) in [
+        ("../docs/bootstrap/parser.md", "Thirty-nine of the {} cases"),
+        (
+            "../docs/bootstrap/check.md",
+            "Over the {} cases of the corpus",
+        ),
+        ("../ROADMAP.md", "of the corpus's {} cases"),
+    ] {
+        let text = fs::read_to_string(doc).unwrap_or_else(|e| panic!("{doc}: {e}"));
+        if !text.contains(&sentence.replace("{}", &cases.to_string())) {
+            let found = text
+                .lines()
+                .find(|l| l.contains(" cases"))
+                .map(|l| l.trim().to_string())
+                .unwrap_or_default();
+            wrong.push(format!(
+                "{doc}: does not say `{}`; the nearest line is `{found}`",
+                sentence.replace("{}", &cases.to_string())
+            ));
+        }
+    }
+
+    // 2. Every other number, from the const that pins it.
+    for (file, name, doc, sentence) in QUOTED {
+        let Some(value) = pinned(file, name) else {
+            wrong.push(format!("{TEST_DIR}/{file}: has no `const {name}`"));
+            continue;
+        };
+        let text = fs::read_to_string(doc).unwrap_or_else(|e| panic!("{doc}: {e}"));
+        if !text.contains(&sentence.replace("{}", &value.to_string())) {
+            wrong.push(format!(
+                "{doc}: does not say `{}`, which is what {file}'s {name} pins",
+                sentence.replace("{}", &value.to_string())
+            ));
+        }
+    }
+
+    // 2b. Two consts that name the same quantity.
+    for (a_file, a_name, b_file, b_name) in SAME_QUANTITY {
+        match (pinned(a_file, a_name), pinned(b_file, b_name)) {
+            (Some(a), Some(b)) if a != b => wrong.push(format!(
+                "{a_file}'s {a_name} is {a} and {b_file}'s {b_name} is {b}: they name the same quantity"
+            )),
+            (Some(_), Some(_)) => {}
+            _ => wrong.push(format!(
+                "one of {a_file}'s {a_name} and {b_file}'s {b_name} is missing"
+            )),
+        }
+    }
+
+    assert!(
+        wrong.is_empty(),
+        "{} number(s) the corpus writes down disagree with the tree:\n  {}\n\nNot covered by this test:\n  {}",
+        wrong.len(),
+        wrong.join("\n  "),
+        NOT_COVERED.join("\n  ")
+    );
+}
