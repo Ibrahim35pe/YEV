@@ -167,14 +167,16 @@ pub fn compile_reporting(source: &Source) -> Result<Compiled, Vec<Diagnostic>> {
     // the one that runs (part 14 §14.2, §14.4).
     macros::expand(&mut program).map_err(one)?;
     derive::expand(&mut program.items).map_err(one)?;
-    // A file on its own has no other file to import: a name from another module arrives
-    // in a project, where the build reads every module and resolves the import.
+    // An import resolves against the modules beside the file, and this file has none beside it that
+    // answers to the name. The message says both causes, because both are the reader's to check:
+    // the file may not exist, or it may not be beside the entry - and a reader who is building one
+    // file out of a directory of modules is told which command builds the directory.
     if let Some(import) = program.imports().next() {
         return Err(one(Diagnostic::new(
             Phase::Resolve,
             "YEV3125",
             format!(
-                "`import {}` names another module, and a file on its own has no other file: a project is built with `yev run <dir>`",
+                "`import {}` names a module, and no file beside this one answers to that name: the file is missing, or it is not beside the entry file. A directory of modules is built with `yev run <dir>`",
                 import.module
             ),
             import.span,
