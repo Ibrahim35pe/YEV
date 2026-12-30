@@ -104,3 +104,28 @@ fn a_whole_file_window_runs_and_compares() {
         "the run reports the comparison: {stdout}"
     );
 }
+
+/// A loop whose body is an `if`/`else if`/`else` chain with one assignment in each arm: the loop
+/// carries three names, and the reference declares each of them between the arms.
+const CARRIED: &str = "fn count(n: Int64) -> Int64 {\n    var a: Int64 = 0;\n    var b: Int64 = 0;\n    var c: Int64 = 0;\n    var i: Int64 = 0;\n    while (i < n) {\n        if (i == 1) {\n            a = a + 1;\n        } else if (i == 2) {\n            b = b + 1;\n        } else {\n            c = c + 1;\n        }\n        i = i + 1;\n    }\n    return a + b + c;\n}\n\nlet start: Int64 = count(3);\n";
+
+#[test]
+fn a_name_a_loop_carries_is_declared_where_the_reference_declares_it() {
+    let dir = scratch("carried-locals");
+    std::fs::write(dir.join("case.yev"), CARRIED).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
