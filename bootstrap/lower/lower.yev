@@ -613,7 +613,10 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(held [1]);
             let line: String = "    v" + int_text(value) + " open v" + held [0] + " create " + flag + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]), "", "");
+            // The handle is released with the range of the last thing lowered, which is the path
+            // that was opened, not the call: the reference stamps the release from its own span,
+            // and lowering the argument left it on the argument.
+            return step(value, value + 1, text_int(held [2]), text_int(held [3]), text_int(held [4]), true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]), "", "");
         }
         if (w [2] == "726561645f74657874") {
             let held: List < String > = walk_expr(src, lines, i + 2, depth + 2, carry, table);
@@ -622,7 +625,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
             }
             let value: Int64 = text_int(held [1]);
             let line: String = "    v" + int_text(value) + " read_text v" + held [0] + " " + span_text(start, end) + "\n";
-            return step(value, value + 1, text_int(held [2]), start, end, true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]), "", "");
+            return step(value, value + 1, text_int(held [2]), text_int(held [3]), text_int(held [4]), true, held [6] + line, held [7], held [8], text_int(held [9]), text_int(held [10]), "", "");
         }
         // A callee that names a case of an enum builds one: `case <enum> <case> (values)`. The case
         // does not carry its enum, so the declaration is what says which enum it belongs to.
