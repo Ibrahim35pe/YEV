@@ -3169,10 +3169,25 @@ impl Checker {
                     (None, None) => None,
                 };
                 let Some((trait_name, signature)) = resolved else {
+                    // A name that is a builtin function is one a reader has probably reached for
+                    // as a method: `xs.len()` is the obvious spelling of `len(xs)`, and a refusal
+                    // that only says the method does not exist leaves them to guess. The suggestion
+                    // names the spelling that works, and says that a method call is not lowered to
+                    // machine code yet, so nobody concludes the interpreter's answer is the
+                    // compiler's.
+                    let suggestion = if crate::checker::builtin_function_names()
+                        .contains(&name.as_str())
+                    {
+                        format!(
+                            "`{base_type}` has no method `{name}`: write `{name}(x)` - a method call is not lowered to machine code yet"
+                        )
+                    } else {
+                        format!("`{base_type}` has no method `{name}`")
+                    };
                     return Err(Diagnostic::new(
                         Phase::Resolve,
                         "YEV3064",
-                        format!("`{base_type}` has no method `{name}`"),
+                        suggestion,
                         *name_span,
                     ));
                 };
