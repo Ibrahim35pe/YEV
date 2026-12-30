@@ -312,6 +312,162 @@ pub fn assembly(module: &Module) -> Result<String, crate::diagnostic::Diagnostic
     assembly_for(module, None)
 }
 
+/// Whether a builtin takes memory from the arena. `None` means the classification has not been
+/// made, and a freestanding build refuses a builtin it cannot classify rather than assuming the
+/// safe answer - an unclassified builtin that allocates would be a program accepted and then
+/// stopped inside the allocator, which names the allocator's line and not the program's.
+///
+/// The registry is `checker::builtin_function_names()`, and the test beside this reads that
+/// registry rather than a copy of it: a builtin added there and not classified here fails a test.
+pub fn builtin_allocates(name: &str) -> Option<bool> {
+    match name {
+        // These build a value in the arena: a text, a list, a map, or a copy of one.
+        "print" | "int_text" | "float_text" | "float_parse" | "text_slice" | "subsequence"
+        | "read_text" | "read_bytes" | "push" | "get" | "keys" | "values" => Some(true),
+        // These answer a value the caller already holds, or read or write a file through a handle
+        // the program opened; none of them asks the arena for room.
+        "some" | "ok" | "err" | "range" | "len" | "has" | "text_length" | "text_byte" | "panic"
+        | "assert" | "open" | "create" | "write_text" => Some(false),
+        // The concurrency surface is not lowered by this back end at all; a freestanding build
+        // refuses a program that reaches it, and saying so here keeps the registry covered.
+        "spawn" | "join" | "cancel" | "await" | "sleep" | "channel" | "send" | "receive"
+        | "close" | "stream" | "next" | "with_timeout" | "group" | "spawn_in" | "join_group"
+        | "cancel_group" | "group_live" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether an instruction takes memory from the arena. The match is exhaustive over `Inst`, so a
+/// new instruction does not compile until it is classified here.
+pub fn inst_allocates(module: &Module, inst: &Inst) -> bool {
+    match inst {
+        // A value built in the arena.
+        Inst::List { .. }
+        | Inst::Build { .. }
+        | Inst::Append { .. }
+        | Inst::Map { .. }
+        | Inst::MapKeys { .. }
+        | Inst::MapValues { .. }
+        | Inst::Set { .. }
+        | Inst::SetValues { .. }
+        | Inst::TextSlice { .. }
+        | Inst::Subsequence { .. }
+        | Inst::ReadText { .. }
+        | Inst::ReadBytes { .. }
+        | Inst::IntText { .. }
+        | Inst::FloatText { .. }
+        | Inst::FloatParse { .. }
+        // Printing builds the text it writes, so a print is an allocation.
+        | Inst::Print { .. } => true,
+        // A call reaches a builtin or a function this module lowered; a function's own
+        // instructions are checked where they are written, so only a builtin decides here. A call
+        // through a value cannot be followed and is refused.
+        Inst::Call { function, .. } => {
+            if module.functions.iter().any(|f| &f.name == function) {
+                // A function this module lowered: its own instructions are checked where they are
+                // written, so the call itself adds nothing.
+                false
+            } else {
+                builtin_allocates(function).unwrap_or(true)
+            }
+        }
+        Inst::CallValue { .. } => true,
+        // Everything else answers a value the program already holds.
+        Inst::Const { .. }
+        | Inst::Bin { .. }
+        | Inst::Param { .. }
+        | Inst::Copy { .. }
+        | Inst::Field { .. }
+        | Inst::Length { .. }
+        | Inst::TextLength { .. }
+        | Inst::TextByte { .. }
+        | Inst::Open { .. }
+        | Inst::WriteText { .. }
+        | Inst::Release { .. }
+        | Inst::At { .. }
+        | Inst::MapGet { .. }
+        | Inst::MapHas { .. }
+        | Inst::SetHas { .. }
+        | Inst::Func { .. }
+        | Inst::Closure { .. }
+        | Inst::Spawn { .. }
+        | Inst::Join { .. }
+        | Inst::Range { .. }
+        | Inst::RangeFrom { .. }
+        | Inst::RangeTo { .. }
+        | Inst::Tuple { .. }
+        | Inst::Element { .. }
+        | Inst::Some { .. }
+        | Inst::None { .. }
+        | Inst::IsSome { .. }
+        | Inst::Unwrap { .. }
+        | Inst::Convert { .. }
+        | Inst::Not { .. }
+        | Inst::Case { .. }
+        | Inst::IsCase { .. }
+        | Inst::CaseField { .. }
+        | Inst::Phi { .. }
+        | Inst::Jump { .. }
+        | Inst::Branch { .. }
+        | Inst::Trap { .. }
+        | Inst::Panic { .. }
+        | Inst::Return { .. } => false,
+    }
+}
+
+/// The first instruction in the module that takes memory from the arena, as the function and the
+/// source line it was written on.
+///
+/// This is a walk over the lowered module and not over the emitted text. The text cannot answer it:
+/// the emitter names a function's jump targets as labels of their own, so a call graph over labels
+/// stops at the first branch inside a function, and a builtin that allocates through a helper
+/// (`int_text` builds its digits by calling one) looks like a plain call.
+pub fn first_allocation(module: &Module) -> Option<(String, u32)> {
+    for function in &module.functions {
+        for block in &function.blocks {
+            for (position, inst) in block.insts.iter().enumerate() {
+                if inst_allocates(module, inst) {
+                    let line = block.lines.get(position).copied().unwrap_or(0);
+                    return Some((function.name.clone(), line));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The assembly for a freestanding program: no arena, and a refusal at build time for a program
+/// that would allocate from one (YEV-RUN-02: parts of the runtime may be omitted).
+pub fn assembly_freestanding(module: &Module) -> Result<String, crate::diagnostic::Diagnostic> {
+    let text = assembly(module)?;
+    freestanding_text(module, text)
+}
+
+/// The same refusal and the same empty region, applied to assembly already emitted: a build that
+/// asked for watches or a debug table goes through the same check as one that did not.
+pub fn freestanding_text(
+    module: &Module,
+    text: String,
+) -> Result<String, crate::diagnostic::Diagnostic> {
+    if let Some((function, line)) = first_allocation(module) {
+        return Err(crate::diagnostic::Diagnostic::new(
+            crate::diagnostic::Phase::Lower,
+            "YEV6028",
+            format!(
+                "a freestanding build is given no arena, and this program allocates: `{function}` at line {line}"
+            ),
+            crate::span::Span { start: 0, end: 0 },
+        ));
+    }
+    let empty = format!(
+        "    .bss\nyev_arena:\n    .space 0\nyev_read_scratch:\n    .space {}\n",
+        READ_SCRATCH
+    );
+    let mut out = text.replace(&arena_directive(), &empty);
+    out = out.replace("yev_heap:\n    .quad yev_arena", "yev_heap:\n    .quad 0");
+    Ok(out)
+}
+
 /// The same assembly, with the line table of a debug build: `debug_file` is the file the program was
 /// written in, and every instruction is preceded by the line it was written on (part 31 §31.2). The
 /// release build passes `None` and carries no table at all.

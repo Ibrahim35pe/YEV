@@ -519,6 +519,8 @@ fn main() -> ExitCode {
             // What `yev build` builds when nothing is asked for: the profile that runs the
             // optimisation passes, which is what this command has always done (part 16 §16.4).
             let mut profile = Profile::Release;
+            // Whether this build is given an arena at all (part 17 §17.2, YEV-RUN-02).
+            let mut freestanding = false;
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -529,6 +531,10 @@ fn main() -> ExitCode {
                     }
                     // A switch with no value: the build counts its pushes and prints both counts.
                     "--count-pushes" => {}
+                    // A program given no arena: the runtime's memory is the part YEV-RUN-02 lets a
+                    // freestanding build omit, and a program that allocates is refused by name
+                    // rather than left to stop inside the allocator.
+                    "--freestanding" => freestanding = true,
                     // The target a build produces for. One target is built, and it is named here
                     // rather than assumed: a build asked for another one is refused by name
                     // instead of producing a binary for a different machine with nothing said
@@ -643,7 +649,15 @@ fn main() -> ExitCode {
                 position += 1;
             }
             match path {
-                Some(path) => build(path, output, profile, &breaks, stepping, &watches),
+                Some(path) => build(
+                    path,
+                    output,
+                    profile,
+                    &breaks,
+                    stepping,
+                    &watches,
+                    freestanding,
+                ),
                 None => {
                     eprintln!("error: `yev build` needs a file to work on");
                     eprintln!("usage: yev build <file|dir> [-o <path>] [--profile <name>]");
@@ -768,6 +782,7 @@ fn build(
     breaks: &[u32],
     stepping: bool,
     watches: &[String],
+    freestanding: bool,
 ) -> ExitCode {
     // A directory is a project, and a project builds the same way a file does once it is compiled:
     // `yev run <dir>` already resolves one, so what differs is where the compiled program comes from
@@ -812,6 +827,7 @@ fn build(
             breaks,
             stepping,
             watches,
+            freestanding,
         );
     }
     let source = match read_source(path) {
@@ -839,7 +855,15 @@ fn build(
         Profile::Release => None,
     };
     emit(
-        &compiled, &source, debug_file, profile, &binary, breaks, stepping, watches,
+        &compiled,
+        &source,
+        debug_file,
+        profile,
+        &binary,
+        breaks,
+        stepping,
+        watches,
+        freestanding,
     )
 }
 
@@ -910,6 +934,7 @@ fn emit(
     breaks: &[u32],
     stepping: bool,
     watches: &[String],
+    freestanding: bool,
 ) -> ExitCode {
     let lowered = match profile {
         Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
@@ -975,9 +1000,20 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
+    let assembly_text = if freestanding {
+        match yev::native::freestanding_text(&module, assembly.text.clone()) {
+            Ok(text) => text,
+            Err(diagnostic) => {
+                report(&diagnostic, source);
+                return ExitCode::from(EXIT_ERROR);
+            }
+        }
+    } else {
+        assembly.text.clone()
+    };
     let assembly_path = binary.with_extension("s");
     let object_path = binary.with_extension("o");
-    if let Err(error) = std::fs::write(&assembly_path, &assembly.text) {
+    if let Err(error) = std::fs::write(&assembly_path, &assembly_text) {
         eprintln!(
             "error: could not write {}: {error}",
             assembly_path.display()
