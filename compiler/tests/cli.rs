@@ -1061,3 +1061,53 @@ fn max_steps_is_a_parameter_and_the_default_is_the_default() {
     );
     assert_eq!(stdout(&finished).trim(), "100");
 }
+
+#[test]
+fn a_build_asked_for_another_target_is_refused_by_name() {
+    // Part 25 §25.1 names eight platforms; this compiler carries a back end for one. A build
+    // asked for another must say so rather than write a binary for the machine it is on, which
+    // is a program that runs here and nowhere the caller asked for.
+    let dir = std::env::temp_dir().join(format!("yev-target-name-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let source = dir.join("case.yev");
+    std::fs::write(&source, "let x: Int64 = 1;\nprint(int_text(x));\n").expect("the case");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source)
+        .args(["--target", "aarch64-unknown-linux-gnu"])
+        .output()
+        .expect("the command runs");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "the build is refused: {stderr}");
+    assert!(
+        stderr.contains("YEV6027"),
+        "the refusal carries its own code: {stderr}"
+    );
+    assert!(
+        stderr.contains("x86_64-unknown-linux-gnu") && stderr.contains("aarch64-unknown-linux-gnu"),
+        "the refusal names what was asked for and what this compiler builds: {stderr}"
+    );
+}
+
+#[test]
+fn a_build_asked_for_the_target_it_produces_builds() {
+    let dir = std::env::temp_dir().join(format!("yev-target-same-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let source = dir.join("case.yev");
+    std::fs::write(&source, "let x: Int64 = 1;\nprint(int_text(x));\n").expect("the case");
+    let binary = dir.join("case.bin");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source)
+        .args(["--target", "x86_64-unknown-linux-gnu"])
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the command runs");
+    assert!(
+        out.status.success(),
+        "the target it produces is accepted: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(binary.exists(), "the build wrote its program");
+}

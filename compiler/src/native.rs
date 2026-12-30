@@ -72,6 +72,16 @@ pub const MEMORY: &str =
     "error[YEV5029]: this run reached the end of the memory this back end gives it\n";
 
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
+/// The refusal a build gets when it asks for a target this back end does not produce.
+pub fn unsupported_target(asked: &str) -> crate::diagnostic::Diagnostic {
+    crate::diagnostic::Diagnostic::new(
+        crate::diagnostic::Phase::Lower,
+        "YEV6027",
+        format!("this compiler builds for `{TARGET}`, and `{asked}` is not it"),
+        crate::span::Span { start: 0, end: 0 },
+    )
+}
+
 pub const ARENA: usize = 8 * 1024 * 1024;
 
 /// The arena a build was asked for on the command line, or 0 when it was asked for nothing.

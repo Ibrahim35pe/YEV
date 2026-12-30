@@ -529,6 +529,34 @@ fn main() -> ExitCode {
                     }
                     // A switch with no value: the build counts its pushes and prints both counts.
                     "--count-pushes" => {}
+                    // The target a build produces for. One target is built, and it is named here
+                    // rather than assumed: a build asked for another one is refused by name
+                    // instead of producing a binary for a different machine with nothing said
+                    // (part 25 §25.1, the matrix).
+                    "--target" => {
+                        position += 1;
+                        match args.get(position) {
+                            Some(name) => {
+                                if *name != yev::native::TARGET {
+                                    let refused = yev::native::unsupported_target(name);
+                                    eprintln!("error[{}]: {}", refused.code, refused.message);
+                                    eprintln!(
+                                        "the targets it produces: {} (part 25 §25.1 names eight platforms; the other seven need a back end this bootstrap does not carry)",
+                                        yev::native::TARGET
+                                    );
+                                    return ExitCode::from(EXIT_USAGE);
+                                }
+                            }
+                            None => {
+                                eprintln!("error: `--target` needs a target name");
+                                eprintln!(
+                                    "the targets this compiler produces: {}",
+                                    yev::native::TARGET
+                                );
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
                     "-o" | "--output" => {
                         position += 1;
                         match args.get(position) {
