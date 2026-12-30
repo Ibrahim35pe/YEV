@@ -13,7 +13,21 @@ reference lowering all come from `SOURCE` in one run, and the run prints the sha
 of `WALK_SOURCE`, because which program measured which file is the whole claim. For self-hosting,
 pass the same file twice: the walk lowering its own source.
 
-`YEV` names the binary to use; it defaults to `target/debug/yev`.
+`YEV` names the binary to use; it defaults to `target/debug/yev`. `ARENA` names the arena the walk
+is built with; it defaults to `1610612736`, which is 1.5 GiB.
+
+The arena is a measurement parameter, not a detail. The backend's default arena is not enough to lower
+the compiler's own source: the walk stops part way through with `YEV5029`, the run reaching the end of
+its memory. Every self-hosting measurement since 0273 has been taken at 1610612736, so a number taken
+at any other size is not comparable with them.
+
+## Counting functions
+
+`yev ast` prints one `Item::Fn` for each function the source declares - 60 for
+`bootstrap/lower/lower.yev`. The lowering prints one more, `main`, because a program's entry point is
+its top-level statements and the lowerer writes them as a function. So a comparison over that file
+covers 61 functions: the 60 the source declares, and `main` separately. Say which one a count means;
+"54 of 61" and "54 of the 60 ordinary functions, and main separately" are different claims.
 
 ## What it refuses
 

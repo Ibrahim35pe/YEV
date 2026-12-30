@@ -26,10 +26,14 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn gate(dir: &Path, window: &str, walk: &Path) -> Output {
+    gate_source(dir, &dir.join("case.yev"), window, walk)
+}
+
+fn gate_source(dir: &Path, source: &Path, window: &str, walk: &Path) -> Output {
     std::fs::write(dir.join("window.txt"), window).expect("the window");
     Command::new("bash")
         .arg(root().join("tools/selfhost/gate.sh"))
-        .arg(dir.join("case.yev"))
+        .arg(source)
         .arg(walk)
         .arg(dir)
         .env("YEV", env!("CARGO_BIN_EXE_yev"))
@@ -59,8 +63,29 @@ fn a_window_past_the_end_is_refused() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("the file has"),
-        "the refusal says how many functions the file has: {stderr}"
+        stderr.contains("the file lowers"),
+        "the refusal says how many functions the file lowers: {stderr}"
+    );
+}
+
+#[test]
+fn the_compiler_source_lowers_and_compares() {
+    let dir = scratch("self");
+    let source = root().join("bootstrap/lower/lower.yev");
+    let out = gate_source(&dir, &source, "0\n61\n", &source);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("identical"),
+        "the self-hosting run reports the comparison: {stdout}"
+    );
+    assert!(
+        stdout.contains("declared 60, lowered 61"),
+        "the tree declares 60 functions and the entry point is the sixty-first: {stdout}"
     );
 }
 
