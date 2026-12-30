@@ -327,26 +327,45 @@ fn case_field_type(lines: List < String >, case_name: String, slot: Int64) -> St
 
 /// The name of the enum a case belongs to, or nothing when the module declares no case of that
 /// name. A call whose callee names a case builds one, and the case does not carry its enum.
-fn case_owner(lines: List < String >, name: String) -> String {
+///
+/// The answer comes from the table, which carries one `case <name> <enum>` line per case the module
+/// declares - the walk used to scan every line of the tree here, and `words` on each of them, which
+/// was 6.3M asks on a 26-function window and 99.4% of every call the walk made. The scan below
+/// reads bytes and takes no slice, so a lookup that finds nothing allocates nothing; the only
+/// allocation is the enum it returns.
+fn case_owner(table: String, name: String) -> String {
+    let total: Int64 = text_length(table);
+    let want: Int64 = text_length(name);
+    if (want == 0) {
+        return "";
+    }
     var i: Int64 = 0;
-    var owner: String = "";
-    var inside: String = "";
-    while (i < len(lines) && text_length(owner) == 0) {
-        if (text_length(lines [i]) > 0) {
-            let w: List < String > = words(lines [i]);
-            if (indent_of(lines [i]) == 0) {
-                inside = "";
-                if (len(w) >= 3 && w [0] == "Item::Enum") {
-                    inside = w [2];
+    var at_line: Bool = true;
+    while (i < total) {
+        if (at_line && text_byte(table, i) == 99 && i + want + 6 <= total
+            && text_byte(table, i + 1) == 97 && text_byte(table, i + 2) == 115
+            && text_byte(table, i + 3) == 101 && text_byte(table, i + 4) == 32) {
+            var k: Int64 = 0;
+            var same: Bool = true;
+            while (k < want) {
+                if (text_byte(table, i + 5 + k) != text_byte(name, k)) {
+                    same = false;
                 }
+                k = k + 1;
             }
-            if (indent_of(lines [i]) == 2 && text_length(inside) > 0 && len(w) >= 3 && w [0] == "Case" && w [2] == name) {
-                owner = inside;
+            if (same && text_byte(table, i + 5 + want) == 32) {
+                let held_at: Int64 = i + want + 6;
+                var end_at: Int64 = held_at;
+                while (end_at < total && text_byte(table, end_at) != 10) {
+                    end_at = end_at + 1;
+                }
+                return text_slice(table, held_at, end_at);
             }
         }
+        at_line = text_byte(table, i) == 10;
         i = i + 1;
     }
-    return owner;
+    return "";
 }
 
 fn has_text(text: String, part: String) -> Bool {
@@ -457,7 +476,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
     if (w [0] == "Expr::Var") {
         // A case with no fields is written as its bare name, and the form builds it like any other
         // case: `case <enum> <case> ()`, where the name alone would have been a read of nothing.
-        let owner: String = case_owner(lines, w [2]);
+        let owner: String = case_owner(table, w [2]);
         if (text_length(owner) > 0) {
             let value: Int64 = text_int(carry [1]);
             let line: String = "    v" + int_text(value) + " case " + owner + " " + w [2] + " () " + span_text(start, end) + "\n";
@@ -596,7 +615,7 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         }
         // A callee that names a case of an enum builds one: `case <enum> <case> (values)`. The case
         // does not carry its enum, so the declaration is what says which enum it belongs to.
-        let owner: String = case_owner(lines, w [2]);
+        let owner: String = case_owner(table, w [2]);
         if (text_length(owner) > 0) {
             var inner: List < String > = carry;
             var at: Int64 = i + 1;
@@ -1816,7 +1835,7 @@ fn walk_match(src: String, lines: List < String >, i: Int64, depth: Int64, carry
             // A bare name in a pattern that is a case of the enum is that case; any other bare
             // name is a binding that matches everything, and its block tests nothing.
             case_name = to_hex(pattern [2]);
-            if (text_length(case_owner(lines, case_name)) == 0) {
+            if (text_length(case_owner(table, case_name)) == 0) {
                 wildcard = true;
             }
         } else {
@@ -2445,7 +2464,7 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
 }
 /// The whole file: the module line, then each function, then the top-level statements, which are
 /// `main`'s body.
-fn lower(src: String, lines: List < String >, table: String) -> List < String > {
+fn lower(src: String, lines: List < String >, types: String) -> List < String > {
     var functions: Int64 = 0;
     var structs: Int64 = 0;
     var enums: Int64 = 0;
@@ -2477,6 +2496,9 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
     out = push(out, "module structs " + int_text(structs) + " enums " + int_text(enums) + " functions " + int_text(total));
     // One line per struct, in declaration order, each field with its type - the same order the
     // slots are numbered in.
+    // One `case <name> <enum>` line per case the module declares, built here because this pass is
+    // already reading every case line to write the enum's own line.
+    var cases: String = "";
     var declared_at: Int64 = 0;
     while (declared_at < len(lines)) {
         if (text_length(lines [declared_at]) > 0 && indent_of(lines [declared_at]) == 0) {
@@ -2520,6 +2542,7 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
                             f = f + 1;
                         }
                         held = held + c [2] + ":(" + fields + ")";
+                        cases = cases + "case " + c [2] + " " + head [2] + "\n";
                         // The case's own fields are behind it at a deeper indent, so the next case
                         // is where the field walk stopped rather than the line after this one.
                         at_case = f;
@@ -2532,6 +2555,9 @@ fn lower(src: String, lines: List < String >, table: String) -> List < String > 
         }
         declared_at = declared_at + 1;
     }
+    // The type table carries the cases as well as the types. `type_at` reads lines whose first word
+    // is `type` or `shared`, so these lines are invisible to it.
+    let table: String = types + cases;
     var at: Int64 = 0;
     while (at < len(lines)) {
         if (text_length(lines [at]) > 0 && indent_of(lines [at]) == 0 && words(lines [at]) [0] == "Item::Fn") {
