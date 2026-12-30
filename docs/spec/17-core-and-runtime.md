@@ -39,10 +39,16 @@ programs.
 
 ## 17.4 The implemented subset
 
-There is no core and no runtime in the specification's sense: the bootstrap
-compiler is a single process that reads a file, walks the tree and writes to
-standard output. There is no scheduler, no heap management beyond the host's, no
-module loading and no C compatibility layer. This part is Phase 15 in
+There is no core and no runtime in the specification's sense: there is no scheduler, no
+module loading and no C compatibility layer, and the memory a compiled program has is one
+fixed region rather than a heap. What the bootstrap does have is a back end and the
+smallest runtime that back end needs. `yev build` writes an ELF object for
+`x86_64-unknown-linux-gnu`, links it with the host `as` and `ld`, and the result runs; a
+compiled program allocates from a `.bss` arena of 8,388,608 bytes by default, set at build
+time with `--arena-bytes` and at run time with `YEV_ARENA_BYTES`, clamped to a region
+ceiling of 1,610,612,736 bytes, and a run that uses it up is stopped with `YEV5029` rather
+than walking past its own arena. `docs/bootstrap/limits.md` states both ceilings and the
+tests that hold them. The rest of this part is Phase 15 in
 [../ROADMAP.md](../../ROADMAP.md).
 
 **The one ceiling the bootstrap does set.** A program that runs twenty million
