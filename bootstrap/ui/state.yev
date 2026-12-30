@@ -1,0 +1,101 @@
+// Reactive state with the re-runs counted (part 19 §19.3, YEV-UI-03 and YEV-UI-05).
+//
+// A state is a value, and a component declares which of its fields it reads as a bit mask: bit 1 is
+// `count`, bit 2 is `title`. A change names the field that changed, and the engine re-runs only the
+// components whose mask names that field - so "only the affected part is updated" is a count the
+// test can assert rather than a property the design claims.
+//
+// The mask is an Int64 because a struct cannot hold a list of field names yet (`YEV5016` for a
+// field of a declared type), and because the language has no bitwise operators: a field is a power
+// of two and `reads(mask, field)` is `mask % (2 * field) >= field`.
+
+struct State {
+    count: Int64,
+    title: String,
+}
+
+struct Component {
+    name: String,
+    reads: Int64,
+}
+
+fn reads(mask: Int64, field: Int64) -> Bool {
+    return mask % (field * 2) >= field;
+}
+
+fn render_count(s: State) -> String {
+    return "Count: " + int_text(s.count);
+}
+
+fn render_title(s: State) -> String {
+    return "Title: " + s.title;
+}
+
+fn render_button(s: State) -> String {
+    return "Increase";
+}
+
+fn render_footer(s: State) -> String {
+    return "footer";
+}
+
+fn render_badge(s: State) -> String {
+    return "badge " + int_text(s.count);
+}
+
+// The five components of the sample screen, and the fields each one reads: bit 1 `count`, bit 2
+// `title`.
+fn components() -> Int64 {
+    return 5;
+}
+
+fn rerun(which: Int64, s: State) -> String {
+    if (which == 0) {
+        return render_count(s);
+    }
+    if (which == 1) {
+        return render_title(s);
+    }
+    if (which == 2) {
+        return render_button(s);
+    }
+    if (which == 3) {
+        return render_footer(s);
+    }
+    return render_badge(s);
+}
+
+fn mask_of(which: Int64) -> Int64 {
+    if (which == 0) {
+        return 1;
+    }
+    if (which == 1) {
+        return 2;
+    }
+    if (which == 2) {
+        return 0;
+    }
+    if (which == 3) {
+        return 0;
+    }
+    return 1;
+}
+
+// How many components re-run when `field` changes, and their text.
+fn update(field: Int64, s: State) -> String {
+    var out: String = "";
+    var ran: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < components()) {
+        if (reads(mask_of(i), field)) {
+            out = out + rerun(i, s) + ";";
+            ran = ran + 1;
+        }
+        i = i + 1;
+    }
+    return int_text(ran) + " of " + int_text(components()) + ": " + out;
+}
+
+print(update(1, State(1, "Count: 1")));
+print(update(2, State(1, "Count: 1")));
+print(update(4, State(1, "Count: 1")));
