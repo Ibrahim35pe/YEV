@@ -115,8 +115,11 @@ the semantics tree and whether interaction is possible.
 
 ## 19.7 The implemented subset
 
-There is no interface framework, no state, no navigation and no rendering. The
-bootstrap compiler's only output is text on standard output.
+The compiler has no interface engine: no framework, no state engine, no navigation and no
+renderer, and the only output a program makes is text on standard output. What this stage delivers
+is a library of values rather than an engine, and this paragraph said "There is no interface
+framework, no state" until stage 16, while `bootstrap/ui/state.yev` and `bootstrap/ui/tree.yev` were
+in the tree: the sentence was about the compiler and read as being about the library.
 
 **What phase 16 holds, and the alternative it declines.** YEV-UI-01 says the interface MUST be YEV
 source, and two readings of that are possible: the interface is written in a syntax this part
@@ -127,6 +130,13 @@ syntax before anything can read it, and no compiler in this tree does; the secon
 is not lost: if this syntax is defined, a parser, a checker rule, a lowering and a formatter rule
 follow it, and the component library keeps the values it has. What phase 16 delivers of the
 catalogue in §19.2 - 80 entries, 79 distinct names, because `SafeArea` appears under two categories -
-is stated as a list under YEV-UI-02 rather than as a count, and the engines of part 18 that an
-interface needs are the twenty §18.1 names as not built. This part is Phase 16 in
+is stated as a list in `docs/bootstrap/ui-catalog.txt` rather than as a count - this paragraph
+pointed at a list "under YEV-UI-02", and there is no list under YEV-UI-02; the requirement is four
+sentences and no table - and the engines of part 18 that an interface needs are the twenty §18.1
+names as not built. This part is Phase 16 in
 [../ROADMAP.md](../../ROADMAP.md).
+
+**What "delivered" means in that list.** A component is delivered when a library function answers
+its tag: `column_tag()` answers `"Column"`, which is a name a tree can carry and the render can
+print, and not behaviour. No delivered component lays out, styles or handles input; the catalogue's
+third column names the function so that the difference is readable rather than implied.

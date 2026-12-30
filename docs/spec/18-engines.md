@@ -107,7 +107,10 @@ author decides.
 
 None of these engines exists *as an engine*: none has the API, the execution owner, the tests and
 the independent maintenance YEV-ENG-01 asks for, and the bootstrap compiler has no engine interface
-at all - its only builtin is `print`. What the catalogue asks for is partly answered all the same,
+at all. Its builtins are the language's own rather than an engine's: `compiler/src/checker.rs`'s
+`builtin_function_names()` names 42 of them, from `print` and `len` to `spawn`, `send` and
+`read_bytes`. This paragraph said "its only builtin is `print`" until stage 16, which was wrong by
+forty-one names. What the catalogue asks for is partly answered all the same,
 and §18.1 names which rows and where: twelve in this tree under other names, and the assembler and
 linker by the host tools. The twenty that are not built are the ones this part's UI engines sit in. The engine work begins with Phase 16 in
 [../ROADMAP.md](../../ROADMAP.md), after the language, the compiler and the native
