@@ -43,7 +43,7 @@ const REFUSED: [(&str, &str); 1] = [(
 )];
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 83] = [
+const CLAIMED: [&str; 84] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_divisor_that_propagation_makes_zero.yev",
     "a_float_division_by_zero_stops.yev",
@@ -77,6 +77,7 @@ const CLAIMED: [&str; 83] = [
     "an_index_that_propagation_puts_past_the_end.yev",
     "an_overflowing_division_stops.yev",
     "arabic_identifiers.yev",
+    "booleans.yev",
     "case_sensitive.yev",
     "comments.yev",
     "const_binding.yev",

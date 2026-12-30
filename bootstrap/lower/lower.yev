@@ -494,6 +494,17 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
         // the compiler gives them: the zero the range of the operand, the subtraction the range of
         // the `-`. Only an Int64 is built here - a negated Float64 needs the renderer the literals
         // do not have yet.
+        // `!` is one instruction, `not`, over the operand's value, and its range is the `!`'s own
+        // (`lower.rs`'s `UnOp::Not` emits `Inst::Not` and the form writes `v not v`).
+        if (w [1] == "!") {
+            let inner: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
+            if (good_of(inner) == false) {
+                return inner;
+            }
+            let not_value: Int64 = text_int(inner [1]);
+            let not_line: String = "    v" + int_text(not_value) + " not v" + inner [0] + " " + span_text(start, end) + "\n";
+            return step(not_value, not_value + 1, text_int(inner [2]), text_int(inner [3]), text_int(inner [4]), true, inner [6] + not_line, inner [7], inner [8], text_int(inner [9]), text_int(inner [10]), "", "");
+        }
         if (w [1] != "-") {
             return failed(carry);
         }
@@ -1928,8 +1939,12 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
     // after the then arm rather than beside the condition.
     var has_else: Bool = false;
     var scan_else: Int64 = at;
+    // The `Else` belongs to this `if` only at the arm's own depth: a nested `if` inside the then arm
+    // has one too, and a search that takes the first `Else` anywhere inside the statement takes the
+    // nested one, which turns an `if` with no else of its own into one that has an else - and the
+    // arm it then walks starts inside the then arm.
     while (scan_else < len(lines) && indent_of(lines [scan_else]) > depth * 2) {
-        if (words(lines [scan_else]) [0] == "Else") {
+        if (indent_of(lines [scan_else]) == (depth + 1) * 2 && words(lines [scan_else]) [0] == "Else") {
             has_else = true;
         }
         scan_else = scan_else + 1;
@@ -1950,10 +1965,10 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
         // led to rather than after it: a search from `if_stop` finds the next `Else` in the file,
         // which is another function's, and the names it carries are not this one's.
         var else_line: Int64 = at;
-        while (else_line < if_stop && words(lines [else_line]) [0] != "Else") {
+        while (else_line < if_stop && (words(lines [else_line]) [0] != "Else" || indent_of(lines [else_line]) != (depth + 1) * 2)) {
             else_line = else_line + 1;
         }
-        if (else_line < len(lines)) {
+        if (else_line < if_stop) {
             let else_end: Int64 = span_end(last_word(lines [else_line]));
             var else_stop: Int64 = else_line + 1;
             while (else_stop < len(lines) && span_start(last_word(lines [else_stop])) < else_end) {
@@ -1969,6 +1984,18 @@ fn walk_if(src: String, lines: List < String >, i: Int64, depth: Int64, carry: L
             }
         }
     }
+    // A name the arms assign is carried only if it is bound where the `if` is: the reference drops
+    // the rest (`assigned.retain(|name| self.lookup(name).is_some())`), because a name an arm
+    // declares itself has no value on the way in and nothing outside the arm reads it.
+    var kept: List < String > = [];
+    var at_k: Int64 = 0;
+    while (at_k < len(carried)) {
+        if (held_value(condition [8], carried [at_k]) >= 0 && text_length(bound_type(condition [7], carried [at_k])) > 0) {
+            kept = push(kept, carried [at_k]);
+        }
+        at_k = at_k + 1;
+    }
+    carried = kept;
     var carried_kinds: String = "";
     var declared_carried: String = "";
     var pre_copies: String = "";
