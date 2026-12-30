@@ -1602,13 +1602,13 @@ fn emit_inst(
                 match layout.register(*dst) {
                     Some(register) => {
                         out.push_str(&format!(
-                            "    lea {}+8(%rip), {register}\n",
+                            "    lea {}+16(%rip), {register}\n",
                             text_label(&label(&function.name), index)
                         ));
                     }
                     None => {
                         out.push_str(&format!(
-                            "    lea {}+8(%rip), %rax\n    mov %rax, {}\n",
+                            "    lea {}+16(%rip), %rax\n    mov %rax, {}\n",
                             text_label(&label(&function.name), index),
                             layout.slot(*dst)
                         ));
@@ -2656,7 +2656,7 @@ fn emit_inst(
             // %r10 across the allocation, which reaches only %rax, %rcx, %rdx and %rdi.
             let at = format!("{}_{}", label(&function.name), dst.0);
             out.push_str(&format!(
-                "    mov {text}, %rax\n    mov -8(%rax), %rcx\n    mov {from}, %rdx\n    mov {to}, %rsi\n    test %rdx, %rdx\n    js {fault}\n    cmp %rdx, %rsi\n    jl {fault}\n    cmp %rcx, %rsi\n    jg {fault}\n    test %rdx, %rdx\n    jz {from_ok}\n    cmp %rcx, %rdx\n    je {from_ok}\n    movzbl (%rax,%rdx), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{from_ok}:\n    cmp %rcx, %rsi\n    je {to_ok}\n    movzbl (%rax,%rsi), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{to_ok}:\n    lea (%rax,%rdx), %r9\n    mov %rsi, %r10\n    sub %rdx, %r10\n    lea 8(%r10), %rdi\n    call yev_alloc\n    mov %r10, (%rax)\n    lea 8(%rax), %rdi\n    mov %r9, %rsi\n    mov %r10, %rcx\n{copy}:\n    test %rcx, %rcx\n    jz {done_copy}\n    movzbl (%rsi), %edx\n    mov %dl, (%rdi)\n    inc %rsi\n    inc %rdi\n    dec %rcx\n    jmp {copy}\n{done_copy}:\n    lea 8(%rax), %rcx\n    mov %rcx, {dst}\n    jmp {done}\n{fault}:\n    mov %rsi, %r8\n    mov %rcx, %rdi\n    mov %rdx, %rsi\n    mov %r8, %rdx\n    call yev_fault_text_slice_range\n{cut}:\n    mov %rdx, %rdi\n    call yev_fault_text_slice_cut\n{done}:\n",
+                "    mov {text}, %rax\n    mov -8(%rax), %rcx\n    mov {from}, %rdx\n    mov {to}, %rsi\n    test %rdx, %rdx\n    js {fault}\n    cmp %rdx, %rsi\n    jl {fault}\n    cmp %rcx, %rsi\n    jg {fault}\n    test %rdx, %rdx\n    jz {from_ok}\n    cmp %rcx, %rdx\n    je {from_ok}\n    movzbl (%rax,%rdx), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{from_ok}:\n    cmp %rcx, %rsi\n    je {to_ok}\n    movzbl (%rax,%rsi), %r8d\n    and $192, %r8d\n    cmp $128, %r8d\n    je {cut}\n{to_ok}:\n    lea (%rax,%rdx), %r9\n    mov %rsi, %r10\n    sub %rdx, %r10\n    lea 16(%r10), %rdi\n    call yev_alloc\n    mov %r10, (%rax)\n    mov %r10, 8(%rax)\n    lea 16(%rax), %rdi\n    mov %r9, %rsi\n    mov %r10, %rcx\n{copy}:\n    test %rcx, %rcx\n    jz {done_copy}\n    movzbl (%rsi), %edx\n    mov %dl, (%rdi)\n    inc %rsi\n    inc %rdi\n    dec %rcx\n    jmp {copy}\n{done_copy}:\n    lea 16(%rax), %rcx\n    mov %rcx, {dst}\n    jmp {done}\n{fault}:\n    mov %rsi, %r8\n    mov %rcx, %rdi\n    mov %rdx, %rsi\n    mov %r8, %rdx\n    call yev_fault_text_slice_range\n{cut}:\n    mov %rdx, %rdi\n    call yev_fault_text_slice_cut\n{done}:\n",
                 text = layout.slot(*text),
                 from = layout.slot(*from),
                 to = layout.slot(*to),
@@ -3643,9 +3643,14 @@ yev_false:
                     ..
                 } = inst
                 {
+                    // Two words in front of the bytes: the capacity and then the length. The
+                    // capacity is the length and never more - a literal is in the data section,
+                    // where nothing may be written, so an append that believed there was room
+                    // would fault somewhere far from the append that caused it.
                     out.push_str(&format!(
-                        "{}:\n    .quad {}\n",
+                        "{}:\n    .quad {}\n    .quad {}\n",
                         text_label(&label(&function.name), index),
+                        text.len(),
                         text.len()
                     ));
                     // The bytes themselves, one by one: a text is any UTF-8, and a literal that
@@ -4057,11 +4062,12 @@ yev_read_handle_full:
 yev_read_handle_done:
     mov %r9, -24(%rbp)
     mov %r9, %rdi
-    add $8, %rdi
+    add $16, %rdi
     call yev_alloc
     mov -24(%rbp), %rcx
     mov %rcx, (%rax)
-    lea 8(%rax), %rdi
+    mov %rcx, 8(%rax)
+    lea 16(%rax), %rdi
     lea yev_read_scratch(%rip), %rsi
     mov %rcx, %rdx
 yev_read_handle_copy:
@@ -4074,7 +4080,7 @@ yev_read_handle_copy:
     dec %rdx
     jmp yev_read_handle_copy
 yev_read_handle_copied:
-    lea 8(%rax), %rax
+    lea 16(%rax), %rax
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -4781,10 +4787,11 @@ yev_int_text_loop:
 yev_int_text_built:
     mov %r10, %r11
     sub %r9, %r11
-    lea 8(%r11), %rdi
+    lea 16(%r11), %rdi
     call yev_alloc
     mov %r11, (%rax)
-    lea 8(%rax), %rdi
+    mov %r11, 8(%rax)
+    lea 16(%rax), %rdi
     mov %r9, %rsi
     mov %r11, %rcx
 yev_int_text_copy:
@@ -4797,7 +4804,7 @@ yev_int_text_copy:
     dec %rcx
     jmp yev_int_text_copy
 yev_int_text_copied:
-    add $8, %rax
+    add $16, %rax
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -5334,22 +5341,20 @@ yev_print_bool:
 # first byte, so the answer is one run in the arena of that header and the two runs, and the
 # operands are left as they were. It allocates, so it saves both handles in its own frame first:
 # `yev_alloc` reaches %rax, %rcx, %rdx and %rdi, and the second handle is the one it would eat.
-# yev_text_grow: append the text in %rsi to the text in %rdi where the left one is, when its bytes
-# end exactly where the arena's next allocation begins; answer the same handle. Anything else - a
-# text something was allocated after, or one the analysis could not prove is this instruction's own
-# - goes to `yev_text_join`, which copies and is always correct.
+# yev_text_grow: append the text in %rsi to the text in %rdi inside the room that text already has,
+# when the length after the append still fits its capacity; answer the same handle. Anything else
+# goes to `yev_text_join_room`, which copies with room to spare and is always correct. A text's
+# capacity is the eight bytes in front of its length, and it is the length itself on every fresh
+# allocation - so a literal, a slice, a read and a join without the room entry can never be grown,
+# and the room a flagged append leaves is the only room there is.
 yev_text_grow:
     mov -8(%rdi), %r8
-    lea (%rdi,%r8), %rdx
-    cmp yev_heap(%rip), %rdx
-    jne yev_text_join
+    mov -16(%rdi), %rcx
     mov -8(%rsi), %r9
-    mov yev_heap(%rip), %rcx
-    lea (%rcx,%r9), %r10
-    lea yev_arena+{arena}(%rip), %r11
-    cmp %r11, %r10
-    ja yev_fault_memory
-    mov %r10, yev_heap(%rip)
+    lea (%r8,%r9), %rdx
+    cmp %rcx, %rdx
+    ja yev_text_join_room
+    lea (%rdi,%r8), %r10
     mov yev_text_grows(%rip), %rcx
     inc %rcx
     mov %rcx, yev_text_grows(%rip)
@@ -5358,36 +5363,41 @@ yev_text_grow_loop:
     cmp %r9, %r11
     jae yev_text_grow_done
     movzbl (%rsi,%r11), %eax
-    mov %al, (%rdx,%r11)
+    mov %al, (%r10,%r11)
     inc %r11
     jmp yev_text_grow_loop
 yev_text_grow_done:
-    lea (%r8,%r9), %rcx
-    mov %rcx, -8(%rdi)
+    mov %rdx, -8(%rdi)
     mov %rdi, %rax
     ret
 
 yev_text_join:
-    mov yev_text_copies(%rip), %rax
-    inc %rax
-    mov %rax, yev_text_copies(%rip)
     push %rbp
     mov %rsp, %rbp
-    sub $32, %rsp
+    sub $48, %rsp
     mov %rdi, -8(%rbp)
     mov %rsi, -16(%rbp)
     mov -8(%rdi), %r8
     mov -8(%rsi), %r9
     mov %r8, -24(%rbp)
     mov %r9, -32(%rbp)
-    lea (%r8,%r9), %rdi
-    add $8, %rdi
+    mov yev_text_copies(%rip), %rax
+    inc %rax
+    mov %rax, yev_text_copies(%rip)
+    # The capacity is the new length: a text that copied has no room it did not ask for, so the
+    # next append on it copies too unless the analysis and the room both say otherwise.
+    lea (%r8,%r9), %rcx
+    mov %rcx, -40(%rbp)
+    mov -40(%rbp), %rdi
+    add $16, %rdi
     call yev_alloc
     mov -24(%rbp), %r8
     mov -32(%rbp), %r9
-    lea (%r8,%r9), %rcx
+    mov -40(%rbp), %rcx
     mov %rcx, (%rax)
-    lea 8(%rax), %rdx
+    lea (%r8,%r9), %rcx
+    mov %rcx, 8(%rax)
+    lea 16(%rax), %rdx
     mov -8(%rbp), %rsi
     xor %rcx, %rcx
 yev_text_join_first:
@@ -5409,7 +5419,66 @@ yev_text_join_second_loop:
     add $1, %rcx
     jmp yev_text_join_second_loop
 yev_text_join_done:
-    lea 8(%rax), %rax
+    lea 16(%rax), %rax
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+
+# The same join with room to spare, which is what an append the analysis proved makes when the
+# text it is on has none: the capacity it leaves is twice the new length. The comment and the
+# `.globl` are what mark this label as a routine rather than a jump target inside the one above
+# it: without them the two share one FDE and the unwind rows of the second are read off the
+# first's frame, which is a wrong answer at every address in it (`compiler/tests/cli.rs`).
+yev_text_join_room:
+    push %rbp
+    mov %rsp, %rbp
+    sub $48, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov -8(%rdi), %r8
+    mov -8(%rsi), %r9
+    mov %r8, -24(%rbp)
+    mov %r9, -32(%rbp)
+    mov yev_text_copies(%rip), %rax
+    inc %rax
+    mov %rax, yev_text_copies(%rip)
+    # Twice the new length: an append the analysis proved leaves room, so a run of appends to
+    # this text copies once and then grows inside what it was given.
+    lea (%r8,%r9), %rcx
+    add %rcx, %rcx
+    mov %rcx, -40(%rbp)
+    mov -40(%rbp), %rdi
+    add $16, %rdi
+    call yev_alloc
+    mov -24(%rbp), %r8
+    mov -32(%rbp), %r9
+    mov -40(%rbp), %rcx
+    mov %rcx, (%rax)
+    lea (%r8,%r9), %rcx
+    mov %rcx, 8(%rax)
+    lea 16(%rax), %rdx
+    mov -8(%rbp), %rsi
+    xor %rcx, %rcx
+yev_text_join_room_first:
+    cmp %r8, %rcx
+    jae yev_text_join_room_second
+    movzbl (%rsi,%rcx), %edi
+    mov %dil, (%rdx,%rcx)
+    add $1, %rcx
+    jmp yev_text_join_room_first
+yev_text_join_room_second:
+    mov -16(%rbp), %rsi
+    xor %rcx, %rcx
+yev_text_join_room_second_loop:
+    cmp %r9, %rcx
+    jae yev_text_join_room_done
+    movzbl (%rsi,%rcx), %edi
+    lea (%r8,%rcx), %r10
+    mov %dil, (%rdx,%r10)
+    add $1, %rcx
+    jmp yev_text_join_room_second_loop
+yev_text_join_room_done:
+    lea 16(%rax), %rax
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -6208,10 +6277,11 @@ yev_pf_append_point:
     inc %r15
 yev_pf_answer_copy:
 yev_pf_answer_alloc:
-    lea 8(%r15), %rdi
+    lea 16(%r15), %rdi
     call yev_alloc
     mov %r15, (%rax)
-    lea 8(%rax), %rdi
+    mov %r15, 8(%rax)
+    lea 16(%rax), %rdi
     lea yev_ft_text(%rip), %rsi
     mov %r15, %rcx
 yev_pf_answer_loop:
@@ -6224,7 +6294,7 @@ yev_pf_answer_loop:
     dec %rcx
     jmp yev_pf_answer_loop
 yev_pf_answer_done:
-    add $8, %rax
+    add $16, %rax
     jmp yev_pf_done
 yev_pf_done:
     add $128, %rsp
