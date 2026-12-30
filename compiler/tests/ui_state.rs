@@ -68,15 +68,31 @@ fn the_updates_copy_twenty_eight_times() {
     );
 }
 
-/// The bytes are a bracket: the run fits in two kilobytes and not in one.
+/// The arena bracket the state sample is measured at: it runs in `RUNS_AT` bytes and stops below
+/// `STOPS_BELOW`. These two are the claim this case makes. The bisected minimum is the measurement -
+/// 1078 bytes when the mask walk was widened - and it is recorded here rather than in the case's
+/// name, because a name that carries a number goes stale the moment the sample moves: three names in
+/// this stage did, the counter case, this one, and the tree sample's bracket.
+const RUNS_AT: &str = "2048";
+const STOPS_BELOW: &str = "1024";
+
+/// The bytes are a bracket: the run fits at the measured size and stops below it.
 #[test]
-fn the_updates_fit_a_kilobyte_and_not_five_hundred() {
-    let (_dir, fits) = build("arena-fits", &["--arena-bytes", "2048"]);
+fn the_updates_fit_the_measured_arena_bracket() {
+    let (_dir, fits) = build("arena-fits", &["--arena-bytes", RUNS_AT]);
     let run = common::output(&fits, None).expect("the binary runs");
-    assert_eq!(run.status.code(), Some(0), "the run fits in 2048 bytes");
-    let (_dir2, small) = build("arena-small", &["--arena-bytes", "1024"]);
+    assert_eq!(
+        run.status.code(),
+        Some(0),
+        "the run fits in {RUNS_AT} bytes"
+    );
+    let (_dir2, small) = build("arena-small", &["--arena-bytes", STOPS_BELOW]);
     let refused = common::output(&small, None).expect("the binary runs");
-    assert_ne!(refused.status.code(), Some(0), "1024 bytes is not enough");
+    assert_ne!(
+        refused.status.code(),
+        Some(0),
+        "{STOPS_BELOW} bytes is not enough"
+    );
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
         "the run stops at the end of its arena"
