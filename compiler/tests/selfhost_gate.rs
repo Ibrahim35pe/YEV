@@ -263,3 +263,30 @@ fn a_modules_statements_are_walked_in_source_order_not_tree_order() {
         "no line differs: {stdout}"
     );
 }
+
+/// A handle opened at the top level of the module. The `release` that closes it and the bare `return`
+/// that ends `main` carry the range of the last thing lowered, which is the path that was opened -
+/// not the `open` call's own range. Watched failing before the fix: `release v1 close true 67..94`
+/// where the oracle says `72..93`, 10 diff lines.
+const OPENED_HANDLE: &str = "fn helper(n: Int64) -> Int64 {\n    return n;\n}\n\nlet handle: File = open(\"/yev/lower/tree.txt\");\n";
+
+#[test]
+fn a_release_carries_the_range_of_the_path_it_opened() {
+    let dir = scratch("opened-handle");
+    std::fs::write(dir.join("case.yev"), OPENED_HANDLE).expect("the case file");
+    let out = gate(&dir, "0\n2\n", &root().join("bootstrap/lower/lower.yev"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the harness runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("identical 2 of 2"),
+        "both functions match the reference: {stdout}"
+    );
+    assert!(
+        stdout.contains("total diff lines 0"),
+        "no line differs: {stdout}"
+    );
+}
