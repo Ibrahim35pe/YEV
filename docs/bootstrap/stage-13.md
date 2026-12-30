@@ -1,5 +1,11 @@
 # Phase 13, the close
 
+**The chain's last commit that changes code is `0dcd332`, tree `68d0a7d`. On that tree the walk
+lowering its own source is identical 62 of 62, 0 diff lines.** The commits after it change only
+`docs/`, so they do not move the tree this number was measured on - a document cannot name its
+own tree's hash, because writing the name changes it. If a later commit changes code, this line
+moves with it.
+
 Phase 13 is self-hosting: the compiler's own parts written in YEV, held to Stage 0's
 output a line at a time. This is the account of what was built, what it measures, and
 what each claim rests on. It is written for a reviewer who has been told not to take a
@@ -22,8 +28,8 @@ with `DIR/window.txt` holding `0` then `62`. The harness produces the tree, the 
 the source text and the reference lowering from that one file in one run, then lowers it
 with the walk built from the same file, and compares the two a line at a time.
 
-**identical 62 of 62, 0 diff lines**, measured on the tree the seven patches produce
-(`dc2df52`), in a detached worktree at the patches' own base, not in a working copy.
+**identical 62 of 62, 0 diff lines**, measured on the tree the twelve patches produce
+(`68d0a7d`, at `0dcd332`), in a detached worktree at the patches' own base, not in a working copy.
 94 blocks, no duplicate block ids. The denominator is 62 because the source declares 61
 functions and the entry point is the sixty-second - and because the last patch adds a
 function to the source, the denominator moved from 61 to 62 in the same patch that moved
@@ -40,9 +46,10 @@ What this does not prove, and the reviewer should hold against it:
   two binaries are byte-identical - is not built. This stage compares two lowerings of
   one source, which is a weaker statement than a binary that reproduces itself.
 
-## The seven patches
+## The patches
 
-Each is one increment, with its case in the patch after it, on base `43d306f`. The numbers are the
+Each is one increment, with its case in the patch after it, on base `aa8452f`. The three
+documentation patches are not listed as increments. The numbers are the
 ones the chain was delivered under; a commit hash is not quoted because applying the chain gives the
 commits new ones, and a document that names a hash the tree does not carry is a record that lies.
 
