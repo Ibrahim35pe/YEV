@@ -100,6 +100,29 @@ fn run(command: &str, path: &Path) -> String {
     text
 }
 
+/// A command run with its exit status checked, answering its output or the reason it failed.
+///
+/// The stream the checker reads is an input, and an empty one makes it walk nothing: a run that
+/// could not produce the stream is a missing input rather than a different walk. It is reported as
+/// that - the command, its exit code and its own words - instead of reaching the comparison as a
+/// case where the checker wrote nothing.
+fn run_checked(command: &str, path: &Path) -> Result<String, String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg(command)
+        .arg(path)
+        .output()
+        .map_err(|error| format!("`yev {command}` could not be started: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`yev {command}` on {} exited {:?}: {}",
+            path.display(),
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
 /// The diagnostics the form names for a case, one line each.
 fn form(path: &Path) -> Vec<String> {
     run("types", path)
@@ -441,7 +464,10 @@ fn the_checkers_walk_is_the_resolvers_walk() {
             continue;
         };
         answered += 1;
-        std::fs::write(&stream, run("tokens", &path)).expect("the stream is written");
+        let tokens = run_checked("tokens", &path).unwrap_or_else(|why| {
+            panic!("{}: the checker's stream is missing: {why}", path.display())
+        });
+        std::fs::write(&stream, tokens).expect("the stream is written");
         // The checker reads the tree as well as the stream, so a run with a stale tree is a run
         // against another program.
         let ast = Command::new(env!("CARGO_BIN_EXE_yev"))
@@ -449,6 +475,13 @@ fn the_checkers_walk_is_the_resolvers_walk() {
             .arg(&path)
             .output()
             .expect("the compiler runs");
+        assert!(
+            ast.status.success(),
+            "{}: the checker's tree is missing: `yev ast` exited {:?}: {}",
+            path.display(),
+            ast.status.code(),
+            String::from_utf8_lossy(&ast.stderr)
+        );
         std::fs::write(&tree, String::from_utf8_lossy(&ast.stdout).to_string())
             .expect("the tree is written");
         let answered_run = common::output(&binary, None).expect("the checker runs");
@@ -462,6 +495,18 @@ fn the_checkers_walk_is_the_resolvers_walk() {
             })
             .map(|line| line.to_string())
             .collect();
+        // A case the resolver answers has at least one scope, so a checker that wrote none of them
+        // did not disagree with the resolver - it walked nothing. That is what an input it could not
+        // read looks like from here, and it is reported as that rather than as a mismatch at line 1
+        // against a line the checker never wrote.
+        assert!(
+            !got.is_empty(),
+            "{}: the checker wrote no scope lines and the resolver answers this case with {}: exit {:?}, {}",
+            path.display(),
+            want.len(),
+            answered_run.status.code(),
+            String::from_utf8_lossy(&answered_run.stderr)
+        );
         // The type table is a third section and it is compared by its own test.
         scopes += got.iter().filter(|line| line.starts_with("scope ")).count();
         bindings += got
@@ -1020,5 +1065,23 @@ fn the_checkers_type_table_writes_no_line_the_form_does_not() {
     assert_eq!(
         with_a_table, 97,
         "the cases with a type table moved: {with_a_table}"
+    );
+}
+
+/// The guard on the swallowing: a run that fails is an error naming the command and its exit code,
+/// so a stream the checker never received cannot arrive as a case where it wrote nothing.
+///
+/// The case is a real one and the command is one the compiler does not have, which is the cheapest
+/// way to make it exit non-zero without depending on what any case says.
+#[test]
+fn a_run_that_fails_is_reported_rather_than_swallowed() {
+    let directory = common::scratch("bootstrap-checker-failed-run");
+    let case = directory.join("case.yev");
+    std::fs::write(&case, "print(1);\n").expect("the case is written");
+    let why =
+        run_checked("no-such-command", &case).expect_err("a command that does not exist fails");
+    assert!(
+        why.contains("`yev no-such-command`") && why.contains("exited"),
+        "the failure names the command and its exit code: {why}"
     );
 }
