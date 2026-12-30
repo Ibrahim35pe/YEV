@@ -1659,8 +1659,12 @@ fn emit_inst(
             ));
         }
         Inst::Bin {
-            dst, op, lhs, rhs, ..
-        } => emit_bin(out, layout, op, *dst, *lhs, *rhs, types)?,
+            dst,
+            op,
+            lhs,
+            rhs,
+            in_place,
+        } => emit_bin(out, layout, op, *dst, *lhs, *rhs, types, *in_place)?,
         Inst::Call {
             dst,
             function: callee,
@@ -3111,6 +3115,7 @@ fn successors(inst: &Inst) -> Vec<u32> {
 }
 
 /// An arithmetic operation or a comparison, with the fault it can raise.
+#[allow(clippy::too_many_arguments)]
 fn emit_bin(
     out: &mut String,
     layout: &Layout,
@@ -3119,6 +3124,7 @@ fn emit_bin(
     lhs: ValueId,
     rhs: ValueId,
     types: &[Type],
+    in_place: bool,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
     let ty = &types[lhs.0 as usize];
     if matches!(ty, Type::I64) {
@@ -3239,8 +3245,19 @@ fn emit_bin(
             // eight bytes in front of them, so the answer is one run in the arena holding both
             // lengths and both runs, and `yev_text_join` writes it. The operands are unchanged and
             // the answer is a new text (part 20 §20.2, YEV-STD-14).
+            // The list's in-place path is the template: grow the value where it is when the
+            // analysis proved it is this instruction's own and when it ends exactly where the
+            // arena's next allocation begins, so the growth cannot overwrite anything. A text has
+            // no limit word - its bytes run to its end and the heap is what follows them - so the
+            // check is `end == yev_heap`, the list's check with the heap standing in for a block's
+            // limit. Anything else falls through to the copying join, which is always correct.
+            let routine = if in_place {
+                "yev_text_grow"
+            } else {
+                "yev_text_join"
+            };
             out.push_str(&format!(
-                "    mov {}, %rdi\n    mov {}, %rsi\n    call yev_text_join\n    mov %rax, {}\n",
+                "    mov {}, %rdi\n    mov {}, %rsi\n    call {routine}\n    mov %rax, {}\n",
                 layout.read(lhs),
                 layout.read(rhs),
                 layout.slot(dst)
@@ -3629,7 +3646,7 @@ yev_false:
             }
         }
     }
-    out.push_str("    .data\nyev_push_in_place:\n    .quad 0\nyev_push_copy:\n    .quad 0\nyev_push_unique_copy:\n    .quad 0\nyev_heap:\n    .quad yev_arena\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
+    out.push_str("    .data\nyev_push_in_place:\n    .quad 0\nyev_push_copy:\n    .quad 0\nyev_push_unique_copy:\n    .quad 0\nyev_heap:\n    .quad yev_arena\nyev_text_copies:\n    .quad 0\nyev_text_grows:\n    .quad 0\nyev_ft_stream:\n    .quad 1\nyev_ft_answer:\n    .quad 0\n");
     // The task a frame runs in, and the counter that names the next one: the program itself is 0,
     // the identity no spawn is ever given, and the first task a `spawn` starts is 1 (`docs/ydi.md`).
     out.push_str("yev_task:\n    .quad 0\n");
@@ -3768,10 +3785,13 @@ yev_false:
     out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
     out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
     out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
-    // A build that counts its pushes prints both counts when the program ends: one line each, the
-    // pushes that grew a list where it was and the pushes that copied.
+    // A build that counts its pushes prints the counts when the program ends, one line each: the
+    // pushes that grew a list where it was, the pushes that copied, the pushes that copied a list
+    // nothing else held, then the texts that copied and the texts that grew where they were. Each
+    // counter is incremented on the path that does the thing, so the numbers say which paths the
+    // assembly took rather than which paths the analysis allowed.
     let counts = if count_pushes() {
-        "    mov yev_push_in_place(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_unique_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n"
+        "    mov yev_push_in_place(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_push_unique_copy(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_text_copies(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n    mov yev_text_grows(%rip), %rdi\n    call yev_print_i64\n    call yev_print_newline\n"
     } else {
         ""
     };
@@ -5300,7 +5320,43 @@ yev_print_bool:
 # first byte, so the answer is one run in the arena of that header and the two runs, and the
 # operands are left as they were. It allocates, so it saves both handles in its own frame first:
 # `yev_alloc` reaches %rax, %rcx, %rdx and %rdi, and the second handle is the one it would eat.
+# yev_text_grow: append the text in %rsi to the text in %rdi where the left one is, when its bytes
+# end exactly where the arena's next allocation begins; answer the same handle. Anything else - a
+# text something was allocated after, or one the analysis could not prove is this instruction's own
+# - goes to `yev_text_join`, which copies and is always correct.
+yev_text_grow:
+    mov -8(%rdi), %r8
+    lea (%rdi,%r8), %rdx
+    cmp yev_heap(%rip), %rdx
+    jne yev_text_join
+    mov -8(%rsi), %r9
+    mov yev_heap(%rip), %rcx
+    lea (%rcx,%r9), %r10
+    lea yev_arena+{arena}(%rip), %r11
+    cmp %r11, %r10
+    ja yev_fault_memory
+    mov %r10, yev_heap(%rip)
+    mov yev_text_grows(%rip), %rcx
+    inc %rcx
+    mov %rcx, yev_text_grows(%rip)
+    xor %r11, %r11
+yev_text_grow_loop:
+    cmp %r9, %r11
+    jae yev_text_grow_done
+    movzbl (%rsi,%r11), %eax
+    mov %al, (%rdx,%r11)
+    inc %r11
+    jmp yev_text_grow_loop
+yev_text_grow_done:
+    lea (%r8,%r9), %rcx
+    mov %rcx, -8(%rdi)
+    mov %rdi, %rax
+    ret
+
 yev_text_join:
+    mov yev_text_copies(%rip), %rax
+    inc %rax
+    mov %rax, yev_text_copies(%rip)
     push %rbp
     mov %rsp, %rbp
     sub $32, %rsp

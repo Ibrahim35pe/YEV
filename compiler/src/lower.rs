@@ -446,6 +446,8 @@ struct Body<'a> {
     /// Where the assignments are whose `push` may grow its list in place, by the start of the
     /// statement's range (`compiler/src/unique.rs`).
     in_place_pushes: Vec<usize>,
+    /// Where the `+` is that may append to its text in place (`unique.rs`).
+    in_place_text_appends: Vec<usize>,
 }
 
 impl<'a> Body<'a> {
@@ -464,6 +466,7 @@ impl<'a> Body<'a> {
             enums,
             result,
             in_place_pushes: Vec::new(),
+            in_place_text_appends: Vec::new(),
             blocks: vec![Block {
                 id: BlockId(0),
                 insts: Vec::new(),
@@ -2208,7 +2211,13 @@ impl<'a> Body<'a> {
                         *span,
                     ));
                 }
-                Ok(self.binary(instruction, left, right))
+                // A `+` on two texts may append to the left one where it is, when the analysis
+                // proves the appends from this one on are the text's own and the back end finds
+                // its run ending at the arena's next allocation (`compiler/src/unique.rs`).
+                let appends = instruction == Op::Add
+                    && left_type == Type::String
+                    && self.in_place_text_appends.contains(&span.start);
+                Ok(self.binary_with(instruction, left, right, appends))
             }
             Expr::Call {
                 callee, args, span, ..
@@ -3524,13 +3533,17 @@ impl<'a> Body<'a> {
     }
 
     fn binary(&mut self, op: Op, lhs: ValueId, rhs: ValueId) -> ValueId {
+        self.binary_with(op, lhs, rhs, false)
+    }
+
+    fn binary_with(&mut self, op: Op, lhs: ValueId, rhs: ValueId, in_place: bool) -> ValueId {
         let dst = self.value();
         self.emit(Inst::Bin {
             dst,
             op,
             lhs,
             rhs,
-            in_place: false,
+            in_place,
         });
         dst
     }
@@ -3802,6 +3815,10 @@ fn lower_function(
     // Which of this function's pushes may grow their list where it is: decided once, over the
     // function's own statements, before any of it is lowered.
     body.in_place_pushes = crate::unique::in_place_pushes(decl)
+        .into_iter()
+        .map(|span| span.start)
+        .collect();
+    body.in_place_text_appends = crate::unique::in_place_text_appends(decl)
         .into_iter()
         .map(|span| span.start)
         .collect();

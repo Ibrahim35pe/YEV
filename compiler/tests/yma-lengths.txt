@@ -79,6 +79,7 @@
 3	cmp %r10, %r8
 3	cmp %r10, %r9
 3	cmp %r10, %rdx
+3	cmp %r11, %r10
 3	cmp %r11, %rax
 3	cmp %r11d, %eax
 3	cmp %r12, %r13
@@ -89,6 +90,7 @@
 3	cmp %r15d, %eax
 3	cmp %r8, %r10
 3	cmp %r8, %rcx
+3	cmp %r9, %r11
 3	cmp %r9, %r14
 3	cmp %r9, %r8
 3	cmp %r9, %rcx
@@ -415,7 +417,9 @@
 4	lea (%rbx,%rax), %r9
 4	lea (%rcx,%r14,8), %rdi
 4	lea (%rcx,%r14,8), %rsi
+4	lea (%rcx,%r9), %r10
 4	lea (%rdi,%r14,8), %rdi
+4	lea (%rdi,%r8), %rdx
 4	lea (%rsp,%rdx,8), %rsp
 4	lea -1(%r13), %rbx
 4	lea -1(%rbp), %r10
@@ -452,6 +456,7 @@
 4	lea 8(%rax), %rdx
 4	mov %al, (%r11,%r8)
 4	mov %al, (%rdi,%r15)
+4	mov %al, (%rdx,%r11)
 4	mov %al, (%rsi,%r8)
 4	mov %dil, (%rdx,%r10)
 4	mov %dil, (%rdx,%rcx)
@@ -511,6 +516,7 @@
 4	mov %rcx, -56(%rbp)
 4	mov %rcx, -64(%rbp)
 4	mov %rcx, -72(%rbp)
+4	mov %rcx, -8(%rdi)
 4	mov %rcx, -80(%rbp)
 4	mov %rcx, 16(%rax)
 4	mov %rcx, 24(%rax)
@@ -936,6 +942,7 @@
 5	jmp yev_spin_done
 5	jmp yev_sum_is_done
 5	jmp yev_text_equal
+5	jmp yev_text_grow_loop
 5	jmp yev_text_join_first
 5	jmp yev_text_join_second_loop
 5	jmp yev_total_done
@@ -1011,6 +1018,7 @@
 5	movzbl (%rdi,%r13), %eax
 5	movzbl (%rdi,%r8), %eax
 5	movzbl (%rdi,%r8), %ecx
+5	movzbl (%rsi,%r11), %eax
 5	movzbl (%rsi,%r8), %eax
 5	movzbl (%rsi,%r8), %r9d
 5	movzbl -1(%rdi,%rbx), %eax
@@ -1130,6 +1138,7 @@
 6	jae yev_read_file_terminated
 6	jae yev_read_handle_full
 6	jae yev_task_no_room
+6	jae yev_text_grow_done
 6	jae yev_text_join_done
 6	jae yev_text_join_second
 6	jb 1f
@@ -1259,6 +1268,7 @@
 6	jne yev_show_b5
 6	jne yev_show_b6
 6	jne yev_show_b9
+6	jne yev_text_join
 6	jne yev_weight_b4
 6	jne yev_weight_b5
 6	jne yev_weight_b9
@@ -1362,6 +1372,7 @@
 7	cmp -136(%rbp), %rax
 7	cmp -144(%rbp), %rax
 7	cmp -160(%rbp), %rax
+7	cmp yev_heap(%rip), %rdx
 7	cmp yev_task_tail(%rip), %rax
 7	cmpl $0, yev_ft_inclusive(%rip)
 7	lea -1075(%rax), %r13d
@@ -1389,6 +1400,7 @@
 7	lea yev__lambda6(%rip), %rax
 7	lea yev_add(%rip), %rcx
 7	lea yev_anonymous(%rip), %rax
+7	lea yev_arena+8388608(%rip), %r11
 7	lea yev_arena+8388608(%rip), %rdx
 7	lea yev_assert_head(%rip), %rsi
 7	lea yev_at_head(%rip), %rsi
@@ -1737,6 +1749,7 @@
 7	mov $91, %rdx
 7	mov $96, %rdi
 7	mov $99, %rdx
+7	mov %r10, yev_heap(%rip)
 7	mov %r11, -168(%rbp)
 7	mov %r11d, yev_ft_high_point(%rip)
 7	mov %r11d, yev_ft_low_point(%rip)
@@ -1778,6 +1791,7 @@
 7	mov %rax, yev_ft_low_len(%rip)
 7	mov %rax, yev_task_head(%rip)
 7	mov %rax, yev_task_tail(%rip)
+7	mov %rax, yev_text_copies(%rip)
 7	mov %rbx, yev_fp_count(%rip)
 7	mov %rcx, -136(%rbp)
 7	mov %rcx, -144(%rbp)
@@ -1801,6 +1815,7 @@
 7	mov %rcx, -320(%rbp)
 7	mov %rcx, yev_depth(%rip)
 7	mov %rcx, yev_heap(%rip)
+7	mov %rcx, yev_text_grows(%rip)
 7	mov -136(%rbp), %rax
 7	mov -136(%rbp), %rcx
 7	mov -136(%rbp), %rdi
@@ -1891,6 +1906,8 @@
 7	mov yev_task(%rip), %rdx
 7	mov yev_task_head(%rip), %rax
 7	mov yev_task_tail(%rip), %rax
+7	mov yev_text_copies(%rip), %rax
+7	mov yev_text_grows(%rip), %rcx
 7	movl $0, -100(%rbp)
 7	movl $1, -100(%rbp)
 7	movq $0, (%rax)
