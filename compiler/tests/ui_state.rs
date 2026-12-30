@@ -44,7 +44,7 @@ fn a_change_reruns_only_what_read_it() {
     let run = common::output(&binary, None).expect("the binary runs");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
-        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \nrefused: 3 is not a field of this screen\n120 pairs, 0 wrong\nrefused: 4611686018427387904 is not a field of this screen\n",
+        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \nrefused: 3 is not a field of this screen\n1488 pairs, 0 wrong\nrefused: 4611686018427387904 is not a field of this screen\n",
         "the count, the components, the refusal of a field that is not a power of two, every valid field from 1 to 2^61 against every mask from -8 to 15 held to a bit test, and the refusal of 2^62"
     );
 }

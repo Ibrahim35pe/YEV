@@ -158,23 +158,24 @@ print(update(2, State(1, "Count: 1")));
 print(update(4, State(1, "Count: 1")));
 print(update(3, State(1, "Count: 1")));
 
-// Every field of a four-field screen against every mask it can be handed, held to the reference.
-// Every valid field - including the largest one, 2^61 - against every mask from -8 to 15, and the
-// first invalid field, 2^62, refused.
-var fields: List<Int64> = [1, 2, 4, 8, 2305843009213693952];
+// Every valid field - every power of two from 1 to 2^61, which is 62 of them - against every mask
+// from -8 to 15, held to the reference, and the first invalid field, 2^62, refused. The field is
+// doubled rather than read from a list, so the walk allocates nothing. This replaced a five-field
+// list - 1, 2, 4, 8 and 2^61 - which the sentence above it called every valid field, and before
+// that a four-field walk.
+var field_at: Int64 = 1;
 var checked: Int64 = 0;
 var wrong: Int64 = 0;
-var f: Int64 = 0;
-while (f < len(fields)) {
+while (field_at <= 2305843009213693952) {
     var mask: Int64 = -8;
     while (mask < 16) {
-        if (reads(mask, fields[f]) != bit(mask, fields[f])) {
+        if (reads(mask, field_at) != bit(mask, field_at)) {
             wrong = wrong + 1;
         }
         checked = checked + 1;
         mask = mask + 1;
     }
-    f = f + 1;
+    field_at = field_at * 2;
 }
 print(int_text(checked) + " pairs, " + int_text(wrong) + " wrong");
 print(update(4611686018427387904, State(1, "Count: 1")));
