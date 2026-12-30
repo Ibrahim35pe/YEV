@@ -240,7 +240,16 @@ fn every_line_the_emitter_writes_is_in_the_measured_table() {
     // table, so a line the table has never seen was measured by nobody and refused by nothing. A
     // construct added to the emitter without running `tools/yma-lengths.sh` landed here as a
     // segfault through the YEV linker, which is how this case came to be written.
-    let known: BTreeSet<String> = measured().into_iter().map(|(_, line)| line).collect();
+    //
+    // Both directions, because one of them is a floor rather than a guard. Looking the emitter's
+    // lines up in the table catches a line the table has never seen and says nothing about a line in
+    // the table that no case emits: such a line is measured by nobody, decides bytes for nobody, and
+    // stays there through every green run. One did - a line no case writes sat in the table for the
+    // whole of phase 13, and only regenerating the file showed it. So the table is also held to the
+    // emitter: every line it holds is a line some case writes.
+    let measured_rows = measured();
+    let known: BTreeSet<String> = measured_rows.iter().map(|(_, line)| line.clone()).collect();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut missing: BTreeMap<String, String> = BTreeMap::new();
     for path in cases() {
         let Ok(bytes) = std::fs::read(&path) else {
@@ -273,6 +282,7 @@ fn every_line_the_emitter_writes_is_in_the_measured_table() {
             {
                 continue;
             }
+            seen.insert(line.to_string());
             if !known.contains(line) {
                 missing
                     .entry(line.to_string())
@@ -285,6 +295,17 @@ fn every_line_the_emitter_writes_is_in_the_measured_table() {
         "the back end writes lines the measured table does not hold, so nothing decides how many \
          bytes they take. Each is named with a case that produced it; run `tools/yma-lengths.sh` \
          and commit the file with the change:\n{missing:#?}"
+    );
+    let unused: BTreeMap<String, usize> = measured_rows
+        .into_iter()
+        .filter(|(_, line)| !seen.contains(line))
+        .map(|(bytes, line)| (line, bytes))
+        .collect();
+    assert!(
+        unused.is_empty(),
+        "the measured table holds lines no case emits, so they are measured by nobody and decide \
+         bytes for nobody. Run `tools/yma-lengths.sh` to regenerate the table from the emitter and \
+         commit the file with the change:\n{unused:#?}"
     );
 }
 
