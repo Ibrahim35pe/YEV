@@ -427,6 +427,20 @@ impl ProjectError {
 }
 
 /// Read a project from its directory: the manifest, the modules, and the program.
+/// The diagnostic for a file the loader could not read.
+///
+/// The code belongs to the module layer, so a caller that loads modules - `compile_path` in
+/// `lib.rs` - raises it through this function rather than with a literal of its own: one condition
+/// has one code, and the code lives where the condition does.
+pub fn unreadable(path: &Path, error: &std::io::Error) -> Diagnostic {
+    Diagnostic::new(
+        Phase::Parse,
+        "YEV2047",
+        format!("the module `{}` could not be read: {error}", path.display()),
+        Span::new(0, 0),
+    )
+}
+
 pub fn read_project(directory: &Path) -> Result<Project, ProjectError> {
     read_project_with(directory, &crate::library_module)
 }

@@ -193,6 +193,70 @@ pub fn compile_reporting(source: &Source) -> Result<Compiled, Vec<Diagnostic>> {
     })
 }
 
+/// Compile a file, reading the modules beside it when it imports one.
+///
+/// A file with no import is compiled exactly as before. A file that imports its siblings is a
+/// directory of modules with this file as the entry: the modules are read from the file's own
+/// directory, merged in the order their imports give, and the file's statements run last. That is
+/// the shape a library is - `bootstrap/ui/` is one - and it is why `import` no longer means "a
+/// project, and nothing else".
+pub fn compile_path(path: &std::path::Path) -> Result<Compiled, Vec<Diagnostic>> {
+    let one = |diagnostic: Diagnostic| vec![diagnostic];
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return Err(one(project::unreadable(path, &error))),
+    };
+    let source = Source::new(path.display().to_string(), text);
+    let tokens = lexer::tokenize(&source).map_err(one)?;
+    let mut program = parser::parse(tokens).map_err(one)?;
+    macros::expand(&mut program).map_err(one)?;
+    derive::expand(&mut program.items).map_err(one)?;
+    if program.imports().next().is_none() {
+        return compile_reporting(&source);
+    }
+    // The modules beside this file, with this file as the entry.
+    let directory = match path.parent() {
+        Some(directory) if !directory.as_os_str().is_empty() => directory.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
+    };
+    let files = project::modules(&directory).map_err(one)?;
+    let here = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let entry = files
+        .iter()
+        .find(|file| {
+            std::fs::canonicalize(&file.path).unwrap_or_else(|_| file.path.clone()) == here
+        })
+        .map(|file| file.name.clone());
+    // A file that is not one of the modules beside it - a name the walk does not reach - takes the
+    // single-file path, which refuses the import with the code it already has.
+    let Some(entry) = entry else {
+        return compile_reporting(&source);
+    };
+    let mut sources = Vec::new();
+    for file in &files {
+        let text = match std::fs::read_to_string(&file.path) {
+            Ok(text) => text,
+            Err(error) => return Err(one(project::unreadable(&file.path, &error))),
+        };
+        sources.push(Source::new(file.path.display().to_string(), text));
+    }
+    let merged = Source::merge(sources);
+    let parsed = modules::parse_modules(&merged, &files).map_err(one)?;
+    let ordered = modules::order(&parsed).map_err(one)?;
+    let program = modules::merge(&ordered, &entry).map_err(one)?;
+    resolver::resolve(&program).map_err(one)?;
+    let (checked, errors) = checker::check_in(&program, &std::collections::HashMap::new(), &entry);
+    let checked = match checked {
+        Some(checked) => checked,
+        None => return Err(errors),
+    };
+    Ok(Compiled {
+        program,
+        checked,
+        source: merged,
+    })
+}
+
 /// Run a lowered module's entry. The entry point gives the run a thread with the stack it needs, so
 /// this is the whole of what a caller has to do (part 16 §16.2).
 pub fn run_module<W>(
