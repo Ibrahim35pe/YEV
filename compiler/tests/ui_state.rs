@@ -51,8 +51,12 @@ fn a_change_reruns_only_what_read_it() {
 
 /// The updates and the exhaustive check cost twenty-eight text copies, which is what "only the affected part is updated"
 /// buys: the same three changes over five components each would be more.
+///
+/// The number has moved twice, and the name moved with it the third time: 21 at 0315, 26 at
+/// 0316 when two print lines joined the sample, and 28 at 0319 when the 2^62 refusal did, with
+/// every engine counter unchanged across all three.
 #[test]
-fn the_updates_copy_twenty_one_times() {
+fn the_updates_copy_twenty_eight_times() {
     let (_dir, binary) = build("counters", &["--count-pushes"]);
     let run = common::output(&binary, None).expect("the binary runs");
     let text = String::from_utf8_lossy(&run.stdout);
