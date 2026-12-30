@@ -35,7 +35,13 @@ const FILES: usize = 571;
 const FILES_WITH_COMMENTS: usize = 526;
 
 /// The comments in the repository, pinned.
-const COMMENTS: usize = 2679;
+///
+/// Measured in a clean worktree at the commit that last changed it (`e69be1d`): 2683, which is
+/// 2679 plus the four comment lines `bootstrap/ui/tree.yev` gained when every element took its
+/// accessibility record. A reading of 2679 in a working tree at that commit is a reading of the
+/// file before those four lines, and a pin that takes it is the stale number this constant exists
+/// to prevent.
+const COMMENTS: usize = 2683;
 
 /// The files the lexer refuses, by name and code.
 ///

@@ -49,8 +49,8 @@ fn the_sample_tree_renders_in_one_fixed_form() {
     let run = common::output(&binary, None).expect("the binary runs");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
-        "Column(Text,Row(Button,Label),Text)\n",
-        "the render is one fixed form"
+        "Column(Text,Row(Button,Label),Text)\nrecords complete\n24\n",
+        "the render is one fixed form, every element carries its four-part record, and the tree has 24 record parts"
     );
     assert_eq!(run.status.code(), Some(0), "the sample exits 0");
 }
@@ -63,7 +63,7 @@ fn the_render_copies_twelve_times() {
     let binary = build(&dir, &["--count-pushes"]).expect("the counted build");
     let run = common::output(&binary, None).expect("the binary runs");
     let text = String::from_utf8_lossy(&run.stdout);
-    let counters: Vec<&str> = text.lines().skip(1).collect();
+    let counters: Vec<&str> = text.lines().skip(3).collect();
     assert_eq!(
         counters,
         vec!["0", "0", "0", "12", "0"],
@@ -91,5 +91,31 @@ fn the_sample_fits_a_kilobyte_and_not_five_hundred() {
         String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),
         "the run stops at the end of its arena: {}",
         String::from_utf8_lossy(&refused.stderr)
+    );
+}
+
+/// An element without one of its four parts is not expressible: the record is positional, so a
+/// constructor call that leaves one out is refused by the checker rather than defaulted. The case
+/// below is a four-part record on its own - the library's `Node` cannot be imported into a file on
+/// its own (`YEV3125`) - so this holds the language's arity rule that the library relies on.
+#[test]
+fn a_record_missing_a_part_is_refused() {
+    let dir = dir("missing");
+    let source = dir.join("case.yev");
+    fs::write(
+        &source,
+        "struct Record {\n    name: String,\n    role: String,\n    value: String,\n    status: String,\n}\n\nlet r: Record = Record(\"a\", \"b\", \"c\");\n",
+    )
+    .expect("the case");
+    let out = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("check")
+        .arg(&source)
+        .output()
+        .expect("the yev binary should run");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "the call is refused: {err}");
+    assert!(
+        err.contains("YEV3044") && err.contains("takes 4 values"),
+        "the refusal names the count it takes and the count it was given: {err}"
     );
 }
