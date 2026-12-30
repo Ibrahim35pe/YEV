@@ -1,0 +1,66 @@
+// Layout as integer constraints (part 19 §19.5, YEV-UI-06, in the only form a tree with no screen
+// can hold): a column measures its children and places them, in whole units, deterministically.
+//
+// There is no screen here, so "adapts to screen size" is a rule over the width a caller gives:
+// below `WIDE` the spacing is `SPACING_TIGHT`, at or above it `SPACING_WIDE`, and every position
+// moves by exactly that difference. Nothing here allocates but the lists it answers and the text it
+// prints - the numbers are integers and the arithmetic is addition.
+
+// A column is its width, its padding and its spacing. They are three integers rather than a struct
+// because a function returning a struct is refused by the back end (`YEV5028`), which is one of the
+// four holes item 6 covers.
+fn padding(width: Int64) -> Int64 {
+    if (width < 40) {
+        return 2;
+    }
+    return 4;
+}
+
+fn spacing(width: Int64) -> Int64 {
+    if (width < 40) {
+        return 1;
+    }
+    return 2;
+}
+
+// The offsets of the children, top to bottom, from the heights they ask for.
+fn offsets(width: Int64, heights: List<Int64>) -> List<Int64> {
+    var out: List<Int64> = [];
+    var y: Int64 = padding(width);
+    var i: Int64 = 0;
+    while (i < len(heights)) {
+        out = push(out, y);
+        y = y + heights[i] + spacing(width);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn total_height(width: Int64, heights: List<Int64>) -> Int64 {
+    var sum: Int64 = padding(width) * 2;
+    var i: Int64 = 0;
+    while (i < len(heights)) {
+        sum = sum + heights[i];
+        if (i > 0) {
+            sum = sum + spacing(width);
+        }
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn report(width: Int64, heights: List<Int64>) -> String {
+    var out: String = int_text(width) + ":";
+    var at: List<Int64> = offsets(width, heights);
+    var i: Int64 = 0;
+    while (i < len(at)) {
+        out = out + " " + int_text(at[i]);
+        i = i + 1;
+    }
+    return out + " total " + int_text(total_height(width, heights));
+}
+
+print(report(30, [1, 2, 3]));
+print(report(60, [1, 2, 3]));
+print(report(60, [1]));
+print(report(60, []));
