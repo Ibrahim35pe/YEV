@@ -29,6 +29,8 @@ use crate::span::Span;
 struct Write {
     span: Span,
     pushes_self: bool,
+    /// Whether this write is the statement that binds the name, rather than an assignment to it.
+    binding: bool,
 }
 
 /// One name's writes and reads in one function.
@@ -66,7 +68,30 @@ fn in_place_writes(function: &FnDecl, shape: Shape) -> Vec<Span> {
         if name.writes.is_empty() {
             continue;
         }
-        if !name.writes.iter().all(|write| write.pushes_self) {
+        // The rule is about a sequence, not a set: a name may be bound first - which is a write
+        // that is not the growing shape - and every write after the binding must grow it. The
+        // binding's value may be a text another name still holds, so the first append after it
+        // copies; from then on the copy is this name's alone and the rest grow where they are.
+        let mut growing = name.writes.iter().skip_while(|write| write.binding);
+        let Some(first_growth) = growing.next() else {
+            continue;
+        };
+        if !first_growth.pushes_self {
+            continue;
+        }
+        if !name
+            .writes
+            .iter()
+            .skip_while(|write| !std::ptr::eq(*write, first_growth))
+            .all(|write| write.pushes_self)
+        {
+            continue;
+        }
+        if !name
+            .writes
+            .iter()
+            .all(|write| write.binding || write.pushes_self)
+        {
             continue;
         }
         let last = name
@@ -85,7 +110,20 @@ fn in_place_writes(function: &FnDecl, shape: Shape) -> Vec<Span> {
         if !reads_are_fine {
             continue;
         }
+        // The first append after a binding copies, so its span is not answered: the rule proves
+        // the appends from the second one on, and the first is the copy that makes them provable.
+        let mut seen_binding = false;
+        let mut seen_growth = false;
         for write in &name.writes {
+            if write.binding {
+                seen_binding = true;
+                continue;
+            }
+            if seen_binding && !seen_growth {
+                seen_growth = true;
+                continue;
+            }
+            seen_growth = true;
             out.push(write.span);
         }
     }
@@ -141,6 +179,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
                 entry(names, name).writes.push(Write {
                     span: *span,
                     pushes_self: false,
+                    binding: true,
                 });
             }
         }
@@ -176,6 +215,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
             entry(names, name).writes.push(Write {
                 span: at,
                 pushes_self,
+                binding: false,
             });
         }
         Stmt::If {
@@ -366,6 +406,23 @@ mod tests {
             ),
             0,
             "`b` is bound from `a`, so growing `b` would change `a`"
+        );
+    }
+
+    /// A text bound from another name and then grown three times answers two appends: the first
+    /// copies, because two names hold the text at that moment, and the two after it grow where
+    /// they are, because the copy is this name's alone.
+    ///
+    /// This is the rule read as a sequence rather than as a set, and the count is what says so:
+    /// three appends, two answered.
+    #[test]
+    fn a_text_bound_from_another_name_grows_from_the_second_append() {
+        assert_eq!(
+            text_places(
+                "fn f(a: String) -> String {\n    var b: String = a;\n    b = b + \"x\";\n    b = b + \"y\";\n    b = b + \"z\";\n    return b;\n}\n\nprint(f(\"a\"));\n"
+            ),
+            2,
+            "the first append after the binding copies and the two after it grow"
         );
     }
 
