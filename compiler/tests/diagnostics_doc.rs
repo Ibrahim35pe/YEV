@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-const SOURCES: [(&str, &str); 20] = [
+const SOURCES: [(&str, &str); 21] = [
     ("source.rs", include_str!("../src/source.rs")),
     ("elf.rs", include_str!("../src/elf.rs")),
     ("linker.rs", include_str!("../src/linker.rs")),
@@ -29,6 +29,7 @@ const SOURCES: [(&str, &str); 20] = [
     ("yma.rs", include_str!("../src/yma.rs")),
     ("lib.rs", include_str!("../src/lib.rs")),
     ("test_runner.rs", include_str!("../src/test_runner.rs")),
+    ("release.rs", include_str!("../src/release.rs")),
 ];
 
 /// The back end's own source. It raises `YEV5029` for a run that exhausts its arena, and that code is
@@ -451,7 +452,7 @@ fn every_code_carries_its_phase_prefix() {
             "resolver.rs" | "checker.rs" | "derive.rs" | "macros.rs" | "link.rs" | "lib.rs" => '3',
             "interp.rs" => '4',
             "yir.rs" | "yir_eval.rs" | "lower.rs" => '5',
-            "yma.rs" | "elf.rs" | "linker.rs" => '6',
+            "yma.rs" | "elf.rs" | "linker.rs" | "release.rs" => '6',
             "lint.rs" => '7',
             other => panic!("unknown source {other}"),
         };

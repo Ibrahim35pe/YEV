@@ -504,6 +504,59 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("release") => {
+            let mut readiness: Option<String> = None;
+            let mut tree: Option<String> = None;
+            let mut position = 1;
+            while position < args.len() {
+                match args[position].as_str() {
+                    "--readiness" | "--tree" => {
+                        let name = args[position].clone();
+                        position += 1;
+                        match args.get(position) {
+                            Some(value) if name == "--readiness" => readiness = Some(value.clone()),
+                            Some(value) => tree = Some(value.clone()),
+                            None => {
+                                eprintln!("error: `{name}` needs a value");
+                                return ExitCode::from(EXIT_USAGE);
+                            }
+                        }
+                    }
+                    other => {
+                        eprintln!("error: `{other}` is not an argument `yev release` takes");
+                        return ExitCode::from(EXIT_USAGE);
+                    }
+                }
+                position += 1;
+            }
+            // A release is not described as ready without a passing report (part 25, YEV-PLAT-10).
+            let Some(name) = readiness else {
+                let refused = yev::release::refusal_without_report();
+                eprintln!("error[{}]: {}", refused.code, refused.message);
+                return ExitCode::from(EXIT_ERROR);
+            };
+            // The tree is measured where the report is produced, never taken from the caller: a
+            // report that claimed a tree it did not measure is the defect this line exists to stop.
+            let dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            // The report verifies the compiler it ships with, so the probe runs this binary.
+            let this = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("yev"));
+            let probe = || yev::release::probe_linux(&this);
+            let (measured, lines) = match yev::release::report(&name, tree.as_deref(), &dir, &probe)
+            {
+                Ok(report) => report,
+                Err(refused) => {
+                    eprintln!("error[{}]: {}", refused.code, refused.message);
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            };
+            print!("{}", yev::release::text(&name, &measured.commit, &lines));
+            if let Some(line) = lines.iter().find(|line| !line.passed) {
+                let refused = yev::release::refusal_not_ready(&name, line);
+                eprintln!("error[{}]: {}", refused.code, refused.message);
+                return ExitCode::from(EXIT_ERROR);
+            }
+            ExitCode::from(EXIT_OK)
+        }
         Some("build") => {
             let mut path: Option<&str> = None;
             let mut output: Option<&str> = None;
@@ -2000,7 +2053,8 @@ fn print_usage() {
     eprintln!("       yev format (--check | --stdout) <file>");
     eprintln!("       yev doc <file|dir>... [--out <dir>] [--check]");
     eprintln!(
-        "       yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... \
+        "       yev release --readiness <platform> --tree <commit>
+       yev debug <file> [--break <line>]... [--print <name>]... [--watch <name>]... \
          [--step <count>] [--tasks]"
     );
     eprintln!("       yev --version");
