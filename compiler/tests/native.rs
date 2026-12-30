@@ -1412,3 +1412,203 @@ fn a_spawn_of_a_function_that_answers_something_is_refused_by_name() {
         "the refusal names the code, the function and what it returns: {refused}"
     );
 }
+
+#[test]
+fn a_result_wider_than_a_slot_returns_through_the_pointer_the_caller_passes() {
+    // A function whose body answers a value wider than one slot hands it back through a pointer
+    // the caller passes: the address of the caller's own destination is pushed before the
+    // arguments, the callee stores each slot of its result through it, and the call site clears the
+    // stack by the count it pushed (part 16 §16.5). A discarded result needs no second path,
+    // because lowering gives every call a destination, so there is always somewhere to point.
+    //
+    // Every case here is six fields wide, and that is not decoration: at five fields the inliner
+    // removes the call and the shape passes with no convention at all, which is how the refusal
+    // went unnoticed for as long as it did. Where the inliner does remove the call, the case says
+    // so by naming no instruction it keeps, and it is kept anyway so the suite covers the shape if
+    // the inliner's threshold ever moves.
+    const WIDE: &str = "struct S {
+    a: Int64,
+    b: Int64,
+    c: Int64,
+    d: Int64,
+    e: Int64,
+    f: Int64,
+}
+";
+    // A constructor that reads its argument rather than folding constants: a body of constants is
+    // small enough for the inliner to take, and then there is no call left to test.
+    const MAKE: &str = "fn make(n: Int64) -> S {
+    let a = n + 1;
+    let b = n + 2;
+    let c = n + 3;
+    let d = n + 4;
+    let e = n + 5;
+    let f = n + 6;
+    return S(a, b, c, d, e, f);
+}
+";
+    let cases: [(&str, String, &str, &[&str]); 7] = [
+        (
+            "a_result_of_a_call_returned_from_a_function",
+            [
+                WIDE,
+                MAKE,
+                "fn wrap() -> S {
+    return make(0);
+}
+let s: S = wrap();
+print(s.a + s.f);
+",
+            ]
+            .concat(),
+            "7\n",
+            &["call yev_make", "call yev_wrap"],
+        ),
+        (
+            "a_result_returned_through_two_calls",
+            [
+                WIDE,
+                MAKE,
+                "fn inner() -> S {
+    return make(0);
+}
+fn outer() -> S {
+    return inner();
+}
+let s: S = outer();
+print(s.a);
+",
+            ]
+            .concat(),
+            "1\n",
+            &["call yev_make", "call yev_inner", "call yev_outer"],
+        ),
+        (
+            "a_result_returned_from_a_match_arm",
+            [
+                WIDE,
+                "enum Which {
+    First,
+    Second,
+}
+fn pick(which: Which) -> S {
+    match which {
+        when First { return S(1, 0, 0, 0, 0, 6); }
+        when Second { return S(0, 2, 0, 0, 5, 0); }
+    }
+}
+fn wrap(which: Which) -> S {
+    return pick(which);
+}
+let s: S = wrap(First);
+print(s.a + s.f);
+",
+            ]
+            .concat(),
+            "7\n",
+            &["call yev_pick", "call yev_wrap"],
+        ),
+        (
+            "a_result_of_a_discarded_call",
+            [
+                WIDE,
+                MAKE,
+                "fn drop_it() -> Int64 {
+    make(0);
+    return 9;
+}
+print(drop_it());
+",
+            ]
+            .concat(),
+            "9\n",
+            &["call yev_make", "call yev_drop_it"],
+        ),
+        (
+            "a_result_with_a_list_field_returned_from_a_call",
+            "struct L {
+    tag: String,
+    items: List<Int64>,
+}
+fn make_l(tag: String) -> L {
+    return L(tag, [1, 2, 3]);
+}
+fn wrap() -> L {
+    return make_l(\"x\");
+}
+let l: L = wrap();
+print(len(l.items));
+"
+            .to_string(),
+            "3\n",
+            &["call yev_wrap"],
+        ),
+        (
+            "a_result_returned_from_a_parameter",
+            [
+                WIDE,
+                "fn give(one: S) -> S {
+    return one;
+}
+fn wrap(one: S) -> S {
+    return give(one);
+}
+let s: S = wrap(S(1, 2, 3, 4, 5, 6));
+print(s.b + s.e);
+",
+            ]
+            .concat(),
+            "7\n",
+            &[],
+        ),
+        (
+            "a_result_returned_from_a_field",
+            [
+                WIDE,
+                "struct Holder {
+    inner: S,
+}
+fn unwrap(h: Holder) -> S {
+    return h.inner;
+}
+let s: S = unwrap(Holder(S(1, 2, 3, 4, 5, 6)));
+print(s.c + s.d);
+",
+            ]
+            .concat(),
+            "7\n",
+            &[],
+        ),
+    ];
+    for (name, text, expected, kept) in cases {
+        let source = Source::new(name, &text);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("it lowers");
+        let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+        for instruction in kept {
+            assert!(
+                assembly.contains(instruction),
+                "{name} keeps `{instruction}`: a case whose call the inliner removed tests the \
+                 inliner, not the convention"
+            );
+        }
+        let ran = match built(name, &assembly).expect("the host builds it") {
+            Built::Ran(answer) => answer,
+            Built::Refused(words) => panic!("{name}: the host refused the module: {words}"),
+        };
+        let interpreted = interpreted(&source, name);
+        assert_eq!(
+            (ran.status, ran.output.as_str(), ran.stopped.as_str()),
+            (
+                interpreted.status,
+                interpreted.output.as_str(),
+                interpreted.stopped.as_str()
+            ),
+            "{name}: a native build must answer what the interpreter answers (part 31 §31.2)"
+        );
+        assert_eq!(
+            ran.output, expected,
+            "{name}: the answer this case pins, read from the program rather than from the build"
+        );
+    }
+}
