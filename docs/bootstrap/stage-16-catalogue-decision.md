@@ -11,11 +11,11 @@ names are the work, and the stage closes when they are in and the final review h
 
 ## The rule
 
-**A component is delivered when the library builds it as a node, the render shows it from the tree
-alone, and what it shows does not wait for an event, a host or a drawing.**
+**The library delivers the whole of what a component shows, in text and structure, and a value the
+reader sets is not in the tree, so it is not delivered.**
 
-Three clauses, each of which refuses something different and each of which can be checked against the
-tree and the render:
+That is the principle, and the three clauses below are how it is applied - each refuses a different
+thing, and each can be checked against the tree and the render:
 
 - **the library builds it as a node** - a container whose content is its children, or a leaf whose
   content is one text or nothing. `bootstrap/ui/element.yev` has exactly those two constructors.
@@ -23,6 +23,12 @@ tree and the render:
   with nothing else running.
 - **what it shows does not wait** - not for an event that puts content in, not for a host the program
   runs inside, not for a drawing surface.
+
+The distinction that decides the borderline, in two sentences: a component shows either **a value the
+reader sets through a control** - a text field, a slider, a picker, a toggle - or **children the tree
+holds**. For the second kind the reader's action picks which children, and the tree shows that
+selection, which is the whole of what the state looks like; for the first the value itself is what it
+shows, and the value is not in the tree.
 
 The rule is deliberately not "can a function return the component's name": every one of the 79 could
 have a `fn x_tag()` today, and that would be 79 lines of nothing.
@@ -70,7 +76,7 @@ What each reason means, and what would change it:
 | `Wrap` | Layout | expressible | a container |
 | `Spacer` | Layout | expressible | a leaf with nothing in it; the render shows a gap |
 | `Divider` | Layout | expressible | a leaf with nothing in it; the render shows a line |
-| `ScrollView` | Layout | expressible | a container; where it is scrolled to is state, not content |
+| `ScrollView` | Layout | expressible | a container; it shows children and the tree holds which are in view |
 | `Scroll` | Layout | expressible | a container |
 | `Overlay` | Layout | expressible | a container |
 | `SafeArea` | Layout | expressible | a container with an inset value |
@@ -113,12 +119,12 @@ What each reason means, and what would change it:
 | `Menu` | Interaction | needs-an-event | what it shows is not in the tree until a click puts it there |
 | `ContextMenu` | Interaction | needs-an-event | what it shows is not in the tree until a second click puts it there |
 | `Tooltip` | Interaction | needs-an-event | what it shows is not in the tree until a hover puts it there |
-| `NavigationStack` | Navigation | expressible | a container |
-| `TabBar` | Navigation | expressible | a container |
-| `TabView` | Navigation | expressible | a container |
+| `NavigationStack` | Navigation | expressible | a container; it shows children and the tree holds which one is on top |
+| `TabBar` | Navigation | expressible | a container; it shows children and the tree holds the selection |
+| `TabView` | Navigation | expressible | a container; it shows children and the tree holds the selection |
 | `NavigationBar` | Navigation | expressible | a container |
 | `AppBar` | Navigation | expressible | a container |
-| `Drawer` | Navigation | expressible | a container; whether it is open is state, not content |
+| `Drawer` | Navigation | expressible | a container; it shows children and the tree holds whether they are shown |
 | `Route` | Navigation | needs-a-router | a mapping from a name to a destination, not a node |
 | `Sheet` | Navigation | needs-an-event | what it shows is not in the tree until something presents it |
 | `BottomSheet` | Navigation | needs-an-event | what it shows is not in the tree until something presents it |
@@ -155,7 +161,7 @@ them is not content: it is that a tooltip's sentence is not in the tree until a 
 A rule that has to be read one way for `Button` and another way for `Tooltip` is two rules.
 
 The three clauses above judge both by the same question - is what it shows in the tree, right now -
-and the cost is paid openly in the rows that move:
+and the cost is paid openly in five rows that move:
 
 - **`Tooltip`, `Menu`, `ContextMenu`, `Dialog`, `Sheet`, `BottomSheet`, `Toast`, `Snackbar`** move from
   deliverable to `needs-an-event`. A draft that read "its meaning is what a person does to it" refused
@@ -164,8 +170,7 @@ and the cost is paid openly in the rows that move:
 - **`Icon`, `Progress`, `Avatar`** move the other way, from not expressible to deliverable. A glyph is a
   character, a percentage is a string, initials are initials - all three are text in a text render, and
   the draft's `content-not-text` reason was too wide. `Image` keeps the reason, renamed
-  `needs-a-drawing`, because pixels are the thing a text render cannot show, and `Canvas` joins it there
-  from `needs-an-engine`: what it needs first is a surface to draw on.
+  `needs-a-drawing`, because pixels are the thing a text render cannot show.
 - **`SelectableText`** moves from `needs-interaction` to `needs-an-event`: without the selection it
   shows the same text a `Text` shows, so the selection is the whole of what is missing.
 
@@ -176,6 +181,27 @@ job is to show the tree, not to be the thing the label sits on. Choosing it woul
 delivered set down to `Column`, `Row`, `Text` and `Label`, which would say the library delivers no
 control at all - true of a renderer, and not a useful line for a catalogue whose next question is
 which controls to build.
+
+## The rows a reader will argue with
+
+Four components sit on the line, and each is here with the one line that put it where it is:
+
+- **`Progress` is a percentage string.** What a bar shows is a number, and a number is text: the
+  library builds a leaf whose value is `"60%"` and the render writes it. It is not a drawing until
+  the design asks for the bar's pixels, and this library does not draw.
+- **`Avatar` is initials.** What it shows is one or two characters and, in this library, nothing else.
+  It becomes `needs-a-drawing` the day it is asked to show a photograph, and the row moves with the
+  reason rather than ahead of it.
+- **`Icon` is a glyph.** A glyph is a character in a text, so it is a leaf like `Text`. A symbol
+  library would be a different claim; a character is this one.
+- **`Button` is a label, not a press.** It is delivered because a button in a tree shows its label,
+  and the press is not part of what the node shows. The 15 `needs-an-input` controls are on the other
+  side for a reason that applies to them and not to it: what they show is a value, and the value the
+  reader set is not in the tree - a toggle's position, a field's text, a scroll offset. A button
+  carries no reader-set value; its label is the whole of it.
+
+If a reader disagrees, these are the four lines to disagree with, and a disagreement here moves a row
+and its count rather than the rule.
 
 ## What the next patch delivers
 
