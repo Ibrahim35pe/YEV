@@ -1,11 +1,15 @@
 // The component tree as values, and the one text form it renders to (part 19 §19.1, YEV-UI-01).
 //
-// An element is a tag and its place among its children. The tree is a flat list in pre-order rather
-// than a struct holding a list of structs, because the lowering does not reach a struct field of
-// type `List` yet (`YEV5016`, measured on this tree): the interpreter runs that shape and `yev
-// build` refuses it. A flat list compiles, and each node carries what a walk needs - where its
-// children start, how many there are, and how large its own subtree is - so a child's index is
-// `first`, and the next sibling's is `child + size`.
+// An element is a tag and its place among its children. The tree is a flat list in pre-order: each
+// node carries what a walk needs - where its children start, how many there are, and how large its
+// own subtree is - so a child's index is `first`, and the next sibling's is `child + size`.
+//
+// The natural shape, a struct whose field is a list of itself, is what this was working around: the
+// lowering registered a struct's fields before its name, so a struct could not name itself and
+// `struct Element { children: List<Element> }` was refused with `YEV5016`. That is fixed, and
+// `compiler/tests/ui_tree.rs` holds both shapes to the same rendered text. This one stays: it is
+// the shape the sample was built and measured in, it compiles, and its cost is pinned beside the
+// natural shape's.
 //
 // `render_text` writes the tree in one fixed form: `Tag` for a leaf, `Tag(child,child)` for a node.
 // Two trees can be compared as text, and the same tree always writes the same bytes. The render

@@ -132,6 +132,16 @@ pub fn lower(program: &Program, source: &Source) -> Result<Module, Diagnostic> {
     for item in &program.items {
         match item {
             Item::Struct(decl) => {
+                // The name is registered before its fields are lowered, so a struct can name itself:
+                // a tree is a struct whose field is a list of itself, and a language that refuses
+                // that cannot describe its own data. The order of declarations is still the rule for
+                // every other name - a struct that reaches forward to a type declared later is
+                // refused - and this only makes a struct its own neighbour.
+                structs.push(StructDef {
+                    name: decl.name.clone(),
+                    fields: Vec::new(),
+                });
+                let index = structs.len() - 1;
                 let mut fields: Vec<(String, Type)> = Vec::new();
                 for field in &decl.fields {
                     let Some(ty) = yir_type(&field.annotation, &structs, &enums) else {
@@ -142,10 +152,7 @@ pub fn lower(program: &Program, source: &Source) -> Result<Module, Diagnostic> {
                     };
                     fields.push((field.name.clone(), ty));
                 }
-                structs.push(StructDef {
-                    name: decl.name.clone(),
-                    fields,
-                });
+                structs[index].fields = fields;
             }
             Item::Enum(decl) => {
                 let mut cases: Vec<(String, Vec<Type>)> = Vec::new();
@@ -3903,11 +3910,35 @@ fn leaves_its_scope(statements: &[Stmt], inside_loop: bool) -> bool {
 
 /// A written type as the program writes it, `?` and all.
 fn written_type(syntax: &TypeSyntax) -> String {
-    if syntax.optional {
-        format!("?{}", syntax.name)
-    } else {
-        syntax.name.clone()
+    // The whole type, arguments and all: a refusal that names `List` where the program wrote
+    // `List<Node>` sends a reader to look at the wrong thing, which is what this function did
+    // before a self-referential struct was refused with a message naming `List`.
+    let mut out = String::new();
+    if syntax.borrow.is_some() {
+        out.push('&');
     }
+    out.push_str(&syntax.name);
+    if let Some(elements) = &syntax.tuple {
+        let written: Vec<String> = elements.iter().map(written_type).collect();
+        out.push('(');
+        out.push_str(&written.join(", "));
+        out.push(')');
+    }
+    if !syntax.args.is_empty() {
+        let written: Vec<String> = syntax.args.iter().map(written_type).collect();
+        out.push('<');
+        out.push_str(&written.join(", "));
+        out.push('>');
+    }
+    if let Some(output) = &syntax.output {
+        out.push_str(" -> ");
+        out.push_str(&written_type(output));
+    }
+    // The language writes an optional as `?T`, so the refusal does too.
+    if syntax.optional {
+        return format!("?{out}");
+    }
+    out
 }
 
 /// What an expression is called in a refusal.

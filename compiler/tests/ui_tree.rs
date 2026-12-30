@@ -119,3 +119,70 @@ fn a_record_missing_a_part_is_refused() {
         "the refusal names the count it takes and the count it was given: {err}"
     );
 }
+
+/// The natural shape - a struct whose field is a list of itself - compiles and renders what the flat
+/// form renders. Until the lowering registered a struct's name before its fields, this was refused
+/// with `YEV5016`, and the flat pre-order tree existed because of it; both shapes now render the
+/// same six nodes to the same text.
+#[test]
+fn the_natural_shape_renders_what_the_flat_form_renders() {
+    let dir = dir("natural");
+    let source = dir.join("natural.yev");
+    fs::write(
+        &source,
+        "struct Element {\n    tag: String,\n    children: List<Element>,\n}\n\nfn render(el: Element) -> String {\n    var out: String = el.tag;\n    if (len(el.children) == 0) {\n        return out;\n    }\n    out = out + \"(\";\n    var i: Int64 = 0;\n    while (i < len(el.children)) {\n        if (i > 0) {\n            out = out + \",\";\n        }\n        out = out + render(el.children[i]);\n        i = i + 1;\n    }\n    return out + \")\";\n}\n\nlet tree: Element = Element(\"Column\", [Element(\"Text\", []), Element(\"Row\", [Element(\"Button\", []), Element(\"Label\", [])]), Element(\"Text\", [])]);\nprint(render(tree));\n",
+    )
+    .expect("the case");
+    let binary = dir.join("natural.bin");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the yev binary should run");
+    assert!(
+        build.status.success(),
+        "the natural shape builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = common::output(&binary, None).expect("the binary runs");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "Column(Text,Row(Button,Label),Text)\n",
+        "the natural shape renders what the flat form renders"
+    );
+}
+
+/// A struct that names a type declared later is still refused: registering a struct's own name
+/// before its fields makes a struct its own neighbour and nothing more.
+#[test]
+fn a_struct_naming_a_type_declared_later_is_refused() {
+    let dir = dir("forward");
+    let source = dir.join("forward.yev");
+    fs::write(
+        &source,
+        "struct Node {\n    other: Later,\n}\n\nstruct Later {\n    x: Int64,\n}\n\nlet n: Node = Node(Later(1));\n",
+    )
+    .expect("the case");
+    let out = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(dir.join("forward.bin"))
+        .output()
+        .expect("the yev binary should run");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "the forward reference is refused: {err}"
+    );
+    assert!(
+        err.contains("YEV5016"),
+        "the refusal carries its own code: {err}"
+    );
+    assert!(
+        err.contains("`Later`"),
+        "the refusal names the type that is not yet known: {err}"
+    );
+}
