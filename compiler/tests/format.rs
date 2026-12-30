@@ -27,7 +27,7 @@ use yev::source::Source;
 
 /// The `.yev` files in the repository, pinned. A file that appears or disappears without this number
 /// moving is a change to what the formatter is held over, and it says so here.
-const FILES: usize = 569;
+const FILES: usize = 570;
 
 /// The files that carry at least one comment, pinned. This is the number that makes the comment
 /// assertion worth something: a formatter that erased every comment would still agree with itself
@@ -35,7 +35,7 @@ const FILES: usize = 569;
 const FILES_WITH_COMMENTS: usize = 525;
 
 /// The comments in the repository, pinned.
-const COMMENTS: usize = 2612;
+const COMMENTS: usize = 2616;
 
 /// The files the lexer refuses, by name and code.
 ///

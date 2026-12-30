@@ -22,7 +22,7 @@ fn phase_thirteen() -> String {
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();
     for claim in [
-        "510 of the corpus's 549 cases",
+        "511 of the corpus's 550 cases",
         "450 of the 548 cases",
         "1010 scopes",
         "838 bindings",
@@ -89,8 +89,8 @@ fn the_bootstrap_documents_count_the_same_corpus() {
     // the cell above.
     for name in ["docs/bootstrap/parser.md", "docs/bootstrap/tokens.md"] {
         assert!(
-            document(name).contains("526 of the 549"),
-            "{name} does not say `526 of the 549`, which is what Stage 0 lexes"
+            document(name).contains("527 of the 550"),
+            "{name} does not say `527 of the 550`, which is what Stage 0 lexes"
         );
         assert!(
             !document(name).contains("522 of the 545"),

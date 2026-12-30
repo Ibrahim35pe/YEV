@@ -1,0 +1,7 @@
+fn refill(items: List < String >) -> List < String > {
+    var held: List < String > = items;
+    held = [];
+    return held;
+}
+
+print(len(refill(["a"])));

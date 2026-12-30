@@ -2285,6 +2285,18 @@ fn walk_statement(src: String, lines: List < String >, i: Int64, depth: Int64, c
         if (value_head [0] == "Expr::Call" && (value_head [2] == "6f70656e" || value_head [2] == "637265617465")) {
             return failed(carry);
         }
+        // An empty list literal written into a name takes its element type from the name, the way
+        // the annotated `let` above does, and the reference writes that instruction with the
+        // statement's range rather than the literal's - the literal is `[]` and the statement is the
+        // `=` that gives it its type.
+        if (value_head [0] == "Expr::List" && (i + 2 >= len(lines) || indent_of(lines [i + 2]) <= indent_of(lines [i + 1]))) {
+            let held: String = bound_type(carry [7], to_hex(w [2]));
+            if (text_length(held) >= 2 && text_slice(held, 0, 2) == "5b") {
+                let value: Int64 = text_int(carry [1]);
+                let list_line: String = "    v" + int_text(value) + " list " + held + " () " + span_text(start, end) + "\n";
+                return step(- 1, value + 1, i + 2, start, end, true, carry [6] + list_line, carry [7], carry [8] + to_hex(w [2]) + " " + int_text(value) + "\n", text_int(carry [9]), text_int(carry [10]), "", "");
+            }
+        }
         let stepped: List < String > = walk_expr(src, lines, i + 1, depth + 1, carry, table);
         if (good_of(stepped) == false) {
             return stepped;

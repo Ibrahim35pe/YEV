@@ -19,11 +19,11 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 549;
+const CASES: usize = 550;
 
 /// The cases whose header the parser answers, pinned: a case that starts or stops being covered
 /// without this number moving is a change to what the parser is held to.
-const COVERED: usize = 510;
+const COVERED: usize = 511;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");

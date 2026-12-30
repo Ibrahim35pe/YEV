@@ -66,6 +66,7 @@ case an_anonymous_function_changes_its_own_names.yev exit=0 out="6\n4\n10\n" err
 case an_assertion_stops_the_run.yev exit=1 out="" err="error[YEV4044]: an assertion failed: an age is not negative (at `check`, line 7)\n"
 case an_assertion_that_holds_does_nothing.yev exit=0 out="3\n" err=""
 case an_empty_bracket_is_a_map_of_no_entries.yev exit=0 out="0 false 7\n" err=""
+case an_empty_list_assigned_to_a_name_keeps_the_statement_range.yev exit=0 out="0\n" err=""
 case an_empty_option_of_a_handle_holds_no_handle.yev exit=0 out="ok\n" err=""
 case an_exclusive_borrow_beside_a_shared_one_of_another_handle.yev exit=0 out="1\n" err=""
 case an_exclusive_borrow_writes_through_the_handle.yev exit=0 out="written through an exclusive borrow\n" err=""

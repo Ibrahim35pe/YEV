@@ -26,7 +26,7 @@ const SCAN: &str = include_str!("../../bootstrap/lexer/scan.yev");
 /// Stage 0 lexes except the ones with a number in them. A count would have to be reverse-engineered
 /// when it moves; the names say which case changed, and a case that gains a number, appears or
 /// disappears is named here rather than counted.
-const COVERED: [&str; 526] = [
+const COVERED: [&str; 527] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -249,6 +249,7 @@ const COVERED: [&str; 526] = [
     "an_attribute_before_an_import_is_refused.yev",
     "an_attribute_the_language_does_not_have_is_refused.yev",
     "an_empty_bracket_is_a_map_of_no_entries.yev",
+    "an_empty_list_assigned_to_a_name_keeps_the_statement_range.yev",
     "an_empty_option_of_a_handle_holds_no_handle.yev",
     "an_exclusive_borrow_beside_a_shared_one_of_another_handle.yev",
     "an_exclusive_borrow_is_not_taken_beside_another.yev",

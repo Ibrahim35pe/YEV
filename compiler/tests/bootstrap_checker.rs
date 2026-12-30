@@ -12,7 +12,7 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 549;
+const CASES: usize = 550;
 
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
@@ -287,7 +287,7 @@ fn the_checker_raises_nothing_where_the_compiler_accepts() {
         wrong.join("\n")
     );
     assert_eq!(
-        accepted, 290,
+        accepted, 291,
         "the cases the compiler accepts moved, so this guard covers a different set"
     );
 }
@@ -545,19 +545,19 @@ fn the_checkers_walk_is_the_resolvers_walk() {
         defects.join("\n")
     );
     assert_eq!(
-        answered, 451,
+        answered, 452,
         "the cases the resolver answers moved, so this comparison covers a different set"
     );
     assert_eq!(
-        scopes, 1017,
-        "the scope lines over those cases moved: the resolver's record names 1017"
+        scopes, 1019,
+        "the scope lines over those cases moved: the resolver's record names 1019"
     );
     assert_eq!(
-        bindings, 842,
+        bindings, 844,
         "the binding lines over those cases moved: the resolver's record names 842"
     );
     assert_eq!(
-        reads, 3533,
+        reads, 3544,
         "the read lines over those cases moved: the resolver's record names 3533"
     );
 }

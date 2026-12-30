@@ -44,8 +44,8 @@ be a reader that could get it wrong.
 
 ## What the test holds
 
-Over the corpus `yev resolve` answers 451 of the 548 cases - the rest are the ones Stage 0 refuses
-before the pass runs. Over those it prints 1017 scopes, 842 bindings, 3533 uses and 341 items, and
+Over the corpus `yev resolve` answers 452 of the 548 cases - the rest are the ones Stage 0 refuses
+before the pass runs. Over those it prints 1019 scopes, 844 bindings, 3544 uses and 342 items, and
 those numbers are pinned: a form that stopped carrying one of them, or carried more than the pass
 found, moves them.
 
@@ -79,8 +79,8 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 `item` line for every function, struct, enum, trait and record.
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
-compared for every case `yev resolve` answers - 451 of the 548 - and they are 341 lines, the same 339
-the form's own test pins. The scopes and the names they bind are compared for all 451 of those cases, named in the test, and they are 842 binding lines - the same number the form's own test pins.
+compared for every case `yev resolve` answers - 452 of the 548 - and they are 342 lines, the same 339
+the form's own test pins. The scopes and the names they bind are compared for all 452 of those cases, named in the test, and they are 842 binding lines - the same number the form's own test pins.
 
 The scopes are held by a list of names rather than by a count, because a count moves with the work and
 cannot tell a wrong scope from a shape the resolver does not write yet: both make it smaller in the
@@ -134,7 +134,7 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for every one of the 451 cases the pass answers, 3517 reads,
+The reads are written by name and span for every one of the 452 cases the pass answers, 3517 reads,
 and there is no list of the cases that agree: every case the pass answers is compared, so a case that
 stops agreeing stops the suite.
 A read is a name in value position or a name a written type mentions. A function's header is read - its
