@@ -19,8 +19,39 @@ struct Component {
     reads: Int64,
 }
 
+// A field is a power of two and the test is `mask % (2 * field) >= field`. That arithmetic is a bit
+// test only for a power of two: for `field` = 3 it answers true for masks 3, 4 and 5, which is
+// wrong for 4 and 5. So the engine refuses a field that is not one, and `field_ok` is what it
+// refuses with. `compiler/tests/ui_state.rs` walks every field and every mask of a four-field
+// screen and holds `reads` to a shift-by-division reference, so the range the arithmetic is valid
+// over is a case rather than an argument.
+fn field_ok(field: Int64) -> Bool {
+    if (field < 1) {
+        return false;
+    }
+    var f: Int64 = field;
+    while (f > 1) {
+        if (f % 2 != 0) {
+            return false;
+        }
+        f = f / 2;
+    }
+    return true;
+}
+
 fn reads(mask: Int64, field: Int64) -> Bool {
     return mask % (field * 2) >= field;
+}
+
+// The reference the arithmetic is held to: shift the mask down by log2(field) and read its low bit.
+fn bit(mask: Int64, field: Int64) -> Bool {
+    var m: Int64 = mask;
+    var f: Int64 = field;
+    while (f > 1) {
+        m = m / 2;
+        f = f / 2;
+    }
+    return m % 2 == 1;
 }
 
 fn render_count(s: State) -> String {
@@ -83,6 +114,9 @@ fn mask_of(which: Int64) -> Int64 {
 
 // How many components re-run when `field` changes, and their text.
 fn update(field: Int64, s: State) -> String {
+    if (!field_ok(field)) {
+        return "refused: " + int_text(field) + " is not a field of this screen";
+    }
     var out: String = "";
     var ran: Int64 = 0;
     var i: Int64 = 0;
@@ -99,3 +133,21 @@ fn update(field: Int64, s: State) -> String {
 print(update(1, State(1, "Count: 1")));
 print(update(2, State(1, "Count: 1")));
 print(update(4, State(1, "Count: 1")));
+print(update(3, State(1, "Count: 1")));
+
+// Every field of a four-field screen against every mask it can be handed, held to the reference.
+var field: Int64 = 1;
+var checked: Int64 = 0;
+var wrong: Int64 = 0;
+while (field <= 8) {
+    var mask: Int64 = 0;
+    while (mask < 16) {
+        if (reads(mask, field) != bit(mask, field)) {
+            wrong = wrong + 1;
+        }
+        checked = checked + 1;
+        mask = mask + 1;
+    }
+    field = field * 2;
+}
+print(int_text(checked) + " pairs, " + int_text(wrong) + " wrong");

@@ -36,11 +36,15 @@ const FILES_WITH_COMMENTS: usize = 527;
 
 /// The comments in the repository, pinned.
 ///
+/// Every pin in this file, and the counts `doc.rs` holds inline, is read in a detached worktree at
+/// the commit it describes, never in the tree being edited: three times in one night a working-tree
+/// reading disagreed with the clean one, and each time the clean one was right.
+///
 /// This number moves whenever a `.yev` file's comments change, and reading it wrong is how a stale
 /// pin passes: measure it with the pin at `0` and the assertion's own message naming the count,
 /// then set the number it names. Measured that way at the commit that last changed it (`480e0c5`
 /// plus this patch): 2688.
-const COMMENTS: usize = 2701;
+const COMMENTS: usize = 2709;
 
 /// The files the lexer refuses, by name and code.
 ///

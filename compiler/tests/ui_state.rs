@@ -44,22 +44,22 @@ fn a_change_reruns_only_what_read_it() {
     let run = common::output(&binary, None).expect("the binary runs");
     assert_eq!(
         String::from_utf8_lossy(&run.stdout),
-        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \n",
-        "the count and the components are the measurement"
+        "2 of 5: Count: 1;badge 1;\n1 of 5: Title: Count: 1;\n0 of 5: \nrefused: 3 is not a field of this screen\n64 pairs, 0 wrong\n",
+        "the count, the components, the refusal of a field that is not a power of two, and every field and mask of a four-field screen held to a bit test"
     );
 }
 
-/// The three updates cost twenty-one text copies, which is what "only the affected part is updated"
+/// The four updates and the exhaustive check cost twenty-six text copies, which is what "only the affected part is updated"
 /// buys: the same three changes over five components each would be more.
 #[test]
 fn the_updates_copy_twenty_one_times() {
     let (_dir, binary) = build("counters", &["--count-pushes"]);
     let run = common::output(&binary, None).expect("the binary runs");
     let text = String::from_utf8_lossy(&run.stdout);
-    let counters: Vec<&str> = text.lines().skip(3).collect();
+    let counters: Vec<&str> = text.lines().skip(5).collect();
     assert_eq!(
         counters,
-        vec!["0", "0", "0", "21", "0"],
+        vec!["0", "0", "0", "26", "0"],
         "push in place, push copy, push unique copy, text copies, text grows: {text}"
     );
 }
