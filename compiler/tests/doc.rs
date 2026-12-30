@@ -277,8 +277,8 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len(),
-        529,
-        "the run wrote {} files; the measurement is 529 - 528 pages and an index",
+        530,
+        "the run wrote {} files; the measurement is 530 - 529 pages and an index",
         written.len()
     );
     assert_eq!(
@@ -287,7 +287,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len() - 1 + refused,
-        568,
+        569,
         "the pages and the refusals have to be the files: {} pages, {refused} refused",
         written.len() - 1
     );

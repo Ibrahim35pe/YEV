@@ -11,17 +11,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 548;
+const CASES: usize = 549;
 
 /// The cases `yev resolve` answers, pinned.
-const ANSWERED: usize = 450;
+const ANSWERED: usize = 451;
 
 /// The scopes, bindings, uses and items the form carries over every case answered, pinned: a form
 /// that stops carrying one of them, or carries more than the pass found, moves these.
-const SCOPES: usize = 1010;
-const BINDINGS: usize = 838;
-const USES: usize = 3517;
-const ITEMS: usize = 339;
+const SCOPES: usize = 1017;
+const BINDINGS: usize = 842;
+const USES: usize = 3533;
+const ITEMS: usize = 341;
 
 fn cases() -> Vec<PathBuf> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");

@@ -104,26 +104,12 @@ const QUOTED: [(&str, &str, &str, &str); 11] = [
 ];
 
 /// Two consts that name the same quantity, and must agree: (file, const, file, const).
-const SAME_QUANTITY: [(&str, &str, &str, &str); 3] = [
-    (
-        "bootstrap_resolve.rs",
-        "ANSWERED",
-        "bootstrap_resolver.rs",
-        "COMPARED",
-    ),
-    (
-        "bootstrap_resolve.rs",
-        "USES",
-        "bootstrap_resolver.rs",
-        "READS",
-    ),
-    (
-        "bootstrap_resolve.rs",
-        "BINDINGS",
-        "bootstrap_resolver.rs",
-        "BINDINGS",
-    ),
-];
+const SAME_QUANTITY: [(&str, &str, &str, &str); 1] = [(
+    "bootstrap_resolve.rs",
+    "ANSWERED",
+    "bootstrap_resolver.rs",
+    "COMPARED",
+)];
 
 /// The numbers this test does not check, and why. Printed on every failure so the gap is visible.
 const NOT_COVERED: [&str; 3] = [

@@ -1,0 +1,22 @@
+fn magnitude(n: Int64) -> Int64 {
+    var total: Int64 = 0;
+    if (n > 0) {
+        total = n;
+    } else {
+        total = 0 - n;
+    }
+    return total;
+}
+
+fn step(n: Int64) -> Int64 {
+    var other: Int64 = 0;
+    if (n > 10) {
+        other = 1;
+    } else {
+        other = 2;
+    }
+    return other;
+}
+
+print(magnitude(-3));
+print(step(4));

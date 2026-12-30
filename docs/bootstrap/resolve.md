@@ -44,8 +44,8 @@ be a reader that could get it wrong.
 
 ## What the test holds
 
-Over the corpus `yev resolve` answers 450 of the 548 cases - the rest are the ones Stage 0 refuses
-before the pass runs. Over those it prints 1010 scopes, 838 bindings, 3517 uses and 339 items, and
+Over the corpus `yev resolve` answers 451 of the 548 cases - the rest are the ones Stage 0 refuses
+before the pass runs. Over those it prints 1017 scopes, 842 bindings, 3533 uses and 341 items, and
 those numbers are pinned: a form that stopped carrying one of them, or carried more than the pass
 found, moves them.
 
@@ -79,13 +79,13 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 `item` line for every function, struct, enum, trait and record.
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
-compared for every case `yev resolve` answers - 450 of the 548 - and they are 339 lines, the same 339
-the form's own test pins. The scopes and the names they bind are compared for all 450 of those cases, named in the test, and they are 838 binding lines - the same number the form's own test pins.
+compared for every case `yev resolve` answers - 451 of the 548 - and they are 341 lines, the same 339
+the form's own test pins. The scopes and the names they bind are compared for all 451 of those cases, named in the test, and they are 842 binding lines - the same number the form's own test pins.
 
 The scopes are held by a list of names rather than by a count, because a count moves with the work and
 cannot tell a wrong scope from a shape the resolver does not write yet: both make it smaller in the
 same direction. A name on the list means the resolver wrote exactly the scopes Stage 0 wrote for that
-case, in order, and a case joins the list only when that has been watched. The list holds all 450 of
+case, in order, and a case joins the list only when that has been watched. The list holds all 451 of
 the cases the pass answers, so the scopes section is the resolver's whole answer rather than a part of
 it. The reads need no list: every case the pass answers is compared on them, so a case that stops
 agreeing stops the suite, and the count is what says none was skipped.
@@ -134,7 +134,7 @@ of a file, which the pass walks before any function. Every case the pass answers
 and on the items: an `extension`, a `macro` and an `import` declare no item line in the form, so their
 absence is not a gap.
 
-The reads are written by name and span for every one of the 450 cases the pass answers, 3517 reads,
+The reads are written by name and span for every one of the 451 cases the pass answers, 3517 reads,
 and there is no list of the cases that agree: every case the pass answers is compared, so a case that
 stops agreeing stops the suite.
 A read is a name in value position or a name a written type mentions. A function's header is read - its

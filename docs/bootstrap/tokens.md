@@ -44,7 +44,7 @@ What the scan writes today is the whole of this form: keywords, identifiers, the
 punctuation, `Str` for a text literal in either of the two forms the language has, the four kinds a
 number takes with the value they carry, and `Eof` - over the sources it can read, which the two
 paragraphs below on whitespace and identifiers bound. That is every case in the corpus that Stage 0
-lexes - 525 of the 548, the other twenty-three being the ones Stage 0 refuses - and the 525 are
+lexes - 526 of the 549, the other twenty-three being the ones Stage 0 refuses - and the 526 are
 named in `compiler/tests/bootstrap_lexer.rs` rather than counted, so a case that appears or
 disappears is named too.
 
@@ -141,7 +141,7 @@ Stage 0's own codes for the same conditions are `YEV1024` for the `$`, `YEV1005`
 ## What holds it
 
 `compiler/tests/bootstrap_tokens.rs` runs `yev tokens` over every case in `tests/conformance/cases`
-and holds five things: the count of cases is the pinned 548, and the count the lexer refuses is the
+and holds five things: the count of cases is the pinned 549, and the count the lexer refuses is the
 pinned 23; every stream ends with `Eof`; every span stays inside the source and never starts before
 the token before it; every identifier's hex payload is exactly the bytes its span names; and this
 record names the two counts it is held to, so a corpus that grew says so here instead of leaving the

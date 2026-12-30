@@ -27,7 +27,7 @@ diagnostic and exits 1, and the exit code is the one `yev check` answers with.
 
 ## What the corpus holds
 
-Over the 548 cases of the corpus the compiler refuses 259 and accepts 289, and it raises 269
+Over the 549 cases of the corpus the compiler refuses 259 and accepts 290, and it raises 269
 diagnostics over the 259: ten of the cases carry more than one. Those four numbers are pinned in the
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.
@@ -46,7 +46,7 @@ The map the checker keeps has no order of its own, so the order here is the sour
 the span, and then by its end, because two expressions can begin at the same offset. A form that wrote
 the map's order would write a different file for the same program on a different day.
 
-Over the corpus: 289 cases are accepted, 97 of them carry a type line, and the lines number 143 over
+Over the corpus: 289 cases are accepted, 98 of them carry a type line, and the lines number 144 over
 nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `Int32` 4, `Int16` 2,
 `Int128`, `Float16` and `Float32` once each. Those five numbers are pinned in the test.
 
@@ -80,7 +80,7 @@ on exactly those: the same codes, the same spans, the same order.
 
 Two guards come with the list. A case that is not on it is not claimed, so the seventeen other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
-elsewhere. And the checker raises nothing over the 289 cases the compiler accepts: a checker that
+elsewhere. And the checker raises nothing over the 290 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
 from the other side.
 
@@ -102,8 +102,8 @@ names the body declares, binds a function's parameters, a `for`'s variable, a ma
 lambda's parameters, and it reaches the bodies written inside a statement. It writes those scopes and names before
 its diagnostics, in the resolver's own form - a scope line with the number the walk gave it and the span
 it covers, then the names it binds - and `compiler/tests/bootstrap_checker.rs` compares them line for
-line, in order, to the `scope` and `binding` lines of `yev resolve` over the 450 cases the resolver
-answers: 1010 scopes, 838 bindings and 3517 reads, pinned. A read is compared with the scope it was
+line, in order, to the `scope` and `binding` lines of `yev resolve` over the 451 cases the resolver
+answers: 1017 scopes, 842 bindings and 3517 reads, pinned. A read is compared with the scope it was
 found in and the binding it resolved to, not with its name and span alone. A rule the walk misses is a
 missing line there, and an order that differs is a different scope number at the same position, which
 is what a name's visibility is read from.
@@ -117,7 +117,7 @@ or a case, a function, a type, a type parameter, a builtin or a standard library
 Two consequences are measured rather than assumed. The walk's own output is unchanged by this - the
 `use` lines still carry the form's resolution, and the comparison above holds - because definedness is a
 separate question from what the form records. And over the whole corpus the checker's answer equals the
-form's on 304 of the 548 cases: the 289 the compiler accepts, these fifteen refusals, and one case
+form's on 305 of the 549 cases: the 290 the compiler accepts, these fifteen refusals, and one case
 where the two name different defects in one program: an attribute written in front of an `import`,
 where the compiler refuses the attribute and the checker refuses the import. Both are true of that
 program and the form stops at its first, so it is an ordering difference and not a false refusal.

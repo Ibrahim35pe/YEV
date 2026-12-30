@@ -679,6 +679,7 @@
 4	sub $64, %rsp
 4	sub $80, %rsp
 4	sub $96, %rsp
+4	sub -16(%rbp), %rax
 4	ucomisd %xmm1, %xmm0
 4	ucomisd %xmm2, %xmm1
 4	xorpd %xmm2, %xmm2
@@ -722,6 +723,7 @@
 5	call yev_inner
 5	call yev_int_text
 5	call yev_key_equal
+5	call yev_magnitude
 5	call yev_main
 5	call yev_map_equal
 5	call yev_map_find
@@ -747,6 +749,7 @@
 5	call yev_second
 5	call yev_show
 5	call yev_spin
+5	call yev_step
 5	call yev_sum_is
 5	call yev_text_equal
 5	call yev_text_join
@@ -876,6 +879,9 @@
 5	jmp yev_inner_b2
 5	jmp yev_inner_done
 5	jmp yev_int_text_copy
+5	jmp yev_magnitude_b2
+5	jmp yev_magnitude_b3
+5	jmp yev_magnitude_done
 5	jmp yev_main_b1
 5	jmp yev_main_b10
 5	jmp yev_main_b2
@@ -943,6 +949,9 @@
 5	jmp yev_spin_b1
 5	jmp yev_spin_b2
 5	jmp yev_spin_done
+5	jmp yev_step_b2
+5	jmp yev_step_b3
+5	jmp yev_step_done
 5	jmp yev_sum_is_done
 5	jmp yev_text_equal
 5	jmp yev_text_grow_loop
@@ -1080,6 +1089,7 @@
 6	jae yev_depth_yev_half
 6	jae yev_depth_yev_inc
 6	jae yev_depth_yev_inner
+6	jae yev_depth_yev_magnitude
 6	jae yev_depth_yev_main
 6	jae yev_depth_yev_middle
 6	jae yev_depth_yev_other
@@ -1092,6 +1102,7 @@
 6	jae yev_depth_yev_second
 6	jae yev_depth_yev_show
 6	jae yev_depth_yev_spin
+6	jae yev_depth_yev_step
 6	jae yev_depth_yev_sum_is
 6	jae yev_depth_yev_total
 6	jae yev_depth_yev_triple
@@ -1258,6 +1269,7 @@
 6	jne yev_ft_dec_copy
 6	jne yev_half_b1
 6	jne yev_inner_b1
+6	jne yev_magnitude_b1
 6	jne yev_main_b1
 6	jne yev_main_b2
 6	jne yev_main_b4
@@ -1276,6 +1288,7 @@
 6	jne yev_show_b5
 6	jne yev_show_b6
 6	jne yev_show_b9
+6	jne yev_step_b1
 6	jne yev_weight_b4
 6	jne yev_weight_b5
 6	jne yev_weight_b9
@@ -1447,6 +1460,7 @@
 7	lea yev_depth_message_yev_half(%rip), %rsi
 7	lea yev_depth_message_yev_inc(%rip), %rsi
 7	lea yev_depth_message_yev_inner(%rip), %rsi
+7	lea yev_depth_message_yev_magnitude(%rip), %rsi
 7	lea yev_depth_message_yev_main(%rip), %rsi
 7	lea yev_depth_message_yev_middle(%rip), %rsi
 7	lea yev_depth_message_yev_other(%rip), %rsi
@@ -1459,6 +1473,7 @@
 7	lea yev_depth_message_yev_second(%rip), %rsi
 7	lea yev_depth_message_yev_show(%rip), %rsi
 7	lea yev_depth_message_yev_spin(%rip), %rsi
+7	lea yev_depth_message_yev_step(%rip), %rsi
 7	lea yev_depth_message_yev_sum_is(%rip), %rsi
 7	lea yev_depth_message_yev_total(%rip), %rsi
 7	lea yev_depth_message_yev_triple(%rip), %rsi
@@ -1532,6 +1547,7 @@
 7	lea yev_function_name_yev_half(%rip), %rax
 7	lea yev_function_name_yev_inc(%rip), %rcx
 7	lea yev_function_name_yev_inner(%rip), %rax
+7	lea yev_function_name_yev_magnitude(%rip), %rax
 7	lea yev_function_name_yev_outer(%rip), %rax
 7	lea yev_function_name_yev_pick(%rip), %rax
 7	lea yev_function_name_yev_product_is(%rip), %rax
@@ -1540,6 +1556,7 @@
 7	lea yev_function_name_yev_same(%rip), %rax
 7	lea yev_function_name_yev_show(%rip), %rax
 7	lea yev_function_name_yev_spin(%rip), %rax
+7	lea yev_function_name_yev_step(%rip), %rax
 7	lea yev_function_name_yev_sum_is(%rip), %rax
 7	lea yev_function_name_yev_total(%rip), %rax
 7	lea yev_function_name_yev_triple(%rip), %rcx
@@ -1670,6 +1687,7 @@
 7	mov $105, %rdx
 7	mov $106, %rdx
 7	mov $107, %rdx
+7	mov $108, %rdx
 7	mov $109, %rdx
 7	mov $11, %r11
 7	mov $11, %rax
@@ -2004,6 +2022,7 @@
 8	movq $8, 16(%rcx)
 8	movq $8, 8(%rcx)
 8	movq $9, 16(%rcx)
+8	movq $9, 8(%rcx)
 8	movsd yev_neg_two63(%rip), %xmm1
 8	movsd yev_two63(%rip), %xmm1
 10	mov $-9223372036854775808, %r11

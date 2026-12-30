@@ -17,10 +17,10 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 548;
+const CASES: usize = 549;
 
 /// The cases `yev resolve` answers and this comparison covers, pinned.
-const COMPARED: usize = 450;
+const COMPARED: usize = 451;
 
 /// The cases whose scopes this comparison covers, by name: every case the pass answers.
 ///
@@ -483,10 +483,10 @@ const SCOPED: [&str; 450] = [
 ];
 
 /// The reads the resolver writes over the cases on that list, pinned.
-const READS: usize = 3517;
+const READS: usize = 3533;
 
 /// The `item` lines the resolver writes over those cases, pinned.
-const ITEMS: usize = 339;
+const ITEMS: usize = 341;
 
 /// The `binding` lines the resolver writes over those cases, pinned: the same number the form's own
 /// test pins, because a scope that binds a name and a resolver that writes it are the same fact.

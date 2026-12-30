@@ -12,7 +12,7 @@ use std::process::Command;
 
 /// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
 /// number moving is a change to what the comparison is held to, and it says so here.
-const CASES: usize = 548;
+const CASES: usize = 549;
 
 /// The cases the parser refuses, pinned for the same reason as the lexer's refusals: those are the
 /// ones the YEV parser has to refuse with the same code rather than answer a tree for. Thirty-nine,
