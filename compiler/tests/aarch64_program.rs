@@ -9,6 +9,9 @@ use std::process::Command;
 
 use yev::target::Machine;
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// Where a runner for this target can be. The environment names one when the machine has it
 /// somewhere unusual; otherwise the two places a Debian install puts it.
 fn runner() -> String {
@@ -313,23 +316,269 @@ fn two_branches_in_one_function_take_their_own_edges() {
     );
 }
 
-/// A float constant has a kind of its own, and every arm that would treat its bits as a number
-/// refuses by name: the print arm has no formatter, and the arithmetic arm would pick a mnemonic from
-/// the operation alone and stamp an integer on the result, which is a multiply of a bit pattern. Both
-/// refusals are asserted with the words they use, because a float that silently became an integer is
-/// the defect this kind exists to prevent.
 #[test]
-fn a_float_is_refused_by_name_where_its_bits_would_be_read_as_a_number() {
-    let printed = yev::Source::new("float-print.yev", "print(1.5);\n");
-    let compiled = yev::compile(&printed).expect("the program is accepted");
-    let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
-    assert!(
-        refused.message.contains("no float formatter"),
-        "the print refusal does not say what is missing: {}",
-        refused.message
+fn the_exact_decimal_of_a_binary_value_is_the_digits_and_the_point() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::float_expand());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   adr x0, yev_pf_exact\n\
+         \x20   mov x1, #5\n\
+         \x20   mov x2, #1\n\
+         \x20   neg x2, x2\n\
+         \x20   bl yev_pf_expand\n\
+         \x20   cmp x0, #2\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   cmp x1, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x3, yev_pf_exact\n\
+         \x20   ldrb w4, [x3]\n\
+         \x20   cmp x4, #53\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   ldrb w4, [x3, #1]\n\
+         \x20   cmp x4, #50\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_exact\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #3\n\
+         \x20   bl yev_pf_expand\n\
+         \x20   cmp x0, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   cmp x1, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x3, yev_pf_exact\n\
+         \x20   ldrb w4, [x3]\n\
+         \x20   cmp x4, #56\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_exact\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #1\n\
+         \x20   neg x2, x2\n\
+         \x20   bl yev_pf_expand\n\
+         \x20   cmp x0, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   cmp x1, #0\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x3, yev_pf_exact\n\
+         \x20   ldrb w4, [x3]\n\
+         \x20   cmp x4, #53\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         .bss\n\
+         yev_pf_exact:\n\
+         \x20   .space 900\n",
     );
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&text, "expand", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "the expansion is not the digits and the point the arithmetic gives: {written} / {said}"
+    );
+}
 
+#[test]
+fn two_exact_decimals_compare_by_their_point_then_their_digits() {
+    // The bytes are least significant first, the way `yev_pf_expand` writes them, so `"25"` is the
+    // digits 5 then 2 from the top and the value is `52` scaled by `10^(point - length)`. The last
+    // pair is the one that says a position past a string's length reads as zero on the right: `0.5`
+    // and `0.50` are one number, and a comparison that padded on the left called them different.
+    let pairs: [(&str, u32, i32, &str, u32, i32, i32); 6] = [
+        ("25", 2, 1, "5", 1, 0, 1),
+        ("5", 1, 0, "25", 2, 1, -1),
+        ("25", 2, 1, "25", 2, 1, 0),
+        ("2", 1, 1, "3", 1, 1, -1),
+        ("5", 1, 0, "05", 2, 0, 0),
+        ("1", 1, 1, "10", 2, 1, 1),
+    ];
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::float_compare());
+    text.push_str(".globl _start\n_start:\n");
+    for (index, (_, a_length, a_point, _, b_length, b_point, expected)) in pairs.iter().enumerate()
+    {
+        // A negative answer is compared against one built in a register: the immediate field a `cmp`
+        // takes has no sign in it, which is the same reason the routine builds its own -1.
+        let expected = if *expected < 0 {
+            "    mov x6, #1\n    neg x6, x6\n    cmp x0, x6\n".to_string()
+        } else {
+            format!("    cmp x0, #{expected}\n")
+        };
+        text.push_str(&format!(
+            "    adr x0, yev_pair_a_{index}\n    mov x1, #{a_length}\n    mov x2, #{a_point}\n\
+                 adr x3, yev_pair_b_{index}\n    mov x4, #{b_length}\n    mov x5, #{b_point}\n\
+                 bl yev_pf_compare\n{expected}    b.ne yev_check_failed\n"
+        ));
+    }
+    text.push_str(
+        "    mov x0, #7\n    mov x8, #93\n    svc #0\n\
+         yev_check_failed:\n    mov x0, #1\n    mov x8, #93\n    svc #0\n",
+    );
+    // The digits last: a string's bytes are not instructions, and four bytes of them between two
+    // instructions put the next one off its four-byte boundary.
+    for (index, (a, _, _, b, _, _, _)) in pairs.iter().enumerate() {
+        text.push_str(&format!("yev_pair_a_{index}:\n    .ascii \"{a}\"\n"));
+        text.push_str(&format!("yev_pair_b_{index}:\n    .ascii \"{b}\"\n"));
+    }
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&text, "compare", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "a pair compared to the wrong answer: {written} / {said}"
+    );
+}
+
+#[test]
+fn increment_carries_and_moves_the_point_only_on_an_overflow() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::float_increment());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x6, #53\n\
+         \x20   strb w6, [x0]\n\
+         \x20   mov x6, #50\n\
+         \x20   strb w6, [x0, #1]\n\
+         \x20   mov x1, #2\n\
+         \x20   bl yev_pf_increment\n\
+         \x20   cmp x1, #0\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   ldrb w6, [x0]\n\
+         \x20   cmp x6, #54\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   ldrb w6, [x0, #1]\n\
+         \x20   cmp x6, #50\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x6, #57\n\
+         \x20   strb w6, [x0]\n\
+         \x20   strb w6, [x0, #1]\n\
+         \x20   mov x1, #2\n\
+         \x20   bl yev_pf_increment\n\
+         \x20   cmp x1, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   ldrb w6, [x0]\n\
+         \x20   cmp x6, #48\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   ldrb w6, [x0, #1]\n\
+         \x20   cmp x6, #49\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+    );
+    text.push_str(&yev::native_arm64::float_state());
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&text, "increment", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "the carry or the point is wrong: {written} / {said}"
+    );
+}
+
+#[test]
+fn inside_is_the_interval_with_its_flag_respected() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::float_compare());
+    text.push_str(&yev::native_arm64::float_inside());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   adr x6, yev_pf_low\n\
+         \x20   mov x7, #50\n\
+         \x20   strb w7, [x6]\n\
+         \x20   adr x6, yev_pf_low_len\n\
+         \x20   mov x7, #1\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x6, yev_pf_low_point\n\
+         \x20   mov x7, #1\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x6, yev_pf_high\n\
+         \x20   mov x7, #52\n\
+         \x20   strb w7, [x6]\n\
+         \x20   adr x6, yev_pf_high_len\n\
+         \x20   mov x7, #1\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x6, yev_pf_high_point\n\
+         \x20   mov x7, #1\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x6, yev_pf_inclusive\n\
+         \x20   mov x7, #1\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x7, #51\n\
+         \x20   strb w7, [x0]\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #1\n\
+         \x20   bl yev_pf_inside\n\
+         \x20   cmp x0, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x7, #53\n\
+         \x20   strb w7, [x0]\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #1\n\
+         \x20   bl yev_pf_inside\n\
+         \x20   cmp x0, #0\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x7, #52\n\
+         \x20   strb w7, [x0]\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #1\n\
+         \x20   bl yev_pf_inside\n\
+         \x20   cmp x0, #1\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   adr x6, yev_pf_inclusive\n\
+         \x20   mov x7, #0\n\
+         \x20   str x7, [x6]\n\
+         \x20   adr x0, yev_pf_floor\n\
+         \x20   mov x1, #1\n\
+         \x20   mov x2, #1\n\
+         \x20   bl yev_pf_inside\n\
+         \x20   cmp x0, #0\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+    );
+    text.push_str(&yev::native_arm64::float_state());
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&text, "inside", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "a candidate was placed on the wrong side of the interval: {written} / {said}"
+    );
+}
+
+/// A float constant has a kind of its own, and every arm that would treat its bits as a number
+/// refuses by name: the arithmetic arm would pick a mnemonic from the operation alone and stamp an
+/// integer on the result, which is a multiply of a bit pattern. The refusal is asserted with the
+/// words it uses, because a float that silently became an integer is the defect this kind exists to
+/// prevent.
+#[test]
+fn a_float_whose_bits_would_be_read_as_a_number_is_refused_by_name() {
     let added = yev::Source::new(
         "float-add.yev",
         "fn f(x: Float64) -> Float64 { return x + 1.5; }\nprint(f(2.5));\n",
@@ -341,6 +590,124 @@ fn a_float_is_refused_by_name_where_its_bits_would_be_read_as_a_number() {
         refused.message.contains("no float arithmetic"),
         "the arithmetic refusal does not say what is missing: {}",
         refused.message
+    );
+}
+
+/// Run a program that prints every value and compare each line to the host's text for it. The
+/// inventory and the program shape come from `common`, which is the same inventory the native back
+/// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what
+/// is covered.
+fn prints_as_the_host_writes(values: &[f64], name: &str) {
+    let source = common::program_chunked(values, 400);
+    let mut expected = String::new();
+    for value in values {
+        expected.push_str(&common::anchor(*value));
+        expected.push('\n');
+    }
+    let directory = scratch();
+    let (status, written, said) = run_source(&source, &directory, name);
+    let _ = std::fs::remove_dir_all(&directory);
+    if written != expected {
+        // The first line that differs, named by the value that produced it: a diff of two thousand
+        // lines says nothing a reader can use, and the value is what a reader can check.
+        let index = written
+            .lines()
+            .zip(expected.lines())
+            .position(|(got, want)| got != want)
+            .unwrap_or(0);
+        let value = values.get(index).copied().unwrap_or(f64::NAN);
+        panic!(
+            "value {index} ({value:?}) is written as {:?} and the host writes {:?}; status {status:?}, stderr {said:?}",
+            written.lines().nth(index).unwrap_or("<missing>"),
+            expected.lines().nth(index).unwrap_or("<missing>"),
+        );
+    }
+    assert_eq!(
+        (status, said.as_str()),
+        (Some(0), ""),
+        "the run did not finish cleanly"
+    );
+}
+
+/// The formatter's gate, anchored on the host's own text rather than on the interpreter's: a mistake
+/// would have to fool YEV's algorithm and the host's at once to pass this, which is why part 16 calls
+/// it the stronger of the two comparisons the formatter is held to.
+#[test]
+fn a_few_thousand_patterns_are_written_as_the_host_writes_them() {
+    prints_as_the_host_writes(&common::values(2_000, 0x2545_f491_4f6c_dd1d), "host-anchor");
+}
+
+/// The same comparison over two hundred thousand patterns, marked `#[ignore]` because assembling and
+/// linking is what makes it slow and the property does not change between increments. Continuous
+/// integration runs it with `--ignored` and a bounded share named by `YEV_SWEEP_PATTERNS`.
+#[test]
+#[ignore]
+fn two_hundred_thousand_patterns_are_written_as_the_host_writes_them() {
+    prints_as_the_host_writes(
+        &common::values(common::sweep_patterns(), 0x9e37_79b9_7f4a_7c15),
+        "host-sweep",
+    );
+}
+
+/// The float formatter against the interpreter's own text: a corpus printed by a program and
+/// compared to `yev::float_text::format` at test time.
+///
+/// What this test proves and what it does not. It compares the program's text to
+/// `yev::float_text::format`, which is the same algorithm the back end was ported from: two
+/// implementations of one idea agreeing is evidence that the port is faithful, not evidence that
+/// either is right, and a mistake both sides share passes it forever. It is worth having for the
+/// machine it runs on - the search, the carry, the interval and the render all execute as AArch64
+/// instructions here, so a register the search expected to survive a call shows up as a wrong digit
+/// rather than as a compile error - and it is not a value table. What would make it one is the
+/// interpreter's own output for these values, which is the language's reference for what a program
+/// means; until that fixture exists, read a green here as "the port is faithful", nothing more.
+#[test]
+fn a_float_prints_the_text_the_interpreter_writes_for_it() {
+    let values: Vec<f64> = vec![
+        0.0,
+        1.0,
+        0.5,
+        1.5,
+        -2.25,
+        0.1,
+        100.0,
+        0.0000001,
+        123456789.0,
+        2.220446049250313e-16,
+        1.7976931348623157e308,
+        5e-324,
+        // the sign of zero, which the reference writes as `0` rather than `-0`
+        -0.0,
+        // the plain form's boundaries, either side: this back end writes no exponent, so a value
+        // outside the range of the plain form is written out in full and the digits are the test
+        0.00001,
+        0.000001,
+        0.0000001,
+        1000000000000000000000.0,
+        10000000000000000000000.0,
+        // two values no decimal literal spells exactly, so the search has to choose a neighbour
+        0.3333333333333333,
+        0.30000000000000004,
+    ];
+    // One value per line, with the line end printed as a text of its own: a run of numbers with
+    // nothing between them is one string, and a wrong digit in the middle of it cannot be told from
+    // a value that arrived in the wrong place.
+    let mut source = String::new();
+    for value in &values {
+        source.push_str(&format!("print({value:?});\nprint(\"\\n\");\n"));
+    }
+    let mut expected = String::new();
+    for value in &values {
+        expected.push_str(&yev::float_text::format(*value));
+        expected.push('\n');
+    }
+    let directory = scratch();
+    let (status, written, said) = run_source(&source, &directory, "float-print");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), expected.as_str(), ""),
+        "the program's text is not the interpreter's"
     );
 }
 

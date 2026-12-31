@@ -18,71 +18,6 @@ use yev::source::Source;
 #[path = "common/mod.rs"]
 mod common;
 
-/// What `print` answers for a value: the host's shortest round-trip text, `-0.0` as `0`.
-fn anchor(value: f64) -> String {
-    if value == 0.0 {
-        "0".to_string()
-    } else {
-        value.to_string()
-    }
-}
-
-/// The program that prints every value, one per line.
-fn program(values: &[f64]) -> String {
-    let mut text = String::new();
-    for value in values {
-        text.push_str(&format!("print({value:?});\n"));
-    }
-    text
-}
-
-/// The values the gate and the sweep use: the ends of the type, the powers of ten, both zeros, the
-/// whole-number boundaries, and a seeded sweep of bit patterns.
-fn values(count: usize, seed: u64) -> Vec<f64> {
-    let mut values = vec![
-        0.0,
-        -0.0,
-        1.0,
-        -1.0,
-        0.5,
-        -2.5,
-        0.1 + 0.2,
-        1.0 / 3.0,
-        1e-7,
-        1e-323,
-        f64::MIN_POSITIVE,
-        f64::MAX,
-        f64::MIN,
-        9007199254740992.0,
-        9007199254740993.0,
-        4503599627370495.5,
-        123456789012345678.0,
-        // A binade bottom, where the lower midpoint is half a step closer: the widening is what
-        // decides this value's text, so a formatter that drops it answers differently here.
-        f64::from_bits(18014398509481984),
-        f64::from_bits(22517998136852480),
-    ];
-    for power in -320..=308 {
-        if let Ok(value) = format!("1e{power}").parse::<f64>() {
-            values.push(value);
-        }
-    }
-    for number in [-1000i64, -1, 1, 1000, 1 << 40, -(1 << 40)] {
-        values.push(number as f64);
-    }
-    let mut state = seed;
-    while values.len() < count {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        let value = f64::from_bits(state);
-        if value.is_finite() {
-            values.push(value);
-        }
-    }
-    values
-}
-
 /// What the interpreter answers for a program.
 fn interpreted(source: &Source) -> String {
     let directory = common::scratch();
@@ -140,8 +75,8 @@ fn compiled(source: &Source) -> String {
 
 /// The whole check: the back end's text is the anchor's, and the two paths agree.
 fn agrees(count: usize, seed: u64) {
-    let values = values(count, seed);
-    let source = Source::new("float_text.yev", program(&values));
+    let values = common::values(count, seed);
+    let source = Source::new("float_text.yev", common::program(&values));
     let ours = compiled(&source);
     let theirs = interpreted(&source);
     let lines: Vec<&str> = ours.lines().collect();
@@ -149,7 +84,7 @@ fn agrees(count: usize, seed: u64) {
     for (value, line) in values.iter().zip(lines.iter()) {
         assert_eq!(
             *line,
-            anchor(*value),
+            common::anchor(*value),
             "the back end writes {value:?} ({:#018x}) as {line}",
             value.to_bits()
         );
@@ -162,20 +97,8 @@ fn a_few_thousand_patterns_are_written_as_the_host_writes_them() {
     agrees(2_000, 0x2545_f491_4f6c_dd1d);
 }
 
-/// How many patterns the long sweep uses: two hundred thousand, or the count named in
-/// `YEV_SWEEP_PATTERNS` when the environment sets one. The default is the sweep, which is what the
-/// local per-increment run uses; the variable is how the continuous integration job runs a bounded
-/// share of it, because the full one costs about two minutes in a debug build and the job runs on
-/// every push (part 16 §16.5).
-fn sweep_patterns() -> usize {
-    std::env::var("YEV_SWEEP_PATTERNS")
-        .ok()
-        .and_then(|count| count.parse().ok())
-        .unwrap_or(200_000)
-}
-
 #[test]
 #[ignore = "the long sweep: run once per increment with --ignored"]
 fn two_hundred_thousand_patterns_are_written_as_the_host_writes_them() {
-    agrees(sweep_patterns(), 0x9e37_79b9_7f4a_7c15);
+    agrees(common::sweep_patterns(), 0x9e37_79b9_7f4a_7c15);
 }

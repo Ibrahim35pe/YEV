@@ -535,3 +535,103 @@ pub fn programs() -> Vec<PathBuf> {
     paths.sort();
     paths
 }
+
+/// What `print` answers for a value: the host's shortest round-trip text, `-0.0` as `0`.
+pub fn anchor(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_string()
+    } else {
+        value.to_string()
+    }
+}
+
+/// The program that prints every value, one per line.
+pub fn program(values: &[f64]) -> String {
+    let mut text = String::new();
+    for value in values {
+        text.push_str(&format!("print({value:?});\n"));
+    }
+    text
+}
+
+/// The values the gate and the sweep use: the ends of the type, the powers of ten, both zeros, the
+/// whole-number boundaries, and a seeded sweep of bit patterns.
+pub fn values(count: usize, seed: u64) -> Vec<f64> {
+    let mut values = vec![
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        0.5,
+        -2.5,
+        0.1 + 0.2,
+        1.0 / 3.0,
+        1e-7,
+        1e-323,
+        f64::MIN_POSITIVE,
+        f64::MAX,
+        f64::MIN,
+        9007199254740992.0,
+        9007199254740993.0,
+        4503599627370495.5,
+        123456789012345678.0,
+        // A binade bottom, where the lower midpoint is half a step closer: the widening is what
+        // decides this value's text, so a formatter that drops it answers differently here.
+        f64::from_bits(18014398509481984),
+        f64::from_bits(22517998136852480),
+    ];
+    for power in -320..=308 {
+        if let Ok(value) = format!("1e{power}").parse::<f64>() {
+            values.push(value);
+        }
+    }
+    for number in [-1000i64, -1, 1, 1000, 1 << 40, -(1 << 40)] {
+        values.push(number as f64);
+    }
+    let mut state = seed;
+    while values.len() < count {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let value = f64::from_bits(state);
+        if value.is_finite() {
+            values.push(value);
+        }
+    }
+    values
+}
+
+/// The same program with the prints spread over functions of `per_function` statements each, for a
+/// back end whose address offset carries twelve bits: a slot is eight bytes of frame, so a single
+/// function can hold 4095 of them and no more. The AArch64 emitter refuses the displacement past
+/// that, loudly, which is how the bound was found; the values and the text are the same as
+/// `program`'s, so the two shapes cannot disagree about what a program prints.
+pub fn program_chunked(values: &[f64], per_function: usize) -> String {
+    let mut text = String::new();
+    let chunks: Vec<&[f64]> = values.chunks(per_function).collect();
+    for (index, chunk) in chunks.iter().enumerate() {
+        text.push_str(&format!("fn show_{index}() {{\n"));
+        for value in *chunk {
+            // The line end is printed as a text of its own: the x86-64 `print` ends a line and the
+            // AArch64 one does not, so a program that is compared line by line has to write it.
+            text.push_str(&format!("print({value:?});\nprint(\"\\n\");\n"));
+        }
+        text.push_str("}\n");
+    }
+    for index in 0..chunks.len() {
+        text.push_str(&format!("show_{index}();\n"));
+    }
+    text
+}
+
+/// How many patterns the long sweep uses: two hundred thousand, or the count named in
+/// `YEV_SWEEP_PATTERNS` when the environment sets one. The default is the sweep, which is what the
+/// local per-increment run uses; the variable is how the continuous integration job runs a bounded
+/// share of it, because the full one costs about two minutes in a debug build and the job runs on
+/// every push (part 16 §16.5).
+pub fn sweep_patterns() -> usize {
+    std::env::var("YEV_SWEEP_PATTERNS")
+        .ok()
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(200_000)
+}

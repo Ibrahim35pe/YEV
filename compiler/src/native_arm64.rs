@@ -431,6 +431,776 @@ fn frame_adjust(direction: &str, frame: u64) -> String {
     text
 }
 
+/// `yev_pf_expand`: a binary value `m * 2^e` as an exact decimal, written into a buffer as one digit
+/// per byte, least significant first, with the length and the point answered.
+///
+/// The digits are the value's, not an approximation of it: every double is `m * 2^e`, so its
+/// expansion terminates, and the two ways to reach it are a doubling when `e` is not negative and a
+/// multiplication by five when it is. `compiler/src/float_text.rs` says the same in Rust, and this is
+/// the same algorithm in the shapes this assembler has - no indexed addressing, so the digit pointer
+/// walks, and `w` registers for the bytes.
+///
+/// `x0` is the buffer, `x1` is `m`, `x2` is `e`; answers `x0` = the length in digits, `x1` = the
+/// point. `m` is never zero here: the caller answers zero before it reaches this.
+pub fn float_expand() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_expand:\n");
+    text.push_str("    mov x8, x0\n");
+    text.push_str("    mov x3, #0\n");
+    text.push_str("    mov x4, x1\n");
+    text.push_str("    mov x5, #10\n");
+    // The digits of `m`, least significant first: `udiv` gives the quotient and `msub` the remainder,
+    // which is the digit, and the quotient is what the next round divides.
+    text.push_str("1:\n");
+    text.push_str("    udiv x6, x4, x5\n");
+    text.push_str("    msub x7, x6, x5, x4\n");
+    text.push_str("    add x7, x7, #48\n");
+    text.push_str("    strb w7, [x8]\n");
+    text.push_str("    add x8, x8, #1\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("    mov x4, x6\n");
+    text.push_str("    cbnz x4, 1b\n");
+    text.push_str("    cmp x2, #0\n");
+    text.push_str("    b.lt yev_pf_expand_five\n");
+    // `e >= 0`: double the digits `e` times. A carry out of the top digit is at most one, because the
+    // largest digit doubled plus a carry is nineteen, so one extra digit is all the push can need.
+    text.push_str("    mov x9, x2\n");
+    text.push_str("2:\n");
+    text.push_str("    cbz x9, yev_pf_expand_shifted\n");
+    text.push_str("    mov x10, #0\n");
+    text.push_str("    mov x11, x0\n");
+    text.push_str("    mov x12, x3\n");
+    text.push_str("3:\n");
+    text.push_str("    cbz x12, 4f\n");
+    text.push_str("    ldrb w13, [x11]\n");
+    text.push_str("    sub x13, x13, #48\n");
+    text.push_str("    add x13, x13, x13\n");
+    text.push_str("    add x13, x13, x10\n");
+    text.push_str("    mov x14, #10\n");
+    text.push_str("    udiv x15, x13, x14\n");
+    text.push_str("    msub x16, x15, x14, x13\n");
+    text.push_str("    add x16, x16, #48\n");
+    text.push_str("    strb w16, [x11]\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    mov x10, x15\n");
+    text.push_str("    sub x12, x12, #1\n");
+    text.push_str("    b 3b\n");
+    text.push_str("4:\n");
+    text.push_str("    cbz x10, 5f\n");
+    text.push_str("    add x10, x10, #48\n");
+    text.push_str("    strb w10, [x11]\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("5:\n");
+    text.push_str("    sub x9, x9, #1\n");
+    text.push_str("    b 2b\n");
+    // `e >= 0` answers the integer's own digits, so the point is the length.
+    text.push_str("yev_pf_expand_shifted:\n");
+    text.push_str("    mov x0, x3\n");
+    text.push_str("    mov x1, x3\n");
+    text.push_str("    ret\n");
+    // `e < 0`: multiply by five `-e` times. The largest digit times five plus a carry is
+    // forty-nine, so again one pushed digit is enough, and the point is the length plus `e`.
+    text.push_str("yev_pf_expand_five:\n");
+    text.push_str("    neg x9, x2\n");
+    text.push_str("6:\n");
+    text.push_str("    cbz x9, yev_pf_expand_five_done\n");
+    text.push_str("    mov x10, #0\n");
+    text.push_str("    mov x11, x0\n");
+    text.push_str("    mov x12, x3\n");
+    text.push_str("7:\n");
+    text.push_str("    cbz x12, 8f\n");
+    text.push_str("    ldrb w13, [x11]\n");
+    text.push_str("    sub x13, x13, #48\n");
+    text.push_str("    mov x14, #5\n");
+    text.push_str("    mul x13, x13, x14\n");
+    text.push_str("    add x13, x13, x10\n");
+    text.push_str("    mov x14, #10\n");
+    text.push_str("    udiv x15, x13, x14\n");
+    text.push_str("    msub x16, x15, x14, x13\n");
+    text.push_str("    add x16, x16, #48\n");
+    text.push_str("    strb w16, [x11]\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    mov x10, x15\n");
+    text.push_str("    sub x12, x12, #1\n");
+    text.push_str("    b 7b\n");
+    text.push_str("8:\n");
+    text.push_str("    cbz x10, 9f\n");
+    text.push_str("    add x10, x10, #48\n");
+    text.push_str("    strb w10, [x11]\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("9:\n");
+    text.push_str("    sub x9, x9, #1\n");
+    text.push_str("    b 6b\n");
+    text.push_str("yev_pf_expand_five_done:\n");
+    text.push_str("    mov x0, x3\n");
+    text.push_str("    add x1, x3, x2\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_pf_compare`: two exact decimals compared, answering -1, 0 or 1.
+///
+/// `x0` = A's digits, `x1` = A's length, `x2` = A's point, `x3` = B's digits, `x4` = B's length,
+/// `x5` = B's point. The point decides first, because a decimal with a larger point is larger
+/// whatever its digits; then the digits decide from the most significant down, and a digit past its
+/// own length is a zero - which is what makes `0.1` and `0.10` equal rather than different, and the
+/// reason the shorter one is not padded in memory.
+pub fn float_compare() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_compare:\n");
+    text.push_str("    cmp x2, x5\n");
+    text.push_str("    b.lt yev_pf_compare_less\n");
+    text.push_str("    b.gt yev_pf_compare_greater\n");
+    // The digits, most significant first, position by position: a position past a string's length
+    // reads as zero, which is what right-padding means. The index into the stored bytes is the
+    // length less the position less one, because the bytes are least significant first.
+    //
+    // Measured wrong before this: the loop walked one shared index from the longer length down, so a
+    // shorter string was padded on the left instead of the right, and `5` at point zero compared
+    // less than `4999...` at point zero. `print(0.5)` came out as `0.50000000000000000`.
+    text.push_str("    mov x7, x1\n");
+    text.push_str("    cmp x4, x7\n");
+    text.push_str("    b.le yev_pf_compare_length\n");
+    text.push_str("    mov x7, x4\n");
+    text.push_str("yev_pf_compare_length:\n");
+    text.push_str("    mov x6, #0\n");
+    text.push_str("yev_pf_compare_position:\n");
+    text.push_str("    cmp x6, x7\n");
+    text.push_str("    b.hs yev_pf_compare_equal\n");
+    text.push_str("    mov x9, #48\n");
+    text.push_str("    cmp x6, x1\n");
+    text.push_str("    b.hs yev_pf_compare_right\n");
+    text.push_str("    sub x10, x1, x6\n");
+    text.push_str("    sub x10, x10, #1\n");
+    text.push_str("    add x10, x0, x10\n");
+    text.push_str("    ldrb w9, [x10]\n");
+    text.push_str("yev_pf_compare_right:\n");
+    text.push_str("    mov x11, #48\n");
+    text.push_str("    cmp x6, x4\n");
+    text.push_str("    b.hs yev_pf_compare_digits\n");
+    text.push_str("    sub x12, x4, x6\n");
+    text.push_str("    sub x12, x12, #1\n");
+    text.push_str("    add x12, x3, x12\n");
+    text.push_str("    ldrb w11, [x12]\n");
+    text.push_str("yev_pf_compare_digits:\n");
+    text.push_str("    cmp x9, x11\n");
+    text.push_str("    b.lo yev_pf_compare_less\n");
+    text.push_str("    b.hi yev_pf_compare_greater\n");
+    text.push_str("    add x6, x6, #1\n");
+    text.push_str("    b yev_pf_compare_position\n");
+    text.push_str("yev_pf_compare_greater:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_pf_compare_equal:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    ret\n");
+    // A negative answer is built rather than written, because the immediate a `mov` takes has no
+    // sign in it.
+    text.push_str("yev_pf_compare_less:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    neg x0, x0\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// The buffers and the words the float formatter works in: the exact decimal of the value, the two
+/// midpoints, the two candidates the shortest search builds, the rendered text, and the length and
+/// point of each decimal the search reads.
+///
+/// The float formatter as one run of instructions: the expansion, the comparison, the increment,
+/// the containment test, the shortest-decimal search, the renderer and the entry that splits the
+/// bits. Emitted after the printing runtime rather than inside it, because these routines need the
+/// `.bss` state below and a caller that writes its own program supplies its own sections.
+pub fn float_routines() -> String {
+    let mut text = String::new();
+    text.push_str(&float_expand());
+    text.push_str(&float_compare());
+    text.push_str(&float_increment());
+    text.push_str(&float_inside());
+    text.push_str(&float_shortest());
+    text.push_str(&float_render());
+    text.push_str(&float_text());
+    text
+}
+
+/// `.bss`, because every one of them is written. The sizes are the smallest denormal's: `5^1074` is
+/// about 751 decimal digits, so 900 leaves the expansions room, and the rendered text is at most 309
+/// digits before the point plus 17 significant ones, so 1200 is ample. The words sit after the
+/// buffers rather than in registers because the search calls routines that clobber every register it
+/// could otherwise keep them in.
+pub fn float_state() -> String {
+    let mut text = String::new();
+    text.push_str(".bss\n");
+    for buffer in [
+        "yev_pf_exact",
+        "yev_pf_low",
+        "yev_pf_high",
+        "yev_pf_floor",
+        "yev_pf_ceiling",
+    ] {
+        text.push_str(&format!("{buffer}:\n    .space 900\n"));
+    }
+    text.push_str("yev_pf_out:\n    .space 1200\n");
+    for word in [
+        "yev_pf_exact_len",
+        "yev_pf_exact_point",
+        "yev_pf_low_len",
+        "yev_pf_low_point",
+        "yev_pf_high_len",
+        "yev_pf_high_point",
+        "yev_pf_inclusive",
+    ] {
+        text.push_str(&format!("{word}:\n    .space 8\n"));
+    }
+    text
+}
+
+/// `yev_pf_increment`: one more than the decimal at `x0`, whose length is `x1`, carrying as far as
+/// it goes. Answers `x0` = the length (unchanged) and `x1` = how much the point moved, 0 or 1.
+///
+/// The digits are least significant first, so the carry walks upward from index zero. When every
+/// digit was a nine the string becomes one followed by zeros and the point moves up by one - the same
+/// rule `increment` in `compiler/src/float_text.rs` follows, and the reason the length never grows.
+pub fn float_increment() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_increment:\n");
+    text.push_str("    mov x3, #0\n");
+    text.push_str("1:\n");
+    text.push_str("    cmp x3, x1\n");
+    text.push_str("    b.hs yev_pf_increment_overflow\n");
+    text.push_str("    add x4, x0, x3\n");
+    text.push_str("    ldrb w5, [x4]\n");
+    text.push_str("    cmp x5, #57\n");
+    text.push_str("    b.ne 2f\n");
+    text.push_str("    mov x5, #48\n");
+    text.push_str("    strb w5, [x4]\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("    b 1b\n");
+    text.push_str("2:\n");
+    text.push_str("    add x5, x5, #1\n");
+    text.push_str("    strb w5, [x4]\n");
+    text.push_str("    mov x0, x1\n");
+    text.push_str("    mov x1, #0\n");
+    text.push_str("    ret\n");
+    // Every digit was a nine: the string becomes one followed by zeros, and because the digits are
+    // least significant first the one goes at the top index, not at the first byte.
+    text.push_str("yev_pf_increment_overflow:\n");
+    text.push_str("    mov x3, #0\n");
+    text.push_str("    sub x7, x1, #1\n");
+    text.push_str("3:\n");
+    text.push_str("    cmp x3, x7\n");
+    text.push_str("    b.hs 4f\n");
+    text.push_str("    add x4, x0, x3\n");
+    text.push_str("    mov x6, #48\n");
+    text.push_str("    strb w6, [x4]\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("    b 3b\n");
+    text.push_str("4:\n");
+    text.push_str("    add x4, x0, x7\n");
+    text.push_str("    mov x6, #49\n");
+    text.push_str("    strb w6, [x4]\n");
+    text.push_str("    mov x0, x1\n");
+    text.push_str("    mov x1, #1\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_pf_inside`: whether the decimal at `x0` (length `x1`, point `x2`) lies between the two
+/// midpoints, answering 1 when it does and 0 when it does not.
+///
+/// The midpoints and the flag are read from `float_state`'s words rather than passed: this routine
+/// calls `yev_pf_compare` twice, so everything it needs between the calls has to be in memory, and
+/// the words are the same ones the search reads.
+pub fn float_inside() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_inside:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    text.push_str("    str x2, [sp, #24]\n");
+    text.push_str("    adr x3, yev_pf_low\n");
+    text.push_str("    adr x4, yev_pf_low_len\n");
+    text.push_str("    ldr x4, [x4]\n");
+    text.push_str("    adr x5, yev_pf_low_point\n");
+    text.push_str("    ldr x5, [x5]\n");
+    text.push_str("    bl yev_pf_compare\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.gt 1f\n");
+    text.push_str("    b.lt yev_pf_inside_no\n");
+    text.push_str("    adr x6, yev_pf_inclusive\n");
+    text.push_str("    ldr x6, [x6]\n");
+    text.push_str("    cbz x6, yev_pf_inside_no\n");
+    text.push_str("1:\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
+    text.push_str("    ldr x1, [sp, #16]\n");
+    text.push_str("    ldr x2, [sp, #24]\n");
+    text.push_str("    adr x3, yev_pf_high\n");
+    text.push_str("    adr x4, yev_pf_high_len\n");
+    text.push_str("    ldr x4, [x4]\n");
+    text.push_str("    adr x5, yev_pf_high_point\n");
+    text.push_str("    ldr x5, [x5]\n");
+    text.push_str("    bl yev_pf_compare\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.lt yev_pf_inside_yes\n");
+    text.push_str("    b.gt yev_pf_inside_no\n");
+    text.push_str("    adr x6, yev_pf_inclusive\n");
+    text.push_str("    ldr x6, [x6]\n");
+    text.push_str("    cbz x6, yev_pf_inside_no\n");
+    text.push_str("yev_pf_inside_yes:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_pf_inside_no:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_pf_shortest`: the shortest decimal inside the interval, answering `x0` = the digits,
+/// `x1` = their length, `x2` = the point.
+///
+/// The search is `compiler/src/float_text.rs`'s: for each length from one to seventeen, the value's
+/// first `count` digits are the floor and one more than them is the ceiling; whichever of the two
+/// lies inside the interval is a candidate, and when both do the digit that was cut decides, five or
+/// more going up. The digits are stored least significant first, so the first `count` digits of the
+/// value are the top `count` of the array - index `length - count + j` - and a position past the end
+/// is a zero.
+pub fn float_shortest() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_shortest:\n");
+    text.push_str("    sub sp, sp, #64\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    mov x9, #1\n");
+    text.push_str("    str x9, [sp, #8]\n");
+    // One length at a time.
+    text.push_str("yev_pf_shortest_count:\n");
+    text.push_str("    ldr x9, [sp, #8]\n");
+    text.push_str("    mov x10, #17\n");
+    text.push_str("    cmp x9, x10\n");
+    text.push_str("    b.hi yev_pf_shortest_last\n");
+    // The floor: `count` digits of the value from the top, zero past its length.
+    text.push_str("    adr x11, yev_pf_floor\n");
+    text.push_str("    adr x12, yev_pf_exact\n");
+    text.push_str("    adr x13, yev_pf_exact_len\n");
+    text.push_str("    ldr x13, [x13]\n");
+    text.push_str("    mov x14, #0\n");
+    text.push_str("yev_pf_shortest_fill:\n");
+    text.push_str("    cmp x14, x9\n");
+    text.push_str("    b.hs yev_pf_shortest_filled\n");
+    // source index = length - count + j
+    text.push_str("    sub x15, x13, x9\n");
+    text.push_str("    add x15, x15, x14\n");
+    text.push_str("    mov x16, #48\n");
+    text.push_str("    cmp x15, #0\n");
+    text.push_str("    b.lt 1f\n");
+    text.push_str("    cmp x15, x13\n");
+    text.push_str("    b.hs 1f\n");
+    text.push_str("    add x17, x12, x15\n");
+    text.push_str("    ldrb w16, [x17]\n");
+    text.push_str("1:\n");
+    text.push_str("    add x17, x11, x14\n");
+    text.push_str("    strb w16, [x17]\n");
+    text.push_str("    add x14, x14, #1\n");
+    text.push_str("    b yev_pf_shortest_fill\n");
+    text.push_str("yev_pf_shortest_filled:\n");
+    // The ceiling is the floor plus one, in a buffer of its own.
+    text.push_str("    adr x0, yev_pf_ceiling\n");
+    text.push_str("    mov x1, #0\n");
+    text.push_str("2:\n");
+    text.push_str("    cmp x1, x9\n");
+    text.push_str("    b.hs 3f\n");
+    text.push_str("    add x2, x11, x1\n");
+    text.push_str("    ldrb w3, [x2]\n");
+    text.push_str("    add x4, x0, x1\n");
+    text.push_str("    strb w3, [x4]\n");
+    text.push_str("    add x1, x1, #1\n");
+    text.push_str("    b 2b\n");
+    text.push_str("3:\n");
+    text.push_str("    mov x1, x9\n");
+    text.push_str("    bl yev_pf_increment\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    // Is the floor inside?
+    text.push_str("    adr x0, yev_pf_floor\n");
+    text.push_str("    mov x1, x9\n");
+    text.push_str("    adr x2, yev_pf_exact_point\n");
+    text.push_str("    ldr x2, [x2]\n");
+    text.push_str("    bl yev_pf_inside\n");
+    text.push_str("    str x0, [sp, #24]\n");
+    // Is the ceiling inside? Its point is the exact point plus what the carry added.
+    text.push_str("    adr x0, yev_pf_ceiling\n");
+    text.push_str("    ldr x1, [sp, #8]\n");
+    text.push_str("    adr x2, yev_pf_exact_point\n");
+    text.push_str("    ldr x2, [x2]\n");
+    text.push_str("    ldr x3, [sp, #16]\n");
+    text.push_str("    add x2, x2, x3\n");
+    text.push_str("    bl yev_pf_inside\n");
+    text.push_str("    str x0, [sp, #32]\n");
+    // Both, one, or neither.
+    text.push_str("    ldr x9, [sp, #24]\n");
+    text.push_str("    ldr x10, [sp, #32]\n");
+    text.push_str("    cmp x9, #0\n");
+    text.push_str("    b.eq yev_pf_shortest_only_ceiling\n");
+    text.push_str("    cmp x10, #0\n");
+    text.push_str("    b.eq yev_pf_shortest_take_floor\n");
+    // Both: the digit that was cut decides.
+    text.push_str("    ldr x11, [sp, #8]\n");
+    text.push_str("    adr x12, yev_pf_exact\n");
+    text.push_str("    adr x13, yev_pf_exact_len\n");
+    text.push_str("    ldr x13, [x13]\n");
+    text.push_str("    sub x15, x13, x11\n");
+    text.push_str("    sub x15, x15, #1\n");
+    text.push_str("    mov x16, #48\n");
+    text.push_str("    cmp x15, #0\n");
+    text.push_str("    b.lt 4f\n");
+    text.push_str("    cmp x15, x13\n");
+    text.push_str("    b.hs 4f\n");
+    text.push_str("    add x17, x12, x15\n");
+    text.push_str("    ldrb w16, [x17]\n");
+    text.push_str("4:\n");
+    text.push_str("    cmp x16, #53\n");
+    text.push_str("    b.hs yev_pf_shortest_take_ceiling\n");
+    text.push_str("    b yev_pf_shortest_take_floor\n");
+    text.push_str("yev_pf_shortest_only_ceiling:\n");
+    text.push_str("    cmp x10, #0\n");
+    text.push_str("    b.ne yev_pf_shortest_take_ceiling\n");
+    // Neither: one more digit.
+    text.push_str("    ldr x9, [sp, #8]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    str x9, [sp, #8]\n");
+    text.push_str("    b yev_pf_shortest_count\n");
+    text.push_str("yev_pf_shortest_take_floor:\n");
+    text.push_str("    adr x0, yev_pf_floor\n");
+    text.push_str("    ldr x1, [sp, #8]\n");
+    text.push_str("    adr x2, yev_pf_exact_point\n");
+    text.push_str("    ldr x2, [x2]\n");
+    text.push_str("    b yev_pf_shortest_done\n");
+    text.push_str("yev_pf_shortest_take_ceiling:\n");
+    text.push_str("    adr x0, yev_pf_ceiling\n");
+    text.push_str("    ldr x1, [sp, #8]\n");
+    text.push_str("    adr x2, yev_pf_exact_point\n");
+    text.push_str("    ldr x2, [x2]\n");
+    text.push_str("    ldr x3, [sp, #16]\n");
+    text.push_str("    add x2, x2, x3\n");
+    text.push_str("    b yev_pf_shortest_done\n");
+    // Seventeen digits and no shorter answer: the value truncated to seventeen.
+    text.push_str("yev_pf_shortest_last:\n");
+    text.push_str("    mov x9, #17\n");
+    text.push_str("    str x9, [sp, #8]\n");
+    text.push_str("    adr x11, yev_pf_floor\n");
+    text.push_str("    adr x12, yev_pf_exact\n");
+    text.push_str("    adr x13, yev_pf_exact_len\n");
+    text.push_str("    ldr x13, [x13]\n");
+    text.push_str("    mov x14, #0\n");
+    text.push_str("5:\n");
+    text.push_str("    cmp x14, x9\n");
+    text.push_str("    b.hs 6f\n");
+    text.push_str("    sub x15, x13, x9\n");
+    text.push_str("    add x15, x15, x14\n");
+    text.push_str("    mov x16, #48\n");
+    text.push_str("    cmp x15, #0\n");
+    text.push_str("    b.lt 7f\n");
+    text.push_str("    cmp x15, x13\n");
+    text.push_str("    b.hs 7f\n");
+    text.push_str("    add x17, x12, x15\n");
+    text.push_str("    ldrb w16, [x17]\n");
+    text.push_str("7:\n");
+    text.push_str("    add x17, x11, x14\n");
+    text.push_str("    strb w16, [x17]\n");
+    text.push_str("    add x14, x14, #1\n");
+    text.push_str("    b 5b\n");
+    text.push_str("6:\n");
+    text.push_str("    adr x0, yev_pf_floor\n");
+    text.push_str("    mov x1, #17\n");
+    text.push_str("    adr x2, yev_pf_exact_point\n");
+    text.push_str("    ldr x2, [x2]\n");
+    text.push_str("yev_pf_shortest_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #64\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_float_text`: the decimal text `print` writes for a float, answering `x0` = `yev_pf_out`
+/// and `x1` = its length.
+///
+/// The bits are split the way IEEE 754 splits them: a sign, an eleven-bit exponent and a fifty-two
+/// bit mantissa, the mantissa carrying an implicit leading one unless the exponent field is zero, in
+/// which case the value is the mantissa alone scaled by `2^-1074`. Zero has its own answer, `0`,
+/// because expanding it would say the same thing at length and the reference does not write `0.0`.
+///
+/// The interval the shortest decimal is searched in comes from the neighbour above and the
+/// neighbour below: `2m-1` and `2m+1` at `e-1`, except at the bottom of a binade above the smallest
+/// one, where the neighbour below is half as far away, so the low end widens to `4m-1` at `e-2`.
+/// `inclusive` records whether the interval is closed, which it is exactly when `m` is even.
+///
+/// The frame holds the bits, the sign, the exponent field, the mantissa, `m`, `e` and the sign
+/// again for after the search, because every routine called here clobbers the registers.
+pub fn float_text() -> String {
+    let mut text = String::new();
+    text.push_str("yev_float_text:\n");
+    text.push_str("    sub sp, sp, #96\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    // The sign is the integer's own sign, and the magnitude is the bits with the sign removed: this
+    // assembler has no shift and no mask, so the split is a comparison and a subtraction rather than
+    // the `lsr` and `and` the bits invite.
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.mi yev_float_text_negative\n");
+    text.push_str("    mov x12, #0\n");
+    text.push_str("    b yev_float_text_signed\n");
+    text.push_str("yev_float_text_negative:\n");
+    text.push_str("    mov x12, #1\n");
+    text.push_str(&format!("    {}\n", mov_wide("x9", (1u64 << 63) as usize)));
+    text.push_str("    sub x0, x0, x9\n");
+    text.push_str("yev_float_text_signed:\n");
+    text.push_str("    str x12, [sp, #24]\n");
+    text.push_str("    str x0, [sp, #64]\n");
+    text.push_str("    cbz x0, yev_float_text_zero\n");
+    // The exponent field is the magnitude divided by 2^52, which is exact; the mantissa is what is
+    // left over. A division that keeps the remainder is the only way to take a field apart without a
+    // shift.
+    text.push_str(&format!("    {}\n", mov_wide("x9", (1u64 << 52) as usize)));
+    text.push_str("    str x9, [sp, #72]\n");
+    text.push_str("    udiv x13, x0, x9\n");
+    text.push_str("    str x13, [sp, #32]\n");
+    text.push_str("    mul x10, x13, x9\n");
+    text.push_str("    sub x15, x0, x10\n");
+    text.push_str("    str x15, [sp, #40]\n");
+    text.push_str("    cbnz x13, yev_float_text_normal\n");
+    text.push_str("    mov x16, x15\n");
+    text.push_str("    mov x17, #1074\n");
+    text.push_str("    neg x17, x17\n");
+    text.push_str("    b yev_float_text_scaled\n");
+    text.push_str("yev_float_text_normal:\n");
+    text.push_str("    ldr x9, [sp, #72]\n");
+    text.push_str("    add x16, x15, x9\n");
+    text.push_str("    sub x17, x13, #1075\n");
+    text.push_str("yev_float_text_scaled:\n");
+    text.push_str("    str x16, [sp, #48]\n");
+    text.push_str("    str x17, [sp, #56]\n");
+    // the exact decimal, which the search starts from
+    text.push_str("    adr x0, yev_pf_exact\n");
+    text.push_str("    mov x1, x16\n");
+    text.push_str("    mov x2, x17\n");
+    text.push_str("    bl yev_pf_expand\n");
+    text.push_str("    adr x9, yev_pf_exact_len\n");
+    text.push_str("    str x0, [x9]\n");
+    text.push_str("    adr x9, yev_pf_exact_point\n");
+    text.push_str("    str x1, [x9]\n");
+    // inclusive exactly when the mantissa is even, and parity without a mask is the remainder of a
+    // division by two
+    text.push_str("    ldr x16, [sp, #48]\n");
+    text.push_str("    mov x11, #2\n");
+    text.push_str("    udiv x9, x16, x11\n");
+    text.push_str("    msub x9, x9, x11, x16\n");
+    text.push_str("    cbz x9, yev_float_text_even\n");
+    text.push_str("    mov x9, #0\n");
+    text.push_str("    b yev_float_text_parity\n");
+    text.push_str("yev_float_text_even:\n");
+    text.push_str("    mov x9, #1\n");
+    text.push_str("yev_float_text_parity:\n");
+    text.push_str("    adr x10, yev_pf_inclusive\n");
+    text.push_str("    str x9, [x10]\n");
+    // the widening at the bottom of a binade above the smallest
+    text.push_str("    ldr x15, [sp, #40]\n");
+    text.push_str("    ldr x13, [sp, #32]\n");
+    text.push_str("    cbnz x15, yev_float_text_narrow\n");
+    text.push_str("    cmp x13, #1\n");
+    text.push_str("    b.le yev_float_text_narrow\n");
+    // low = 4m-1 at e-2
+    text.push_str("    ldr x16, [sp, #48]\n");
+    text.push_str("    add x20, x16, x16\n");
+    text.push_str("    add x20, x20, x20\n");
+    text.push_str("    sub x20, x20, #1\n");
+    text.push_str("    ldr x17, [sp, #56]\n");
+    text.push_str("    sub x21, x17, #2\n");
+    text.push_str("    adr x0, yev_pf_low\n");
+    text.push_str("    mov x1, x20\n");
+    text.push_str("    mov x2, x21\n");
+    text.push_str("    bl yev_pf_expand\n");
+    text.push_str("    adr x9, yev_pf_low_len\n");
+    text.push_str("    str x0, [x9]\n");
+    text.push_str("    adr x9, yev_pf_low_point\n");
+    text.push_str("    str x1, [x9]\n");
+    // high = 2m+1 at e-1
+    text.push_str("    ldr x16, [sp, #48]\n");
+    text.push_str("    add x20, x16, x16\n");
+    text.push_str("    add x20, x20, #1\n");
+    text.push_str("    ldr x17, [sp, #56]\n");
+    text.push_str("    sub x21, x17, #1\n");
+    text.push_str("    adr x0, yev_pf_high\n");
+    text.push_str("    mov x1, x20\n");
+    text.push_str("    mov x2, x21\n");
+    text.push_str("    bl yev_pf_expand\n");
+    text.push_str("    adr x9, yev_pf_high_len\n");
+    text.push_str("    str x0, [x9]\n");
+    text.push_str("    adr x9, yev_pf_high_point\n");
+    text.push_str("    str x1, [x9]\n");
+    text.push_str("    b yev_float_text_search\n");
+    text.push_str("yev_float_text_narrow:\n");
+    text.push_str("    ldr x16, [sp, #48]\n");
+    text.push_str("    add x20, x16, x16\n");
+    text.push_str("    sub x20, x20, #1\n");
+    text.push_str("    ldr x17, [sp, #56]\n");
+    text.push_str("    sub x21, x17, #1\n");
+    text.push_str("    adr x0, yev_pf_low\n");
+    text.push_str("    mov x1, x20\n");
+    text.push_str("    mov x2, x21\n");
+    text.push_str("    bl yev_pf_expand\n");
+    text.push_str("    adr x9, yev_pf_low_len\n");
+    text.push_str("    str x0, [x9]\n");
+    text.push_str("    adr x9, yev_pf_low_point\n");
+    text.push_str("    str x1, [x9]\n");
+    text.push_str("    ldr x16, [sp, #48]\n");
+    text.push_str("    add x20, x16, x16\n");
+    text.push_str("    add x20, x20, #1\n");
+    text.push_str("    ldr x17, [sp, #56]\n");
+    text.push_str("    sub x21, x17, #1\n");
+    text.push_str("    adr x0, yev_pf_high\n");
+    text.push_str("    mov x1, x20\n");
+    text.push_str("    mov x2, x21\n");
+    text.push_str("    bl yev_pf_expand\n");
+    text.push_str("    adr x9, yev_pf_high_len\n");
+    text.push_str("    str x0, [x9]\n");
+    text.push_str("    adr x9, yev_pf_high_point\n");
+    text.push_str("    str x1, [x9]\n");
+    text.push_str("yev_float_text_search:\n");
+    text.push_str("    bl yev_pf_shortest\n");
+    text.push_str("    mov x9, x0\n");
+    text.push_str("    mov x10, x1\n");
+    text.push_str("    mov x11, x2\n");
+    text.push_str("    ldr x0, [sp, #24]\n");
+    text.push_str("    mov x1, x9\n");
+    text.push_str("    mov x2, x10\n");
+    text.push_str("    mov x3, x11\n");
+    text.push_str("    bl yev_pf_render\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #96\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_float_text_zero:\n");
+    text.push_str("    adr x0, yev_pf_out\n");
+    text.push_str("    mov x9, #48\n");
+    text.push_str("    strb w9, [x0]\n");
+    text.push_str("    mov x1, #1\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #96\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_pf_render`: a sign, a digit string and a point as the text `print` writes, answering
+/// `x0` = `yev_pf_out` and `x1` = its length.
+///
+/// The three cases are `compiler/src/float_text.rs`'s: a point at or below zero is `0.` and the
+/// zeros the point names before the digits, a point at or past the length is the digits and the zeros
+/// after them, and anything between is the digits either side of a `.`. The digits are stored least
+/// significant first, so writing them means walking the array backwards, and an integral value never
+/// gets a trailing `.0` because the second case writes no point at all.
+pub fn float_render() -> String {
+    let mut text = String::new();
+    text.push_str("yev_pf_render:\n");
+    text.push_str("    adr x9, yev_pf_out\n");
+    text.push_str("    mov x10, x9\n");
+    text.push_str("    cbz x0, yev_pf_render_unsigned\n");
+    text.push_str("    mov x11, #45\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("yev_pf_render_unsigned:\n");
+    text.push_str("    cmp x3, #0\n");
+    text.push_str("    b.gt yev_pf_render_positive\n");
+    // 0. then -point zeros then the digits
+    text.push_str("    mov x11, #48\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    mov x11, #46\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    neg x12, x3\n");
+    text.push_str("    mov x13, #0\n");
+    text.push_str("yev_pf_render_zeros:\n");
+    text.push_str("    cmp x13, x12\n");
+    text.push_str("    b.hs yev_pf_render_digits\n");
+    text.push_str("    mov x11, #48\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    add x13, x13, #1\n");
+    text.push_str("    b yev_pf_render_zeros\n");
+    // the digits, most significant first
+    text.push_str("yev_pf_render_digits:\n");
+    text.push_str("    mov x13, x2\n");
+    text.push_str("yev_pf_render_digit_loop:\n");
+    text.push_str("    cbz x13, yev_pf_render_done\n");
+    text.push_str("    sub x13, x13, #1\n");
+    text.push_str("    add x14, x1, x13\n");
+    text.push_str("    ldrb w11, [x14]\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    b yev_pf_render_digit_loop\n");
+    // the point is at or past the length: digits then trailing zeros
+    text.push_str("yev_pf_render_positive:\n");
+    text.push_str("    cmp x3, x2\n");
+    text.push_str("    b.lo yev_pf_render_split\n");
+    text.push_str("    mov x13, x2\n");
+    text.push_str("yev_pf_render_whole:\n");
+    text.push_str("    cbz x13, yev_pf_render_trailing\n");
+    text.push_str("    sub x13, x13, #1\n");
+    text.push_str("    add x14, x1, x13\n");
+    text.push_str("    ldrb w11, [x14]\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    b yev_pf_render_whole\n");
+    text.push_str("yev_pf_render_trailing:\n");
+    text.push_str("    sub x12, x3, x2\n");
+    text.push_str("    mov x13, #0\n");
+    text.push_str("yev_pf_render_trailing_loop:\n");
+    text.push_str("    cmp x13, x12\n");
+    text.push_str("    b.hs yev_pf_render_done\n");
+    text.push_str("    mov x11, #48\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    add x13, x13, #1\n");
+    text.push_str("    b yev_pf_render_trailing_loop\n");
+    // a point inside the digits: the top part, a dot, the rest
+    // A point inside the digits: `point` digits come before it and the rest after, so the top loop
+    // writes down to the index `length - point` and the bottom loop from the index before that.
+    // Measured wrong before this: the top loop stopped at the point itself, which wrote the digits
+    // after it on the wrong side and turned `2.25` into `22.5`.
+    text.push_str("yev_pf_render_split:\n");
+    text.push_str("    sub x12, x2, x3\n");
+    text.push_str("    mov x13, x2\n");
+    text.push_str("yev_pf_render_top:\n");
+    text.push_str("    cmp x13, x12\n");
+    text.push_str("    b.ls yev_pf_render_point\n");
+    text.push_str("    sub x13, x13, #1\n");
+    text.push_str("    add x14, x1, x13\n");
+    text.push_str("    ldrb w11, [x14]\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    b yev_pf_render_top\n");
+    text.push_str("yev_pf_render_point:\n");
+    text.push_str("    mov x11, #46\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    mov x13, x12\n");
+    text.push_str("yev_pf_render_bottom:\n");
+    text.push_str("    cbz x13, yev_pf_render_done\n");
+    text.push_str("    sub x13, x13, #1\n");
+    text.push_str("    add x14, x1, x13\n");
+    text.push_str("    ldrb w11, [x14]\n");
+    text.push_str("    strb w11, [x9]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    b yev_pf_render_bottom\n");
+    text.push_str("yev_pf_render_done:\n");
+    text.push_str("    mov x0, x10\n");
+    text.push_str("    sub x1, x9, x10\n");
+    text.push_str("    ret\n");
+    text
+}
+
 /// The instructions that put `value` in `register`: a `mov` for what fits in sixteen bits and a
 /// `movz`/`movk` pair for what does not, because the immediate a `mov` takes is the narrow one.
 fn mov_wide(register: &str, value: usize) -> String {
@@ -809,6 +1579,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&opener());
     text.push_str(&errno_writer());
     text.push_str(&reader());
+    text.push_str(&float_routines());
     text.push_str(".globl _start\n_start:\n");
     // The program's entry, then the exit call. The x86 `_start` drains the tasks a program never
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
@@ -865,6 +1636,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // The heap last and in its own section: a section's bytes are placed as one, and a writable
     // region in the middle of the code would put the instructions after it off their four-byte
     // boundary and take the reach of every `adr` that crosses it with them.
+    text.push_str(&float_state());
     text.push_str(&heap());
     Ok(text)
 }
@@ -1381,11 +2153,12 @@ fn body(
                             text.push_str("    bl yev_write\n");
                         }
                         Some(Kind::Float) => {
-                            return Err(refusal(format!(
-                                "a print of a float in `{}`: this back end has no float formatter \
-                                 yet, and the bits are not the number",
-                                function.name
-                            )));
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                            text.push_str("    bl yev_float_text\n");
+                            text.push_str("    mov x2, x1\n");
+                            text.push_str("    mov x1, x0\n");
+                            text.push_str("    mov x0, #1\n");
+                            text.push_str("    bl yev_write\n");
                         }
                         Some(Kind::Bool) => {
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
