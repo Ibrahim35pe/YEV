@@ -581,6 +581,58 @@ run naming the limit, and a file of exactly thirty-two kilobytes is read.
 **What is not a question.** The limit is not the region's size and not the heap's: it is a stated
 number the refusal names, so a program can tell a file it could not read from a file it did not try.
 
+## Q-24 — A function whose frame passes four thousand and ninety-five slots
+
+**The question.** This back end keeps every value in a slot of the frame and addresses a slot as a
+displacement from `sp`. The displacement is twelve bits of transfers of eight bytes, so a frame holds
+4095 slots and no more. The specification does not say what a program with a larger function means,
+and today the assembler refuses it: two thousand six hundred and fifty prints in one function stop
+with a diagnostic that says the displacement 32768 is 4096 transfers of 8 bytes and that the twelve
+bits an address offset carries hold 0 to 4095. That is loud, and it names the number, but it is a limit a
+program meets at the assembler rather than a rule the language states, and a large function is not an
+exotic shape - a generated program with a few thousand statements is the ordinary case for the corpus.
+
+**What the machine settles.** A twelve-bit unsigned offset from a base register reaches 4095 transfers.
+`ldr` and `str` also take a scaled immediate form with a larger reach only through a second form this
+emitter does not write, and a base register held in the frame and advanced gives a second addressable
+window.
+
+**The proposal, and it is not implemented.** Either the emitter keeps a base register inside the frame
+and adds an offset when a slot is past the immediate's reach, which is one `add` in front of a load the
+function is already doing, or the language states the bound and the refusal becomes the rule rather
+than a surprise.
+
+**Recommendation.** State the bound in the part that describes a function's storage, and keep the
+refusal, until a program in the corpus needs the larger frame: the emitter's alternative is a second
+addressing rule for every slot, and a rule with two cases is where this stage keeps finding defects.
+Either way the number belongs in the specification, because a program's author cannot derive it.
+
+**What is not a question.** The refusal is not silent and it names both numbers - the displacement it
+was asked for and the bits it has - so a program that meets it is told what happened.
+
+## Q-25 — The mutation the specification names for a search one digit early
+
+**The question.** Part 16 §575 says "the search one digit early names `-2.5` and one digit late names
+`1.0`". The second half is exact: starting the count at two instead of one makes `format(1.0)` answer
+`1.0`, which is the named value. The first half has no edit that produces `-2.5`. Which line does "one
+digit early" mean?
+
+**Why it may be unreachable.** Five readings were tried on `compiler/src/float_text.rs` at main
+`0f0b628` - `digit(count - 1)`, the loop starting at zero, the loop ending at sixteen, the interval's
+low bound dropped, and its high bound dropped - and none of them changes `-2.5`'s text. `-2.5` is exact
+and short: its floor is inside the interval and its ceiling is not, so neither the digit tie-break nor
+the loop's bounds reach the decision that writes it.
+
+**The proposal.** Either name the line the sentence means, the way its other four clauses name a
+value, or drop the clause. The four that hold are worth stating so a reader knows how much of the
+sentence is solid: the even/odd closure inverted names `1e23`, the lower bound moved by one names
+`0.30000000000000004`, one digit late names `1.0`, and the widening's case is carried by the two
+binade bottoms the shared inventory holds.
+
+**What is not a question.** This is not a claim that the formatter is wrong: it agrees with the host
+anchor on 20,662 values. It is a claim about one sentence, and the sentence stays as it is until it is
+answered.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

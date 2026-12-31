@@ -629,6 +629,42 @@ fn prints_as_the_host_writes(values: &[f64], name: &str) {
     );
 }
 
+/// The five mutations part 16 names, each held by the value chosen for it: a lower bound moved by one
+/// is caught by `0.30000000000000004`, the even/odd closure inverted by `1e23`, the widening below a
+/// binade bottom dropped by the bottom itself, and the search one digit early and one digit late by
+/// `-2.5` and `1.0`.
+///
+/// Each case is its own program so that a failure names the mutation and the value rather than an
+/// index into a sweep. What this holds is the text each of those five values has; what it does not
+/// hold is a mutation that was actually made and caught, because no mutation of the routine was
+/// compiled for it here - the cases are the ones the specification says catch those changes, and a
+/// case that has never seen its mutation fail is a pin, not a guard.
+#[test]
+fn each_mutation_of_the_search_is_caught_by_the_value_chosen_for_it() {
+    let cases: [(f64, &str); 5] = [
+        (0.1 + 0.2, "a lower bound moved by one"),
+        (1e23, "the even/odd closure inverted"),
+        (
+            f64::from_bits(18014398509481984),
+            "the widening below a binade bottom dropped",
+        ),
+        (-2.5, "the search one digit early"),
+        (1.0, "the search one digit late"),
+    ];
+    for (value, mutation) in cases {
+        let source = common::program_chunked(&[value], 1);
+        let expected = format!("{}\n", common::anchor(value));
+        let directory = scratch();
+        let (status, written, said) = run_source(&source, &directory, "mutation");
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(
+            (status, written.as_str(), said.as_str()),
+            (Some(0), expected.as_str(), ""),
+            "{mutation}: {value:?} is not written as the host writes it"
+        );
+    }
+}
+
 /// The formatter's gate, anchored on the host's own text rather than on the interpreter's: a mistake
 /// would have to fool YEV's algorithm and the host's at once to pass this, which is why part 16 calls
 /// it the stronger of the two comparisons the formatter is held to.

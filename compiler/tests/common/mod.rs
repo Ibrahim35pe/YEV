@@ -579,6 +579,18 @@ pub fn values(count: usize, seed: u64) -> Vec<f64> {
         // decides this value's text, so a formatter that drops it answers differently here.
         f64::from_bits(18014398509481984),
         f64::from_bits(22517998136852480),
+        // The smallest denormal, because it is the one value that shows a wrong buffer: its plain form
+        // is 326 characters and its exact form is 1076, and the 900 bytes the digit buffers hold are
+        // the 751 significant digits between those two numbers. It is here rather than in a list of
+        // extremes so the seeded sweep touches the edge of the buffer on every run.
+        f64::from_bits(1),
+        // Two values whose digits and point are not the same count either side of the point, which is
+        // the shape a renderer that splits at the wrong index gets wrong: `0.5` came out as
+        // `0.50000000000000000` when the comparison padded on the left, and `-2.25` as `-22.5` when
+        // the renderer stopped its top loop at the point. Both are here so a return of either shows
+        // up as a wrong line rather than as a sweep disagreeing somewhere.
+        0.5,
+        -2.25,
     ];
     for power in -320..=308 {
         if let Ok(value) = format!("1e{power}").parse::<f64>() {

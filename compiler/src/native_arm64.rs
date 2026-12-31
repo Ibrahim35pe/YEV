@@ -603,10 +603,6 @@ pub fn float_compare() -> String {
     text
 }
 
-/// The buffers and the words the float formatter works in: the exact decimal of the value, the two
-/// midpoints, the two candidates the shortest search builds, the rendered text, and the length and
-/// point of each decimal the search reads.
-///
 /// The float formatter as one run of instructions: the expansion, the comparison, the increment,
 /// the containment test, the shortest-decimal search, the renderer and the entry that splits the
 /// bits. Emitted after the printing runtime rather than inside it, because these routines need the
@@ -623,11 +619,16 @@ pub fn float_routines() -> String {
     text
 }
 
-/// `.bss`, because every one of them is written. The sizes are the smallest denormal's: `5^1074` is
-/// about 751 decimal digits, so 900 leaves the expansions room, and the rendered text is at most 309
-/// digits before the point plus 17 significant ones, so 1200 is ample. The words sit after the
-/// buffers rather than in registers because the search calls routines that clobber every register it
-/// could otherwise keep them in.
+/// `.bss`, because every one of them is written. Two numbers size these buffers and they are not the
+/// same number, so both are named. A digit buffer holds digits: the exact expansion of the smallest
+/// denormal is `5^1074`, which is 751 digits, and 900 leaves it room. The rendered text is a different
+/// length again, because the plain form writes the zeros between the point and the first digit out in
+/// full: the smallest denormal renders as 326 characters, and the largest double as 309 digits, so
+/// 1200 is ample for it. The words sit after the buffers rather than in registers because the search
+/// calls routines that clobber every register it could otherwise keep them in.
+///
+/// The buffers are the exact decimal of the value, the two midpoints, the two candidates the shortest
+/// search builds, the rendered text, and the length and point of each decimal the search reads.
 pub fn float_state() -> String {
     let mut text = String::new();
     text.push_str(".bss\n");
