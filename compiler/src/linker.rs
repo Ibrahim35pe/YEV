@@ -22,7 +22,8 @@ pub const NOT_AN_OBJECT: &str = "YEV6014";
 /// each is what makes a correction one edit. They are re-exported here because a link map names
 /// them, and a name is the linker's vocabulary rather than the format's.
 pub use crate::elf::{
-    R_AARCH64_ADR_PREL_LO21, R_AARCH64_CALL26, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32,
+    R_AARCH64_ADR_PREL_LO21, R_AARCH64_CALL26, R_AARCH64_CONDBR19, R_AARCH64_JUMP26, R_X86_64_64,
+    R_X86_64_PC32, R_X86_64_PLT32,
 };
 
 /// One section of an object: its name, what it holds, and the bytes it holds.
@@ -316,6 +317,8 @@ pub fn relocation_name(kind: u32) -> String {
         R_X86_64_PC32 => "R_X86_64_PC32".to_string(),
         R_X86_64_PLT32 => "R_X86_64_PLT32".to_string(),
         R_AARCH64_CALL26 => "R_AARCH64_CALL26".to_string(),
+        R_AARCH64_CONDBR19 => "R_AARCH64_CONDBR19".to_string(),
+        R_AARCH64_JUMP26 => "R_AARCH64_JUMP26".to_string(),
         R_AARCH64_ADR_PREL_LO21 => "R_AARCH64_ADR_PREL_LO21".to_string(),
         // A number this linker does not know is printed as a number. Naming it `R_X86_64_n` would
         // put an x86-64 prefix on an AArch64 relocation in the one message a reader gets.
@@ -492,7 +495,10 @@ pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnost
             let known = matches!(
                 relocation.kind,
                 R_X86_64_64 | R_X86_64_PC32 | R_X86_64_PLT32
-            ) || matches!(relocation.kind, R_AARCH64_CALL26 | R_AARCH64_ADR_PREL_LO21);
+            ) || matches!(
+                relocation.kind,
+                R_AARCH64_CALL26 | R_AARCH64_ADR_PREL_LO21 | R_AARCH64_CONDBR19 | R_AARCH64_JUMP26
+            );
             if !known {
                 let section = &object.sections[relocation.section];
                 return Err(Diagnostic::new(
@@ -824,6 +830,73 @@ pub fn link_for(
                         placed_section.bytes[at + 3],
                     ]);
                     let word = (word & 0xFC00_0000) | ((words as u32) & 0x03FF_FFFF);
+                    placed_section.bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                }
+                R_AARCH64_CONDBR19 | R_AARCH64_JUMP26 if machine != Machine::AArch64 => {
+                    return Err(Diagnostic::new(
+                        Phase::Assemble,
+                        RELOCATION_TYPE,
+                        format!(
+                            "an object for {} carries a branch relocation at {field:#x}, and that \
+                             relocation is AArch64's",
+                            machine.name()
+                        ),
+                        Span { start: 0, end: 1 },
+                    ));
+                }
+                // A `B.cond`, a `CBZ` or a `CBNZ` reaches nineteen bits of words, and a `B` reaches
+                // twenty-six. The arithmetic is the call's - a word offset from the instruction -
+                // and the two differ only in the field they are written into and the range they
+                // can reach, so both are checked rather than masked.
+                R_AARCH64_CONDBR19 | R_AARCH64_JUMP26 => {
+                    let distance = value as i64 - field as i64;
+                    if distance % 4 != 0 {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!(
+                                "the branch at {field:#x} reaches a name {distance} bytes away, \
+                                 and a branch is counted in words"
+                            ),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let words = distance / 4;
+                    let (bits, mask, keep, name) = if relocation.kind == R_AARCH64_CONDBR19 {
+                        (
+                            18,
+                            0x7_FFFFu32,
+                            0xFF00_001Fu32,
+                            "a conditional branch reaches -262144 to 262143 words",
+                        )
+                    } else {
+                        (
+                            25,
+                            0x03FF_FFFFu32,
+                            0xFC00_0000u32,
+                            "a `B` reaches -33554432 to 33554431 words",
+                        )
+                    };
+                    if !(-(1 << bits)..(1 << bits)).contains(&words) {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!("the branch at {field:#x} reaches {words} words, and {name}"),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let word = u32::from_le_bytes([
+                        placed_section.bytes[at],
+                        placed_section.bytes[at + 1],
+                        placed_section.bytes[at + 2],
+                        placed_section.bytes[at + 3],
+                    ]);
+                    let shifted = if relocation.kind == R_AARCH64_CONDBR19 {
+                        5
+                    } else {
+                        0
+                    };
+                    let word = (word & keep) | (((words as u32) & mask) << shifted);
                     placed_section.bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 other => unreachable!("relocation {other} is refused by resolution"),

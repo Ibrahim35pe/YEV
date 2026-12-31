@@ -58,6 +58,11 @@ pub const R_X86_64_PLT32: u32 = 4;
 /// relocation numbers, and they are two documents.
 pub const R_AARCH64_ADR_PREL_LO21: u32 = 274;
 pub const R_AARCH64_CALL26: u32 = 283;
+/// `R_AARCH64_CONDBR19`, for a `B.cond`, a `CBZ` or a `CBNZ`: a signed word offset in the low
+/// nineteen bits.
+pub const R_AARCH64_CONDBR19: u32 = 280;
+/// `R_AARCH64_JUMP26`, for a `B`: a signed word offset in the low twenty-six bits.
+pub const R_AARCH64_JUMP26: u32 = 282;
 
 /// The ELF specification's file types and its section header table.
 pub const ET_REL: u16 = 1;
@@ -1064,10 +1069,19 @@ impl Builder {
                 (_, FixupKind::PcRelative32) => R_X86_64_PC32,
                 (_, FixupKind::Plt32) => R_X86_64_PLT32,
                 (Machine::AArch64, FixupKind::Call26) => 283, // R_AARCH64_CALL26
+                (Machine::AArch64, FixupKind::CondBranch19) => 280, // R_AARCH64_CONDBR19
+                (Machine::AArch64, FixupKind::Jump26) => 282, // R_AARCH64_JUMP26
                 // 274: `ADR_PREL_LO21` is 274 and `ADR_PREL_PG_HI21` is 275, per the AArch64 ELF ABI.
                 (Machine::AArch64, FixupKind::AdrPrelLo21) => 274, // R_AARCH64_ADR_PREL_LO21
                 (Machine::X86_64, FixupKind::AdrPrelLo21) => {
                     unreachable!("an `ADR` relocation on an x86-64 object")
+                }
+                (Machine::X86_64, FixupKind::CondBranch19)
+                | (Machine::X86_64, FixupKind::Jump26) => {
+                    // A branch the assembler resolved to a section and an addend is AArch64's: the
+                    // x86-64 path writes its own jumps through `yma`, and they are relocations
+                    // against a name.
+                    unreachable!("a branch relocation on an x86-64 object")
                 }
                 (Machine::X86_64, FixupKind::Call26) => {
                     // The x86-64 assembler has no form that emits this kind, so an object that

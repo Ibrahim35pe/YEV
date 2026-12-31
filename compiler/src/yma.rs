@@ -1044,6 +1044,12 @@ pub enum FixupKind {
     /// `R_AARCH64_ADR_PREL_LO21`: the field is an `ADR`, a byte offset from the instruction to the
     /// name split across `immlo` and `immhi`. It is how a routine names a message it carries.
     AdrPrelLo21,
+    /// `R_AARCH64_CONDBR19`: the field is the nineteen-bit word offset of a `B.cond`, a `CBZ` or a
+    /// `CBNZ`, counted from the instruction to the name.
+    CondBranch19,
+    /// `R_AARCH64_JUMP26`: the field is the twenty-six-bit word offset of a `B`, counted from the
+    /// instruction to the name.
+    Jump26,
 }
 
 /// An instruction's bytes, and the places in them a name has to reach.

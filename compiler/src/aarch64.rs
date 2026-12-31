@@ -31,6 +31,9 @@ pub fn svc(immediate: u16) -> Word {
 /// `openat`), which is the difference the syscall seam exists to carry.
 pub const EXIT: u16 = 93;
 
+/// `__NR_write` on AArch64 Linux: 64 in `asm-generic/unistd.h`, beside the 93 that is `__NR_exit`.
+pub const WRITE: u16 = 64;
+
 /// The three instructions a program that only exits is made of, on Linux: the status in `x0`, the
 /// call's number in `x8` (`__NR_exit`, 93), and the call.
 pub fn exit_program(status: u16) -> Vec<u8> {
@@ -65,15 +68,94 @@ static REGISTERS: [&str; 31] = [
     "x28", "x29", "x30",
 ];
 
+/// The names `w0` to `w30`: the same registers, seen as 32 bits. A byte load or store writes one
+/// of these, because its transfer register is 32 bits wide and the manual's field is `Wt`.
+static REGISTERS_W: [&str; 31] = [
+    "w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10", "w11", "w12", "w13", "w14",
+    "w15", "w16", "w17", "w18", "w19", "w20", "w21", "w22", "w23", "w24", "w25", "w26", "w27",
+    "w28", "w29", "w30",
+];
+
 /// A register by name, with the number the encoding uses.
 fn register(name: &str) -> Option<Register> {
-    let index = REGISTERS.iter().position(|candidate| *candidate == name)?;
+    if let Some(index) = REGISTERS.iter().position(|candidate| *candidate == name) {
+        return Some(Register {
+            name: REGISTERS[index],
+            width: Width::W64,
+            index: index as u8,
+        });
+    }
+    let index = REGISTERS_W
+        .iter()
+        .position(|candidate| *candidate == name)?;
     Some(Register {
-        name: REGISTERS[index],
-        width: Width::W64,
+        name: REGISTERS_W[index],
+        width: Width::W32,
         index: index as u8,
     })
 }
+
+/// The stack pointer, and the zero register, which are one number and two registers.
+///
+/// ARM ARM, C1.2.5: "Register 31 is encoded in the same way in all instructions, but its meaning
+/// depends on the instruction. In some instructions it is the stack pointer, and in others it is
+/// the zero register." So the number is 31 for both and the name decides which one an instruction
+/// means: `sub sp, sp, #64` writes the stack pointer, `cmp x0, #0` is `SUBS XZR, X0, #0` and reads
+/// the zero register. Neither name is admitted globally. Each form below says which it takes, and
+/// refuses the other by name, because a global choice would encode every comparison against the
+/// stack pointer - which assembles, runs, and branches on the wrong thing.
+fn stack_pointer() -> Register {
+    Register {
+        name: "sp",
+        width: Width::W64,
+        index: 31,
+    }
+}
+
+fn zero_register() -> Register {
+    Register {
+        name: "xzr",
+        width: Width::W64,
+        index: 31,
+    }
+}
+
+/// Whether this operand is the stack pointer, as opposed to a register a program can compute with.
+fn is_stack_pointer(operand: &Operand) -> bool {
+    matches!(operand, Operand::Register(register) if register.index == 31 && register.name == "sp")
+}
+
+/// Whether this operand is the zero register.
+fn is_zero_register(operand: &Operand) -> bool {
+    matches!(operand, Operand::Register(register) if register.index == 31 && register.name == "xzr")
+}
+
+/// The fifteen `B.cond` spellings, each a `&'static str` so a parsed instruction can carry one.
+static BRANCH_CONDITIONS: [&str; 15] = [
+    "b.eq", "b.ne", "b.hs", "b.lo", "b.mi", "b.pl", "b.vs", "b.vc", "b.hi", "b.ls", "b.ge", "b.lt",
+    "b.gt", "b.le", "b.al",
+];
+
+/// The condition a `B.cond` names, and the number the encoding carries (ARM ARM, C1.2.4, the
+/// condition code table: 0 `EQ`, 1 `NE`, 2 `CS`/`HS`, 3 `CC`/`LO`, 4 `MI`, 5 `PL`, 6 `VS`, 7 `VC`,
+/// 8 `HI`, 9 `LS`, 10 `GE`, 11 `LT`, 12 `GT`, 13 `LE`, 14 `AL`).
+static CONDITIONS: [(&str, u32); 15] = [
+    ("eq", 0),
+    ("ne", 1),
+    ("hs", 2),
+    ("lo", 3),
+    ("mi", 4),
+    ("pl", 5),
+    ("vs", 6),
+    ("vc", 7),
+    ("hi", 8),
+    ("ls", 9),
+    ("ge", 10),
+    ("lt", 11),
+    ("gt", 12),
+    ("le", 13),
+    ("al", 14),
+];
 
 fn fault(message: String, start: usize, end: usize) -> Diagnostic {
     Diagnostic::new(
@@ -202,12 +284,94 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
                     ));
                 }
                 Ok(Operand::Immediate(value))
+            } else if *operand == "sp" {
+                Ok(Operand::Register(stack_pointer()))
+            } else if *operand == "xzr" {
+                Ok(Operand::Register(zero_register()))
             } else if let Some(register) = register(operand) {
                 Ok(Operand::Register(register))
+            } else if let Some(inner) = operand.strip_prefix('[') {
+                // `[Xn]` and `[Xn, #imm]`: the unsigned offset form, which is the only address mode
+                // the emitter writes so far. The scale is the transfer size and the assembler's
+                // forms take it as one, so a displacement here is in bytes.
+                let Some(inner) = inner.strip_suffix(']') else {
+                    return Err(fault(
+                        format!("`{operand}` opens a bracket and does not close it"),
+                        at,
+                        at + body.len(),
+                    ));
+                };
+                let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+                if parts.first().copied() == Some("xzr") {
+                    return Err(fault(
+                        "an address is built from a register the program computes with, or from \
+                         `sp`, and register 31 there is the stack pointer: `xzr` is not an address"
+                            .to_string(),
+                        at,
+                        at + body.len(),
+                    ));
+                }
+                let Some(base) = parts.first().copied().and_then(|name| {
+                    if name == "sp" {
+                        Some(stack_pointer())
+                    } else {
+                        register(name)
+                    }
+                }) else {
+                    return Err(fault(
+                        format!("`{operand}` is not an address this assembler has: it takes a base register, optionally with a displacement"),
+                        at,
+                        at + body.len(),
+                    ));
+                };
+                let displacement = match parts.get(1) {
+                    None => 0,
+                    Some(offset) => match offset.strip_prefix('#') {
+                        Some(value) => value.parse::<i64>().map_err(|_| {
+                            fault(
+                                format!("`{offset}` is not a number"),
+                                at,
+                                at + body.len(),
+                            )
+                        })?,
+                        None => {
+                            return Err(fault(
+                                format!("`{operand}` has a second part that is not a displacement"),
+                                at,
+                                at + body.len(),
+                            ))
+                        }
+                    },
+                };
+                if !(0..=0xFFFF).contains(&displacement) {
+                    return Err(fault(
+                        format!(
+                            "`{operand}` has a displacement outside the range an address offset \
+                             takes: it takes 0 to 65535 bytes"
+                        ),
+                        at,
+                        at + body.len(),
+                    ));
+                }
+                if parts.len() > 2 {
+                    return Err(fault(
+                        format!("`{operand}` is not an address this assembler has: a base register and a displacement is the whole of it"),
+                        at,
+                        at + body.len(),
+                    ));
+                }
+                Ok(Operand::Memory(crate::yma::Memory {
+                    base: Some(base),
+                    index: None,
+                    scale: 1,
+                    displacement,
+                    symbol: None,
+                }))
             } else if operand
                 .chars()
                 .next()
                 .is_some_and(|first| first.is_alphabetic() || first == '_')
+                || numeric_label(operand)
             {
                 Ok(Operand::Symbol(operand.to_string()))
             } else {
@@ -221,16 +385,54 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         .collect::<Result<_, _>>()?;
     let mnemonic: &'static str = match mnemonic {
         "mov" => "mov",
+        "movz" => "movz",
+        "movk" => "movk",
         "svc" => "svc",
         "bl" => "bl",
         "ret" => "ret",
         "adr" => "adr",
+        "add" => "add",
+        "sub" => "sub",
+        "cmp" => "cmp",
+        "neg" => "neg",
+        "udiv" => "udiv",
+        "msub" => "msub",
+        "str" => "str",
+        "strb" => "strb",
+        "ldr" => "ldr",
+        "ldrb" => "ldrb",
+        "b" => "b",
+        "cbz" => "cbz",
+        "cbnz" => "cbnz",
         other => {
-            return Err(fault(
-                format!("`{other}` is not an instruction this assembler has yet"),
-                at,
-                at + body.len(),
-            ))
+            // A conditional branch is one mnemonic per condition, and the condition is the name's
+            // tail: `b.eq` is `B.EQ`. The table is the manual's condition codes, so a name that is
+            // not in it is refused rather than encoded as some other condition.
+            if let Some(condition) = other.strip_prefix("b.") {
+                match CONDITIONS.iter().find(|(name, _)| *name == condition) {
+                    Some((name, _)) => BRANCH_CONDITIONS
+                        .iter()
+                        .find(|candidate| candidate.ends_with(&format!(".{name}")))
+                        .copied()
+                        .unwrap_or("b.eq"),
+                    None => {
+                        return Err(fault(
+                            format!(
+                                "`{other}` names a condition this assembler does not have: it has \
+                                 eq, ne, hs, lo, mi, pl, vs, vc, hi, ls, ge, lt, gt, le and al"
+                            ),
+                            at,
+                            at + body.len(),
+                        ))
+                    }
+                }
+            } else {
+                return Err(fault(
+                    format!("`{other}` is not an instruction this assembler has yet"),
+                    at,
+                    at + body.len(),
+                ));
+            }
         }
     };
     Ok(Instruction {
@@ -267,6 +469,205 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
                     addend: 0,
                 }],
             });
+        }
+        // `ADD`/`SUB` (immediate): ARM ARM, C6.2.4 and C6.2.266, `sf=1, op, S=0, 100010, sh=0,
+        // imm12, Rn, Rd`. The displacement is the raw 12-bit field, not scaled: `sh=0` is the byte
+        // form, which is the one a frame adjustment and a buffer walk use.
+        (
+            "add",
+            [Operand::Register(destination), Operand::Register(source), Operand::Immediate(immediate)],
+        ) if immediate_is_twelve_bits(*immediate) => {
+            refuse_zero_register(&[Operand::Register(*destination), Operand::Register(*source)])?;
+            add_immediate(
+                destination.index,
+                source.index,
+                *immediate as u32,
+                false,
+                false,
+            )
+        }
+        (
+            "sub",
+            [Operand::Register(destination), Operand::Register(source), Operand::Immediate(immediate)],
+        ) if immediate_is_twelve_bits(*immediate) => {
+            refuse_zero_register(&[Operand::Register(*destination), Operand::Register(*source)])?;
+            sub_immediate(
+                destination.index,
+                source.index,
+                *immediate as u32,
+                false,
+                false,
+            )
+        }
+        // `SUB` (shifted register): ARM ARM, C6.2.267, `sf=1, op=1, S=0, 01011, shift=00, 0, Rm,
+        // imm6=0, Rn, Rd`. A 64-bit subtraction of one register from another, which is how the
+        // print routine turns two pointers into a length.
+        (
+            "sub",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0xCB00_0000
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `CMP` (immediate) is `SUBS` with `Rd=31`, and register 31 in `Rd` is the zero register:
+        // the comparison's result is the flags alone. ARM ARM, C6.2.268, `sf=1, op=1, S=1, 100010,
+        // sh=0, imm12, Rn, Rd=11111`.
+        ("cmp", [Operand::Register(source), Operand::Immediate(immediate)])
+            if immediate_is_twelve_bits(*immediate) =>
+        {
+            refuse_zero_register(&[Operand::Register(*source)])?;
+            sub_immediate(31, source.index, *immediate as u32, true, false)
+        }
+        // `NEG` is `SUB Xd, XZR, Xm`: ARM ARM, C6.2.267 with `Rn=31`, which in that instruction is
+        // the zero register, so the difference is the negation of the other operand.
+        ("neg", [Operand::Register(destination), Operand::Register(source)]) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source]), 0, 1)?;
+            0xCB00_03E0 | (u32::from(source.index) << 16) | u32::from(destination.index)
+        }
+        // `UDIV`: ARM ARM, C6.2.312, `sf=1, 0, 0, 11010110, Rm, 000010, Rn, Rd`. Unsigned, which
+        // is why the print routine negates a value before dividing it rather than dividing a signed
+        // one: the digits are magnitudes.
+        (
+            "udiv",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0x9AC0_0800
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `MSUB`: ARM ARM, C6.2.199, `sf=1, 0, 0, 11011, 000, Rm, o0=1, Ra, Rn, Rd`, and it
+        // computes `Ra - Rn*Rm`. The digit loop needs the remainder of a division by ten, and this
+        // is the instruction that gives it without a second divide.
+        (
+            "msub",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other), Operand::Register(addend)],
+        ) => {
+            refuse_stack_pointer(
+                operand_list(&[*destination, *source, *other, *addend]),
+                0,
+                1,
+            )?;
+            0x9B00_8000
+                | (u32::from(other.index) << 16)
+                | (u32::from(addend.index) << 10)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `STRB`/`LDRB` (immediate, unsigned offset): ARM ARM, C6.2.300 and C6.2.157, `size=00,
+        // 111001, opc, imm12, Rn, Rt`. The transfer register is `Wt`, so the register has to be
+        // named as 32 bits: a byte written from `x9` would be the same encoding, and the name is
+        // what says which register the program meant.
+        // `STR`/`LDR` (immediate, unsigned offset), 64-bit: ARM ARM, C6.2.299 and C6.2.156 with
+        // `size=11`. The transfer register is `Xt`, so the name has to be an `x` one.
+        ("str", [Operand::Register(transfer), Operand::Memory(address)])
+            if transfer.width == Width::W64 =>
+        {
+            (0xF900_0000 | (address_offset(address, 0, 1)? << 10))
+                | transfer_fields(address, transfer)
+        }
+        ("ldr", [Operand::Register(transfer), Operand::Memory(address)])
+            if transfer.width == Width::W64 =>
+        {
+            (0xF940_0000 | (address_offset(address, 0, 1)? << 10))
+                | transfer_fields(address, transfer)
+        }
+        ("strb", [Operand::Register(transfer), Operand::Memory(address)])
+            if transfer.width == Width::W32 =>
+        {
+            0x3900_0000 | address_offset(address, 0, 1)? | transfer_fields(address, transfer)
+        }
+        ("ldrb", [Operand::Register(transfer), Operand::Memory(address)])
+            if transfer.width == Width::W32 =>
+        {
+            0x3940_0000 | address_offset(address, 0, 1)? | transfer_fields(address, transfer)
+        }
+        // `MOV Xd, Xm` is `ORR Xd, XZR, Xm` (ARM ARM, C6.2.206, `sf=1, opc=01, 01010, shift=00, 0,
+        // Rm, imm6=0, Rn=11111, Rd`), and `MOV Xd, SP` is `ADD Xd, SP, #0` (C6.2.4 with `Rn=31` in
+        // the stack-pointer sense). Two instructions with one spelling, told apart by what the
+        // source is - which is why register 31 cannot have one meaning for the whole assembler.
+        ("mov", [Operand::Register(destination), Operand::Register(source)])
+            if is_stack_pointer(&Operand::Register(*source)) =>
+        {
+            refuse_zero_register(&[Operand::Register(*destination)])?;
+            add_immediate(destination.index, 31, 0, false, false)
+        }
+        ("mov", [Operand::Register(destination), Operand::Register(source)])
+            if is_stack_pointer(&Operand::Register(*destination)) =>
+        {
+            refuse_zero_register(&[Operand::Register(*source)])?;
+            add_immediate(31, source.index, 0, false, false)
+        }
+        ("mov", [Operand::Register(destination), Operand::Register(source)]) => {
+            0xAA00_03E0 | (u32::from(source.index) << 16) | u32::from(destination.index)
+        }
+        // `B`: ARM ARM, C6.2.30, `000101, imm26`. `B.cond`: C6.2.31, `0101010, 0, imm19, 0, cond`.
+        // `CBZ`/`CBNZ`: C6.2.45 and C6.2.46, `sf=1, 011010, op, imm19, Rt`. All three carry a word
+        // offset from the instruction, so all three are a fixup the linker fills once the branch
+        // and its target have addresses.
+        ("b", [Operand::Symbol(name)]) => {
+            return Ok(Encoding {
+                bytes: 0x1400_0000u32.to_le_bytes().to_vec(),
+                fixups: vec![crate::yma::Fixup {
+                    offset: 0,
+                    kind: crate::yma::FixupKind::Jump26,
+                    symbol: name.clone(),
+                    addend: 0,
+                }],
+            })
+        }
+        ("cbz" | "cbnz", [Operand::Register(test), Operand::Symbol(name)]) => {
+            let op = if instruction.mnemonic == "cbnz" { 1 } else { 0 };
+            return Ok(Encoding {
+                bytes: (0xB400_0000u32 | (op << 24) | u32::from(test.index))
+                    .to_le_bytes()
+                    .to_vec(),
+                fixups: vec![crate::yma::Fixup {
+                    offset: 0,
+                    kind: crate::yma::FixupKind::CondBranch19,
+                    symbol: name.clone(),
+                    addend: 0,
+                }],
+            });
+        }
+        (condition, [Operand::Symbol(name)]) if condition.starts_with("b.") => {
+            let code = CONDITIONS
+                .iter()
+                .find(|(spelling, _)| condition.ends_with(&format!(".{spelling}")))
+                .map(|(_, code)| *code)
+                .expect("a parsed `b.cond` names a condition in the table");
+            return Ok(Encoding {
+                bytes: (0x5400_0000u32 | code).to_le_bytes().to_vec(),
+                fixups: vec![crate::yma::Fixup {
+                    offset: 0,
+                    kind: crate::yma::FixupKind::CondBranch19,
+                    symbol: name.clone(),
+                    addend: 0,
+                }],
+            });
+        }
+        // `MOVZ` and `MOVK` with a shifted halfword: ARM ARM, C6.2.202 and C6.2.199 (the `hw`
+        // field selects the halfword, `hw=0` is the unshifted form `mov` already has). The shift is
+        // written as the manual writes it, `lsl #16`, and any other spelling is refused: a shift of
+        // 17 would be encoded as `hw=1`, which is a different number in a different halfword.
+        ("movz" | "movk", [Operand::Register(destination), Operand::Immediate(immediate)]) => {
+            refuse_zero_register(&[Operand::Register(*destination)])?;
+            let opc = move_opc(instruction.mnemonic);
+            (0x9280_0000 | opc | ((*immediate as u32) << 5)) | u32::from(destination.index)
+        }
+        (
+            "movz" | "movk",
+            [Operand::Register(destination), Operand::Immediate(immediate), Operand::Symbol(shift)],
+        ) => {
+            refuse_zero_register(&[Operand::Register(*destination)])?;
+            let halfword = halfword_of(shift, 0, 1)?;
+            let opc = move_opc(instruction.mnemonic);
+            (0x9280_0000 | opc | (halfword << 21) | ((*immediate as u32) << 5))
+                | u32::from(destination.index)
         }
         ("bl", [Operand::Symbol(name)]) => {
             return Ok(Encoding {
@@ -358,4 +759,157 @@ fn arguments_of(text: &str) -> Vec<&str> {
         arguments.push(&text[start..at.min(text.len())]);
     }
     arguments
+}
+
+/// Whether a displacement fits the twelve bits an `ADD`/`SUB` immediate carries.
+fn immediate_is_twelve_bits(immediate: i64) -> bool {
+    (0..=0xFFF).contains(&immediate)
+}
+
+/// `ADD`/`SUB` (immediate). `s` sets the flags, and `shift` is `sh`: zero for a byte displacement,
+/// which is the only one these forms are given.
+fn add_immediate(destination: u8, source: u8, immediate: u32, s: bool, shift: bool) -> u32 {
+    0x9100_0000
+        | ((shift as u32) << 22)
+        | ((s as u32) << 29)
+        | (immediate << 10)
+        | (u32::from(source) << 5)
+        | u32::from(destination)
+}
+
+/// `SUBS`, which is what a `CMP` encodes, and `SUB` when the flags are not wanted.
+fn sub_immediate(destination: u8, source: u8, immediate: u32, s: bool, shift: bool) -> u32 {
+    0xD100_0000
+        | ((shift as u32) << 22)
+        | ((s as u32) << 29)
+        | (immediate << 10)
+        | (u32::from(source) << 5)
+        | u32::from(destination)
+}
+
+/// The operands of one instruction as a slice, for the stack-pointer check.
+fn operand_list(operands: &[Register]) -> Vec<Register> {
+    operands.to_vec()
+}
+
+/// Refuse the stack pointer in a form that has no place for it.
+///
+/// The forms that take a register a program computes with are the shifted-register ones, and ARM
+/// ARM, C1.2.5 says register 31 there is the zero register. A program that writes `sp` in one of
+/// them meant the stack pointer, so the operand is refused by name rather than encoded as `xzr` -
+/// which would subtract from zero, or divide by zero, and produce a number that looks like a result.
+fn refuse_stack_pointer(
+    operands: Vec<Register>,
+    at: usize,
+    length: usize,
+) -> Result<(), Diagnostic> {
+    if operands
+        .iter()
+        .any(|register| register.index == 31 && register.name == "sp")
+    {
+        return Err(fault(
+            "this form takes registers a program computes with, and `sp` is not one of them"
+                .to_string(),
+            at,
+            at + length,
+        ));
+    }
+    Ok(())
+}
+
+/// Whether an operand is a numeric local label: `1f` is the next `1:` and `2b` the one before, the
+/// spelling the runtime uses for the two loops and the two jumps over a sign.
+fn numeric_label(operand: &str) -> bool {
+    let mut characters = operand.chars();
+    let mut digits = 0;
+    while let Some(character) = characters.next() {
+        if character.is_ascii_digit() {
+            digits += 1;
+            continue;
+        }
+        return digits > 0 && matches!(character, 'f' | 'b') && characters.next().is_none();
+    }
+    false
+}
+
+/// The `opc` field of a halfword move: `MOVZ` is 10 and `MOVK` is 11, in bits 30:29 of the word
+/// whose `opc` bits are clear (ARM ARM, C6.2.202 and C6.2.198). Written as the field rather than
+/// as a whole word so the two forms differ by the number the manual gives them and nothing else.
+fn move_opc(mnemonic: &str) -> u32 {
+    if mnemonic == "movk" {
+        0x6000_0000
+    } else {
+        0x4000_0000
+    }
+}
+
+/// The `hw` field a written shift names: `lsl #0`, `#16`, `#32` or `#48`, and nothing else.
+fn halfword_of(shift: &str, at: usize, length: usize) -> Result<u32, Diagnostic> {
+    let number = shift
+        .strip_prefix("lsl #")
+        .and_then(|n| n.parse::<u32>().ok());
+    match number {
+        Some(0) => Ok(0),
+        Some(16) => Ok(1),
+        Some(32) => Ok(2),
+        Some(48) => Ok(3),
+        _ => Err(fault(
+            format!(
+                "`{shift}` is not a shift a halfword move has: it takes lsl #0, #16, #32 or #48"
+            ),
+            at,
+            at + length,
+        )),
+    }
+}
+
+/// Refuse the zero register in a field that is the stack-pointer class.
+///
+/// The same number, the other register: `add x0, xzr, #1` would encode `add x0, sp, #1`, which is
+/// a frame adjustment nobody wrote. ARM ARM, C1.2.5 names the register a field holds, so a name
+/// from the other class is refused rather than encoded as the number they share.
+fn refuse_zero_register(operands: &[Operand]) -> Result<(), Diagnostic> {
+    if operands.iter().any(is_zero_register) {
+        return Err(fault(
+            "this field is the stack-pointer class, where register 31 is `sp` and not `xzr`"
+                .to_string(),
+            0,
+            1,
+        ));
+    }
+    Ok(())
+}
+
+/// The `imm12` field of an unsigned-offset load or store, scaled by the transfer size, which for a
+/// byte is one.
+fn address_offset(
+    address: &crate::yma::Memory,
+    at: usize,
+    length: usize,
+) -> Result<u32, Diagnostic> {
+    if address.index.is_some() || address.symbol.is_some() {
+        return Err(fault(
+            "a byte load or store takes a base register and a displacement".to_string(),
+            at,
+            at + length,
+        ));
+    }
+    if !(0..=0xFFF).contains(&address.displacement) {
+        return Err(fault(
+            format!(
+                "the displacement {} does not fit the twelve bits an address offset carries: it \
+                 takes 0 to 4095",
+                address.displacement
+            ),
+            at,
+            at + length,
+        ));
+    }
+    Ok((address.displacement as u32) << 10)
+}
+
+/// The `Rn` and `Rt` fields of a byte load or store.
+fn transfer_fields(address: &crate::yma::Memory, transfer: &Register) -> u32 {
+    let base = address.base.expect("a parsed address has a base").index;
+    (u32::from(base) << 5) | u32::from(transfer.index)
 }

@@ -105,3 +105,158 @@ fn a_comment_does_not_start_inside_a_quoted_string() {
     };
     assert_eq!(instruction.mnemonic, "mov", "the instruction survives");
 }
+
+/// The words the new forms encode to, each with the manual page it comes from. A wrong field here
+/// is a program that runs and computes something else, so every one of these is stated as a number
+/// rather than checked by running it.
+#[test]
+fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
+    let cases: [(&str, u32, &str); 16] = [
+        // ADD (immediate), C6.2.4: `sf=1, op=0, S=0, 100010, sh=0, imm12=64, Rn=31 (SP), Rd=31`.
+        ("sub sp, sp, #64", 0xD101_03FF, "SUB (immediate), C6.2.266"),
+        ("add sp, sp, #64", 0x9101_03FF, "ADD (immediate), C6.2.4"),
+        // `MOV Xd, SP` is the ADD (immediate) alias with `imm12=0` and `Rn=31`.
+        ("mov x29, sp", 0x9100_03FD, "MOV (to/from SP), C6.2.202"),
+        ("mov sp, x29", 0x9100_03BF, "MOV (to/from SP), C6.2.202"),
+        // `MOV Xd, Xm` is ORR (shifted register), C6.2.206: `opc=01, 01010, Rm, Rn=31 (ZR), Rd`.
+        (
+            "mov x10, x0",
+            0xAA00_03EA,
+            "ORR (shifted register), C6.2.206",
+        ),
+        ("add x9, sp, #63", 0x9100_FFE9, "ADD (immediate), C6.2.4"),
+        ("sub x9, x9, #1", 0xD100_0529, "SUB (immediate), C6.2.266"),
+        // SUB (shifted register), C6.2.267: `sf=1, op=1, S=0, 01011, shift=00, 0, Rm, imm6=0, Rn, Rd`.
+        (
+            "sub x2, x2, x9",
+            0xCB09_0042,
+            "SUB (shifted register), C6.2.267",
+        ),
+        // `CMP Xn, #imm` is SUBS with `Rd=31`, which is the zero register in that field.
+        ("cmp x10, #0", 0xF100_015F, "SUBS (immediate), C6.2.268"),
+        // A non-zero immediate is the case that pins `sh=0`: with the shift field set, this
+        // encodes a comparison against 10 << 12 and nothing in the routine would notice.
+        (
+            "cmp x10, #10",
+            0xF100_295F,
+            "SUBS (immediate) with a non-zero immediate",
+        ),
+        (
+            "cmp sp, #0",
+            0xF100_03FF,
+            "SUBS (immediate) with Rn=SP, C6.2.268",
+        ),
+        // `NEG Xd, Xm` is SUB (shifted register) with `Rn=31`, the zero register.
+        (
+            "neg x10, x10",
+            0xCB0A_03EA,
+            "SUB (shifted register) with Rn=ZR, C6.2.267",
+        ),
+        // UDIV, C6.2.490: three general-purpose fields, none of them `|SP`.
+        ("udiv x13, x10, x12", 0x9ACC_094D, "UDIV, C6.2.490"),
+        // MSUB, C6.2.199: `Ra - Rn*Rm`.
+        ("msub x14, x13, x12, x10", 0x9B0C_A9AE, "MSUB, C6.2.199"),
+        // STRB, C6.2.300: `size=00, 111001, opc=00, imm12=0, Rn=9, Rt=14`.
+        ("strb w14, [x9]", 0x3900_012E, "STRB (immediate), C6.2.300"),
+        // LDRB, C6.2.157: the same with `opc=01`.
+        ("ldrb w14, [x9]", 0x3940_012E, "LDRB (immediate), C6.2.157"),
+    ];
+    for (line, expected, source) in cases {
+        let text = format!(".text\n.globl _start\n_start:\n    {line}\n");
+        let assembly = yev::aarch64::parse(&text).expect("the assembler reads the form");
+        let object = yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+            .expect("the object writer writes it");
+        let read = yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object")
+            .expect("the linker reads it back");
+        let section = read
+            .sections
+            .iter()
+            .find(|section| section.name == ".text")
+            .expect("a text section");
+        let word = u32::from_le_bytes([
+            section.data[0],
+            section.data[1],
+            section.data[2],
+            section.data[3],
+        ]);
+        assert_eq!(
+            word, expected,
+            "`{line}` is {expected:#010X} from {source}, and the assembler wrote {word:#010X}"
+        );
+    }
+}
+
+/// The two names register 31 has are refused where the field holds the other one.
+///
+/// The refusal comes where the form is matched rather than where the line is read: the class
+/// belongs to a field, and only the form knows which field an operand lands in. This is the case a
+/// global choice gets wrong - if `sp` were admitted wherever a register is, `sub x2, sp, x9` would
+/// encode a subtraction from the zero register, and if `xzr` were admitted in a stack-pointer field
+/// then `add x0, xzr, #1` would encode `add x0, sp, #1`. Both assemble, and both run.
+#[test]
+fn a_register_31_name_from_the_wrong_class_is_refused_by_name() {
+    for (line, what) in [
+        (
+            "add x0, xzr, #1",
+            "the zero register in a stack-pointer field",
+        ),
+        (
+            "cmp xzr, #0",
+            "the zero register where the compared register is the stack-pointer class",
+        ),
+        ("str x0, [xzr]", "the zero register as an address"),
+    ] {
+        let refused = refused_message(line);
+        assert!(
+            refused.contains("stack-pointer class") || refused.contains("not an address"),
+            "`{line}` names {what} and the refusal says why: {refused}"
+        );
+    }
+    // And the other direction: `sp` in a form whose fields are general-purpose registers.
+    for line in ["udiv x0, sp, x1", "neg x0, sp", "sub x2, sp, x9"] {
+        let refused = refused_message(line);
+        assert!(
+            refused.contains("computes with"),
+            "`{line}` is refused because those fields are general-purpose registers: {refused}"
+        );
+    }
+}
+
+/// The message one line is refused with, wherever the refusal is raised: a name that is wrong for
+/// an address is caught while the line is read, and a name that is wrong for a form's field is
+/// caught where the form is matched.
+fn refused_message(line: &str) -> String {
+    let text = format!(".text\n.globl _start\n_start:\n    {line}\n");
+    let assembly = match yev::aarch64::parse(&text) {
+        Ok(assembly) => assembly,
+        Err(refusal) => return refusal.message,
+    };
+    yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+        .expect_err("it is refused")
+        .message
+}
+
+/// A comment can be deleted in the same commit as a "cleanup"; a test cannot.
+///
+/// The assembler's comment cut skips an escaped character inside a string rather than toggling on
+/// every quote, which is what `yma::strip_comment` does. That difference is invisible to every
+/// other test in the suite: a string that ends in a backslash before a `//` is the only case that
+/// tells them apart.
+#[test]
+fn a_string_ending_in_a_backslash_does_not_open_a_comment() {
+    let assembly = yev::aarch64::parse(".text\n.ascii \"a\\\\\" // note\n")
+        .expect("the escaped backslash closes nothing and the comment is a comment");
+    let object = yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+        .expect("the object writer writes it");
+    let read = yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let section = read
+        .sections
+        .iter()
+        .find(|section| section.name == ".text")
+        .expect("a text section");
+    assert_eq!(
+        section.data, b"a\\",
+        "the directive keeps its one backslash"
+    );
+}
