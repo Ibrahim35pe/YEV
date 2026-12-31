@@ -828,6 +828,97 @@ fn the_corpus_case_that_never_ends_is_refused_by_name() {
     assert_eq!(refused.code, "YEV5028");
 }
 
+/// A float that leaves the range stops the run, and the sentence is the interpreter's own, compared
+/// byte for byte.
+///
+/// Part 07 §7.1, YEV-TYPE-20 is normative and says it in as many words: a float holds finite values
+/// only, the type has no infinity and no `NaN` as a value, and a computation that would produce one
+/// stops the run with `YEV4017` instead of answering it. This is a decision about YEV rather than a
+/// reading of IEEE 754, so the arm answering `inf` is a violation of the clause and not a difference
+/// of opinion. Found by the correspondence test: the interpreter stopped on this program and the
+/// AArch64 binary printed the largest finite value and exited 0.
+#[test]
+fn a_float_that_leaves_its_range_stops_the_run() {
+    let case = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/conformance/cases/a_float_that_leaves_its_range_stops.yev"
+    );
+    let source = std::fs::read_to_string(case).expect("the case is in the tree");
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("float-range.yev", &source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4017");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(&source, &directory, "float-range");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the run did not stop with the interpreter's sentence, byte for byte: {written:?} {said:?}"
+    );
+}
+
+/// The other end of the range: a check that compares against the largest finite value only misses a
+/// result that leaves it downwards, which is why this is a test of its own.
+#[test]
+fn a_float_that_leaves_its_range_negatively_stops_the_run() {
+    let source = "print(-1.0e308 * 10.0);\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("float-range-negative.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4017");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "float-range-negative");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the negative direction was not stopped: {written:?} {said:?}"
+    );
+}
+
+/// The same guard inside a loop that leaves: the product leaves the range on its way to the exit,
+/// not by never reaching it.
+#[test]
+fn a_float_that_leaves_its_range_inside_a_loop_stops_the_run() {
+    // Six steps of a hundredfold multiplication leave the range; the recursion has to stay well
+    // inside the interpreter's call-depth limit of 200, which is its own fault (`YEV4005`) and not
+    // the one this test is about.
+    let source = "fn grow(i: Int64, x: Float64) -> Float64 {\n    if (i == 6) {\n        \
+                  return x;\n    }\n    return grow(i + 1, x * 1.0e100);\n}\n\
+                  print(grow(0, 1.0));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("float-range-loop.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4017");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "float-range-loop");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the product inside the loop did not stop the run: {written:?} {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what

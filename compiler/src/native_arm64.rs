@@ -1536,6 +1536,46 @@ pub fn routines() -> String {
     text.push_str("    ret\n");
 
     // The stop every guarded integer operation reaches, in the interpreter's own sentence.
+    // A float that leaves the range stops with the interpreter's `YEV4017` sentence, written in
+    // its three pieces: the head, the word for the value, and the range it left.
+    // The value's own word differs by direction - the interpreter writes `inf` for one and `-inf`
+    // for the other - so there is one stop per direction and the head and the tail are written the
+    // same way in both.
+    for (label, word, word_len) in [
+        (
+            "yev_float_range_stop",
+            "yev_float_inf",
+            crate::native::INF.len(),
+        ),
+        (
+            "yev_float_range_stop_neg",
+            "yev_float_neg_inf",
+            crate::native::NEG_INF.len(),
+        ),
+    ] {
+        text.push_str(&format!("{label}:\n"));
+        text.push_str("    mov x0, #2\n");
+        text.push_str("    adr x1, yev_float_range_head\n");
+        text.push_str(&format!(
+            "    mov x2, #{}\n",
+            crate::native::FLOAT_RANGE_HEAD.len()
+        ));
+        text.push_str("    bl yev_write\n");
+        text.push_str("    mov x0, #2\n");
+        text.push_str(&format!("    adr x1, {word}\n"));
+        text.push_str(&format!("    mov x2, #{word_len}\n"));
+        text.push_str("    bl yev_write\n");
+        text.push_str("    mov x0, #2\n");
+        text.push_str("    adr x1, yev_float_range_tail\n");
+        text.push_str(&format!(
+            "    mov x2, #{}\n",
+            crate::native::FLOAT_RANGE_TAIL.len()
+        ));
+        text.push_str("    bl yev_write\n");
+        text.push_str("    mov x0, #1\n");
+        text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+        text.push_str("    svc #0\n");
+    }
     text.push_str("yev_overflow_stop:\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_overflow\n");
@@ -1565,6 +1605,19 @@ pub fn runtime_strings() -> String {
         "yev_overflow:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::OVERFLOW)
     ));
+    // The sentence a float that leaves the range stops with: the interpreter's three pieces, so the
+    // bytes agree with it and with the x86-64 runtime, which writes the same three labels.
+    for (label, piece) in [
+        ("yev_float_range_head", crate::native::FLOAT_RANGE_HEAD),
+        ("yev_float_inf", crate::native::INF),
+        ("yev_float_neg_inf", crate::native::NEG_INF),
+        ("yev_float_range_tail", crate::native::FLOAT_RANGE_TAIL),
+    ] {
+        text.push_str(&format!(
+            "{label}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(piece)
+        ));
+    }
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
     text
@@ -2007,6 +2060,27 @@ fn body(
                             }
                         };
                         text.push_str(&format!("    {mnemonic}\n"));
+                        // A `Float64` holds finite values only (part 07 §7.1, YEV-TYPE-20): a result
+                        // that leaves the range stops the run with the interpreter's sentence
+                        // rather than answering an infinity. The test is a comparison with the two
+                        // ends of the range, because this assembler has no logical operation to
+                        // mask the exponent bits with - the x86-64 runtime masks them, and the
+                        // answer is the same: greater than the largest finite value is `+inf`, and
+                        // less than the smallest is `-inf`.
+                        text.push_str(&format!(
+                            "    {}\n",
+                            mov_wide("x12", f64::MAX.to_bits() as usize)
+                        ));
+                        text.push_str("    fmov d3, x12\n");
+                        text.push_str("    fcmp d2, d3\n");
+                        text.push_str("    b.hi yev_float_range_stop\n");
+                        text.push_str(&format!(
+                            "    {}\n",
+                            mov_wide("x12", (-f64::MAX).to_bits() as usize)
+                        ));
+                        text.push_str("    fmov d3, x12\n");
+                        text.push_str("    fcmp d2, d3\n");
+                        text.push_str("    b.lo yev_float_range_stop_neg\n");
                         text.push_str("    fmov x9, d2\n");
                         text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
                         kinds.insert(*dst, Kind::Float);
