@@ -83,6 +83,80 @@ fn run_emitted(
     )
 }
 
+/// The programs this arm refuses, by name, in the corpus's order. A set and not a count: a count
+/// passes a swap, where one case starts being refused for a new reason while another starts being
+/// built, and the pair leaves the number identical. Measured on the tree this list was written on.
+const REFUSED_BY_THE_ARM: [&str; 68] = [
+    "a_call_through_a_parenthesised_value",
+    "a_closure_captures_a_copy",
+    "a_closure_is_a_function_value",
+    "a_file_that_is_not_there_is_none",
+    "a_key_written_twice_keeps_its_place",
+    "a_lambda_in_a_block_in_a_lambda_reads_outside_both",
+    "a_lambda_that_panics_reports_its_own_frame",
+    "a_lambda_three_bodies_deep_reads_a_name_outside_all",
+    "a_lambda_two_bodies_deep_reads_a_name_outside_both",
+    "a_lambda_written_in_a_loop_captures_that_turn",
+    "a_loop_that_never_ends_is_stopped",
+    "a_map_and_a_set_are_compared_by_what_they_hold",
+    "a_map_is_walked_over_its_keys",
+    "a_panic_through_a_value_names_the_call",
+    "a_panicking_arm_leaves_the_function",
+    "a_range_a_loop_was_given_does_not_change",
+    "a_range_is_a_value",
+    "a_remainder_at_the_edge_of_the_range",
+    "a_return_before_an_await_ends_the_body",
+    "a_return_ends_a_task_body",
+    "a_spawned_task_runs_before_the_run_ends",
+    "a_statement_after_a_match_that_ends_never_runs",
+    "a_subsequence_of_structs_copies_every_slot",
+    "a_task_opens_its_own_file",
+    "a_task_that_fails_names_itself_and_its_parent",
+    "a_type_that_asks_for_its_description_runs",
+    "an_anonymous_function_changes_its_own_names",
+    "an_empty_bracket_is_a_map_of_no_entries",
+    "an_optional_of_a_function_type",
+    "call_through_a_position",
+    "convert_a_fraction_out_of_range",
+    "convert_a_negative_fraction_below_the_range_stops",
+    "convert_a_negative_value_computed_at_run_time_stops",
+    "convert_a_value_at_run_time_truncates",
+    "convert_a_whole_number_at_run_time_widens",
+    "convert_the_top_of_int64_is_out_of_range",
+    "destructuring_a_case_field",
+    "enum_and_match",
+    "enum_case_without_fields",
+    "for_over_range",
+    "function_values",
+    "list_is_a_value",
+    "loop_break_continue",
+    "map_literal_and_lookup",
+    "match_binding_and_wildcard",
+    "match_duplicate_pattern",
+    "match_guard",
+    "match_last_arm_guarded",
+    "optional_fallback",
+    "push_answers_a_new_list",
+    "pushing_a_struct_keeps_every_slot",
+    "range_is_lazy",
+    "set_literal_and_membership",
+    "spawn_puts_a_task_on_the_queue_and_join_drains_it",
+    "subsequence_backwards_range",
+    "subsequence_out_of_range",
+    "text_byte_past_the_end",
+    "text_byte_reads_one_byte",
+    "text_equality_after_a_choice",
+    "text_length_counts_bytes",
+    "text_slice_inside_a_character",
+    "text_slice_is_a_range_of_bytes",
+    "text_slice_past_the_end",
+    "text_slice_that_ends_before_it_starts",
+    "the_body_between_reads_nothing_the_inner_one_reads",
+    "tuple_literal_and_elements",
+    "two_positions_in_a_row",
+    "two_shared_borrows_are_allowed",
+];
+
 /// Every corpus program the target builds answers what the interpreter answers, and the counts of
 /// what each path refuses are pinned here so a floor cannot pass for a set: a case that moves from
 /// "the back end refuses it" to "it builds" changes a number in this test, and so does one that
@@ -174,6 +248,21 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
             ));
         }
     }
+    // The names, not the count: a count passes a swap - one case wrongly refused while another
+    // starts building leaves both numbers identical - so the set is the pin, and a refusal that
+    // changes its reason shows up as a name that moved.
+    // The names, not the count: a count passes a swap - one case wrongly refused while another
+    // starts building leaves both numbers identical - so the set is the pin, and a refusal that
+    // changes its reason shows up as a name that moved.
+    refused_by_the_arm.sort();
+    assert_eq!(
+        refused_by_the_arm,
+        REFUSED_BY_THE_ARM
+            .iter()
+            .map(|name| name.to_string())
+            .collect::<Vec<String>>(),
+        "the set of programs this arm refuses moved"
+    );
     let refused_by_the_arm = refused_by_the_arm.len();
     eprintln!(
         "COUNTS total={total} checker={refused_by_checker} lowering={refused_by_lowering} \
