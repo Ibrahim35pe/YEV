@@ -7,7 +7,7 @@ end of something that is not ended is the defect this phase spent a night correc
 below is a work list, not a verdict.
 
 **What tree this measures.** `3f83531`, tree `2cc1061f` - the print patch as it landed on main. Every
-number below was taken on that tree, with a binary built from it and the 550 conformance cases run one
+number below was taken on that tree, with a binary built from it and the 551 conformance cases run one
 at a time. No number is carried over from an earlier tree, and the ones that were re-taken on an
 earlier tree first were re-taken again here rather than assumed to carry: the tree that measures is
 the tree that ships.
@@ -17,13 +17,16 @@ decisions this stage made under it, the four defects the work found (two in my o
 one gap this stage names and does not fix. It is a report, not a claim of work: nothing here is
 proposed as done that is not in the tree at `2cc1061f`.
 
-## 1. The census: 149 of 550
+## 1. The census: 149 of 551
 
-The conformance corpus holds 550 `.yev` cases on this tree. Run one at a time:
+The conformance corpus holds 551 cases on this tree: 550 `.yev` programs and one
+`source_not_utf8.notutf8`, which is a case because a file that is not UTF-8 is one of the reader's
+answers. The census counts all 551, and the earlier 550 was the `.yev` files alone. Run one at a
+time:
 
 | What the case does | Cases |
 | --- | --- |
-| `yev check` refuses it | 259 |
+| `yev check` refuses it | 260 |
 | `yev check` accepts it, `yev build` builds it, the binary runs | 142 |
 | `yev check` accepts it and `yev build` refuses it | **149** |
 

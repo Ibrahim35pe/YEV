@@ -25,11 +25,15 @@ run, not a pinned value.
 ## 1. The census, re-run at the tip
 
 `1aec85b` was the tree the checkpoint measured; two code commits have landed since. Re-run at
-`0cc2fc3`, all 550 cases one at a time through `yev check` and `yev build`:
+`0cc2fc3`, all 551 cases one at a time through `yev check` and `yev build`. The corpus is 551 because
+`cases()` in `compiler/tests/native.rs` takes `.yev` and `.notutf8`, and
+`source_not_utf8.notutf8` is the 551st: a file that is not UTF-8 is one of the reader's answers. The
+earlier 550 counted the `.yev` files alone, and this review counted them the same way before the
+disagreement was found:
 
 | outcome | cases |
 | --- | --- |
-| `yev check` refuses it | 259 |
+| `yev check` refuses it | 260 |
 | `yev check` accepts, `yev build` builds, the binary runs | 142 |
 | `yev check` accepts, `yev build` refuses | 149 |
 | of those: `YEV5016` | 148 |
@@ -130,10 +134,11 @@ the three and should be fixed before the freeze rather than frozen around.
 ## 6. What is claimed and not held
 
 - **The census.** `every_case_the_corpus_holds_is_accounted_for` counts the four outcomes and asserts
-  their sum equals the corpus. It does not pin 259, 142, 149 or 148, so the table the stage's plan
-  will rest on can drift with the suite green. This is the one I would fix: four `assert_eq!`s in that
-  test, with the checkpoint's table as their source, would make the census a fact rather than a
-  measurement someone has to re-take.
+  their sum equals the corpus. It did not pin 260, 142, 149 or 148, so the table the stage's plan
+  rested on could drift with the suite green. Fixed in the patch that follows this review: the five
+  numbers are `assert_eq!`s in that test, with the checkpoint's table as their source, and writing
+  them down is what found that the table itself said 550 and 259 where the tree answers 551 and 260 -
+  the `.notutf8` case, counted by the test and missed by both the checkpoint and this review.
 - **The reasons.** The catalogue file carries a status and a function per component, not a reason, so
   nothing fails if a reason in the document stops being true. The document's own standard - a row
   with no reason is a component nobody has thought about - is held by the document, not by the tree.
@@ -158,7 +163,7 @@ bisection and their constants, and the self-hosting walk by the gate.
 
 ## Measured, and on what
 
-`0cc2fc3` (tree `89e0c20`), a compiler built from it: the corpus census over all 550 cases (two
+`0cc2fc3` (tree `89e0c20`), a compiler built from it: the corpus census over all 551 cases (two
 commands each), the eighteen families classified from the diagnostics, the catalogue parsed by my own
 script, `bootstrap/ui/element.yev` built and run (39 lines), the 36 rendered lines matched to the 36
 delivered rows in order, one swap of two functions in the catalogue file watched red and restored,
