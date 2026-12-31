@@ -69,6 +69,20 @@ pub fn object(assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
     Ok(builder.finish())
 }
 
+/// The same, with the `.L` labels kept in the symbol table.
+///
+/// This is `as -L`'s choice and not the default, because a local label is not a name anything
+/// outside the object may use: it is a place inside a section. The build asks for them because the
+/// debug file names a function by where its text ends - `.L{name}_end` - and a build that dropped
+/// them would have no way to say where a function's last instruction is. The labels are local
+/// symbols, so they still do not reach a relocation.
+pub fn object_keeping_locals(assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
+    let mut builder = Builder::new();
+    builder.keep_locals = true;
+    builder.run(assembly)?;
+    Ok(builder.finish())
+}
+
 /// One symbol read back out of an object: the name it carries, the section it is defined in, and
 /// the value it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -300,6 +314,16 @@ struct Builder {
     last_label: Option<String>,
     /// Every `.L` label and where it landed: the section, the offset in it, and the name.
     labels: Vec<PlacedLabel>,
+    /// Whether a `.L` name also becomes a symbol, as `as -L` makes it.
+    keep_locals: bool,
+    /// The files `.file` named, in the order it named them: DWARF's file numbers start at 1.
+    files: Vec<String>,
+    /// The file and line `.loc` last named, which the instructions after it belong to.
+    current_file: Option<usize>,
+    current_line: u32,
+    /// One row per instruction a line was named for: the offset in its section, the section, the
+    /// DWARF file number and the line.
+    line_rows: Vec<(u64, usize, usize, u32)>,
     current: usize,
     open: Option<Frame>,
 }
@@ -319,6 +343,11 @@ impl Builder {
             frames: Vec::new(),
             last_label: None,
             labels: Vec::new(),
+            keep_locals: false,
+            files: Vec::new(),
+            current_file: None,
+            current_line: 0,
+            line_rows: Vec::new(),
             current: 0,
             open: None,
         }
@@ -332,6 +361,20 @@ impl Builder {
                 Item::Instruction(instruction) => {
                     let encoded = yma::encode(instruction);
                     let start = self.sections[self.current].at();
+                    // An instruction a `.loc` named is a row of the line table: where it starts,
+                    // which file and which line. An instruction before any `.loc` belongs to no
+                    // line, and a row of line 0 would claim one that nobody wrote.
+                    // Only `.text`'s instructions are rows: the line table describes the program's
+                    // own code, and the runtime has a section of its own. A row for the runtime
+                    // would end the sequence past the end of the code it describes.
+                    if self.current == 0 {
+                        if let Some(file) = self.current_file {
+                            if self.current_line > 0 {
+                                self.line_rows
+                                    .push((start, self.current, file, self.current_line));
+                            }
+                        }
+                    }
                     for fixup in &encoded.fixups {
                         self.relocations.push(Relocation {
                             section: self.current,
@@ -387,6 +430,14 @@ impl Builder {
                 ));
             }
             self.labels.push((name.to_string(), section, value));
+            if self.keep_locals {
+                self.symbols.push(Symbol {
+                    name: name.to_string(),
+                    section: Some(section),
+                    value,
+                    global: false,
+                });
+            }
             return Ok(());
         }
         if let Some(existing) = self
@@ -567,7 +618,23 @@ impl Builder {
             // The line table is not this increment's: the directives are read, so that a debug text
             // is a text this assembler understands, and the object carries no `.debug_line` until
             // the increment that writes the debug information (part 31 §31.7).
-            ".file" | ".loc" => {}
+            // `.file N "path"` names a source file and `.loc N line` says which line the
+            // instructions that follow were written on. Neither is code: they are the inputs to
+            // `.debug_line`, which is written at the end from the rows they produce.
+            ".file" => {
+                let path = match directive.arguments.get(1) {
+                    Some(Argument::Text(path)) => path.clone(),
+                    _ => return Err(self.argument(directive, "a file needs a path in quotes")),
+                };
+                self.files.push(path);
+                self.current_file = Some(self.files.len());
+            }
+            ".loc" => {
+                let file = self.number(directive, 0)? as usize;
+                let line = self.number(directive, 1)? as u32;
+                self.current_file = Some(file);
+                self.current_line = line;
+            }
             ".cfi_startproc" => self.open_frame(directive)?,
             ".cfi_endproc" => self.close_frame(directive)?,
             ".cfi_def_cfa_offset" => {
@@ -832,6 +899,17 @@ impl Builder {
     /// Writes the object: the sections, the symbol table, the relocations, the string tables, and
     /// the headers that describe them.
     fn finish(mut self) -> Vec<u8> {
+        // `.debug_line`, written from the rows `.file` and `.loc` produced. A text with no `.loc`
+        // has no lines to describe and gets no section, which is the release build: the debug
+        // information is what the debug profile asked the emitter to write.
+        if !self.line_rows.is_empty() {
+            let rows = std::mem::take(&mut self.line_rows);
+            let files = std::mem::take(&mut self.files);
+            let text_end = self.sections[0].at();
+            let mut section = Section::progbits(".debug_line", 0, 1);
+            section.data = debug_line_bytes(&rows, &files, text_end);
+            self.sections.push(section);
+        }
         // `.eh_frame`, built before the symbol table because its relocations are symbols too.
         let eh_frame_index = self.sections.len();
         let mut eh_frame = Section::progbits(".eh_frame", SHF_ALLOC, 8);
@@ -1265,4 +1343,94 @@ fn fault(code: &'static str, message: String, span: usize) -> Diagnostic {
             end: span.max(1),
         },
     )
+}
+
+/// The bytes of a DWARF version 4 `.debug_line` section for one object.
+///
+/// The rows are `(offset in section, section, DWARF file number, line)`. The addresses it names are
+/// the offsets the object's instructions have, because a relocatable object's addresses are its
+/// sections' and the linker adds the base.
+///
+/// One sequence per row is the simple shape and the legal one: each row sets the address, sets the
+/// file, advances the line from the sequence's first line to the row's, copies the row and ends the
+/// sequence. A reader sees a row at every address the emitter named, which is what a debugger reads.
+fn debug_line_bytes(rows: &[(u64, usize, usize, u32)], files: &[String], text_end: u64) -> Vec<u8> {
+    // The standard opcode lengths a version 4 header carries, in opcode order from 1 to 12.
+    const STANDARD_OPCODE_LENGTHS: [u8; 12] = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
+    const LINE_BASE: i8 = -5;
+    const LINE_RANGE: u8 = 14;
+    const OPCODE_BASE: u8 = 13;
+    let mut header = Vec::new();
+    header.extend_from_slice(&4u16.to_le_bytes()); // version
+    let mut body = vec![
+        1,               // minimum_instruction_length
+        1,               // maximum_operations_per_instruction
+        1,               // default_is_stmt
+        LINE_BASE as u8, // line_base
+        LINE_RANGE,      // line_range
+        OPCODE_BASE,     // opcode_base
+    ];
+    body.extend_from_slice(&STANDARD_OPCODE_LENGTHS);
+    body.push(0); // no include directories
+    for file in files {
+        body.extend_from_slice(file.as_bytes());
+        body.push(0);
+        body.push(0); // directory index
+        body.push(0); // modification time
+        body.push(0); // length
+    }
+    body.push(0); // the end of the file table
+    let mut program = Vec::new();
+    // The state machine's line only moves by the difference from where it already is: a sequence
+    // that advanced by the line's own number each time would drift further from the source with
+    // every instruction, which reads as a table that is present and wrong.
+    let mut previous_line: i64 = 1;
+    for (address, _section, file, line) in rows {
+        program.push(0); // DW_LNE_set_address: an extended opcode of nine bytes
+        program.push(9);
+        program.push(2);
+        program.extend_from_slice(&address.to_le_bytes());
+        program.push(4); // DW_LNS_set_file
+        program.push(*file as u8);
+        let mut delta = i64::from(*line) - previous_line;
+        previous_line = i64::from(*line);
+        while delta != 0 {
+            let step = delta.clamp(-128, 127);
+            program.push(3); // DW_LNS_advance_line
+            program.push(step as i8 as u8);
+            delta -= step;
+        }
+        program.push(1); // DW_LNS_copy
+    }
+    // The sequence ends where the code ends, not where its last row did: a reader that walks the
+    // table to the end has to be told the end of the section the rows describe, or every address
+    // after the last named instruction would look like it belongs to no line at all. The address
+    // moves there with `DW_LNS_advance_pc`, whose operand is unsigned LEB128.
+    let last = rows.last().map(|row| row.0).unwrap_or(0);
+    let mut advance = text_end.saturating_sub(last);
+    program.push(2); // DW_LNS_advance_pc
+    loop {
+        let mut byte = (advance & 0x7f) as u8;
+        advance >>= 7;
+        if advance != 0 {
+            byte |= 0x80;
+        }
+        program.push(byte);
+        if advance == 0 {
+            break;
+        }
+    }
+    program.push(0); // DW_LNE_end_sequence
+    program.push(1);
+    program.push(1);
+    header.extend_from_slice(&(body.len() as u32).to_le_bytes()); // header_length
+    let mut section = header;
+    section.extend_from_slice(&body);
+    section.extend_from_slice(&program);
+    // The length is everything after the field itself: the version, the header and the program.
+    let length = section.len() as u32;
+    let mut out = Vec::with_capacity(section.len() + 4);
+    out.extend_from_slice(&length.to_le_bytes());
+    out.extend_from_slice(&section);
+    out
 }

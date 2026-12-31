@@ -1165,3 +1165,105 @@ fn a_build_asked_for_the_target_it_produces_builds() {
     );
     assert!(binary.exists(), "the build wrote its program");
 }
+
+#[test]
+fn every_instruction_address_resolves_to_the_line_and_function_it_came_from() {
+    // A table that exists and is wrong passes a test that only asks whether the section is there.
+    // This one asks every address: each instruction in `.text` has a row, the row's line is the
+    // line the source wrote that instruction on, and no row lands inside a function it does not
+    // belong to.
+    let directory = common::scratch("line-every-address");
+    let program = directory.join("every.yev");
+    // Four lines, two functions and two calls: each function's body is one line, so a row that
+    // names the wrong function is a row that names the wrong line.
+    fs::write(
+        &program,
+        "fn plus_one(n: Int64) -> Int64 { return n + 1; }\nfn minus_one(n: Int64) -> Int64 { return n - 1; }\nprint(plus_one(1));\nprint(minus_one(1));\n",
+    )
+    .expect("the program is written");
+    let binary = directory.join("every");
+    let output = yev(&[
+        "build",
+        &program.to_string_lossy(),
+        "-o",
+        &binary.to_string_lossy(),
+        "--profile",
+        "debug",
+    ]);
+    assert!(
+        output.status.success(),
+        "the build should succeed: {}",
+        stderr(&output)
+    );
+    let object = binary.with_extension("o");
+    let decoded = Command::new("readelf")
+        .args(["--debug-dump=decodedline", &object.to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let table = String::from_utf8_lossy(&decoded.stdout).into_owned();
+    let rows: Vec<(u64, u32)> = table
+        .lines()
+        .filter(|line| line.contains("every.yev"))
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next()?;
+            let number = fields.next()?.parse::<u32>().ok()?;
+            let address = fields.next()?;
+            let value = u64::from_str_radix(address.trim_start_matches("0x"), 16).ok()?;
+            Some((value, number))
+        })
+        .collect();
+    assert!(!rows.is_empty(), "the table has rows: {table}");
+    // The functions' ranges, from the object's own symbols: the emitter names a function's first
+    // block `yev_<name>_b0`, and a function ends where the next one's first block begins.
+    let listing = Command::new("readelf")
+        .args(["-sW", &object.to_string_lossy()])
+        .output()
+        .expect("readelf runs");
+    let symbols = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut starts: Vec<(String, u64)> = symbols
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let name = fields.last()?;
+            let value = u64::from_str_radix(fields.get(1)?, 16).ok()?;
+            (name.starts_with("yev_") && name.ends_with("_b0")).then(|| (name.to_string(), value))
+        })
+        .collect();
+    starts.sort_by_key(|(_, value)| *value);
+    let range = |function: &str| -> (u64, u64) {
+        let wanted = format!("yev_{function}_b0");
+        let at = starts
+            .iter()
+            .position(|(name, _)| *name == wanted)
+            .unwrap_or_else(|| {
+                panic!(
+                    "the object has `{wanted}`: {:?}",
+                    starts.iter().map(|(n, _)| n).collect::<Vec<_>>()
+                )
+            });
+        let start = starts[at].1;
+        let end = starts
+            .get(at + 1)
+            .map(|(_, value)| *value)
+            .unwrap_or(u64::MAX);
+        (start, end)
+    };
+    let plus = range("plus_one");
+    let minus = range("minus_one");
+    let mut checked = 0;
+    for (address, line) in &rows {
+        if *address >= plus.0 && *address < plus.1 {
+            assert_eq!(*line, 1, "an address inside `plus_one` names the line its body is on: {address:#x} says {line}");
+            checked += 1;
+        }
+        if *address >= minus.0 && *address < minus.1 {
+            assert_eq!(*line, 2, "an address inside `minus_one` names the line its body is on: {address:#x} says {line}");
+            checked += 1;
+        }
+    }
+    assert!(
+        checked > 4,
+        "the walk covered the instructions of both functions, not a handful: {checked}"
+    );
+}

@@ -110,6 +110,10 @@ fn the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits() {
     for assembly in &assemblies {
         emitted_mnemonics.extend(mnemonics_of(assembly));
     }
+    // The set is the union over the profiles the back end has, not the corpus alone: a debug build
+    // with a watch writes `lahf` and `sahf` around the hook, so a table without them refuses a
+    // build the back end produces. One program is emitted with a watch for that reason.
+    emitted_mnemonics.extend(mnemonics_of(&watched()));
     let accepted = accepted();
     let missing: Vec<&String> = emitted_mnemonics.difference(&accepted).collect();
     let extra: Vec<&String> = accepted.difference(&emitted_mnemonics).collect();
@@ -754,4 +758,17 @@ fn regenerate_the_measured_lengths() {
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/yma-lengths.txt");
     std::fs::write(&path, text).expect("the measured file is writable");
+}
+
+/// One program's text as a watch makes the back end write it.
+fn watched() -> String {
+    let source = Source::new(
+        "watch.yev",
+        "var n = 1;\nwhile (n < 3) { n = n + 1; }\nprint(n);\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    yev::native::assembly_with_watches(&module, None, &[], &["n".to_string()])
+        .expect("a program with a watched variable is emitted")
+        .text
 }

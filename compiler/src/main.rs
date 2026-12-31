@@ -1067,29 +1067,23 @@ fn emit(
         );
         return ExitCode::from(EXIT_ERROR);
     }
-    // `as` keeps the local labels with `-L`: the debug file's offsets are read back from the
-    // object's symbol table, and a label the assembler dropped is a place nothing can name.
-    let assembled = std::process::Command::new("as")
-        .args([
-            "-L",
-            "-o",
-            &object_path.display().to_string(),
-            &assembly_path.display().to_string(),
-        ])
-        .output();
-    match assembled {
-        Ok(finished) if finished.status.success() => {}
-        Ok(finished) => {
-            eprintln!(
-                "error: as refused the program: {}",
-                String::from_utf8_lossy(&finished.stderr).trim()
-            );
+    // The object is written by this repository's own assembler (part 31 §31.3 to §31.5): the
+    // text is read as YMA, each instruction is encoded to its bytes, and the whole is wrapped in
+    // an ELF64 relocatable. The host's `as` is not consulted, and that is the point - a build that
+    // ran it could only ever produce code for the machine the build runs on.
+    let yma_text = yev::dialect::to_yma(&assembly_text);
+    let object = match yev::yma::parse(&yma_text)
+        .and_then(|assembly| yev::elf::object_keeping_locals(&assembly))
+    {
+        Ok(bytes) => bytes,
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
             return ExitCode::from(EXIT_ERROR);
         }
-        Err(error) => {
-            eprintln!("error: as could not run: {error}");
-            return ExitCode::from(EXIT_ERROR);
-        }
+    };
+    if let Err(error) = std::fs::write(&object_path, &object) {
+        eprintln!("error: could not write {}: {error}", object_path.display());
+        return ExitCode::from(EXIT_ERROR);
     }
     // Where every slot's bytes begin, read back from the object: the file describes the object a
     // debugger opens, so its offsets are the object's and not a count taken from the text.
@@ -1118,24 +1112,32 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     }
-    let linked = std::process::Command::new("ld")
-        .args([
-            "-o",
-            &binary.display().to_string(),
-            &object_path.display().to_string(),
-        ])
-        .output();
+    // And the linker is this repository's too (part 31 §31.4 and §31.6): it reads the object it
+    // just wrote, resolves the names, applies the relocations and lays the sections out. `ld` is
+    // not consulted for the same reason `as` is not.
+    let linked =
+        yev::linker::open(&object, "the object").and_then(|read| yev::linker::link(&[read], &[]));
     match linked {
-        Ok(finished) if finished.status.success() => {}
-        Ok(finished) => {
-            eprintln!(
-                "error: ld refused the program: {}",
-                String::from_utf8_lossy(&finished.stderr).trim()
-            );
-            return ExitCode::from(EXIT_ERROR);
+        Ok(bytes) => {
+            if let Err(error) = std::fs::write(binary, &bytes) {
+                eprintln!("error: could not write {}: {error}", binary.display());
+                return ExitCode::from(EXIT_ERROR);
+            }
+            // The file the linker wrote is a program, and `ld` marks it one. A writer that left it
+            // read-only would produce a build nobody could run.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Err(error) =
+                    std::fs::set_permissions(binary, std::fs::Permissions::from_mode(0o755))
+                {
+                    eprintln!("error: could not mark {}: {error}", binary.display());
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            }
         }
-        Err(error) => {
-            eprintln!("error: ld could not run: {error}");
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
             return ExitCode::from(EXIT_ERROR);
         }
     }

@@ -128,6 +128,11 @@ const FORMS: &[Form] = &[
     Form { mnemonic: "sub", kinds: &[Kind::R64, Kind::R64], opcode: &[0x29], shape: Shape::Rm, wide: true, immediate: Immediate::None },
     Form { mnemonic: "subsd", kinds: &[Kind::Xmm, Kind::Mem64], opcode: &[0xf2, 0x0f, 0x5c], shape: Shape::Reg, wide: false, immediate: Immediate::None },
     Form { mnemonic: "syscall", kinds: &[], opcode: &[0x0f, 0x05], shape: Shape::Plain, wide: false, immediate: Immediate::None },
+    // The watch hooks save and restore the flags with `lahf`/`sahf`: the emitter writes them in a
+    // debug build, and a mnemonic the back end emits that this table lacks is a build the own
+    // assembler refuses.
+    Form { mnemonic: "lahf", kinds: &[], opcode: &[0x9f], shape: Shape::Plain, wide: false, immediate: Immediate::None },
+    Form { mnemonic: "sahf", kinds: &[], opcode: &[0x9e], shape: Shape::Plain, wide: false, immediate: Immediate::None },
     Form { mnemonic: "test", kinds: &[Kind::R32, Kind::R32], opcode: &[0x85], shape: Shape::Rm, wide: false, immediate: Immediate::None },
     Form { mnemonic: "test", kinds: &[Kind::R64, Kind::R64], opcode: &[0x85], shape: Shape::Rm, wide: true, immediate: Immediate::None },
     Form { mnemonic: "test", kinds: &[Kind::R8, Kind::R8], opcode: &[0x84], shape: Shape::Rm, wide: false, immediate: Immediate::None },

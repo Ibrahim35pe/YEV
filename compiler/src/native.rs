@@ -814,8 +814,17 @@ fn stop_hook(
             ));
             continue;
         }
-        let offset = layout.offsets.get(value).copied().unwrap_or(0);
-        match &types[value] {
+        // The same two guards as the watch loop: a value with no slot has nothing to print, and a
+        // value no instruction defines is past the end of the type table, so the name's own type
+        // answers what the stop would have read from it.
+        let Some(offset) = layout.offsets.get(value).copied() else {
+            continue;
+        };
+        let stop_type = types
+            .get(value)
+            .cloned()
+            .unwrap_or_else(|| variable.ty.clone());
+        match &stop_type {
             Type::I64 => {
                 let (newline, newline_len) = text("\n");
                 stops.hooks.push_str(&format!(
@@ -1486,12 +1495,24 @@ fn emit_function(
         if layout.registers.contains(&variable.value.0) {
             continue;
         }
-        let offset = layout.offsets.get(value).copied().unwrap_or(0);
+        // A value with no slot has nothing to watch, and a hook placed at the offset a missing
+        // entry defaulted to would watch a slot the name was never bound to: a watch that fires
+        // on someone else's value is worse than one that does not fire at all. The same for the
+        // type table, which is indexed by value and covers only the values an instruction
+        // defines - a name bound to a value no instruction defines is past its end, and the
+        // name's own declared type is what the hook needs.
+        let Some(offset) = layout.offsets.get(value).copied() else {
+            continue;
+        };
         if watched.iter().any(|(_, other)| *other == offset) {
             continue;
         }
+        let ty = types
+            .get(value)
+            .cloned()
+            .unwrap_or_else(|| variable.ty.clone());
         let label = format!("yev_watch_{}_{}", variable.name, offset.unsigned_abs());
-        watch_hook(&variable.name, &label, offset, &types[value], stops);
+        watch_hook(&variable.name, &label, offset, &ty, stops);
         watched.push((label, offset));
     }
     for block in &function.blocks {

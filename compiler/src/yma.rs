@@ -364,10 +364,25 @@ fn directive(body: &str, body_start: usize, line: usize) -> Result<Directive, Di
     if !rest.is_empty() {
         let rest_start =
             body_start + name_end + (body[name_end..].len() - body[name_end..].trim_start().len());
+        // `.file` and `.loc` take their arguments separated by spaces, the way the host's assembler
+        // writes them (`.file 1 "path"`, `.loc 1 12`), and every other directive separates its
+        // arguments with commas (`.byte 1, 2`, `.ascii "a", "b"`). Reading a space-separated line
+        // with the comma rule makes `1 "path"` one operand, which is not a number, a register, a
+        // name or a string - a refusal that names the whole line rather than the mistake.
+        let space_separated = known == ".file" || known == ".loc";
+        let parts: Vec<&str> = if space_separated {
+            rest.split_whitespace().collect()
+        } else {
+            split_operands(rest)
+        };
         let mut cursor = rest_start;
-        for part in split_operands(rest) {
-            arguments.push(argument(part, cursor)?);
-            cursor += part.len() + 1;
+        for part in parts {
+            let at = rest[cursor - rest_start..]
+                .find(part)
+                .map(|offset| cursor + offset)
+                .unwrap_or(cursor);
+            arguments.push(argument(part, at)?);
+            cursor = at + part.len();
         }
     }
     Ok(Directive {
