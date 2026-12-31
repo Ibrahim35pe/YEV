@@ -72,6 +72,11 @@ fn run_emitted(
     let mut command = Command::new(runner()); // guard: a program a variable names
     command.arg(&path).current_dir(directory);
     let output = common::output_within(&mut command);
+    // The helper panics when it has to kill a run for the deadline, so a return means the process
+    // finished. A finished process with no exit code was killed by a signal, which is a crash: the
+    // defect this test exists to find, and not the same thing as a run that never came back. The
+    // two were one bucket until a run that segfaulted was reported as "did not finish", which sent
+    // the reader looking for a hang in a program that had already died.
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).to_string(),
@@ -165,7 +170,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     let mut refused_by_the_arm: Vec<String> = Vec::new();
     let mut compared = 0usize;
     let mut differ: Vec<String> = Vec::new();
-    let mut did_not_finish: Vec<String> = Vec::new();
+    let mut crashed_programs: Vec<String> = Vec::new();
     let mut not_a_program = 0usize;
     let mut stopped_compared = 0usize;
     let mut total = 0usize;
@@ -250,9 +255,9 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
         };
         // No removal here: each `scratch` answers a guard that removes its own directory when it
         // drops, at the end of this iteration.
-        let (status, written, said, timed_out) = run_emitted(&emitted, &name, &target_directory);
-        if timed_out {
-            did_not_finish.push(name);
+        let (status, written, said, crashed) = run_emitted(&emitted, &name, &target_directory);
+        if crashed {
+            crashed_programs.push(name);
             continue;
         }
         compared += 1;
@@ -296,15 +301,15 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     eprintln!(
         "COUNTS total={total} checker={refused_by_checker} lowering={refused_by_lowering} \
          arm={refused_by_the_arm} compared={compared} not_a_program={not_a_program} \
-         did_not_finish={} stopped_compared={stopped_compared} differ={}",
-        did_not_finish.len(),
+         crashed={} stopped_compared={stopped_compared} differ={}",
+        crashed_programs.len(),
         differ.len()
     );
     assert!(
-        did_not_finish.is_empty(),
-        "{} program(s) the target built did not finish in five seconds: {}",
-        did_not_finish.len(),
-        did_not_finish.join(", ")
+        crashed_programs.is_empty(),
+        "{} program(s) the target built were killed by a signal instead of stopping: {}",
+        crashed_programs.len(),
+        crashed_programs.join(", ")
     );
     if !whole {
         assert!(differ.is_empty(), "{}", differ.join("\n"));
