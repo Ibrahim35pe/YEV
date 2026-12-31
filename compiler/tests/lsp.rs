@@ -3,17 +3,18 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    // The directory travels with the file: dropping it here would remove the case the caller asks about.
+    directory.keep(path)
 }
 
-fn ask(path: &PathBuf, at: &str, question: &str) -> String {
+fn ask(path: &Path, at: &str, question: &str) -> String {
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("lsp")
         .arg(path)
@@ -30,7 +31,7 @@ fn ask(path: &PathBuf, at: &str, question: &str) -> String {
     String::from_utf8(run.stdout).expect("the answer is text")
 }
 
-fn ask_in_project(root: &PathBuf, file: &str, at: &str, question: &str) -> String {
+fn ask_in_project(root: &Path, file: &str, at: &str, question: &str) -> String {
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("lsp")
         .arg(root)

@@ -1,5 +1,6 @@
 //! `@derive(Eq)` generates source, and the source is what runs: the build prints it, and two
 //! builds of the same file print the same bytes (part 14 §14.4, YEV-META-05).
+use std::path::Path;
 
 mod common;
 
@@ -13,14 +14,14 @@ fn workspace() -> PathBuf {
         .to_path_buf()
 }
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
-fn derive_output(path: &PathBuf) -> String {
+fn derive_output(path: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("derive")
         .arg(path)

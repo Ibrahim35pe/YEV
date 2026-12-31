@@ -396,13 +396,120 @@ pub fn scratch_path(name: &str) -> std::path::PathBuf {
 /// it answers and creates it; the claim still catches a name that arrives through the one named
 /// entry point, [`scratch_path`].
 #[track_caller]
-pub fn scratch() -> std::path::PathBuf {
+pub fn scratch() -> Scratch {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = scratch_path(&format!("dir-{number}"));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("a scratch directory of its own");
-    path
+    Scratch(path)
+}
+
+/// A directory of this process's own that removes itself when it is dropped.
+///
+/// The suite used to leave one directory per test per run in the temporary directory and never remove
+/// it: measured on this machine after a full gate, 143,781 entries in `/tmp`, of which 13,174 were
+/// `yev-dir-N-N` from this function and thousands more were the assembly and object files a build
+/// leaves beside its binary. A run that fills the disk produces failures that look like code defects,
+/// which is the one class of red this suite must never hand anyone.
+///
+/// Removal on drop rather than at the end of the test is the part that matters: a test that panics
+/// never reaches its last line, so a cleanup written there is skipped exactly when it is needed. A
+/// process that is killed cannot run anything, which is why the guard test compares the set of
+/// `yev-` entries before and after a run rather than assuming there are none.
+#[derive(Debug)]
+pub struct Scratch(std::path::PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for Scratch {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.0.as_os_str()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A file inside a [`Scratch`] directory, carrying the directory so it outlives the file.
+///
+/// A helper that builds a case has to hand back the case's path, and a path alone cannot remove the
+/// directory it sits in. Handing back the directory as well would move the choice to every caller, so
+/// the path carries it: this dereferences to the file and removes the directory when it is dropped.
+#[derive(Debug)]
+pub struct ScratchFile {
+    directory: std::path::PathBuf,
+    path: std::path::PathBuf,
+}
+
+impl std::ops::Deref for ScratchFile {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::path::Path> for ScratchFile {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for ScratchFile {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.path.as_os_str()
+    }
+}
+
+impl Drop for ScratchFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+impl Scratch {
+    /// A path inside this directory that carries the directory with it.
+    pub fn keep(mut self, path: std::path::PathBuf) -> ScratchFile {
+        // The directory moves into the guard that outlives it; what is left here is empty, so the
+        // drop that follows removes nothing.
+        let directory = std::mem::take(&mut self.0);
+        ScratchFile { directory, path }
+    }
+}
+
+/// Every entry in the temporary directory this suite could have made, by name.
+///
+/// The suite names everything it creates with the `yev-` prefix - `scratch` and `scratch_path` are the
+/// only two places that choose a name, and both write it. So the set of `yev-` entries is the set the
+/// suite is answerable for, and the guard is the difference between two readings of it, not a count:
+/// other work on the same machine adds and removes entries of its own while the suite runs, and a count
+/// would either be flaky or be loosened until it meant nothing.
+pub fn temporary_entries() -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return names;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("yev-") {
+            names.insert(name);
+        }
+    }
+    names
 }
 
 /// The lock a test takes before it spawns the compiler.

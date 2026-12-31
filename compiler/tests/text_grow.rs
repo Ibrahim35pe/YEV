@@ -14,18 +14,18 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// A text bound from a parameter and then grown three times: the first append copies, because the
 /// parameter's name still holds the bytes, and the two after it grow where they are.
 const PROGRAM: &str = "fn f(a: String) -> String {\n    var b: String = a;\n    b = b + \"x\";\n    b = b + \"y\";\n    b = b + \"z\";\n    return b;\n}\n\nprint(f(\"a\"));\n";
 
-fn case() -> PathBuf {
+fn case() -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join("text_grow.yev");
     std::fs::write(&path, PROGRAM).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
 /// The command a case is started from. One site, because the suite's guard over how a test starts

@@ -291,7 +291,7 @@ fn a_build_takes_a_profile_and_the_two_built_ones_differ_where_the_passes_do() {
             "the {profile} build answers what the interpreter answers"
         );
     }
-    let assembly = |binary: &PathBuf| {
+    let assembly = |binary: &Path| {
         fs::read_to_string(binary.with_extension("s")).expect("the assembly is left beside it")
     };
     let multiplied = |text: &str| {

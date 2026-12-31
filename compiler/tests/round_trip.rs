@@ -392,7 +392,7 @@ fn frames(assembly: &str) -> Result<(Frames, Frames), String> {
         }
     }
     let _ = &their_source;
-    let dumped = |binary: &PathBuf| -> Result<Frames, String> {
+    let dumped = |binary: &Path| -> Result<Frames, String> {
         let dump = Command::new("readelf")
             .arg("--debug-dump=frames-interp")
             .arg(binary)

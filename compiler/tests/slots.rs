@@ -4,6 +4,7 @@
 //! pass that places the bytes: the emitter writes a `.L<function>_s<slot>:` label before each slot's
 //! first byte, and `elf::object_with_labels` reports where each landed. These guards ask `readelf`
 //! rather than the writer, so what they hold is the object a debugger would read.
+use std::path::Path;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,7 +20,7 @@ use yev::source::Source;
 /// helper asks for a path, so this file does not keep a second registry that only covers its own
 /// callers - the failure CI hit (`directory()` asked for twice) is caught there for every
 /// file, including a name that arrives through a variable.
-fn directory() -> PathBuf {
+fn directory() -> common::Scratch {
     common::scratch()
 }
 
@@ -345,7 +346,7 @@ fn a_shared_offset_resolves_to_the_slot_that_begins_there() {
 }
 
 /// Every symbol a file's table carries, by name.
-fn symbols_of(path: &PathBuf) -> std::collections::HashMap<String, u64> {
+fn symbols_of(path: &Path) -> std::collections::HashMap<String, u64> {
     let dump = Command::new("readelf")
         .arg("--syms")
         .arg(path)
@@ -737,7 +738,7 @@ fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
 /// decoder then walks the section from its first byte and every address it reports is one it found
 /// in the bytes. The copy is stripped, not the object, so the symbols this test compares against are
 /// still there.
-fn instruction_stream(path: &PathBuf, directory: &std::path::Path) -> Vec<(u64, usize)> {
+fn instruction_stream(path: &Path, directory: &std::path::Path) -> Vec<(u64, usize)> {
     let stripped = directory.join("stripped.o");
     let copied = Command::new("objcopy")
         .arg("--strip-all")

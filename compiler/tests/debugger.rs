@@ -257,7 +257,7 @@ fn a_stop_that_runs_another_program_is_refused() {
     let source = Source::new("outer.yev", program);
     let directory = common::scratch();
     let mut observer = Reenter {
-        directory: directory.clone(),
+        directory: directory.to_path_buf(),
     };
     let mut out = Vec::new();
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

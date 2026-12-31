@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 #[path = "common/mod.rs"]
 mod common;
 
-fn dir() -> PathBuf {
+fn dir() -> common::Scratch {
     // The helper names it, so no two callers can agree on one.
     common::scratch()
 }

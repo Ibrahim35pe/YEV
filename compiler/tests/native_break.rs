@@ -9,11 +9,11 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
 /// Build a case with the given arguments, answering the build's exit code and its standard error.

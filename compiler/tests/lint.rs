@@ -1,9 +1,9 @@
 //! The linter's acceptance: it reports what a rule is about in an accepted program, and it can be
 //! silenced two ways - `--allow` for a run and `// allow(...)` in the source (part 14).
+use std::path::Path;
 
 mod common;
 
-use std::path::PathBuf;
 use std::process::{Command, Output};
 
 /// A function with a binding nothing reads and a statement after its `return`.
@@ -12,14 +12,14 @@ const LOUD: &str = "fn f(n: Int64) -> Int64 {\n    let unused = 3;\n    return n
 /// The same program with nothing for the linter to say.
 const CLEAN: &str = "fn f(n: Int64) -> Int64 {\n    return n + 1;\n}\n\nprint(f(2));\n";
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
-fn lint(path: &PathBuf, arguments: &[&str]) -> Output {
+fn lint(path: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("lint")
         .arg(path)

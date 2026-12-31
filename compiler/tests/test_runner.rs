@@ -2,14 +2,13 @@
 
 mod common;
 
-use std::path::PathBuf;
 use std::process::Command;
 
 fn write(dir: &std::path::Path, name: &str, text: &str) {
     std::fs::write(dir.join(name), text).expect("the case is written");
 }
 
-fn suite(files: &[(&str, &str)]) -> PathBuf {
+fn suite(files: &[(&str, &str)]) -> common::Scratch {
     let directory = common::scratch();
     for (file, text) in files {
         write(&directory, file, text);

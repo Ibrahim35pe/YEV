@@ -326,7 +326,7 @@ fn a_source_root_that_is_a_link_is_refused() {
 }
 
 /// A project directory with the given modules, and a manifest naming `src/main.yev`.
-fn project_directory(files: &[(&str, &str)]) -> std::path::PathBuf {
+fn project_directory(files: &[(&str, &str)]) -> common::Scratch {
     let directory = common::scratch();
     std::fs::create_dir_all(directory.join("src/domain")).expect("a directory");
     std::fs::write(

@@ -5,7 +5,7 @@
 //! program runs and answers, and the frames the object describes are the frames `readelf` prints for
 //! the same text assembled by the host.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use yev::yma;
@@ -16,7 +16,7 @@ mod common;
 /// A directory of this test's own, so two cases cannot see each other's files.
 ///
 /// It takes no name: the helper names it, so no two callers can agree on one.
-fn directory() -> PathBuf {
+fn directory() -> common::Scratch {
     common::scratch()
 }
 

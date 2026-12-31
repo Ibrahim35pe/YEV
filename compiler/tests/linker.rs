@@ -755,7 +755,7 @@ arena:
     .space 1048576
 "#;
 
-fn linked(texts: &[&str]) -> std::path::PathBuf {
+fn linked(texts: &[&str]) -> common::ScratchFile {
     let directory = common::scratch();
     let mut objects = Vec::new();
     let mut names = Vec::new();
@@ -771,7 +771,9 @@ fn linked(texts: &[&str]) -> std::path::PathBuf {
     let mut permissions = std::fs::metadata(&path).expect("it is there").permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
     std::fs::set_permissions(&path, permissions).expect("it is executable");
-    path
+    // The directory is handed back with the binary: dropping it here would remove the program the
+    // caller is about to run.
+    directory.keep(path)
 }
 
 #[test]

@@ -717,7 +717,10 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
 /// happen the file appears and this test fails too, rather than the test passing on the panic alone.
 #[test]
 fn a_command_that_writes_steadily_is_not_killed_for_being_slow() {
-    let marker = common::scratch().join("the child ran to the end");
+    // The directory is bound, not dropped on the spot: a temporary here removes the directory the
+    // child is about to write into, and the child then fails for a reason the test is not about.
+    let directory = common::scratch();
+    let marker = directory.join("the child ran to the end");
     let mut command = std::process::Command::new("sh");
     // Six writes, one every 200 ms, for longer than the stall: a command that is slow and busy is
     // not a command that has hung, and this is the case the doc command's box turned into.

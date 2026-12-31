@@ -1,5 +1,6 @@
 //! `@reflect` emits a description for the types that ask and for no others, and a program that
 //! asks for none emits nothing (part 14 §14.3, YEV-META-04).
+use std::path::Path;
 
 mod common;
 
@@ -13,14 +14,15 @@ fn workspace() -> PathBuf {
         .to_path_buf()
 }
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    // The directory travels with the file: dropping it here would remove the case the caller builds.
+    directory.keep(path)
 }
 
-fn metadata(path: &PathBuf) -> String {
+fn metadata(path: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("metadata")
         .arg(path)

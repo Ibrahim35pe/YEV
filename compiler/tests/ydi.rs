@@ -5,14 +5,13 @@
 //! are read out of the source itself, for three shapes of program — a function declared above the
 //! statements, no function at all, and comments and blank lines between them.
 
-use std::path::PathBuf;
 use std::process::Command;
 
 #[path = "common/mod.rs"]
 mod common;
 
 /// A directory of this test's own, emptied first.
-fn workspace() -> PathBuf {
+fn workspace() -> common::Scratch {
     common::scratch()
 }
 
@@ -109,7 +108,7 @@ fn statement_lines(source: &str) -> Vec<usize> {
 }
 
 /// Build `program` with the debug profile and read the YDI back.
-fn build_and_read(program: &str) -> (PathBuf, yev::ydi::Ydi) {
+fn build_and_read(program: &str) -> (common::ScratchFile, yev::ydi::Ydi) {
     let directory = workspace();
     let source_path = directory.join("program.yev");
     std::fs::write(&source_path, program).expect("the program is written");
@@ -137,7 +136,9 @@ fn build_and_read(program: &str) -> (PathBuf, yev::ydi::Ydi) {
         source_path.display().to_string(),
         "the file YDI names is the one the compiler was given"
     );
-    (source_path, ydi)
+    // The source's directory travels with the source: dropping it here would delete the file the
+    // caller reads and the binary the test built.
+    (directory.keep(source_path), ydi)
 }
 
 /// A function's table, held to the shape the format gives it and to the lines its source has.

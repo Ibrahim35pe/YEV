@@ -13,11 +13,11 @@ fn workspace() -> PathBuf {
         .to_path_buf()
 }
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
 /// A program that expands more calls than the limit is stopped with a diagnostic, and the build

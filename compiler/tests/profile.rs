@@ -1,19 +1,19 @@
 //! The profiler: which function the run spent its time in, and what it says when the run is too short to
 //! attribute at all.
+use std::path::Path;
 
 mod common;
 
-use std::path::PathBuf;
 use std::process::Command;
 
-fn write_case(name: &str, text: &str) -> PathBuf {
+fn write_case(name: &str, text: &str) -> common::ScratchFile {
     let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
-    path
+    directory.keep(path)
 }
 
-fn profile(path: &PathBuf, extra: &[&str]) -> (String, String, i32) {
+fn profile(path: &Path, extra: &[&str]) -> (String, String, i32) {
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("profile")
         .arg(path)
