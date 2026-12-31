@@ -454,6 +454,42 @@ are the parts it would touch if it were decided.
 
 ---
 
+## Q-19 — Part 17 §17.4 says the build uses the host's `as` and `ld`, and it does not
+
+**What is open.** Part 17 §17.4 says: "`yev build` writes an ELF object for
+`x86_64-unknown-linux-gnu`, links it with the host `as` and `ld`, and the result runs". The tree no
+longer does that. The build path assembles with this repository's own assembler and links with its
+own linker; nothing in `compiler/src/` starts `as` or `ld`. The landing that changed it is the one
+whose subject is that the assembler and the linker the build uses are this repository's.
+
+**Why it is a proposal and not an edit.** Part 17 is the specification and its sentences are the
+owner's. This entry records what the document says, what the tree does, and the sentence proposed in
+its place; nothing in §17.4 has been changed.
+
+**What else in the same paragraph the AArch64 work has overtaken.** These are listed rather than
+rewritten, and the first two are descriptions of what is implemented rather than requirements:
+
+- "an ELF object for `x86_64-unknown-linux-gnu`" - the object writer now takes a machine, and there
+  is a second machine it can write for, `EM_AARCH64` (183). The sentence names one target where the
+  tree has two.
+- "links it with the host `as` and `ld`" - false, as above.
+- "a compiled program allocates from a `.bss` arena of 8,388,608 bytes by default" - true of the
+  x86-64 back end, which is the only one that emits a program's code so far; the sentence does not
+  say which target it describes, and once the AArch64 back end emits a program it will describe two.
+- "`--arena-bytes 2147483648` fails at the link, because every reference to the arena is PC-relative
+  and reaches 2 GiB and no further" - a fact about x86-64's `RIP`-relative addressing. AArch64's
+  `ADRP` reaches ±4 GiB in pages and its `ADR` reaches ±1 MiB, so the ceiling and the failure are
+  not the same on the second target, and the sentence is a claim about one of them.
+
+**The sentence proposed.** "`yev build` writes an ELF object for the target the back end is
+building for - `x86_64-unknown-linux-gnu` today, with an AArch64 target behind the same writers -
+and assembles and links it with this repository's own assembler and linker, so a build needs no
+host toolchain; the result runs."
+
+**Recommendation.** Take the proposed sentence, and add "on x86-64" to the arena and `--arena-bytes`
+sentences until the AArch64 back end emits a program and the limits are measured there too. This is
+a proposal awaiting a decision; it is not a change to the document.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

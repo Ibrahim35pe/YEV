@@ -813,10 +813,9 @@ fn execute(command: &str, path: &str) -> ExitCode {
 
 /// Compile a program to a machine-code executable (part 31 §31.2).
 ///
-/// The target is fixed by the back end: `x86_64-unknown-linux-gnu`. The host's `as` and `ld` turn
-/// the emitted assembly into the file, and that is a stopgap rather than the design — part 31
-/// §31.3 to §31.6 give YEV its own assembler and linker, and this command is where they will plug
-/// in.
+/// The target is fixed by the back end: `x86_64-unknown-linux-gnu`. The emitted assembly is
+/// assembled and linked by this repository's own assembler and linker (part 31 §31.3 to §31.6), so
+/// a build needs no host toolchain - `as` and `ld` are not consulted.
 /// The profile a build is made for (part 16 §16.4). Two of the five are built: `debug` lowers
 /// without the optimisation passes, and `release` lowers and then runs them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1143,8 +1142,8 @@ fn emit(
                 eprintln!("error: could not write {}: {error}", binary.display());
                 return ExitCode::from(EXIT_ERROR);
             }
-            // The file the linker wrote is a program, and `ld` marks it one. A writer that left it
-            // read-only would produce a build nobody could run.
+            // A linker marks the file it writes executable; this one writes the bytes and leaves
+            // the mode alone, so it is set here. A build nobody can run is not a build.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
