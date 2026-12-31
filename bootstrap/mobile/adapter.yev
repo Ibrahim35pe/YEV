@@ -1,0 +1,65 @@
+// The adapter boundary of part 32 §32.1 and YEV-MOB-01: what a program gets when the capability it
+// asks for has no adapter on the target it was built for.
+//
+// The seam is a struct of function values, so an adapter is whichever function is in the field. On
+// a target where nothing implements the capability, the field holds a function that answers the
+// code for unavailability - a negative number, one per capability - and the program carries on with
+// the alternative it wrote. It is not a crash, and it is not a silent zero: a zero would read as
+// success, which is the defect this whole item exists to prevent.
+//
+// This half needs no FFI and no second target. The other half - an adapter that calls into
+// Kotlin, Java, Swift or Objective-C - needs the C ABI of part 21 §21.1, which this tree does not
+// carry: `extern` is a keyword and nothing parses it. So what is here is the answer a build gives
+// without an adapter, and the adapter itself is named as absent rather than faked.
+
+// What every operation answers: YEV-MOB-01's five results, as `docs/mobile/api.md` fixes them.
+// This file declares the same type the document does, and `mobile_adapter.rs` reads both and fails
+// when they disagree - the document cannot drift from the program it describes, and the program
+// cannot grow a sixth result the document does not name.
+enum Outcome {
+    Done(value: Int64),
+    Refused(code: Int64),
+    Cancelled,
+    Unavailable(reason: Int64),
+    Failed(code: Int64),
+}
+
+// A capability with no adapter answers unavailability: not a refusal (nobody was asked), not a
+// failure (nothing went wrong), and not a silent zero, which would read as success.
+fn outcome_of(code: Int64) -> Outcome {
+    if (code == 0) {
+        return Done(0);
+    }
+    return Unavailable(code);
+}
+
+// A capability on a target with no adapter: it answers the code for unavailability and nothing
+// else, and the caller decides what to do about it.
+fn no_camera() -> Int64 {
+    return 0 - 101;
+}
+
+fn no_location() -> Int64 {
+    return 0 - 105;
+}
+
+let camera: () -> Int64 = no_camera;
+let location: () -> Int64 = no_location;
+
+match outcome_of(camera()) {
+    when Unavailable(reason) { print("camera unavailable (" + int_text(reason) + "): the picker is used instead"); }
+    when Done(value) { print("camera opened"); }
+    when Refused(code) { print("camera refused"); }
+    when Cancelled { print("camera cancelled"); }
+    when Failed(code) { print("camera failed"); }
+}
+
+match outcome_of(location()) {
+    when Unavailable(reason) { print("location unavailable (" + int_text(reason) + "): the area is asked for instead"); }
+    when Done(value) { print("location read"); }
+    when Refused(code) { print("location refused"); }
+    when Cancelled { print("location cancelled"); }
+    when Failed(code) { print("location failed"); }
+}
+
+print("the program is still running");

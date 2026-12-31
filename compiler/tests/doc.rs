@@ -248,7 +248,7 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// answers 1 so a person who asked for pages hears about the forty they did not get. A run that
 /// answered 0 with forty files missing would be the silent kind of wrong.
 /// The pages the command writes for the repository's sources, and the files it refuses.
-const DOCUMENTED_PAGES: usize = 539;
+const DOCUMENTED_PAGES: usize = 540;
 const REFUSED: usize = 40;
 
 /// The `.yev` files the command reads, derived rather than written twice: every source is either a
