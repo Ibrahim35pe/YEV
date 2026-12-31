@@ -17,6 +17,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "common/mod.rs"]
+mod common;
+
 use yev::source::Source;
 
 /// The directory holding the cases.
@@ -167,10 +170,7 @@ fn the_conformance_suite_passes() {
     let mut names = BTreeSet::new();
     for entry in entries {
         let path = entry.expect("a readable directory entry").path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "yev" || extension == "notutf8")
-        {
+        if common::is_case(&path) {
             let name = path
                 .file_stem()
                 .expect("a case file has a name")
@@ -403,7 +403,7 @@ fn every_program_that_runs_produces_the_same_output_twice() {
     let mut cases: Vec<PathBuf> = fs::read_dir(&dir)
         .expect("the cases directory is readable")
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "yev"))
+        .filter(|path| common::is_program(path))
         .collect();
     cases.sort();
     // The sweep has to compare every program that has an expectation, not most of them: the

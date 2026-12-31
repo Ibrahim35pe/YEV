@@ -23,6 +23,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "common/mod.rs"]
+mod common;
+
 /// The directory the corpus lives in, from the crate root.
 const CASES_DIR: &str = "../tests/conformance/cases";
 
@@ -118,12 +121,14 @@ const NOT_COVERED: [&str; 3] = [
     "the comment and file counts in format.rs - they count the repository, not the corpus",
 ];
 
-fn corpus_cases() -> usize {
-    let entries = fs::read_dir(CASES_DIR).unwrap_or_else(|e| panic!("{CASES_DIR}: {e}"));
-    entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().extension().map(|x| x == "yev").unwrap_or(false))
-        .count()
+/// The programs in the corpus, from the one definition in `common` rather than a filter here.
+///
+/// This test is the watcher of every count in the tree, and it counted the directory with its own
+/// `.yev`-only filter - so it shared the blind spot of the ten consts it was watching and agreed
+/// with them while all eleven were one case short of the corpus. The two numbers are named
+/// separately now: the count the ten consts pin is the programs, and the corpus is one more.
+fn corpus_programs() -> usize {
+    common::programs().len()
 }
 
 /// The value of `const NAME: usize = N;` in a test file, if the file has it.
@@ -154,7 +159,7 @@ fn test_files() -> Vec<PathBuf> {
 
 #[test]
 fn every_number_the_corpus_writes_down_is_the_number_the_tree_holds() {
-    let cases = corpus_cases();
+    let cases = corpus_programs();
     let mut wrong: Vec<String> = Vec::new();
 
     // 1. The corpus size, from the directory: every const that pins it.
@@ -234,4 +239,27 @@ fn every_number_the_corpus_writes_down_is_the_number_the_tree_holds() {
         wrong.join("\n  "),
         NOT_COVERED.join("\n  ")
     );
+}
+
+#[test]
+fn the_runners_enumerate_the_corpus_through_common_and_not_on_their_own() {
+    // A runner with its own filter is a second definition of the corpus, and the second definition
+    // is what let one case stay missing: every count agreed with every other count, and none of
+    // them counted the corpus. So the two runners are held to the shared enumeration by name, and
+    // the two numbers are stated: 551 cases, 550 of them programs.
+    for runner in ["conformance.rs", "native.rs"] {
+        let path = Path::new(TEST_DIR).join(runner);
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{runner}: {e}"));
+        assert!(
+            text.contains("common::corpus()") || text.contains("common::is_case("),
+            "{runner} enumerates the corpus through `common` rather than with a filter of its own"
+        );
+    }
+    assert_eq!(
+        common::corpus().len(),
+        common::programs().len() + 1,
+        "the corpus is its programs plus the one case that is not text"
+    );
+    assert_eq!(common::corpus().len(), 551, "the corpus is 551 cases");
+    assert_eq!(common::programs().len(), 550, "550 of them are programs");
 }

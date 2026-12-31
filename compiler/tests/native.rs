@@ -27,20 +27,8 @@ mod common;
 
 /// The corpus: every program the conformance suite runs.
 fn cases() -> Vec<PathBuf> {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
-    let mut cases: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("the corpus is there")
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            matches!(
-                path.extension().and_then(|other| other.to_str()),
-                Some("yev" | "notutf8")
-            )
-        })
-        .collect();
-    cases.sort();
-    cases
+    // The corpus, from the one definition in `common`: `.yev` programs and the `.notutf8` file.
+    common::corpus()
 }
 
 /// Where the snapshot lives.
@@ -530,13 +518,13 @@ fn every_case_the_corpus_holds_is_accounted_for() {
         }
     }
     // The total is the weakest of the five numbers: it cannot see a case move from one outcome to
-    // another. Five cases going from built to refused by the back end leaves the sum at 550 and the
+    // another. Five cases going from built to refused by the back end leaves the sum at 551 and the
     // checkpoint's table stale, and that table is what the next stage's plan rests on. So each
     // number is pinned, and its source is the checkpoint's census
     // (`docs/bootstrap/stage-16-checkpoint.md`), measured on the tree it names.
     assert_eq!(
         rejected, 260,
-        "260 of the 550 cases are refused by the reader or the checker, and each holds a `.err` file"
+        "260 of the 551 cases are refused by the reader or the checker, and each holds a `.err` file"
     );
     assert_eq!(accepted, 142, "142 cases build and run");
     assert_eq!(

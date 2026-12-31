@@ -493,16 +493,11 @@ const ITEMS: usize = 342;
 const BINDINGS: usize = 838;
 
 fn cases() -> Vec<PathBuf> {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("the corpus is readable")
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            (path.extension()? == "yev").then_some(path)
-        })
-        .collect();
-    paths.sort();
-    paths
+    // The corpus's programs, from the one definition in `common`: this test walks source text, and
+    // the corpus's 551st case is a file that is not text, which the reader refuses before a token,
+    // a tree or a type exists. It is counted by the census, not walked here, and the sentence says
+    // so rather than leaving the smaller set to look like the corpus.
+    common::programs()
 }
 
 fn resolver() -> String {

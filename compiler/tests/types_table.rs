@@ -6,7 +6,10 @@
 //! the lowering leans on: one range names one expression, so a type read by range is that
 //! expression's type and not another's.
 
-use std::path::{Path, PathBuf};
+#[path = "common/mod.rs"]
+mod common;
+
+use std::path::PathBuf;
 
 use yev::source::Source;
 
@@ -32,16 +35,11 @@ const SHARED: [(&str, usize); 4] = [
 ];
 
 fn cases() -> Vec<PathBuf> {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("the corpus is readable")
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            (path.extension()? == "yev").then_some(path)
-        })
-        .collect();
-    paths.sort();
-    paths
+    // The corpus's programs, from the one definition in `common`: this test walks source text, and
+    // the corpus's 551st case is a file that is not text, which the reader refuses before a token,
+    // a tree or a type exists. It is counted by the census, not walked here, and the sentence says
+    // so rather than leaving the smaller set to look like the corpus.
+    common::programs()
 }
 
 /// No range names two expressions, over every case the checker accepts.

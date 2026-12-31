@@ -14,7 +14,7 @@
 
 #![allow(dead_code)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 
 /// How many times a busy executable is tried again before the error is the test's to report: fifty
@@ -455,4 +455,55 @@ pub fn file_states(paths: &[String]) -> String {
         }
     }
     format!("[{}]", states.join("; "))
+}
+
+/// Whether a path in `tests/conformance/cases` is a case the suite runs.
+///
+/// A case is a `.yev` program or a `.notutf8` file: a file that is not UTF-8 is one of the
+/// reader's answers, and the suite holds it to its `.err` like any other case. This is the one
+/// definition of a case in the suite - the two runners enumerate through it, and a test that
+/// enumerates the directory itself is defining the corpus a second time.
+pub fn is_case(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension == "yev" || extension == "notutf8")
+}
+
+/// Whether a path in the corpus is a program: the `.yev` files, which are source text.
+pub fn is_program(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension == "yev")
+}
+
+/// The directory the corpus lives in.
+pub fn corpus_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")
+}
+
+/// The corpus: every case the suite runs, 551 of them - 550 programs and one that is not text.
+///
+/// This is the survey's denominator and the census's. A test that walks programs rather than cases
+/// asks [`programs`] and says why, because a test that walks the smaller set while pinning a count
+/// of it is how one case stayed missing through a checkpoint, a review and two recounts: every
+/// count agreed with every other count and none of them counted the corpus.
+pub fn corpus() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(corpus_dir())
+        .expect("the corpus is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| is_case(path))
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The corpus's programs: the 550 `.yev` files, which are the ones with source text in them.
+pub fn programs() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(corpus_dir())
+        .expect("the corpus is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| is_program(path))
+        .collect();
+    paths.sort();
+    paths
 }

@@ -7,6 +7,9 @@
 //! scope that exists and a binding that scope holds, every binding is declared inside the scope that
 //! binds it - and that the numbers it answers over the corpus are the ones recorded here.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,16 +27,11 @@ const USES: usize = 3544;
 const ITEMS: usize = 342;
 
 fn cases() -> Vec<PathBuf> {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("the corpus is readable")
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            (path.extension()? == "yev").then_some(path)
-        })
-        .collect();
-    paths.sort();
-    paths
+    // The corpus's programs, from the one definition in `common`: this test walks source text, and
+    // the corpus's 551st case is a file that is not text, which the reader refuses before a token,
+    // a tree or a type exists. It is counted by the census, not walked here, and the sentence says
+    // so rather than leaving the smaller set to look like the corpus.
+    common::programs()
 }
 
 /// What `yev resolve` writes for a case, or nothing when it refuses it.
