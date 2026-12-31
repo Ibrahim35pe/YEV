@@ -14,7 +14,7 @@ fn workspace() -> PathBuf {
 }
 
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = common::scratch(&format!("derive-tests-{name}"));
+    let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path

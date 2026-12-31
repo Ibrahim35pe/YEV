@@ -85,7 +85,7 @@ fn values(count: usize, seed: u64) -> Vec<f64> {
 
 /// What the interpreter answers for a program.
 fn interpreted(source: &Source) -> String {
-    let directory = common::scratch("float-native-interpreted");
+    let directory = common::scratch();
     let mut output = Vec::new();
     yev::run_in(source, &directory, &mut output).expect("the program runs to its end");
     let _ = std::fs::remove_dir_all(&directory);
@@ -94,7 +94,7 @@ fn interpreted(source: &Source) -> String {
 
 /// What the compiled program answers.
 fn compiled(source: &Source) -> String {
-    let directory = common::scratch("float-native-compiled");
+    let directory = common::scratch();
     let compiled = yev::compile(source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the back end emits it");

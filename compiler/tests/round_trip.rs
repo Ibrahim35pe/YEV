@@ -55,8 +55,8 @@ struct Answer {
 }
 
 /// The interpreter's answer, run in a directory of its own the way the conformance suite runs a case.
-fn interpreted(source: &Source, name: &str) -> Answer {
-    let directory = common::scratch(&format!("round-interpreted-{name}"));
+fn interpreted(source: &Source) -> Answer {
+    let directory = common::scratch();
     let mut output = Vec::new();
     let stopped = yev::run_in(source, &directory, &mut output)
         .err()
@@ -71,8 +71,8 @@ fn interpreted(source: &Source, name: &str) -> Answer {
 }
 
 /// Builds one case through the YEV assembler and the host's linker, and runs it.
-fn round_trip(name: &str, assembly: &str) -> Result<Answer, String> {
-    let directory = common::scratch(&format!("round-{name}"));
+fn round_trip(assembly: &str) -> Result<Answer, String> {
+    let directory = common::scratch();
     let text = to_yma(assembly);
     let parsed = yev::yma::parse(&text).map_err(|diagnostic| {
         format!(
@@ -180,12 +180,12 @@ fn every_case_the_back_end_emits_round_trips_through_the_yev_assembler() {
         };
         let written = common::files_a_case_writes(&source.text);
         common::clear_case_files(&written);
-        match round_trip(&name, &assembly) {
+        match round_trip(&assembly) {
             Ok(answer) => {
                 checked += 1;
                 let after_round_trip = common::file_states(&written);
                 common::clear_case_files(&written);
-                let expected = interpreted(&source, &name);
+                let expected = interpreted(&source);
                 if answer != expected {
                     unexpected.push(format!(
                         "{name}: expected {expected:?}, the round trip answered {answer:?}, the \
@@ -309,7 +309,7 @@ fn every_emitted_text_describes_its_frames_the_way_the_host_describes_them() {
             Ok(assembly) => assembly,
             Err(_) => continue,
         };
-        match frames(&name, &assembly) {
+        match frames(&assembly) {
             Ok((ours, theirs)) => {
                 compared += 1;
                 if ours != theirs {
@@ -350,8 +350,8 @@ fn every_emitted_text_describes_its_frames_the_way_the_host_describes_them() {
 }
 
 /// The frame rules of one emitted text, through both assemblers and the same linker.
-fn frames(name: &str, assembly: &str) -> Result<(Frames, Frames), String> {
-    let directory = common::scratch(&format!("frames-{name}"));
+fn frames(assembly: &str) -> Result<(Frames, Frames), String> {
+    let directory = common::scratch();
     let ours_object = directory.join("ours.o");
     let ours_binary = directory.join("ours");
     let their_source = directory.join("theirs.s");
@@ -410,8 +410,8 @@ fn frames(name: &str, assembly: &str) -> Result<(Frames, Frames), String> {
 ///
 /// This is the phase's acceptance sentence: the object is this assembler's, the executable is this
 /// linker's, and the only thing on the host's side is the kernel that runs the program.
-fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
-    let directory = common::scratch(&format!("acceptance-{name}"));
+fn linked_by_yev(assembly: &str) -> Result<Answer, String> {
+    let directory = common::scratch();
     let text = to_yma(assembly);
     let parsed = yev::yma::parse(&text).map_err(|diagnostic| {
         format!(
@@ -425,13 +425,13 @@ fn linked_by_yev(name: &str, assembly: &str) -> Result<Answer, String> {
             diagnostic.code, diagnostic.message
         )
     })?;
-    let read = yev::linker::open(&object, &format!("{name}.o")).map_err(|diagnostic| {
+    let read = yev::linker::open(&object, "the object").map_err(|diagnostic| {
         format!(
             "the linker refused the object: {}: {}",
             diagnostic.code, diagnostic.message
         )
     })?;
-    let binary = yev::linker::link(&[read], &[format!("{name}.o")]).map_err(|diagnostic| {
+    let binary = yev::linker::link(&[read], &["the object".to_string()]).map_err(|diagnostic| {
         format!(
             "the link was refused: {}: {}",
             diagnostic.code, diagnostic.message
@@ -542,12 +542,12 @@ fn every_case_the_back_end_emits_runs_linked_by_the_yev_linker() {
         emitted += 1;
         let written = common::files_a_case_writes(&source.text);
         common::clear_case_files(&written);
-        match linked_by_yev(&name, &assembly) {
+        match linked_by_yev(&assembly) {
             Ok(answer) => {
                 checked += 1;
                 let after_linked = common::file_states(&written);
                 common::clear_case_files(&written);
-                let expected = interpreted(&source, &name);
+                let expected = interpreted(&source);
                 if answer != expected {
                     unexpected.push(format!(
                         "{name}: expected {expected:?}, the linked program answered {answer:?}, the \

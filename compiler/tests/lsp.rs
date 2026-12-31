@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = common::scratch(&format!("lsp-tests-{name}"));
+    let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path
@@ -246,7 +246,7 @@ fn completion_offers_a_name_bound_above_the_position() {
 /// another, and completion offers the public function of the other module and not the private one.
 #[test]
 fn a_project_answers_across_its_modules() {
-    let root = common::scratch("lsp-tests-project");
+    let root = common::scratch();
     std::fs::write(
         root.join("yev.toml"),
         "name = \"app\"\nentry = \"src/main.yev\"\n",

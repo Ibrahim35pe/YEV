@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = common::scratch(&format!("native-handle-{name}"));
+    let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path
@@ -86,7 +86,7 @@ fn a_write_the_file_refuses_stops_the_run_and_says_so() {
 /// that has the limit.
 #[test]
 fn a_text_larger_than_a_run_holds_stops_the_run_and_names_the_ceiling() {
-    let directory = common::scratch("native-handle-big-read");
+    let directory = common::scratch();
     let file = directory.join("big.txt");
     std::fs::write(&file, vec![b'a'; 1_300_000]).expect("the file is written");
     let text = format!(
@@ -152,7 +152,7 @@ fn a_write_the_interpreter_cannot_do_stops_the_run_at_the_call() {
 fn a_handle_a_return_leaves_is_closed() {
     // The file lives in a directory of its own: `common::scratch` empties the directory it is given,
     // and `write_case` asks for `native-handle-return`, which would take this one with it.
-    let directory = common::scratch("native-handle-return-file");
+    let directory = common::scratch();
     let file = directory.join("opened-and-left.txt");
     std::fs::write(&file, "a line\n").expect("the file is there to open");
     let text = format!(
@@ -177,7 +177,7 @@ fn a_handle_a_return_leaves_is_closed() {
 /// thousand, so a release written only on the fall-through path stops the run at the thousandth open.
 #[test]
 fn a_handle_a_break_or_a_continue_leaves_is_closed() {
-    let directory = common::scratch("native-handle-jump-file");
+    let directory = common::scratch();
     let file = directory.join("opened-and-left.txt");
     std::fs::write(&file, "a line\n").expect("the file is there to open");
     let text = format!(

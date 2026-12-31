@@ -5,8 +5,14 @@ mod common;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// A case of this test's own, in a directory of this test's own.
+///
+/// The name still comes from the caller, and it is safe here for one reason: it names the `.yev` file
+/// inside a directory the helper owns, not the directory. Two callers passing one name write to two
+/// different directories, so the sharing this suite was failing on cannot happen through it. The
+/// directory is `common::scratch`'s, which takes no name at all.
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = common::scratch(&format!("attribute-tests-{name}"));
+    let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path

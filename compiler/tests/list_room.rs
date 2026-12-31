@@ -16,7 +16,7 @@ use std::process::Command;
 const PROGRAM: &str = "fn f(n: Int64) -> List<Int64> {\n    var out: List<Int64> = [];\n    var i: Int64 = 0;\n    while (i < n) {\n        out = push(out, i);\n        i = i + 1;\n    }\n    return out;\n}\n\nprint(len(f(3)));\n";
 
 fn case() -> PathBuf {
-    let directory = common::scratch("list-room");
+    let directory = common::scratch();
     let path = directory.join("list_room.yev");
     std::fs::write(&path, PROGRAM).expect("the case is written");
     path

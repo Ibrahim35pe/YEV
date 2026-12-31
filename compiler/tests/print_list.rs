@@ -30,7 +30,7 @@ fn stderr(output: &Output) -> String {
 /// What the program answers when it is run, and what it answers when it is built and the binary is
 /// run. Both, because the item is a form that has to be one form on both paths.
 fn both_paths(name: &str, program: &str) -> String {
-    let directory = common::scratch(name);
+    let directory = common::scratch();
     let source = directory.join("program.yev");
     fs::write(&source, program).expect("a file");
     let interpreted = yev(&["run", source.to_str().expect("a path")]);
@@ -124,7 +124,7 @@ fn a_list_built_by_a_loop_prints_the_same_way() {
 /// here; the counters are the measurement that exists.
 #[test]
 fn printing_a_list_copies_no_text() {
-    let directory = common::scratch("print-list-counters");
+    let directory = common::scratch();
     let source = directory.join("program.yev");
     fs::write(&source, "let xs: List<Int64> = [1, 2, 3];\nprint(xs);\n").expect("a file");
     let binary = directory.join("program");
@@ -149,7 +149,7 @@ fn printing_a_list_copies_no_text() {
 /// refused, with the message naming the type it cannot write.
 #[test]
 fn a_list_of_text_is_still_refused() {
-    let directory = common::scratch("print-list-text");
+    let directory = common::scratch();
     let source = directory.join("program.yev");
     fs::write(&source, "let xs: List<String> = [\"a\"];\nprint(xs);\n").expect("a file");
     let checked = yev(&["check", source.to_str().expect("a path")]);
@@ -174,7 +174,7 @@ fn a_list_of_text_is_still_refused() {
 /// emitter is not refused by the module verifier on the way.
 #[test]
 fn the_module_verifier_admits_a_printed_list() {
-    let directory = common::scratch("print-list-verified");
+    let directory = common::scratch();
     let source = directory.join("program.yev");
     fs::write(&source, "let xs: List<Int64> = [4, 5];\nprint(xs);\n").expect("a file");
     let compiled = yev::read_source(&source).expect("the file is readable");

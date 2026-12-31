@@ -136,7 +136,7 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
     let _lock = common::compiler_lock();
     use std::process::Command;
 
-    let directory = common::scratch("doc-command");
+    let directory = common::scratch();
     let source = directory.join("point.yev");
     std::fs::write(&source, PROGRAM).expect("a file");
     let out = directory.join("pages");
@@ -321,7 +321,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
         "the repository holds {} `.yev` files; the measurement is {SOURCE_FILES}",
         sources.len()
     );
-    let copy = common::scratch("doc-repository-copy");
+    let copy = common::scratch();
     let started = std::time::Instant::now();
     let copied = copy_documented_sources(&repository, &copy, &sources);
     let copying = started.elapsed();
@@ -339,7 +339,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     eprintln!("copied {copied} sources in {copying:?}");
 
-    let directory = common::scratch("doc-repository");
+    let directory = common::scratch();
     let first = directory.join("first");
     let second = directory.join("second");
     let mut runs = Vec::new();
@@ -417,7 +417,7 @@ fn the_command_writes_the_index_in_its_stated_order() {
     let _lock = common::compiler_lock();
     use std::process::Command;
 
-    let directory = common::scratch("doc-order");
+    let directory = common::scratch();
     let first = directory.join("zebra.yev");
     let second = directory.join("apple.yev");
     std::fs::write(&first, "struct Zebra {\n    x: Int32,\n}\n").expect("a file");
@@ -530,7 +530,7 @@ fn a_function_type_prints_as_the_source_writes_it_in_both_tools() {
     let _lock = common::compiler_lock();
     use std::process::Command;
 
-    let directory = common::scratch("doc-function-type");
+    let directory = common::scratch();
     let program = directory.join("ops.yev");
     std::fs::write(
         &program,
@@ -629,7 +629,7 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
     let _lock = common::compiler_lock();
     use std::process::Command;
 
-    let directory = common::scratch("doc-cache-tag");
+    let directory = common::scratch();
     let source = directory.join("src");
     std::fs::create_dir_all(&source).expect("a directory");
     std::fs::write(
@@ -717,7 +717,7 @@ fn a_cache_directory_is_not_walked_and_a_folder_called_target_is() {
 /// happen the file appears and this test fails too, rather than the test passing on the panic alone.
 #[test]
 fn a_command_that_writes_steadily_is_not_killed_for_being_slow() {
-    let marker = common::scratch("steady-marker").join("the child ran to the end");
+    let marker = common::scratch().join("the child ran to the end");
     let mut command = std::process::Command::new("sh");
     // Six writes, one every 200 ms, for longer than the stall: a command that is slow and busy is
     // not a command that has hung, and this is the case the doc command's box turned into.
@@ -735,7 +735,7 @@ fn a_command_that_writes_steadily_is_not_killed_for_being_slow() {
 
 #[test]
 fn a_command_that_stops_writing_is_killed_and_named() {
-    let marker = common::scratch("stall-marker").join("the child ran to the end");
+    let marker = common::scratch().join("the child ran to the end");
     let mut command = std::process::Command::new("sh");
     command
         .arg("-c")
@@ -761,7 +761,7 @@ fn a_command_that_stops_writing_is_killed_and_named() {
 
 #[test]
 fn a_command_that_outlives_its_ceiling_is_killed_and_named() {
-    let marker = common::scratch("ceiling-marker").join("the child ran to the end");
+    let marker = common::scratch().join("the child ran to the end");
     let mut command = std::process::Command::new("sh");
     command
         .arg("-c")

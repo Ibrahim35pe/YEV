@@ -106,8 +106,8 @@ pub struct Ran {
 /// The run is bounded: a program still going after a minute is killed and named, because the
 /// interpreter stops a run at its ceiling and a native run that outlives it is a failure of the back
 /// end rather than a test that hangs (part 17 §17.4).
-pub fn build_and_run(name: &str, assembly: &str) -> Result<Ran, String> {
-    let directory = scratch(&format!("run-{name}"));
+pub fn build_and_run(assembly: &str) -> Result<Ran, String> {
+    let directory = scratch();
     let assembly_path = directory.join("program.s");
     let object_path = directory.join("program.o");
     let binary_path = directory.join("program");
@@ -244,9 +244,7 @@ pub fn output_with_stall(
     use std::process::{Output, Stdio};
     use std::time::{Duration, Instant};
 
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let name = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let directory = scratch(&format!("stall-{name}"));
+    let directory = scratch();
     let out_path = directory.join("stdout");
     let err_path = directory.join("stderr");
     let out = std::fs::File::create(&out_path).expect("a file for the command's stdout");
@@ -300,9 +298,7 @@ pub fn output_within_for(
     use std::process::{Output, Stdio};
     use std::time::Instant;
 
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let name = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let directory = scratch(&format!("command-{name}"));
+    let directory = scratch();
     let out_path = directory.join("stdout");
     let err_path = directory.join("stderr");
     let out = std::fs::File::create(&out_path).expect("a file for the command's stdout");
@@ -380,6 +376,11 @@ fn claim(path: &std::path::Path) {
 }
 
 /// A path of this process's own for one test, without creating anything.
+///
+/// This is the only entry point that takes a name, and the name is the caller's to choose, so it is
+/// for the rare case that needs a specific file name rather than a directory to work in. What it
+/// answers may not exist: it clears nothing and creates nothing, where [`scratch`] does both. A test
+/// that wants a directory wants `scratch`.
 #[track_caller]
 pub fn scratch_path(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("yev-{name}-{}", std::process::id()));
@@ -387,17 +388,21 @@ pub fn scratch_path(name: &str) -> std::path::PathBuf {
     path
 }
 
-/// A directory of this process's own, named here rather than by the caller.
+/// A directory of this process's own, named here rather than by the caller, cleared and created.
 ///
 /// A helper that takes its name from its caller only moves the choice: two callers can still pass
 /// the same string, and a name that arrives through a variable is one the gate's literal check
-/// cannot see. Each call takes the next number, so no two directories can share a name whatever the
-/// tests are called, and the claim above still catches a name that comes in from anywhere else.
+/// cannot see. So there is no way to pass one. Each call takes the next number, clears the directory
+/// it answers and creates it; the claim still catches a name that arrives through the one named
+/// entry point, [`scratch_path`].
 #[track_caller]
-pub fn scratch_unnamed() -> std::path::PathBuf {
+pub fn scratch() -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    scratch(&format!("dir-{number}"))
+    let path = scratch_path(&format!("dir-{number}"));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("a scratch directory of its own");
+    path
 }
 
 /// The lock a test takes before it spawns the compiler.
@@ -415,35 +420,6 @@ pub fn compiler_lock() -> std::sync::MutexGuard<'static, ()> {
     // A test that panicked while holding the lock leaves it poisoned, and the next test is not the one at
     // fault: take it back rather than turn one failure into a binary where every test fails.
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// A scratch directory for one test, unique to this process.
-///
-/// What is cleaned: the directory a spawned command's output goes to is removed when the command
-/// finishes, and kept when the command is killed at its ceiling, where what it wrote is the evidence.
-/// What is not: this directory, for a test that fails before it reaches its own cleanup. Making it a
-/// guard that removes itself on drop was written and reverted, because three helpers in this suite
-/// return the path of a program written inside such a directory rather than the directory, and a
-/// guard there would delete the program before the caller ran it - a worse bug than a stray
-/// directory. The stray directories are cheap; that bug would not be.
-///
-/// A note on the gate: the doc binary is gated with `--test-threads=1` on this box, which has one
-/// core. Run with all its tests at once it has hung - past a hundred seconds, more than once - and
-/// the hang is recorded as an open question rather than solved: it is the repository-walking test,
-/// it passes alone in 0.71s, the binary passes with one thread in 17.13s, and with the compiler lock
-/// in place it has since passed seven runs in a row at every thread count tried, including the
-/// default. Seven runs is not an explanation.
-///
-/// The process id is in the path because two `cargo test` invocations at once - a CI matrix, or a
-/// developer running one target while another runs the suite - would otherwise `remove_dir_all` each
-/// other's directory of the same name. A test that builds its own path instead of asking here is a
-/// test that can collide, so the helper is where the guarantee lives rather than each file.
-#[track_caller]
-pub fn scratch(name: &str) -> std::path::PathBuf {
-    let path = scratch_path(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("a scratch directory of its own");
-    path
 }
 
 /// The lock a test holds while it runs programs from the corpus.

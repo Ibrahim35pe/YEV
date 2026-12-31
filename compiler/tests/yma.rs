@@ -433,7 +433,7 @@ fn the_instruction_a_line_is_written_on_is_kept() {
 /// not the count: one `as` and one `objcopy` answer for the whole set, and the answer is the run of
 /// bytes the same lines produce in a program.
 fn host_bytes(lines: &[String]) -> Vec<u8> {
-    let directory = common::scratch("yma-bytes");
+    let directory = common::scratch();
     let source = directory.join("all.s");
     let object = directory.join("all.o");
     let binary = directory.join("all.bin");
@@ -578,16 +578,7 @@ fn hex(bytes: &[u8]) -> String {
 /// shapes below are the ones the length rule covers that the corpus does not happen to contain, so
 /// there is no emitted line to measure them from and the host is asked directly.
 fn host_length(att: &str) -> usize {
-    let directory = common::scratch(&format!(
-        "yma-{}",
-        att.chars()
-            .map(|character| if character.is_ascii_alphanumeric() {
-                character
-            } else {
-                '_'
-            })
-            .collect::<String>()
-    ));
+    let directory = common::scratch();
     let source = directory.join("one.s");
     let object = directory.join("one.o");
     let binary = directory.join("one.bin");

@@ -17,7 +17,7 @@ mod common;
 ///
 /// It takes no name: the helper names it, so no two callers can agree on one.
 fn directory() -> PathBuf {
-    common::scratch_unnamed()
+    common::scratch()
 }
 
 /// Assembles a YMA text into an object, or reports the refusal the text earned.

@@ -22,7 +22,7 @@ use std::process::Command;
 const PROGRAM: &str = "fn f(a: String) -> String {\n    var b: String = a;\n    b = b + \"x\";\n    b = b + \"y\";\n    b = b + \"z\";\n    return b;\n}\n\nprint(f(\"a\"));\n";
 
 fn case() -> PathBuf {
-    let directory = common::scratch("text-grow");
+    let directory = common::scratch();
     let path = directory.join("text_grow.yev");
     std::fs::write(&path, PROGRAM).expect("the case is written");
     path
@@ -93,7 +93,7 @@ fn a_text_bound_from_a_name_copies_once_and_then_grows() {
 /// a run of appends cost a handful of copies rather than one each.
 #[test]
 fn ten_appends_copy_three_times_and_grow_seven() {
-    let directory = common::scratch("text-grow-ten");
+    let directory = common::scratch();
     let path = directory.join("ten.yev");
     let mut program = String::from("fn f(a: String) -> String {\n    var b: String = a;\n");
     for _ in 0..10 {

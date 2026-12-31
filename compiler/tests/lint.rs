@@ -13,7 +13,7 @@ const LOUD: &str = "fn f(n: Int64) -> Int64 {\n    let unused = 3;\n    return n
 const CLEAN: &str = "fn f(n: Int64) -> Int64 {\n    return n + 1;\n}\n\nprint(f(2));\n";
 
 fn write_case(name: &str, text: &str) -> PathBuf {
-    let directory = common::scratch(&format!("lint-tests-{name}"));
+    let directory = common::scratch();
     let path = directory.join(format!("{name}.yev"));
     std::fs::write(&path, text).expect("the case is written");
     path
@@ -204,7 +204,7 @@ fn a_block_comment_that_mentions_the_form_does_not_silence() {
 /// folder named `target` that is not a cache is.
 #[test]
 fn the_walk_does_not_lint_a_cache_and_does_lint_a_folder_called_target() {
-    let directory = common::scratch("lint-cache-tag");
+    let directory = common::scratch();
     let source = directory.join("src");
     std::fs::create_dir_all(&source).expect("a directory");
     std::fs::write(
@@ -264,7 +264,7 @@ fn the_walk_does_not_lint_a_cache_and_does_lint_a_folder_called_target() {
 /// back.
 #[test]
 fn a_symlink_to_its_own_parent_does_not_make_the_walk_run_forever() {
-    let directory = common::scratch("lint-symlink");
+    let directory = common::scratch();
     std::fs::create_dir_all(directory.join("sub")).expect("a directory");
     std::fs::write(directory.join("sub").join("loud.yev"), LOUD).expect("a file");
     std::os::unix::fs::symlink("..", directory.join("sub").join("loop"))

@@ -129,7 +129,7 @@ fn form(path: &Path) -> Vec<String> {
 
 #[test]
 fn the_checker_answers_the_cases_it_claims() {
-    let directory = common::scratch("bootstrap-checker");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -222,7 +222,7 @@ fn the_checker_answers_the_cases_it_claims() {
 
 #[test]
 fn the_checker_raises_nothing_where_the_compiler_accepts() {
-    let directory = common::scratch("bootstrap-checker-quiet");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -425,7 +425,7 @@ fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
 /// span: a comparison that stopped at the first fields is how a wrong resolution would read as a pass.
 #[test]
 fn the_checkers_walk_is_the_resolvers_walk() {
-    let directory = common::scratch("bootstrap-checker-scopes");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -567,7 +567,7 @@ fn the_checkers_walk_is_the_resolvers_walk() {
 /// or to explain, which is what makes this the guard the claimed list is not.
 #[test]
 fn the_checker_and_the_form_agree_over_the_whole_corpus() {
-    let directory = common::scratch("bootstrap-checker-corpus");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -727,7 +727,7 @@ const TYPE_LINES: usize = 118;
 /// in order, and the cases are the ones named above.
 #[test]
 fn the_checkers_type_table_is_the_forms_over_the_cases_it_claims() {
-    let directory = common::scratch("bootstrap-checker-types");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -821,7 +821,7 @@ fn the_checkers_type_table_is_the_forms_over_the_cases_it_claims() {
 /// here rather than counted, so a case that stops for another reason cannot pass as one of them.
 #[test]
 fn every_case_with_a_token_form_runs_to_the_end() {
-    let directory = common::scratch("bootstrap-checker-runs");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -889,7 +889,7 @@ fn every_case_with_a_token_form_runs_to_the_end() {
 /// line endings before it. A reader that hands back text fails here instead of in a measurement.
 #[test]
 fn a_form_reads_bytes_so_a_line_ending_moves_every_span_after_it() {
-    let directory = common::scratch("bootstrap-checker-bytes");
+    let directory = common::scratch();
     let case = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tests/conformance/cases/a_break_ends_a_while_that_can_only_end_that_way.yev");
     let source = std::fs::read(&case).expect("the case is there");
@@ -976,7 +976,7 @@ fn split_span(line: &str) -> (&str, (usize, usize)) {
 /// a negated literal's type from the place it is written in and writes no line for it.
 #[test]
 fn the_checkers_type_table_writes_no_line_the_form_does_not() {
-    let directory = common::scratch("bootstrap-checker-type-guard");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let tree = directory.join("tree.txt");
     let program = directory.join("check.yev");
@@ -1070,7 +1070,7 @@ fn the_checkers_type_table_writes_no_line_the_form_does_not() {
 /// way to make it exit non-zero without depending on what any case says.
 #[test]
 fn a_run_that_fails_is_reported_rather_than_swallowed() {
-    let directory = common::scratch("bootstrap-checker-failed-run");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     std::fs::write(&case, "print(1);\n").expect("the case is written");
     let why =

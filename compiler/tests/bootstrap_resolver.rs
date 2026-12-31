@@ -527,7 +527,7 @@ fn run(compiler: &str, path: &Path) -> Option<String> {
 
 #[test]
 fn the_resolver_writes_the_scopes_and_items_stage_zero_writes() {
-    let directory = common::scratch("bootstrap-resolve");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let program = directory.join("resolve.yev");
     std::fs::write(

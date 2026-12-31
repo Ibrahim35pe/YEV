@@ -20,7 +20,7 @@ use yev::source::Source;
 /// callers - the failure CI hit (`directory()` asked for twice) is caught there for every
 /// file, including a name that arrives through a variable.
 fn directory() -> PathBuf {
-    common::scratch_unnamed()
+    common::scratch()
 }
 
 /// The text the emitter writes for a program.

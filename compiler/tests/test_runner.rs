@@ -9,8 +9,8 @@ fn write(dir: &std::path::Path, name: &str, text: &str) {
     std::fs::write(dir.join(name), text).expect("the case is written");
 }
 
-fn suite(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let directory = common::scratch(&format!("runner-tests-{name}"));
+fn suite(files: &[(&str, &str)]) -> PathBuf {
+    let directory = common::scratch();
     for (file, text) in files {
         write(&directory, file, text);
     }
@@ -33,13 +33,10 @@ fn run(args: &[&str]) -> (String, String, i32) {
 /// A test that passes says so, a test that fails says which one and why, and the summary counts both.
 #[test]
 fn a_passing_test_and_a_failing_one_are_reported() {
-    let directory = suite(
-        "both",
-        &[(
+    let directory = suite(&[(
             "math.yev",
             "@test\nfn adding() {\n    assert(1 + 1 == 2, \"one and one\");\n}\n\n@test\nfn failing() {\n    assert(1 + 1 == 3, \"one and one is three\");\n}\n",
-        )],
-    );
+        )]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path")]);
     assert_eq!(
         code, 1,
@@ -75,13 +72,10 @@ fn a_passing_test_and_a_failing_one_are_reported() {
 /// every test's failure.
 #[test]
 fn a_program_that_stops_before_the_tests_is_reported_once() {
-    let directory = suite(
-        "before",
-        &[(
+    let directory = suite(&[(
             "stops.yev",
             "assert(false, \"the program's own work\");\n\n@test\nfn adding() {\n    assert(true, \"never runs\");\n}\n",
-        )],
-    );
+        )]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path")]);
     assert_eq!(
         code, 1,
@@ -100,13 +94,10 @@ fn a_program_that_stops_before_the_tests_is_reported_once() {
 /// One name has to be one test: a selector that silently ran the first of two would run the wrong one.
 #[test]
 fn a_name_two_tests_share_is_refused_and_both_files_are_listed() {
-    let directory = suite(
-        "duplicate",
-        &[
-            ("one.yev", "@test\nfn adding() {\n}\n"),
-            ("two.yev", "@test\nfn adding() {\n}\n"),
-        ],
-    );
+    let directory = suite(&[
+        ("one.yev", "@test\nfn adding() {\n}\n"),
+        ("two.yev", "@test\nfn adding() {\n}\n"),
+    ]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path"), "--test", "adding"]);
     assert_eq!(code, 2, "an ambiguous name was not a usage error: {stderr}");
     assert!(
@@ -118,7 +109,7 @@ fn a_name_two_tests_share_is_refused_and_both_files_are_listed() {
 /// A directory with no tests in it is a typo that looks like a pass, so it is a usage error.
 #[test]
 fn a_directory_with_no_tests_is_a_usage_error() {
-    let directory = suite("empty", &[("plain.yev", "print(1);\n")]);
+    let directory = suite(&[]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path")]);
     assert_eq!(
         code, 2,
@@ -133,13 +124,10 @@ fn a_directory_with_no_tests_is_a_usage_error() {
 /// A filter says how many it matched, so a filter that matches fewer than expected is visible.
 #[test]
 fn a_filter_says_how_many_it_matched() {
-    let directory = suite(
-        "filter",
-        &[(
-            "two.yev",
-            "@test\nfn adding() {\n}\n\n@test\nfn subtracting() {\n}\n",
-        )],
-    );
+    let directory = suite(&[(
+        "two.yev",
+        "@test\nfn adding() {\n}\n\n@test\nfn subtracting() {\n}\n",
+    )]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path"), "--filter", "add"]);
     assert_eq!(
         code, 0,
@@ -154,7 +142,7 @@ fn a_filter_says_how_many_it_matched() {
 /// A name that no test has is a usage error rather than a run of nothing.
 #[test]
 fn a_name_no_test_has_is_a_usage_error() {
-    let directory = suite("missing", &[("one.yev", "@test\nfn adding() {\n}\n")]);
+    let directory = suite(&[]);
     let (_, stderr, code) = run(&[directory.to_str().expect("a path"), "--test", "nowhere"]);
     assert_eq!(code, 2, "a name no test has exited {code}: {stderr}");
     assert!(

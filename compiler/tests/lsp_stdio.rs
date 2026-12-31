@@ -264,7 +264,7 @@ fn exit_without_shutdown_is_exit_one() {
 /// person would point at, which only holds if the text was decoded byte for byte.
 #[test]
 fn a_buffer_with_escapes_is_answered_at_the_right_position() {
-    let directory = common::scratch("lsp-stdio-buffer");
+    let directory = common::scratch();
     let path = directory.join("escaped.yev");
     let text = "let total = 1;\nprint(\"a\\\"b\\\\c\u{1F600}\", total);\n";
     std::fs::write(&path, "let total = 1;\nprint(0);\n").expect("the file on disk differs");
@@ -289,7 +289,7 @@ fn a_buffer_with_escapes_is_answered_at_the_right_position() {
 /// read from disk: the case an editor hits on the first unsaved keystroke inside a project.
 #[test]
 fn a_project_answers_from_the_buffer_of_the_module_in_the_editor() {
-    let root = common::scratch("lsp-stdio-project");
+    let root = common::scratch();
     std::fs::write(
         root.join("yev.toml"),
         "name = \"app\"\nentry = \"src/main.yev\"\n",
@@ -394,7 +394,7 @@ fn a_length_exactly_at_the_maximum_is_read() {
 /// target and the range, all from the compiler's own report.
 #[test]
 fn opening_a_document_publishes_its_diagnostics() {
-    let directory = common::scratch("lsp-stdio-diagnostics");
+    let directory = common::scratch();
     let path = directory.join("broken.yev");
     let mut chunks = vec![frame(&did_open(&path, "let a = 1;\nprint(b);\n"))];
     chunks.extend(shutdown_and_exit());
@@ -429,7 +429,7 @@ fn opening_a_document_publishes_its_diagnostics() {
 /// A change that fixes the document publishes an empty list: the squiggle goes when the mistake does.
 #[test]
 fn a_change_that_fixes_the_document_publishes_nothing_to_report() {
-    let directory = common::scratch("lsp-stdio-diagnostics-fixed");
+    let directory = common::scratch();
     let path = directory.join("fixed.yev");
     let mut chunks = vec![frame(&did_open(&path, "print(b);\n"))];
     chunks.push(frame(&format!(
@@ -463,7 +463,7 @@ fn a_change_that_fixes_the_document_publishes_nothing_to_report() {
 /// Closing a document publishes an empty list, so a closed tab leaves no squiggles behind.
 #[test]
 fn closing_a_document_clears_its_diagnostics() {
-    let directory = common::scratch("lsp-stdio-diagnostics-closed");
+    let directory = common::scratch();
     let path = directory.join("closed.yev");
     let mut chunks = vec![frame(&did_open(&path, "print(b);\n"))];
     chunks.push(frame(&format!(
@@ -493,7 +493,7 @@ fn closing_a_document_clears_its_diagnostics() {
 /// list would say the file is fine, which is the one thing it is not.
 #[test]
 fn a_document_that_does_not_parse_publishes_the_parser_error() {
-    let directory = common::scratch("lsp-stdio-diagnostics-parse");
+    let directory = common::scratch();
     let path = directory.join("unparsed.yev");
     let mut chunks = vec![frame(&did_open(
         &path,
@@ -519,7 +519,7 @@ fn a_document_that_does_not_parse_publishes_the_parser_error() {
 /// something worth a hint, and the hint carries its own code and link at warning severity.
 #[test]
 fn a_lint_finding_is_published_as_a_warning() {
-    let directory = common::scratch("lsp-stdio-lint");
+    let directory = common::scratch();
     let path = directory.join("linted.yev");
     let text = "fn f() -> Int64 {\n    let unused = 1;\n    return 2;\n}\n\nprint(f());\n";
     let mut chunks = vec![frame(&did_open(&path, text))];
@@ -567,7 +567,7 @@ fn prepare_rename(id: &str, path: &std::path::Path, line: usize, character: usiz
 
 #[test]
 fn a_rename_answers_an_edit_for_every_place_the_name_is_written() {
-    let directory = common::scratch("lsp-stdio-rename");
+    let directory = common::scratch();
     let path = directory.join("renamed.yev");
     let text = "fn f() -> Int64 {\n    let a = 1;\n    return a;\n}\n\nprint(f());\n";
     let mut chunks = vec![frame(&did_open(&path, text))];
@@ -595,7 +595,7 @@ fn a_rename_answers_an_edit_for_every_place_the_name_is_written() {
 
 #[test]
 fn a_rename_that_would_capture_is_refused_with_its_reason() {
-    let directory = common::scratch("lsp-stdio-rename-capture");
+    let directory = common::scratch();
     let path = directory.join("capture.yev");
     let text = "fn f() -> Int64 {\n    let a = 1;\n    let b = 2;\n    print(a);\n    return b;\n}\n\nprint(f());\n";
     let mut chunks = vec![frame(&did_open(&path, text))];
@@ -618,7 +618,7 @@ fn a_rename_that_would_capture_is_refused_with_its_reason() {
 
 #[test]
 fn a_rename_on_a_file_with_errors_says_what_to_do() {
-    let directory = common::scratch("lsp-stdio-rename-broken");
+    let directory = common::scratch();
     let path = directory.join("broken.yev");
     let text = "fn f() -> Int64 {\n    let a = nosuchthing;\n    return a;\n}\n\nprint(f());\n";
     let mut chunks = vec![frame(&did_open(&path, text))];
@@ -637,7 +637,7 @@ fn a_rename_on_a_file_with_errors_says_what_to_do() {
 
 #[test]
 fn prepare_rename_answers_the_name_under_the_cursor_and_refuses_a_keyword() {
-    let directory = common::scratch("lsp-stdio-prepare-rename");
+    let directory = common::scratch();
     let path = directory.join("prepared.yev");
     let text = "fn f() -> Int64 {\n    let a = 1;\n    return a;\n}\n\nprint(f());\n";
     let mut chunks = vec![frame(&did_open(&path, text))];

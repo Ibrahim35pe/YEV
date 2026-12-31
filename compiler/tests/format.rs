@@ -353,7 +353,7 @@ fn a_badly_spaced_file_is_changed_and_then_stays() {
 fn check_answers_nothing_a_name_or_the_lexers_own_refusal() {
     use std::process::Command;
 
-    let directory = common::scratch("format-check");
+    let directory = common::scratch();
     let tidy = directory.join("tidy.yev");
     std::fs::write(&tidy, "print(1);\n").expect("a file");
     let untidy = directory.join("untidy.yev");
@@ -418,7 +418,7 @@ fn writing_in_place_leaves_a_file_the_check_calls_tidy() {
     use std::ffi::OsStr;
     use std::os::unix::fs::MetadataExt;
 
-    let directory = common::scratch("format-write");
+    let directory = common::scratch();
     let untidy = directory.join("untidy.yev");
     let original = "fn  f( a:Int64 )->Int64{return a;}\n\nprint(  f(2)  );\n";
     let expected = "fn f(a: Int64) -> Int64 {\n    return a;\n}\n\nprint(f(2));\n";
@@ -467,7 +467,7 @@ fn writing_in_place_leaves_a_file_the_check_calls_tidy() {
 /// A file the formatter refuses is not written: a refusal must not truncate the program it refused.
 #[test]
 fn a_refused_file_is_not_written() {
-    let directory = common::scratch("format-refuse");
+    let directory = common::scratch();
     let broken = root().join("tests/conformance/cases/unterminated_string.yev");
     let copy = directory.join("broken.yev");
     std::fs::copy(&broken, &copy).expect("a copy");

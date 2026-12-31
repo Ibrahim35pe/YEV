@@ -60,7 +60,7 @@ fn a_constant_kept_in_a_register_is_written_once_and_read_from_there() {
 /// Build a program the way a user does, through the compiler, and run it: what it wrote, and the
 /// assembly the build left beside the binary.
 fn build_and_run(program: &str, name: &str, profile: &str) -> (String, String) {
-    let directory = common::scratch(&format!("registers-{profile}-{name}"));
+    let directory = common::scratch();
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory of its own is creatable");
     let source_path = directory.join(name);
@@ -135,7 +135,7 @@ fn every_case_the_allocator_changed_answers_the_same_in_both_profiles() {
         }
         changed += 1;
         let source = Source::new(&name, &text);
-        let run_directory = common::scratch(&format!("registers-interpreted-{name}"));
+        let run_directory = common::scratch();
         let _ = std::fs::remove_dir_all(&run_directory);
         std::fs::create_dir_all(&run_directory).expect("a directory of its own is creatable");
         let mut expected = Vec::new();

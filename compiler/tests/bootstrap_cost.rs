@@ -44,7 +44,7 @@ fn run_with_arena(
     lookups: i64,
     arena: Option<&str>,
 ) -> (Option<i32>, String, std::time::Duration) {
-    let directory = common::scratch(&format!("cost-{names}-{lookups}"));
+    let directory = common::scratch();
     let source = directory.join("lookup.yev");
     std::fs::write(&source, probe(names, lookups)).expect("the probe is written");
     let binary = directory.join("program");

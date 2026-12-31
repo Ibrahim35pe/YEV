@@ -46,7 +46,7 @@ fn debug_with(
     let source = Source::new("debug.yev", text);
     // Named here rather than by the caller: every test in this binary comes through this helper, and
     // one fixed name would be one directory wiped under whichever test is using it.
-    let directory = common::scratch_unnamed();
+    let directory = common::scratch();
     let compiled = yev::compile(&source).expect("the program compiles");
     let mut trace = Vec::new();
     let mut output = Vec::new();
@@ -87,7 +87,7 @@ fn frames(trace: &str) -> Vec<String> {
 fn plain(text: &str) -> String {
     let source = Source::new("debug.yev", text);
     // Named here rather than by the caller: this helper runs for many tests in this binary.
-    let directory = common::scratch_unnamed();
+    let directory = common::scratch();
     let mut output = Vec::new();
     yev::run_in(&source, &directory, &mut output).expect("the program runs");
     String::from_utf8(output).expect("the program writes text")
@@ -255,7 +255,7 @@ fn a_stop_that_runs_another_program_is_refused() {
 
     let program = "print(1);\nprint(2);\n";
     let source = Source::new("outer.yev", program);
-    let directory = common::scratch("debugger-reenter");
+    let directory = common::scratch();
     let mut observer = Reenter {
         directory: directory.clone(),
     };
@@ -296,7 +296,7 @@ fn a_panic_in_a_stop_reaches_the_caller_and_the_process_still_works() {
 
     let program = "print(1);\n";
     let source = Source::new("boom.yev", program);
-    let directory = common::scratch("debugger-boom");
+    let directory = common::scratch();
     let mut observer = Explodes;
     let mut out = Vec::new();
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -328,7 +328,7 @@ fn a_panic_in_a_stop_reaches_the_caller_and_the_process_still_works() {
 fn the_command_writes_the_program_to_stdout_and_the_debugger_to_stderr() {
     use std::process::Command;
 
-    let directory = common::scratch("debugger-command");
+    let directory = common::scratch();
     let program = directory.join("program.yev");
     std::fs::write(&program, LOOP).expect("a file");
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
@@ -516,7 +516,7 @@ fn stepping_stops_on_each_of_the_statements_that_follow() {
 fn the_command_watches_a_name_and_refuses_a_step_of_zero() {
     use std::process::Command;
 
-    let directory = common::scratch("debugger-command-watch");
+    let directory = common::scratch();
     let program = directory.join("watched.yev");
     std::fs::write(&program, WATCHED).expect("a file");
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
@@ -794,7 +794,7 @@ const SCRIPTED: &str = "var i = 0;\nwhile (i < 3) {\n    i = i + 1;\n}\nprint(i)
 fn a_script_sets_a_breakpoint_reads_a_name_and_continues() {
     use std::process::Command;
 
-    let directory = common::scratch("debugger-script");
+    let directory = common::scratch();
     let program = directory.join("scripted.yev");
     std::fs::write(&program, SCRIPTED).expect("a file");
     let script = directory.join("commands.txt");
@@ -849,7 +849,7 @@ fn a_script_sets_a_breakpoint_reads_a_name_and_continues() {
 fn a_script_with_an_unknown_command_says_so_and_the_run_finishes() {
     use std::process::Command;
 
-    let directory = common::scratch("debugger-script-unknown");
+    let directory = common::scratch();
     let program = directory.join("scripted.yev");
     std::fs::write(&program, SCRIPTED).expect("a file");
     let script = directory.join("commands.txt");
@@ -881,7 +881,7 @@ fn a_script_read_from_a_pipe_drives_the_same_run() {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let directory = common::scratch("debugger-script-stdin");
+    let directory = common::scratch();
     let program = directory.join("scripted.yev");
     std::fs::write(&program, SCRIPTED).expect("a file");
 

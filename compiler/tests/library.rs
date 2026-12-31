@@ -32,7 +32,7 @@ const PROGRAM: &str = "import yev.core;\nimport yev.collections;\nimport yev.mat
 /// fails at the build; a library whose functions changed their answers fails on the output.
 #[test]
 fn a_project_that_imports_the_whole_library_compiles_and_runs() {
-    let directory = common::scratch("library");
+    let directory = common::scratch();
     std::fs::create_dir_all(directory.join("src")).expect("a source directory");
     std::fs::write(
         directory.join("yev.toml"),

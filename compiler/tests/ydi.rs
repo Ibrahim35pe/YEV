@@ -12,9 +12,8 @@ use std::process::Command;
 mod common;
 
 /// A directory of this test's own, emptied first.
-fn workspace(name: &str) -> PathBuf {
-    let directory = common::scratch(&format!("ydi-{name}"));
-    directory
+fn workspace() -> PathBuf {
+    common::scratch()
 }
 
 /// The lines of a source that have code on them, by line number: what a line table may name. A line
@@ -110,8 +109,8 @@ fn statement_lines(source: &str) -> Vec<usize> {
 }
 
 /// Build `program` with the debug profile and read the YDI back.
-fn build_and_read(name: &str, program: &str) -> (PathBuf, yev::ydi::Ydi) {
-    let directory = workspace(name);
+fn build_and_read(program: &str) -> (PathBuf, yev::ydi::Ydi) {
+    let directory = workspace();
     let source_path = directory.join("program.yev");
     std::fs::write(&source_path, program).expect("the program is written");
     let binary = directory.join("program");
@@ -228,7 +227,7 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
         ("nested", WITH_A_NESTED_BLOCK),
         ("braces-in-text", WITH_A_BRACE_IN_A_TEXT),
     ] {
-        let (source_path, ydi) = build_and_read(name, program);
+        let (source_path, ydi) = build_and_read(program);
         let source = std::fs::read_to_string(&source_path).expect("the source is readable");
         let declared = declared_functions(&source);
         assert!(
@@ -257,7 +256,7 @@ fn the_debug_build_writes_ydi_and_it_names_the_source_it_describes() {
 /// `yev ydi <program>` prints what the file says, and refuses a file it cannot read.
 #[test]
 fn the_ydi_command_prints_what_the_file_says() {
-    let directory = workspace("command");
+    let directory = workspace();
     let source_path = directory.join("program.yev");
     std::fs::write(&source_path, WITH_A_FUNCTION).expect("the program is written");
     let binary = directory.join("program");
@@ -324,7 +323,7 @@ fn the_ydi_command_prints_what_the_file_says() {
 
 #[test]
 fn the_release_build_writes_no_ydi() {
-    let directory = workspace("release");
+    let directory = workspace();
     let source_path = directory.join("program.yev");
     std::fs::write(&source_path, WITH_A_FUNCTION).expect("the program is written");
     let binary = directory.join("program");
@@ -377,7 +376,7 @@ fn a_file_this_reader_does_not_know_is_an_error_rather_than_a_guess() {
 #[test]
 fn the_file_carries_the_scopes_and_the_names_they_bind() {
     let program = "fn add(a: Int64, b: Int64) -> Int64 {\n    let y: Int64 = a + b;\n    return y;\n}\n\nlet x: Int64 = 5;\nlet z: Int64 = 5;\nif (x > 0) {\n    let w: Int64 = add(x, z);\n    print(w);\n}\n";
-    let (_path, ydi) = build_and_read("scopes", program);
+    let (_path, ydi) = build_and_read(program);
     let function = |name: &str| {
         ydi.functions
             .iter()
@@ -478,7 +477,7 @@ fn the_file_carries_the_scopes_and_the_names_they_bind() {
 #[test]
 fn the_file_says_where_a_value_lives() {
     let program = "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = add(2, 3);\nprint(x);\n";
-    let (_path, ydi) = build_and_read("layout", program);
+    let (_path, ydi) = build_and_read(program);
     for function in &ydi.functions {
         let (bytes, alignment) = function
             .frame
@@ -623,7 +622,7 @@ fn resolve(function: &yev::ydi::Function, slot: usize, name: &str) -> Option<(us
 #[test]
 fn a_name_resolves_to_the_binding_that_has_run_at_that_slot() {
     let program = "let x: Int64 = 1;\n{\n    print(int_text(x));\n    let x: Int64 = 2;\n    print(int_text(x));\n}\nprint(int_text(x));\n";
-    let (_path, ydi) = build_and_read("shadowed", program);
+    let (_path, ydi) = build_and_read(program);
     let main = ydi
         .functions
         .iter()
@@ -678,7 +677,7 @@ fn a_name_resolves_to_the_binding_that_has_run_at_that_slot() {
 fn the_file_names_every_spawn_site_and_the_function_it_starts() {
     let program = "fn work() {\n    print(\"child\");\n}\n\nfn other() {\n    print(\"second\");\n}\n\n\
                    let a = spawn(work);\njoin(a);\nlet b = spawn(other);\njoin(b);\nprint(\"parent\");\n";
-    let (_path, ydi) = build_and_read("tasks", program);
+    let (_path, ydi) = build_and_read(program);
     let source = yev::source::Source::new("program.yev".to_string(), program.to_string());
     let compiled = yev::compile(&source).expect("the program compiles");
     let module = yev::lower::lower(compiled.program(), compiled.source()).expect("it lowers");
@@ -881,7 +880,7 @@ fn ran(name: &str, program: &str) -> common::Ran {
             diagnostic.code, diagnostic.message
         )
     });
-    common::build_and_run(name, &assembly).unwrap_or_else(|reason| panic!("{name}: {reason}"))
+    common::build_and_run(&assembly).unwrap_or_else(|reason| panic!("{name}: {reason}"))
 }
 
 #[test]
@@ -955,7 +954,7 @@ fn a_run_that_queues_more_tasks_than_it_holds_is_refused_by_name() {
 #[test]
 fn a_name_assigned_more_than_once_has_one_entry_per_binding() {
     let program = "var n = 0;\nwhile (n < 3) {\n    n = n + 1;\n}\nprint(n);\n";
-    let (_, ydi) = build_and_read("bindings", program);
+    let (_, ydi) = build_and_read(program);
     let entries: Vec<&yev::ydi::Variable> = ydi
         .functions
         .iter()
@@ -984,7 +983,7 @@ fn a_name_assigned_more_than_once_has_one_entry_per_binding() {
 #[test]
 fn a_copy_is_bound_where_its_own_let_is_and_not_where_the_value_was_made() {
     let program = "struct Point { x: Int64, y: Int64 }\n\nlet at = Point(1, 2);\nlet after = at;\nprint(after.x);\n";
-    let (_, ydi) = build_and_read("copy-binding", program);
+    let (_, ydi) = build_and_read(program);
     let entries: Vec<&yev::ydi::Variable> = ydi
         .functions
         .iter()

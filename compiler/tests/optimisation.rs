@@ -242,7 +242,7 @@ fn compare_the_corpus() {
         // The program runs in a directory of its own, and so does each module path: a case that
         // writes a file at a relative path writes it there, not into the checkout the tests are run
         // from, and the directory is removed after the runs so nothing is left behind.
-        let directory = common::scratch(&format!("optimisation-{name}"));
+        let directory = common::scratch();
         let mut interpreted = Vec::new();
         let interpreted_stopped = yev::run_in(&source, &directory, &mut interpreted)
             .err()

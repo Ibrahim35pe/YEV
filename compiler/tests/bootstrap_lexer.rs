@@ -587,7 +587,7 @@ fn tokens_of(path: &Path) -> Result<Vec<String>, String> {
 
 #[test]
 fn the_scan_writes_the_written_form_of_every_case_it_covers() {
-    let directory = common::scratch("bootstrap-lexer");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     // The scan reads one path, so it is built once for this file and every case is written there.
     let program = directory.join("scan.yev");
@@ -689,7 +689,7 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
 /// valid multi-byte sequence in the same places must still lex the same way on both sides.
 #[test]
 fn a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits() {
-    let directory = common::scratch("bootstrap-utf8");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     let program = directory.join("scan.yev");
     std::fs::write(
@@ -822,7 +822,7 @@ fn a_generated_source_lexes_the_same_way_on_both_sides() {
             self.0
         }
     }
-    let directory = common::scratch("bootstrap-generated");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     let program = directory.join("scan.yev");
     std::fs::write(
@@ -1052,7 +1052,7 @@ fn every_codepoint_is_the_one_unicode_calls_alphabetic() {
 /// both sides lex it to the same stream, or both refuse it.
 #[test]
 fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
-    let directory = common::scratch("bootstrap-whitespace");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     let program = directory.join("scan.yev");
     std::fs::write(
@@ -1157,7 +1157,7 @@ fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
 /// `Int` and `UInt`, whose written name is `Int64` and `UInt64`.
 #[test]
 fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
-    let directory = common::scratch("bootstrap-lines");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     let program = directory.join("scan.yev");
     std::fs::write(
@@ -1531,7 +1531,7 @@ fn ends(lines: &[String]) -> Vec<usize> {
 /// here, and a scan that collected tokens before writing them would write nothing at all.
 #[test]
 fn a_token_is_written_before_the_bytes_after_it_are_read() {
-    let directory = common::scratch("bootstrap-lookahead");
+    let directory = common::scratch();
     let case = directory.join("case.yev");
     let program = directory.join("scan.yev");
     std::fs::write(

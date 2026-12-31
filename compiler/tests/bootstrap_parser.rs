@@ -324,7 +324,7 @@ fn every_line_the_parser_writes_is_a_line_the_comparison_collects() {
 
 #[test]
 fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers() {
-    let directory = common::scratch("bootstrap-parse");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let program = directory.join("parse.yev");
     std::fs::write(
@@ -438,7 +438,7 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
 /// the parser's lines against the form's own lines for the same program.
 #[test]
 fn the_programs_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them() {
-    let directory = common::scratch("bootstrap-patterns");
+    let directory = common::scratch();
     let stream = directory.join("tokens.txt");
     let program = directory.join("parse.yev");
     std::fs::write(

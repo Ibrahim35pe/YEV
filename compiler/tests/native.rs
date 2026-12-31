@@ -59,8 +59,8 @@ impl Answer {
 /// What the interpreter answers for a program, run in a directory of its own the way the
 /// conformance suite runs every case: a program that writes a relative path writes it there, and
 /// neither the source tree nor another case sees it (part 11 §11.5).
-fn interpreted(source: &Source, name: &str) -> Answer {
-    let directory = common::scratch(&format!("interpreted-{name}"));
+fn interpreted(source: &Source) -> Answer {
+    let directory = common::scratch();
     let mut output = Vec::new();
     let stopped = yev::run_in(source, &directory, &mut output)
         .err()
@@ -92,8 +92,8 @@ enum Built {
 
 /// Turn an emitted module into a program with the host's assembler and linker, as a stopgap: part
 /// 31 §31.3 to §31.6 give YEV its own, and nothing in the back end assumes these stay.
-fn built(name: &str, assembly: &str) -> Result<Built, String> {
-    let directory = common::scratch(&format!("native-{name}"));
+fn built(assembly: &str) -> Result<Built, String> {
+    let directory = common::scratch();
     let assembly_path = directory.join("program.s");
     let object_path = directory.join("program.o");
     let binary_path = directory.join("program");
@@ -223,12 +223,12 @@ fn survey() -> &'static Vec<Case> {
                     continue;
                 }
             };
-            let expected = interpreted(&source, &name);
+            let expected = interpreted(&source);
             match emitted(&compiled) {
                 Err(refusal) => case.refusal = Some(refusal),
                 Ok(assembly) => {
                     case.accepted = Some(expected);
-                    match built(&name, &assembly) {
+                    match built(&assembly) {
                         Ok(Built::Ran(answer)) => case.ran = Some(answer),
                         Ok(Built::Refused(words)) => case.host_refusal = Some(words),
                         // The host was not asked to refuse anything: it could not be run at all,
@@ -406,7 +406,7 @@ fn a_stop_whose_message_is_not_a_literal_joins_it_and_says_it() {
     let compiled = yev::compile(&source).expect("the checker accepts the program");
     let module = yev::lower_optimised(&compiled).expect("the addition on two texts lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("adding-texts", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(answer.status, 1, "a panic stops the run");
             let said = format!("{}{}", answer.output, answer.stopped);
@@ -587,7 +587,7 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
                 }\n\
                 print(total);\n";
     let source = Source::new("case.yev", text);
-    let interpreted = interpreted(&source, "arena-ceiling");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (
             interpreted.status,
@@ -600,7 +600,7 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("arena-ceiling", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 answer.status, 1,
@@ -676,7 +676,7 @@ fn a_closure_captures_only_the_names_its_body_reads() {
         let compiled = yev::compile(&source).expect("the program is accepted");
         let module = yev::lower_optimised(&compiled).expect("it lowers");
         let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-        match built("closure-capture-cost", &assembly).expect("the host builds it") {
+        match built(&assembly).expect("the host builds it") {
             Built::Ran(answer) => answer,
             Built::Refused(words) => panic!("the host refused the module: {words}"),
         }
@@ -694,7 +694,7 @@ fn a_closure_captures_only_the_names_its_body_reads() {
         "one turn more stops at the arena, which is 32 bytes a closure and not 48"
     );
     let source = Source::new("case.yev", program(262_145));
-    let interpreted = interpreted(&source, "closure-capture-cost");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, "0\n"),
@@ -870,7 +870,7 @@ fn reading_a_small_file_three_hundred_times_does_not_use_up_the_memory_a_run_has
     // a three-byte file read eight times stopped the run with YEV5029, because each call took a
     // mebibyte of the eight a run has. A lexer reads a project's files, so the budget here is not
     // eight calls but hundreds, and 300 is the number that was watched failing.
-    let directory = common::scratch("read-bytes-loop");
+    let directory = common::scratch();
     let small = directory.join("small.bin");
     std::fs::write(&small, [65u8, 66, 67]).expect("the file is written");
     let program = format!(
@@ -888,7 +888,7 @@ print(last);
         small = small.display()
     );
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "read-bytes-loop");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, "300\n3\n"),
@@ -897,7 +897,7 @@ print(last);
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("read-bytes-loop", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -931,7 +931,7 @@ let digits: String = int_text(1234567890);
 print(text_length(digits));
 "#;
     let source = Source::new("case.yev", program.to_string());
-    let interpreted = interpreted(&source, "int-text");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, "0\n42\n-7\n-9223372036854775808\n10\n"),
@@ -940,7 +940,7 @@ print(text_length(digits));
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("int-text", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -975,7 +975,7 @@ let read_back: Float64 = large ?? 0.0;
 print(float_text(read_back));
 "#;
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "float-parse");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, "1.5\n2.5\n1e300\n"),
@@ -1014,7 +1014,7 @@ print(joined);
 "#;
     let expected = "\nabc\nabc\nabcabcd\nababcabcd\n7\nababcde\n";
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "text-join");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, expected),
@@ -1023,7 +1023,7 @@ print(joined);
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("text-join", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1065,7 +1065,7 @@ fn float_text_answers_the_plain_form_the_written_form_stands_on() {
         expected.push_str(&format!("{value:?}\n"));
     }
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "float-text");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, expected.as_str()),
@@ -1074,7 +1074,7 @@ fn float_text_answers_the_plain_form_the_written_form_stands_on() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("float-text", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1170,7 +1170,7 @@ fn float_text_answers_every_float_the_corpus_writes() {
         expected.push_str(&format!("{payload}\n"));
     }
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "float-text-corpus");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, expected.as_str()),
@@ -1179,7 +1179,7 @@ fn float_text_answers_every_float_the_corpus_writes() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("float-text-corpus", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1222,7 +1222,7 @@ fn float_text_answers_the_exponent_form_the_written_form_stands_on() {
         expected.push_str(&format!("{value:?}\n"));
     }
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "float-text-exponent");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, expected.as_str()),
@@ -1231,7 +1231,7 @@ fn float_text_answers_the_exponent_form_the_written_form_stands_on() {
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("float-text-exponent", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1248,12 +1248,12 @@ fn float_text_answers_the_exponent_form_the_written_form_stands_on() {
 }
 
 /// A program built for the host, so a test can ask what a run stops with.
-fn ran(name: &str, program: &str) -> Answer {
+fn ran(program: &str) -> Answer {
     let source = Source::new("case.yev", program.to_string());
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built(name, &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => answer,
         Built::Refused(words) => panic!("the host refused the module: {words}"),
     }
@@ -1266,7 +1266,7 @@ fn a_file_of_exactly_the_bytes_a_call_holds_is_read_and_a_larger_one_names_the_c
     // and still cannot be answered - and a file that goes on past the mebibyte is not read at all.
     // Before the extra byte existed, the file of exactly a mebibyte was refused as "larger than"
     // the bytes a call holds, which it is not.
-    let directory = common::scratch("read-bytes-ceiling");
+    let directory = common::scratch();
     let limit = yev::native::READ_LIMIT;
     let exact = directory.join("exact.bin");
     std::fs::write(&exact, vec![65u8; limit]).expect("the file of exactly the limit");
@@ -1282,7 +1282,7 @@ fn a_file_of_exactly_the_bytes_a_call_holds_is_read_and_a_larger_one_names_the_c
         )
     };
 
-    let exact_run = ran("read-bytes-exact", &read(&exact));
+    let exact_run = ran(&read(&exact));
     assert_eq!(
         (exact_run.status, exact_run.output.as_str()),
         (1, ""),
@@ -1294,14 +1294,14 @@ fn a_file_of_exactly_the_bytes_a_call_holds_is_read_and_a_larger_one_names_the_c
         "and it stops where the answer does not fit, naming the file's size and ending its line"
     );
 
-    let over_run = ran("read-bytes-over", &read(&over));
+    let over_run = ran(&read(&over));
     assert_eq!(
         over_run.stopped,
         format!("{}{}\n", yev::native::FILE_SIZE, limit),
         "a file one byte past the bytes a call holds stops where the read does, naming the ceiling"
     );
 
-    let fits_run = ran("read-bytes-fits", &read(&fits));
+    let fits_run = ran(&read(&fits));
     assert_eq!(
         (
             fits_run.status,
@@ -1321,7 +1321,7 @@ fn read_bytes_answers_the_same_bytes_natively_as_in_the_interpreter() {
     // the answers have to stay apart: a file with bytes answers them, a file that is not there
     // answers `none`, and a file of no bytes answers `some` of nothing - which is why the default
     // passed to `??` is a list of one value, so a missing file answers 1 and an empty one answers 0.
-    let directory = common::scratch("read-bytes-files");
+    let directory = common::scratch();
     let full = directory.join("full.bin");
     std::fs::write(&full, [65u8, 66]).expect("the file is written");
     let empty = directory.join("empty.bin");
@@ -1342,7 +1342,7 @@ print(found[1]);
         empty = empty.display()
     );
     let source = Source::new("case.yev", program);
-    let interpreted = interpreted(&source, "read-bytes");
+    let interpreted = interpreted(&source);
     assert_eq!(
         (interpreted.status, interpreted.output.as_str()),
         (0, "2\n1\n0\n65\n66\n"),
@@ -1351,7 +1351,7 @@ print(found[1]);
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-    match built("read-bytes", &assembly).expect("the host builds it") {
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1385,8 +1385,8 @@ fn a_spawned_task_runs_inside_its_spawn_and_answers_what_the_interpreter_answers
     let source = Source::new("spawned.yev".to_string(), text.to_string());
     let compiled = yev::compile(&source).expect("the program compiles");
     let assembly = emitted(&compiled).expect("the emitter reaches a spawn of a nullary function");
-    let interpreted = interpreted(&source, "spawned");
-    match built("spawned", &assembly).expect("the host builds it") {
+    let interpreted = interpreted(&source);
+    match built(&assembly).expect("the host builds it") {
         Built::Ran(answer) => {
             assert_eq!(
                 (
@@ -1600,11 +1600,11 @@ print(s.c + s.d);
                  inliner, not the convention"
             );
         }
-        let ran = match built(name, &assembly).expect("the host builds it") {
+        let ran = match built(&assembly).expect("the host builds it") {
             Built::Ran(answer) => answer,
             Built::Refused(words) => panic!("{name}: the host refused the module: {words}"),
         };
-        let interpreted = interpreted(&source, name);
+        let interpreted = interpreted(&source);
         assert_eq!(
             (ran.status, ran.output.as_str(), ran.stopped.as_str()),
             (
@@ -1691,7 +1691,7 @@ while (i < 3) {
     ];
     for (name, program, expected) in cases {
         let source = Source::new("case.yev", program);
-        let interpreted = interpreted(&source, name);
+        let interpreted = interpreted(&source);
         assert_eq!(
             (interpreted.status, interpreted.output.as_str()),
             (0, expected),
@@ -1700,7 +1700,7 @@ while (i < 3) {
         let compiled = yev::compile(&source).expect("the program is accepted");
         let module = yev::lower_optimised(&compiled).expect("it lowers");
         let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
-        match built(name, &assembly).expect("the host builds it") {
+        match built(&assembly).expect("the host builds it") {
             Built::Ran(answer) => {
                 assert_eq!(
                     (

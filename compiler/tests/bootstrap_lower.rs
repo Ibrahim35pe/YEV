@@ -170,7 +170,7 @@ fn run(command: &str, path: &Path) -> Option<String> {
 /// case's tree. Taking the name away is the whole of the fix - there is then nothing to share, and
 /// nothing a caller can get wrong.
 fn built() -> (PathBuf, PathBuf, PathBuf) {
-    let directory = common::scratch_unnamed();
+    let directory = common::scratch();
     let tree = directory.join("tree.txt");
     let source = directory.join("source.txt");
     let program_path = directory.join("lower.yev");

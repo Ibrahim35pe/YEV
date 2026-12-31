@@ -10,7 +10,7 @@ mod common;
 
 fn dir() -> PathBuf {
     // The helper names it, so no two callers can agree on one.
-    common::scratch_unnamed()
+    common::scratch()
 }
 
 fn write(dir: &Path, source: &str) -> PathBuf {
