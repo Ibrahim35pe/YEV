@@ -2,8 +2,8 @@
 //!
 //! The lexer throws comments away - `lexer.rs`, `skip_trivia`, skips both `//` and `/* */` and
 //! refuses an unterminated block with `YEV1001` - so a formatter built on its token stream alone
-//! would erase every comment in the repository and find nothing left to do on the second pass. 519 of
-//! the 561 `.yev` files carry one. So the formatter reads the text twice: once as tokens, once for
+//! would erase every comment in the repository and find nothing left to do on the second pass. 535 of
+//! the 580 `.yev` files carry one. So the formatter reads the text twice: once as tokens, once for
 //! comments, and puts each comment back against a **token**, not against a line. Attachment by token
 //! is what makes a reflowed line harmless - the comment moves with the token it belonged to - and the
 //! only line-level rule is that a `//` ends its line, so no comment can ever end up in front of code.

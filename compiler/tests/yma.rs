@@ -510,7 +510,7 @@ fn host_line(line: &str) -> String {
 /// wrong: an opcode with its register field in the wrong place, a REX bit on the wrong operand or a
 /// displacement written at the wrong width all keep the count and change the instruction.
 ///
-/// The measured set is the same 1,451 lines `tests/yma-lengths.txt` records, so the table the encoder
+/// The measured set is the same 2,085 lines `tests/yma-lengths.txt` records, so the table the encoder
 /// reads is the table the host has already checked, and the comparison is the host's own bytes rather
 /// than a second reading of the same rule.
 #[test]
