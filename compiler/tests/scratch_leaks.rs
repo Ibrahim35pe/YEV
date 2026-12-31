@@ -19,8 +19,20 @@ use std::process::Command;
 #[path = "common/mod.rs"]
 mod common;
 
+/// One guard at a time.
+///
+/// The three tests here read the same namespace: each takes a snapshot of this process's `yev-`
+/// entries, does one thing, and asks what changed. Run in parallel, one test's `scratch` directory is
+/// another's addition, and the guard reports a leak that is its own sibling working. The lock makes the
+/// window belong to one test, which is what a measurement of "did this leave anything" needs.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[test]
 fn a_scratch_directory_is_removed_when_it_is_dropped() {
+    let _alone = one_at_a_time();
     let before = common::temporary_entries();
     let path = {
         let directory = common::scratch();
@@ -46,6 +58,7 @@ fn a_scratch_directory_is_removed_when_it_is_dropped() {
 
 #[test]
 fn a_case_file_removes_the_directory_it_sits_in() {
+    let _alone = one_at_a_time();
     let before = common::temporary_entries();
     let path = {
         let directory = common::scratch();
@@ -80,6 +93,7 @@ fn a_case_file_removes_the_directory_it_sits_in() {
 /// a directory the suite removes.
 #[test]
 fn a_build_leaves_the_temporary_directory_as_it_found_it() {
+    let _alone = one_at_a_time();
     let before = common::temporary_entries();
     {
         let directory = common::scratch();
@@ -120,9 +134,13 @@ fn a_build_leaves_the_temporary_directory_as_it_found_it() {
              directory the thing to remove"
         );
     }
-    assert_eq!(
-        common::temporary_entries(),
-        before,
-        "a build inside a scratch directory leaves the temporary directory as it found it"
+    let added: Vec<String> = common::temporary_entries()
+        .difference(&before)
+        .cloned()
+        .collect();
+    assert!(
+        added.is_empty(),
+        "a build inside a scratch directory leaves the temporary directory as it found it, and this \
+         test added: {added:?}"
     );
 }

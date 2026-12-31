@@ -493,19 +493,38 @@ impl Scratch {
 
 /// Every entry in the temporary directory this suite could have made, by name.
 ///
-/// The suite names everything it creates with the `yev-` prefix - `scratch` and `scratch_path` are the
-/// only two places that choose a name, and both write it. So the set of `yev-` entries is the set the
-/// suite is answerable for, and the guard is the difference between two readings of it, not a count:
-/// other work on the same machine adds and removes entries of its own while the suite runs, and a count
-/// would either be flaky or be loosened until it meant nothing.
+/// The suite names everything it creates with the `yev-` prefix and its own process id - `scratch` and
+/// `scratch_path` are the only two places that choose a name, and both write both. So the entries this
+/// function answers are the set this binary is answerable for, and the guard is the difference between
+/// two readings of it, not a count: other work on the same machine adds and removes entries of its own
+/// while the suite runs, and a count would either be flaky or be loosened until it meant nothing.
 pub fn temporary_entries() -> std::collections::BTreeSet<String> {
     let mut names = std::collections::BTreeSet::new();
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return names;
     };
+    // Only this process's own names. `scratch` and `scratch_path` put the process id in every name
+    // they make, so a name that does not carry it belongs to another test binary - and CI runs every
+    // binary at once, where one binary's cleanup lands inside another's window. Watching the whole
+    // `yev-` namespace made the guard's subject the machine: it went red on CI with two entries
+    // *missing* from the after-snapshot, which is a guard reporting a leak that was a removal by a
+    // neighbour. Filtering to our own pid leaves it a guard about this binary, and every binary still
+    // catches its own leaks.
+    // The id, with the extension stripped first: `scratch` makes directories named `yev-dir-2-1234`
+    // and `scratch_path` makes files named `yev-resources-x-1234.txt`, whose callers add the extension
+    // after. Testing the whole name for the id would keep the directories and drop every file, which
+    // is exactly the leak this guard exists to catch.
+    let own = format!("-{}", std::process::id());
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("yev-") {
+        if !name.starts_with("yev-") {
+            continue;
+        }
+        let stem = name
+            .rsplit_once('.')
+            .map(|(before, _)| before)
+            .unwrap_or(&name);
+        if stem.ends_with(&own) {
             names.insert(name);
         }
     }
