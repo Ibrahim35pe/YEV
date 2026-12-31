@@ -900,12 +900,28 @@ Arabic right-to-left layout is tested, not assumed.
 [24](docs/spec/24-security-privacy-and-accessibility.md) §24.5 to §24.8, part
 [25](docs/spec/25-platform-targets-and-packaging.md) §25.2 to §25.7.
 
-**Work.** The mobile application model and its pipeline (with Q-07 closed); the
-platform adapters for Android and then iOS; the capability layer and the permission
-broker with its seven states; the lifecycle engine and the background scheduler with
-the platform's real constraints; local database, secure storage, network and
-offline sync; notifications and deep links; the privacy manifest and the SBOM; the
-release manager and the signing flow through each platform's official tools.
+**Work.** The mobile application model and its pipeline; the platform adapters for
+Android and then iOS; the capability layer and the permission broker with its seven
+states; the lifecycle engine and the background scheduler with the platform's real
+constraints; local database, secure storage, network and offline sync; notifications
+and deep links; the privacy manifest and the SBOM; the release manager and the
+signing flow through each platform's official tools.
+
+**Q-07 is open, and this phase builds with it open.** Part 04 §4.2 states YEV-ARCH-03:
+the relationship between Mobile IR and YIR must be defined before the mobile pipeline
+is implemented, because a second representation with no defined relationship to YIR
+would leave every later tool - the debugger, the optimiser, the ABI - reading one of
+two things. The merge did not answer it; it turned the question into that requirement.
+What the merged specification does say is that no part defines a Mobile IR stage:
+"Mobile IR" appears in exactly four places - the architecture table (§4.1), the
+glossary, the risk list and Q-07 itself - and part 16 defines YIR as the one
+representation the back end lowers. So nothing this phase builds can depend on one
+reading of the question: its items are library values and state machines - a
+capability seam, a permission broker, a lifecycle contract, data policies - that lower
+into YIR like any other YEV source. The question closes when the author picks among
+the three readings in `docs/spec/OPEN-QUESTIONS.md` Q-07, or when a first item that
+would need a second pipeline layer is proposed - and that item stops the phase until
+the answer is recorded, rather than being built on a reading nobody chose.
 
 **Acceptance.** The reference application of YEV-ACC-20 — sign-in, navigation, a data
 model, a local database, a network call, a camera or image use, a notification, secure
