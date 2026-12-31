@@ -519,6 +519,46 @@ which is nothing next to a rule that has two cases.
 **Not implemented either way.** The refusal is the current state, and it is honest: a program with a
 ninth parameter is told which parameter and why.
 
+## Q-21 — How a native program receives a value from outside itself
+
+**The question.** Every value a program compiled for AArch64 prints today was written into the
+program. Part 20 lists `open`, `create` and `read_text` among the language's builtins, and part 17
+§17.4 says the bootstrap has no runtime in the specification's sense - a back end and the smallest
+runtime that back end needs. Nothing in the specification says how a *native* program receives input:
+not a file's contents, not the standard input, and not the arguments the program was started with.
+`yev run` takes a program and interprets it; `yev build` writes a program that runs on its own.
+
+**What the machine settles.** On Linux for AArch64 the kernel enters the program at its entry point
+with the initial stack laid out for it: the argument count at `sp`, the argument pointers after it,
+then the environment. The three calls a program needs to read a file are in `asm-generic/unistd.h`:
+`openat` 56, `read` 63 and `close` 57, and the runtime already writes with 64. None of that is a
+choice the specification has to make; it is where the value comes from.
+
+**What the specification has to settle.** Which of the three the language promises - a file named by
+the program, the standard input, or the arguments the program was started with - because each one
+changes what a program is allowed to assume. A file needs a path, which is a string, which needs the
+text the language already has. The standard input needs a decision about when reading stops. The
+arguments need a decision about encoding and about what the program does with a count it did not ask
+for.
+
+**The proposal.** `read_text(path)` is the first one, because the language already has it and the
+back end therefore needs no new builtin, no new name in the checker's list and no new type: a
+program that prints what it read is a program whose value came from outside it, which is the
+capability. The standard input and the arguments follow when something asks for them, and each gets
+its own question here when it does.
+
+**What `read_text` needs from the back end, measured rather than assumed.** A writable buffer. The
+AArch64 assembler has three directives - `.text`, `.globl` and `.ascii` - and no `.bss` and no
+`.space`, so there is nowhere for a buffer to live yet; the linker does place sections by permission
+and a writable section would be mapped writable, so the missing piece is the assembler's, not the
+linker's. The text a program reads also has to be a value the language can hold: the x86-64 runtime
+carries a text as a handle to its bytes with the length in the eight bytes before them, and that
+shape is what a reader would produce.
+
+**Recommendation.** Add `.bss` and a size to the AArch64 assembler's directives as its own patch,
+then `read_text` as the next: the first is a fact about the object format, and the second is a
+capability that depends on it.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

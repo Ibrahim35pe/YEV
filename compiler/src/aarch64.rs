@@ -222,6 +222,11 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
                                 at + body.len(),
                             )),
                         }
+                    } else if let Ok(number) = argument.parse::<i64>() {
+                        // A count of bytes, which a section's size and a `.space` both are. A name
+                        // that happens to be all digits is a number here, and a label cannot be
+                        // one: this assembler's labels are `yev_` names.
+                        Ok(Argument::Number(number))
                     } else {
                         Ok(Argument::Symbol(argument.to_string()))
                     }
@@ -231,6 +236,13 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
                 "text" => ".text",
                 "globl" => ".globl",
                 "ascii" => ".ascii",
+                // The section a buffer lives in, and the bytes it holds. A `.space` in `.bss`
+                // reserves bytes that take no room in the file: the linker maps the section
+                // writable and the kernel fills it with zeroes, which is what a program that reads
+                // into a buffer needs.
+                "bss" => ".bss",
+                "data" => ".data",
+                "space" => ".space",
                 other => {
                     return Err(fault(
                         format!("`.{other}` is not a directive this assembler has"),
@@ -552,6 +564,12 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         {
             refuse_zero_register(&[Operand::Register(*source)])?;
             sub_immediate(31, source.index, *immediate as u32, true, false)
+        }
+        // `CMP` (shifted register) is `SUBS XZR, Xn, Xm`: ARM ARM, C6.2.269, `sf=1, op=1, S=1,
+        // 01011, shift=00, 0, Rm, imm6=0, Rn, Rd=11111`.
+        ("cmp", [Operand::Register(source), Operand::Register(other)]) => {
+            refuse_stack_pointer(operand_list(&[*source, *other]), 0, 1)?;
+            0xEB00_001F | (u32::from(other.index) << 16) | (u32::from(source.index) << 5)
         }
         // `NEG` is `SUB Xd, XZR, Xm`: ARM ARM, C6.2.267 with `Rn=31`, which in that instruction is
         // the zero register, so the difference is the negation of the other operand.

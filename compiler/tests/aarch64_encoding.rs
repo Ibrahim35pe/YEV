@@ -328,3 +328,67 @@ fn an_address_offset_counts_transfers_and_a_32_bit_name_is_refused() {
         );
     }
 }
+
+/// A buffer a program can write into: a `.bss` section, and a `.space` that reserves bytes in it.
+///
+/// The object says the section holds no bytes and the linker maps it writable, which is the pair a
+/// read into a buffer needs. Both are read out of the object the assembler wrote, not out of the
+/// text it was given.
+#[test]
+fn a_bss_section_is_nobits_and_the_program_maps_it_writable() {
+    let text = ".text\n.globl _start\n_start:\n    ret\n.bss\nbuffer:\n.space 16\n";
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the section");
+    let object = yev::elf::object_for(yev::target::Machine::AArch64, &assembly).expect("assembles");
+    let read = yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let bss = read
+        .sections
+        .iter()
+        .find(|section| section.name == ".bss")
+        .expect("the object has the section the text asked for");
+    assert_eq!(
+        bss.kind, 8,
+        "SHT_NOBITS, so the file carries no bytes for it"
+    );
+    assert_eq!(
+        bss.size, 16,
+        "and it holds the sixteen bytes the `.space` reserved"
+    );
+    assert_eq!(
+        bss.data.len(),
+        0,
+        "a section of no bytes has none in the file"
+    );
+    assert!(
+        bss.flags & 0x1 != 0,
+        "SHF_WRITE: the program can write into it"
+    );
+
+    // And in the program: the segment that carries it is writable.
+    let binary = yev::linker::link_for(
+        yev::target::Machine::AArch64,
+        &[read],
+        &["the object".to_string()],
+    )
+    .expect("the linker links it");
+    let phoff = u64::from_le_bytes(binary[32..40].try_into().expect("eight bytes"));
+    let phentsize = u16::from_le_bytes(binary[54..56].try_into().expect("two bytes")) as usize;
+    let phnum = u16::from_le_bytes(binary[56..58].try_into().expect("two bytes")) as usize;
+    let mut tail = 0u64;
+    for index in 0..phnum {
+        let at = phoff as usize + index * phentsize;
+        let kind = u32::from_le_bytes(binary[at..at + 4].try_into().expect("four bytes"));
+        let flags = u32::from_le_bytes(binary[at + 4..at + 8].try_into().expect("four bytes"));
+        let filesz = u64::from_le_bytes(binary[at + 32..at + 40].try_into().expect("eight bytes"));
+        let memsz = u64::from_le_bytes(binary[at + 40..at + 48].try_into().expect("eight bytes"));
+        // PT_LOAD is 1 and PF_W is 2. The section takes no room in the file, so the segment that
+        // carries it is the writable one whose memory is longer than its bytes.
+        if kind == 1 && flags & 2 != 0 && memsz > filesz {
+            tail = tail.max(memsz - filesz);
+        }
+    }
+    assert!(
+        tail >= 16,
+        "a writable segment is at least the buffer longer in memory than in the file: {tail}"
+    );
+}

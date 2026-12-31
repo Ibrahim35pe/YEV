@@ -188,9 +188,15 @@ fn function_name(module: &Module) -> &str {
         .unwrap_or("main")
 }
 
-/// The label `_start` calls.
+/// The label a function is written as.
+///
+/// The separator is a dot, and a dot is the one character a source identifier cannot contain: a
+/// program may write `fn show`, `fn show_b0` or `fn write`, and none of them can write a dot. So a
+/// generated label can never collide with a name a program writes, which is what an underscore
+/// separator would allow - `yev_show_b0` is both a block label of `show` and the symbol of a
+/// function called `show_b0`.
 fn entry(name: &str) -> String {
-    format!("yev_{name}")
+    format!("yev.{name}")
 }
 
 /// What a value is, for the print that reads it: an integer, a boolean, or a string whose bytes
@@ -234,6 +240,9 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
     text.push_str("    str x30, [sp]\n");
 
     for block in &function.blocks {
+        // Every block has a name, because a branch names the block it goes to: the first block is
+        // where the function starts and the others are reached only by a branch.
+        text.push_str(&format!("{}.b{}:\n", entry(&function.name), block.id.0));
         for instruction in &block.insts {
             match instruction {
                 Inst::Param { dst, index } => {
@@ -304,6 +313,31 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                             function.name
                         )));
                     };
+                    // A comparison answers a boolean, and it is written the long way: compare,
+                    // take zero, and set one only on the arm the condition names. The condition
+                    // codes are the manual's (C1.2.4): LT 11, LE 13, GT 12, GE 10, EQ 0, NE 1.
+                    let comparison = match op {
+                        crate::yir::Op::Lt => Some("lt"),
+                        crate::yir::Op::Le => Some("le"),
+                        crate::yir::Op::Eq => Some("eq"),
+                        crate::yir::Op::NotEq => Some("ne"),
+                        _ => None,
+                    };
+                    if let Some(condition) = comparison {
+                        let taken = format!("{}.cmp{}", entry(&function.name), slots[dst]);
+                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*left)));
+                        text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(*right)));
+                        text.push_str("    cmp x9, x10\n");
+                        text.push_str("    mov x11, #0\n");
+                        text.push_str(&format!("    b.{condition} {taken}\n"));
+                        text.push_str("    b 1f\n");
+                        text.push_str(&format!("{taken}:\n"));
+                        text.push_str("    mov x11, #1\n");
+                        text.push_str("1:\n");
+                        text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(slots[dst])));
+                        kinds.insert(*dst, Kind::Bool);
+                        continue;
+                    }
                     let mnemonic = match op {
                         crate::yir::Op::Add => "add",
                         crate::yir::Op::Sub => "sub",
@@ -390,6 +424,37 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                             )))
                         }
                     }
+                }
+                Inst::Branch {
+                    cond,
+                    then_block,
+                    else_block,
+                } => {
+                    let Some(slot) = slots.get(cond) else {
+                        return Err(refusal(format!(
+                            "a branch on a value `{}` never computed",
+                            function.name
+                        )));
+                    };
+                    // A boolean is a slot holding zero or one, so the test is against zero and the
+                    // two arms are named blocks: a branch to a name is a relocation the linker
+                    // fills, and a block label is a name in the same section.
+                    // `cbnz` reads the register, so no comparison comes before it: a boolean is
+                    // a slot holding zero or one and a non-zero value takes the then arm.
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*slot)));
+                    text.push_str(&format!(
+                        "    cbnz x9, {}.b{}\n",
+                        entry(&function.name),
+                        then_block.0
+                    ));
+                    text.push_str(&format!(
+                        "    b {}.b{}\n",
+                        entry(&function.name),
+                        else_block.0
+                    ));
+                }
+                Inst::Jump { target } => {
+                    text.push_str(&format!("    b {}.b{}\n", entry(&function.name), target.0));
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {

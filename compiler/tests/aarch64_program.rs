@@ -47,8 +47,7 @@ fn a_program_that_only_exits_runs_on_the_target() {
         183,
         "the program says it is for AArch64"
     );
-    let directory = std::env::temp_dir().join(format!("yev-aarch64-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let directory = scratch();
     let path = directory.join("exit");
     std::fs::write(&path, &binary).expect("the program is written");
     #[cfg(unix)]
@@ -84,8 +83,7 @@ fn the_emitted_runtime_runs() {
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory =
-        std::env::temp_dir().join(format!("yev-aarch64-runtime-{}", std::process::id()));
+    let directory = scratch();
     std::fs::create_dir_all(&directory).expect("a directory to run in");
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");
@@ -131,8 +129,7 @@ fn a_program_that_prints_runs_and_writes_its_number() {
             .expect("the linker reads it back");
         let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
             .expect("the linker links it");
-        let directory =
-            std::env::temp_dir().join(format!("yev-aarch64-emitted-{}", std::process::id()));
+        let directory = scratch();
         std::fs::create_dir_all(&directory).expect("a directory to run in");
         let path = directory.join("program");
         std::fs::write(&path, &binary).expect("the program is written");
@@ -187,8 +184,7 @@ fn a_value_passed_across_a_call_is_what_gets_printed() {
             .expect("the linker reads it back");
         let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
             .expect("the linker links it");
-        let directory =
-            std::env::temp_dir().join(format!("yev-aarch64-call-{}", std::process::id()));
+        let directory = scratch();
         std::fs::create_dir_all(&directory).expect("a directory to run in");
         let path = directory.join("program");
         std::fs::write(&path, &binary).expect("the program is written");
@@ -239,6 +235,25 @@ fn a_print_of_two_values_and_a_function_out_of_registers_are_refused_by_name() {
     );
 }
 
+/// A scratch directory for one test, named for the test that asked for it.
+///
+/// Two tests that build a directory from the process id alone share one, and under a parallel test
+/// run the loser executes the winner's program - which is a failure that reads like a compiler
+/// defect and is a test defect. The name is the test's, so no two tests can share one by accident,
+/// and a third test gets its own by calling this rather than by copying a neighbour.
+fn scratch() -> std::path::PathBuf {
+    // The name comes from here, not from the caller: a caller-chosen name is two tests choosing the
+    // same one, which is the defect this replaced. Each call takes the next number, so no two
+    // directories can share a name whatever the tests are called.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory =
+        std::env::temp_dir().join(format!("yev-aarch64-{}-{number}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    directory
+}
+
 /// Start one program under the runner and answer the status it exited with.
 ///
 /// One site, so the suite's guard has one line to read: the program this starts is the one the
@@ -267,8 +282,7 @@ fn the_status_the_program_asks_for_is_the_status_it_exits_with() {
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory = std::env::temp_dir().join(format!("yev-aarch64-status-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let directory = scratch();
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");
     #[cfg(unix)]
@@ -298,8 +312,7 @@ fn a_call_reaches_the_routine_it_names() {
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory = std::env::temp_dir().join(format!("yev-aarch64-call-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let directory = scratch();
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");
     #[cfg(unix)]
@@ -329,8 +342,7 @@ fn the_runtime_writes_the_bytes_it_is_given() {
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory = std::env::temp_dir().join(format!("yev-aarch64-write-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let directory = scratch();
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");
     #[cfg(unix)]
@@ -365,14 +377,17 @@ fn two_parameters_take_two_registers_and_two_slots() {
     // in the file, which is the runtime's: a test that took the first one would be measuring
     // `yev_print_i64`'s frame and calling it this function's.
     let body = text
-        .split("yev_show:")
+        .split("yev.show:")
         .nth(1)
         .expect("the emitted text has the callee");
     // The callee's own lines, up to the next function's label: a store in another function is a
     // different function's slot and says nothing about this frame.
     let mut callee = String::new();
     for line in body.lines() {
-        if line.starts_with("yev_") && line.ends_with(':') {
+        // A line that starts a label with this function's own name is a label inside it - a block
+        // or a comparison. Any other label at the start of a line is another function, and that is
+        // where this one ends.
+        if line.ends_with(':') && line.starts_with("yev.") && !line.starts_with("yev.show.") {
             break;
         }
         callee.push_str(line);
@@ -392,7 +407,7 @@ fn two_parameters_take_two_registers_and_two_slots() {
     );
     // Every slot the callee's own stores write, taken from the text rather than from literals in
     // this test: distinct, a multiple of the access size, and inside the frame it just opened.
-    let mut slots: Vec<u64> = Vec::new();
+    let mut slots: Vec<(u64, u64)> = Vec::new();
     for line in body.lines() {
         let line = line.trim();
         // The parameter stores are the ones that write the registers the caller passed, x0 and x1.
@@ -407,15 +422,31 @@ fn two_parameters_take_two_registers_and_two_slots() {
             .trim_end_matches(']')
             .parse()
             .expect("the store's offset is a number");
-        slots.push(offset);
+        // The register as well as the slot: a store of the second parameter from the first
+        // parameter's register passes every check on the offsets alone.
+        let register: u64 = line
+            .trim_start_matches("str x")
+            .split(',')
+            .next()
+            .expect("the store names a register")
+            .parse()
+            .expect("the register is a number");
+        slots.push((register, offset));
     }
     assert_eq!(
         slots.len(),
         2,
         "the two parameters are two stores: {slots:?}"
     );
-    assert_ne!(slots[0], slots[1], "the two slots are different slots");
-    for offset in &slots {
+    assert_ne!(slots[0].1, slots[1].1, "the two slots are different slots");
+    // Each parameter's register reaches its own slot, in the order they arrive: x0 to the first and
+    // x1 to the second. A store of both from x0 fails here rather than only in the run.
+    assert_eq!(
+        (slots[0].0, slots[1].0),
+        (0, 1),
+        "the first parameter is stored from x0 and the second from x1: {slots:?}"
+    );
+    for (_, offset) in &slots {
         assert_eq!(
             offset % 8,
             0,
@@ -425,7 +456,19 @@ fn two_parameters_take_two_registers_and_two_slots() {
             offset + 8 <= frame_bytes,
             "the slot at {offset} is inside a frame of {frame_bytes}"
         );
+        // The frame's first eight bytes are the link register, so a slot there would corrupt the
+        // return the function is about to make.
+        assert!(
+            *offset >= 8,
+            "the slot at {offset} is the link register's: the first slot is at 8"
+        );
     }
+    // In the order the parameters arrive, which is what catches a store that writes the second
+    // parameter from the first parameter's register.
+    assert!(
+        slots[0].1 < slots[1].1,
+        "the two parameters are stored in the order they arrive: {slots:?}"
+    );
 
     let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
     let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
@@ -433,8 +476,7 @@ fn two_parameters_take_two_registers_and_two_slots() {
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory = std::env::temp_dir().join(format!("yev-aarch64-two-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let directory = scratch();
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");
     #[cfg(unix)]
@@ -450,5 +492,152 @@ fn two_parameters_take_two_registers_and_two_slots() {
         status,
         Some(0),
         "and the program exits with the status it asked for"
+    );
+}
+
+/// A program that decides: a comparison, a branch on it, and two arms that print different things.
+///
+/// This is the first capability where the emitted code has more than one path through it, so the
+/// assertion is that the right path is taken for values on both sides of the comparison.
+#[test]
+fn a_program_that_decides_prints_the_arm_it_took() {
+    let source = "fn f(x: Int64) { if (x < 3) { print(1); } else { print(0); } }\nf(5);\nf(1);\n";
+    let source = yev::Source::new("decide.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = scratch();
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    // Five is not less than three, so the first call prints 0; one is, so the second prints 1.
+    assert_eq!(written, "01", "each call prints the arm its argument took");
+    assert_eq!(
+        status,
+        Some(0),
+        "and the program exits with the status it asked for"
+    );
+}
+
+/// Two functions that compare against the same constant, which is the case a label named after the
+/// constant breaks: both emit the same comparison label and the assembler refuses the program.
+#[test]
+fn two_functions_comparing_against_the_same_number_link() {
+    let source = "fn f(x: Int64) { if (x < 3) { print(1); } else { print(0); } }\nfn g(x: Int64) { if (x < 3) { print(2); } else { print(3); } }\nf(0);\ng(5);\n";
+    let source = yev::Source::new("twice.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it, with no label defined twice");
+    let directory = scratch();
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        written, "13",
+        "each function prints the arm its own argument took"
+    );
+    assert_eq!(
+        status,
+        Some(0),
+        "and the program exits with the status it asked for"
+    );
+}
+
+/// A function named like a generated label links, which is the case a label in the program's own
+/// namespace breaks: `show` emits a block label, and `show_b0` is a name a program may write.
+#[test]
+fn a_function_named_like_a_generated_label_links() {
+    let source = "fn show(x: Int64) { if (x < 3) { print(1); } else { print(2); } }\nfn show_b0() { print(3); }\nshow(0);\nshow_b0();\n";
+    let source = yev::Source::new("named.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it, with the program's own name left alone");
+    let directory = scratch();
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        written, "13",
+        "the block's arm and the second function both print"
+    );
+    assert_eq!(
+        status,
+        Some(0),
+        "and the program exits with the status it asked for"
+    );
+}
+
+/// Every scratch directory in this file comes from `scratch`, and `scratch` names it itself.
+///
+/// Two tests sharing a directory make the loser execute the winner's program under a parallel run -
+/// a failure that reads like a compiler defect. A helper that takes the name from its caller only
+/// moves the choice, so this one takes nothing: the name is a counter, and no two calls can agree.
+#[test]
+fn every_scratch_directory_comes_from_a_helper_that_names_it() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("aarch64_program.rs");
+    let source = std::fs::read_to_string(&path).expect("this test reads its own file");
+    assert!(
+        source.contains("fn scratch()"),
+        "the helper takes no name: a name a caller chooses is a name two callers can share"
+    );
+    let mut in_helper = false;
+    let mut offenders: Vec<String> = Vec::new();
+    // The search is built at run time so that this test's own line does not match itself, which is
+    // the only reason a skip would be needed - and a skip is a hole an offender can hide in.
+    let needle = concat!("temp_", "dir(");
+    for (number, line) in source.lines().enumerate() {
+        if line.starts_with("fn scratch(") {
+            in_helper = true;
+        } else if in_helper && line == "}" {
+            in_helper = false;
+        } else if !in_helper && line.contains(needle) {
+            offenders.push(format!("{}: {}", number + 1, line.trim()));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "these lines build a directory outside the helper:\n{}",
+        offenders.join("\n")
     );
 }
