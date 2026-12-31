@@ -4,24 +4,34 @@ use yev::target::Machine;
 
 #[test]
 fn the_object_header_carries_the_machine_it_was_asked_for() {
-    let text = ".text\n.globl main\nmain:\n    ret\n";
-    let assembly = yev::yma::parse(text).expect("it parses");
-    let x86 = yev::elf::object(&assembly).expect("an x86-64 object");
+    let x86 = yev::elf::object(
+        &yev::yma::parse(".text\n.globl main\nmain:\n    ret\n").expect("it parses"),
+    )
+    .expect("an x86-64 object");
     assert_eq!(u16::from_le_bytes([x86[18], x86[19]]), 62, "EM_X86_64");
-    let arm = yev::elf::object_for(Machine::AArch64, &assembly).expect("an AArch64 object");
+    let arm = yev::elf::object_for(
+        Machine::AArch64,
+        &yev::aarch64::parse(".text\n.globl _start\n_start:\n    mov x0, #0\n    svc #0\n")
+            .expect("it parses"),
+    )
+    .expect("an AArch64 object");
     assert_eq!(u16::from_le_bytes([arm[18], arm[19]]), 183, "EM_AARCH64");
-    // Everything else about the two files is the same shape: the machine number is the only field
-    // that moved, which is what makes it a value rather than a second code path.
-    assert_eq!(x86.len(), arm.len());
-    assert_eq!(&x86[..18], &arm[..18]);
-    assert_eq!(&x86[20..], &arm[20..]);
+    // Everything the two files say about being a file is the same: the machine number is the only
+    // header field that moved, which is what makes it a value rather than a second code path.
+    assert_eq!(
+        &x86[..18],
+        &arm[..18],
+        "magic, class, data, version and type"
+    );
+    assert_eq!(&x86[20..24], &arm[20..24], "the format version");
 }
 
 #[test]
 fn the_reader_refuses_an_object_built_for_another_machine_and_says_which() {
-    let text = ".text\n.globl main\nmain:\n    ret\n";
-    let assembly = yev::yma::parse(text).expect("it parses");
-    let x86 = yev::elf::object(&assembly).expect("an x86-64 object");
+    let x86 = yev::elf::object(
+        &yev::yma::parse(".text\n.globl main\nmain:\n    ret\n").expect("it parses"),
+    )
+    .expect("an x86-64 object");
     // Read as x86-64: accepted, which is the control.
     yev::linker::open(&x86, "the object").expect("an x86-64 object read as x86-64");
     // Read as AArch64: refused, and the sentence names both machines.

@@ -44,6 +44,7 @@ pub mod lsp_stdio;
 pub mod macros;
 pub mod modules;
 pub mod native;
+pub mod native_arm64;
 pub mod optimise;
 pub mod parser;
 pub mod profile;

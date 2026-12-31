@@ -1,0 +1,117 @@
+//! A program that only exits, through this repository's own assembler, object writer and linker,
+//! and then actually run.
+//!
+//! This is the smoke test for the target. There is no host assembler for AArch64 on this machine,
+//! so every step from the text to the bytes is the repository's own code, and the only thing that
+//! can say whether the chain is sound is running what it produced.
+
+use std::process::Command;
+
+use yev::target::Machine;
+
+/// Where a runner for this target can be. The environment names one when the machine has it
+/// somewhere unusual; otherwise the two places a Debian install puts it.
+fn runner() -> String {
+    if let Ok(named) = std::env::var("YEV_QEMU_AARCH64") {
+        return named;
+    }
+    for candidate in ["/usr/bin/qemu-aarch64", "/usr/bin/qemu-aarch64-static"] {
+        if std::path::Path::new(candidate).exists() {
+            return candidate.to_string();
+        }
+    }
+    panic!(
+        "this test runs an AArch64 program and needs a runner for one: set YEV_QEMU_AARCH64, or \
+         install qemu-aarch64. It fails rather than skipping, because a chain nobody ran is a \
+         chain nobody checked."
+    );
+}
+
+#[test]
+fn a_program_that_only_exits_runs_on_the_target() {
+    let text = ".text\n.globl _start\n_start:\n    mov x0, #0\n    mov x8, #93\n    svc #0\n";
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object =
+        yev::elf::object_for(Machine::AArch64, &assembly).expect("the object writer writes it");
+    assert_eq!(
+        u16::from_le_bytes([object[18], object[19]]),
+        183,
+        "the object says it is for AArch64"
+    );
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads its own object back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    assert_eq!(
+        u16::from_le_bytes([binary[18], binary[19]]),
+        183,
+        "the program says it is for AArch64"
+    );
+    let directory = std::env::temp_dir().join(format!("yev-aarch64-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("exit");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let status = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program exits with the status it asked for"
+    );
+}
+
+/// The same chain, but the text comes from the emitter rather than from this test's string: the
+/// first thing the AArch64 back end produces, assembled and run.
+#[test]
+fn the_emitted_runtime_runs() {
+    let source = yev::Source::new("exit.yev", "print(0);\n");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    assert!(
+        text.contains("_start:"),
+        "the runtime starts where the kernel enters it: {text}"
+    );
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what the emitter wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory =
+        std::env::temp_dir().join(format!("yev-aarch64-runtime-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let status = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the emitted runtime runs and exits with the status it asked for"
+    );
+}
+
+/// Start one program under the runner and answer the status it exited with.
+///
+/// One site, so the suite's guard has one line to read: the program this starts is the one the
+/// test built, and the runner is only how the machine gets to it.
+fn start(program: &std::path::Path) -> Option<i32> {
+    let status = Command::new(runner()) // guard: a program a variable names
+        .arg(program)
+        .status()
+        .expect("the runner starts");
+    status.code()
+}

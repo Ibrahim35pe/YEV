@@ -368,7 +368,10 @@ impl Builder {
                 Item::Label { name, line } => self.label(name, *line)?,
                 Item::Directive(directive) => self.directive(directive)?,
                 Item::Instruction(instruction) => {
-                    let encoded = yma::encode(instruction);
+                    let encoded = match self.machine {
+                        Machine::X86_64 => yma::encode(instruction),
+                        Machine::AArch64 => crate::aarch64::encode(instruction)?,
+                    };
                     let start = self.sections[self.current].at();
                     // An instruction a `.loc` named is a row of the line table: where it starts,
                     // which file and which line. An instruction before any `.loc` belongs to no

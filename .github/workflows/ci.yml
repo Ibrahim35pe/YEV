@@ -32,6 +32,12 @@ jobs:
       - name: Build
         run: cargo build --all-targets
 
+      - name: Install the AArch64 runner
+        # The AArch64 smoke test runs the program it assembles, and this is the only machine that
+        # can: there is no aarch64 assembler in the image, and the test fails rather than skipping
+        # when it has nothing to run the program with.
+        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+
       - name: Test
         run: cargo test
 
