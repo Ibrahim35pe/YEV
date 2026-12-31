@@ -256,23 +256,36 @@ fn a_bool_parameter_prints_the_word_it_stands_for() {
     );
 }
 
-/// A loop is refused for the join it needs, by name. This is a guard on the gap rather than on a
-/// behaviour: a `while` carrying a value lowers to a `Phi` at the loop head, the back end has no arm
-/// for one, and no loop of any kind runs on this target today. When `Phi` lands this test goes red,
-/// and the program in it becomes the run test that proves the loop.
+/// A loop runs: `var i = 0; while (i < 3) { print(i); i = i + 1; }` lowers to a join at the loop
+/// head with a `Phi` carrying the counter, and the counter has to come out as 0, 1, 2 and stop. Until
+/// this patch the program was refused for the `Phi`, so this is the first loop of any kind to run on
+/// this target.
 #[test]
-fn a_loop_is_refused_for_the_join_it_needs() {
-    let source = yev::Source::new(
-        "loop.yev",
-        "var i = 0;\nwhile (i < 3) { print(i); i = i + 1; }\n",
+fn a_while_loop_runs_and_counts() {
+    let directory = scratch();
+    let source = "var i = 0;\nwhile (i < 3) { print(i); i = i + 1; }\n";
+    let (status, written, said) = run_source(source, &directory, "while-loop");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "012", ""),
+        "the loop did not count from zero to two and stop"
     );
-    let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
-    assert!(
-        refused.message.contains("Phi"),
-        "the refusal does not name the join the loop needs: {}",
-        refused.message
+}
+
+/// An `if` whose arms assign the same name and whose join reads it: the join's value comes from one
+/// of two blocks, which is the branch-join shape of a `Phi`, and the answer has to be the arm taken.
+#[test]
+fn a_value_from_two_branches_is_the_arm_taken() {
+    let directory = scratch();
+    let source = "fn f(b: Bool) -> Int64 { var x = 0; if (b) { x = 1; } return x; }\n\
+                  print(f(true));\nprint(f(false));\n";
+    let (status, written, said) = run_source(source, &directory, "if-join");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "10", ""),
+        "the join did not take the value of the arm that ran"
     );
 }
 
@@ -317,6 +330,24 @@ fn a_literal_is_eight_aligned_in_the_object() {
         let object = yev::elf::object_for(yev::target::Machine::AArch64, &parsed)
             .expect("the object writer takes it");
         let symbols = yev::elf::symbols(&object).expect("the object's symbols are readable");
+        // The correspondence first: the emitter's own byte count, over the text before the first
+        // literal, has to equal the offset the assembler gives that literal. Alignment alone cannot
+        // see a count that is wrong by a multiple of eight, which is the only kind of error the pad
+        // could still have.
+        let first = assembly
+            .find("yev_string_0:")
+            .expect("the assembly names its first literal");
+        let counted = yev::native_arm64::section_bytes(&assembly[..first]);
+        let literal = symbols
+            .iter()
+            .find(|symbol| symbol.name == "yev_string_0")
+            .expect("the object holds the first literal");
+        assert_eq!(
+            counted as u64, literal.value,
+            "{name}: the emitter counts {counted} bytes before the first literal and the object \
+             places it at {:#x}",
+            literal.value
+        );
         let mut seen = 0;
         for symbol in symbols {
             if !symbol.name.starts_with("yev_string_") {

@@ -11,7 +11,7 @@
 //! changed frame model, which a table cannot do.
 
 use crate::diagnostic::Diagnostic;
-use crate::yir::{Constant, Function, Inst, Module, Type, ValueId};
+use crate::yir::{BlockId, Constant, Function, Inst, Module, Type, ValueId};
 
 /// The routines every program carries, in the order the x86 runtime writes them.
 ///
@@ -341,11 +341,48 @@ pub fn reader() -> String {
     text
 }
 
+/// Each block's phis: the value each one defines, and the incoming value per block that can enter it.
+type Phis = std::collections::HashMap<BlockId, Vec<(ValueId, Vec<(BlockId, ValueId)>)>>;
+
+/// The stores a block makes before it leaves for `to`: one per phi in the block it enters, taking the
+/// incoming value that belongs to the block leaving. A phi with no entry for this predecessor is a
+/// block that cannot enter that way, so there is nothing to store.
+fn phi_stores(
+    text: &mut String,
+    phis: &Phis,
+    slots: &std::collections::HashMap<ValueId, usize>,
+    from: BlockId,
+    to: BlockId,
+    offset_of: &impl Fn(usize) -> u64,
+) {
+    let Some(entries) = phis.get(&to) else {
+        return;
+    };
+    for (dst, incoming) in entries {
+        let Some((_, value)) = incoming.iter().find(|(block, _)| *block == from) else {
+            continue;
+        };
+        let (Some(target), Some(source)) = (slots.get(dst), slots.get(value)) else {
+            continue;
+        };
+        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*source)));
+        text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
+    }
+}
+
 /// The bytes the emitted text has produced so far: four for an instruction, a string's own length for
 /// `.ascii`, eight for `.quad`, the count for `.space`, and nothing for a label. It exists so the
 /// first literal can be anchored to an eight-byte boundary - the assembler has no `.align`, so the
 /// padding has to be computed, and a computed pad needs the offset rather than a count of lines.
-fn section_bytes(emitted: &str) -> usize {
+///
+/// Which of its branches run today: on every program that emits a literal, the text before that
+/// literal holds only `.text`, `.globl`, labels and instructions, so the instruction branch is the
+/// only one exercised and the `.ascii`, `.quad`, `.space` and escape branches are waiting. What would
+/// reach them is a directive appearing before the strings - a new one added to the emitter, not a
+/// multi-word pseudo-instruction, since this assembler refuses those rather than expanding them. It is
+/// public so a test can compare this count against the offset the object actually gives the first
+/// literal: the two are independent computations of one number, and nothing else checks they agree.
+pub fn section_bytes(emitted: &str) -> usize {
     let mut bytes = 0;
     for line in emitted.lines() {
         let line = line.trim();
@@ -878,7 +915,8 @@ fn body(
             | Inst::Bin { dst, .. }
             | Inst::Open { dst, .. }
             | Inst::ReadText { dst, .. }
-            | Inst::Copy { dst, .. } = instruction
+            | Inst::Copy { dst, .. }
+            | Inst::Phi { dst, .. } = instruction
             {
                 let slot = slots.len() + 1;
                 slots.insert(*dst, slot);
@@ -898,6 +936,20 @@ fn body(
     text.push_str(&frame_adjust("sub", frame));
     text.push_str("    str x30, [sp]\n");
 
+    // A phi is a value the block was entered with, one per block that can enter it, and the store
+    // that gives it its value belongs to the block that leaves - not to the join, which is reached
+    // from several places and cannot know which. So the phis are collected by the block they belong
+    // to, and the terminators write the slots of the block they are about to enter.
+    let mut phis: Phis = std::collections::HashMap::new();
+    for block in &function.blocks {
+        for instruction in &block.insts {
+            if let Inst::Phi { dst, incoming, .. } = instruction {
+                phis.entry(block.id)
+                    .or_default()
+                    .push((*dst, incoming.clone()));
+            }
+        }
+    }
     for block in &function.blocks {
         // Every block has a name, because a branch names the block it goes to: the first block is
         // where the function starts and the others are reached only by a branch.
@@ -1109,6 +1161,21 @@ fn body(
                         }
                     }
                 }
+                Inst::Phi { dst, ty, .. } => {
+                    // The store was written by the block that entered this one, so the arm writes
+                    // nothing: it records what the slot now holds. A phi that emitted a store here
+                    // would store whatever the last predecessor left, which is the defect the whole
+                    // instruction exists to avoid.
+                    let kind = match ty {
+                        Type::I64 => Some(Kind::Int),
+                        Type::Bool => Some(Kind::Bool),
+                        Type::String => Some(Kind::Text),
+                        _ => None,
+                    };
+                    if let Some(kind) = kind {
+                        kinds.insert(*dst, kind);
+                    }
+                }
                 Inst::Copy { dst, value } => {
                     let Some(slot) = slots.get(dst) else {
                         return Err(refusal(format!(
@@ -1303,18 +1370,26 @@ fn body(
                     // `cbnz` reads the register, so no comparison comes before it: a boolean is
                     // a slot holding zero or one and a non-zero value takes the then arm.
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*slot)));
-                    text.push_str(&format!(
-                        "    cbnz x9, {}.b{}\n",
-                        entry(&function.name),
-                        then_block.0
-                    ));
+                    // The two edges write different phi slots before they leave, so the condition
+                    // jumps over the else edge's stores to the then edge's: the conditional jump is
+                    // immediate, so both arms fit in this block with one label between them.
+                    text.push_str("    cbnz x9, 1f\n");
+                    phi_stores(&mut text, &phis, &slots, block.id, *else_block, &offset_of);
                     text.push_str(&format!(
                         "    b {}.b{}\n",
                         entry(&function.name),
                         else_block.0
                     ));
+                    text.push_str("1:\n");
+                    phi_stores(&mut text, &phis, &slots, block.id, *then_block, &offset_of);
+                    text.push_str(&format!(
+                        "    b {}.b{}\n",
+                        entry(&function.name),
+                        then_block.0
+                    ));
                 }
                 Inst::Jump { target } => {
+                    phi_stores(&mut text, &phis, &slots, block.id, *target, &offset_of);
                     text.push_str(&format!("    b {}.b{}\n", entry(&function.name), target.0));
                 }
                 Inst::Return { value } => {

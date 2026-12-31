@@ -9,6 +9,11 @@ and `when` for matching, `for`, `while` and `loop` for repetition, `break` and
 `continue` with an optional label, `guard` for early exit, `defer` for resource
 cleanup, and `try` and `catch` for thrown errors.
 
+**How this compiler reads the forms above.** The sentence is the language's, and this records where
+the implementation stands beside it: `if` is carried as a statement only. The AST has no `if`
+expression, and the parser refuses one with `YEV2004` rather than reading it. Nothing in the rule
+above changes; what is missing is the implementation of a form the rule names.
+
 A `defer` runs its block when the enclosing scope exits, and two blocks one scope deferred run
 last in, first out: the block written last runs first. The statements of a program are a scope of
 their own, so a `defer` written among them runs as the program ends.
