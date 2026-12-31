@@ -170,6 +170,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     let mut differ: Vec<String> = Vec::new();
     let mut did_not_finish: Vec<String> = Vec::new();
     let mut not_a_program = 0usize;
+    let mut stopped_compared = 0usize;
     let mut total = 0usize;
     // A range lets the corpus be measured in pieces when one run does not finish inside the
     // tool's budget: `YEV_CORRESPONDENCE_RANGE=0,140`. The counts are printed either way, and the
@@ -227,9 +228,22 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
         let interpreted = {
             let mut output = Vec::new();
             let result = yev::run_in(&source, &directory, &mut output);
+            let headline = result.as_ref().err().map(|raised| {
+                // The interpreter's report begins with its headline and then names where it was
+                // raised and the calls in progress. The target writes the headline alone, because
+                // it carries no line table - so the headline is the part both paths write, and
+                // comparing it is the honest limit rather than a reason to compare nothing.
+                let message = raised
+                    .message
+                    .split_once(" (at ")
+                    .map(|(before, _)| before)
+                    .unwrap_or(raised.message.as_str());
+                format!("error[{}]: {message}\n", raised.code)
+            });
             (
                 result.as_ref().err().map(|_| 1).or(Some(0)),
                 String::from_utf8(output).expect("the interpreter writes text"),
+                headline,
             )
         };
         let (status, written, said, timed_out) = run_emitted(&emitted, &name, &directory);
@@ -239,12 +253,24 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
             continue;
         }
         compared += 1;
+        if interpreted.0 != Some(0) {
+            stopped_compared += 1;
+        }
         let interpreter_stopped = interpreted.0 != Some(0);
         let emitted_stopped = status != Some(0);
-        if interpreter_stopped != emitted_stopped || interpreted.1 != written {
+        // The headline the target wrote, if it wrote one: the first line of what it said.
+        // The line end is part of the sentence: a report that stops with the right words and no
+        // newline is a different report, and a comparison that reads `lines()` cannot see it.
+        let target_headline = said.split_inclusive('\n').next().unwrap_or("");
+        let headline_differs = match &interpreted.2 {
+            Some(expected) => target_headline != expected,
+            None => false,
+        };
+        if interpreter_stopped != emitted_stopped || interpreted.1 != written || headline_differs {
             differ.push(format!(
-                "{name}: interpreter {:?} {interpreted:?}, target {status:?} {written:?} {said:?}",
-                interpreted.0
+                "{name}: interpreter {:?} {:?} headline {:?}, target {status:?} {written:?} \
+                 {said:?}",
+                interpreted.0, interpreted.1, interpreted.2
             ));
         }
     }
@@ -267,7 +293,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     eprintln!(
         "COUNTS total={total} checker={refused_by_checker} lowering={refused_by_lowering} \
          arm={refused_by_the_arm} compared={compared} not_a_program={not_a_program} \
-         did_not_finish={} differ={}",
+         did_not_finish={} stopped_compared={stopped_compared} differ={}",
         did_not_finish.len(),
         differ.len()
     );
