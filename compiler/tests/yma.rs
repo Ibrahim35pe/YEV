@@ -764,11 +764,33 @@ fn regenerate_the_measured_lengths() {
 fn watched() -> String {
     let source = Source::new(
         "watch.yev",
-        "var n = 1;\nwhile (n < 3) { n = n + 1; }\nprint(n);\n",
+        "fn f(a: Int64) -> Int64 { return a + 1; }\nvar n = f(1);\nprint(n);\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("the module lowers");
     yev::native::assembly_with_watches(&module, None, &[], &["n".to_string()])
         .expect("a program with a watched variable is emitted")
         .text
+}
+
+#[test]
+fn a_watch_on_a_name_with_no_slot_is_refused_by_name() {
+    // A name whose value is never placed in the frame has nothing to watch. The build used to skip
+    // it, which left the caller waiting for a stop that could never come; the refusal is the
+    // lowering's own code, because it is the same fact the lowering refuses for a name kept in a
+    // register.
+    let source = Source::new(
+        "watch-none.yev",
+        "var n = 1;\nwhile (n < 3) { n = n + 1; }\nprint(n);\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let diagnostic = yev::native::assembly_with_watches(&module, None, &[], &["n".to_string()])
+        .expect_err("a watch on a name with no slot is refused");
+    assert_eq!(diagnostic.code, "YEV5028", "{}", diagnostic.message);
+    assert!(
+        diagnostic.message.contains("has no slot to watch"),
+        "the refusal says what is missing: {}",
+        diagnostic.message
+    );
 }

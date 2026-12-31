@@ -394,6 +394,28 @@ in `source/`. The merge is recorded here so the relationship is explicit.
 
 ---
 
+## Q-17 — Whether the assembler's mnemonic set is derived from the emitter's own sites
+
+**What is open.** `the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits` compares the
+assembler's table with what the back end emits over the corpus plus one watched program. That is a
+sample of what the back end *can* emit, not the set: a mnemonic a profile writes and no corpus case
+reaches is in the table and not in the comparison's input, which is how `lahf` and `sahf` went
+missing from the table until a watch build refused them.
+
+**The options.** (a) Keep the corpus-and-profiles comparison, which is a test about behaviour and
+breaks only when behaviour changes. (b) Derive the set from `native.rs`'s own instruction strings,
+which is exact and is a test about the source's shape: it breaks when an arm is reworded, and it
+would have to parse Rust. (c) Generate the table from the emitter, so the two cannot disagree.
+
+**The timing, and why it is not now.** The question is cheap while the table has one architecture
+and stops being answerable by reading when it has two. It is to be decided when the AArch64 form
+table arrives, and until then (a) stands with the corpus and the watch profile as its input.
+
+**Where it appears.** `compiler/src/yma.rs`, `compiler/src/yma_forms.rs` and
+`compiler/tests/yma.rs`.
+
+---
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

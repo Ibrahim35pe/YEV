@@ -1502,7 +1502,19 @@ fn emit_function(
         // defines - a name bound to a value no instruction defines is past its end, and the
         // name's own declared type is what the hook needs.
         let Some(offset) = layout.offsets.get(value).copied() else {
-            continue;
+            // A watch on a name with no slot cannot fire, and a build that returned silently would
+            // leave the caller waiting for a stop that can never come. The refusal is the lowering's
+            // own code and sentence, because it is the same fact: the name never reaches the frame.
+            return Err(crate::diagnostic::Diagnostic::new(
+                crate::diagnostic::Phase::Lower,
+                "YEV5028",
+                format!(
+                    "`{}` has no slot to watch: its value is never placed in the frame, so a \
+                     watchpoint on it could never fire",
+                    variable.name
+                ),
+                crate::span::Span { start: 0, end: 0 },
+            ));
         };
         if watched.iter().any(|(_, other)| *other == offset) {
             continue;
