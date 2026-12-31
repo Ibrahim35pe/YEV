@@ -35,16 +35,13 @@ fn runner() -> String {
     );
 }
 
-fn scratch() -> std::path::PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
-        "yev-correspondence-{}-{number}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a directory to run in");
-    directory
+/// A directory to run a program in, from the one helper the suite names its scratch with.
+///
+/// This file used to build `yev-correspondence-<pid>-<n>` itself and never remove it. Nothing caught
+/// it because the directory is only made when a runner is configured, so a machine without one never
+/// saw the entry and the leak outlived four sweeps that were counting temporary entries.
+fn scratch() -> common::Scratch {
+    common::scratch()
 }
 
 /// Assemble, link, write and run a program's emitted text, answering its status, its output and
