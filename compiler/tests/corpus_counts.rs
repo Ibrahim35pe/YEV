@@ -183,12 +183,15 @@ fn every_number_the_corpus_writes_down_is_the_number_the_tree_holds() {
 
     // 1b. The corpus size in prose.
     for (doc, sentence) in [
-        ("../docs/bootstrap/parser.md", "Thirty-nine of the {} cases"),
+        (
+            "../docs/bootstrap/parser.md",
+            "Thirty-nine of the {} programs",
+        ),
         (
             "../docs/bootstrap/check.md",
-            "Over the {} cases of the corpus",
+            "Over the {} programs of the corpus",
         ),
-        ("../ROADMAP.md", "of the corpus's {} cases"),
+        ("../ROADMAP.md", "of the corpus's {} programs"),
     ] {
         let text = fs::read_to_string(doc).unwrap_or_else(|e| panic!("{doc}: {e}"));
         if !text.contains(&sentence.replace("{}", &cases.to_string())) {

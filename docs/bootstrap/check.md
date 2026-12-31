@@ -27,7 +27,7 @@ diagnostic and exits 1, and the exit code is the one `yev check` answers with.
 
 ## What the corpus holds
 
-Over the 550 cases of the corpus the compiler refuses 259 and accepts 291, and it raises 269
+Over the 550 programs of the corpus the compiler refuses 259 and accepts 291, and it raises 269
 diagnostics over the 259: ten of the cases carry more than one. Those four numbers are pinned in the
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.
@@ -117,7 +117,7 @@ or a case, a function, a type, a type parameter, a builtin or a standard library
 Two consequences are measured rather than assumed. The walk's own output is unchanged by this - the
 `use` lines still carry the form's resolution, and the comparison above holds - because definedness is a
 separate question from what the form records. And over the whole corpus the checker's answer equals the
-form's on 306 of the 550 cases: the 291 the compiler accepts, these fifteen refusals, and one case
+form's on 306 of the 550 programs: the 291 the compiler accepts, these fifteen refusals, and one case
 where the two name different defects in one program: an attribute written in front of an `import`,
 where the compiler refuses the attribute and the checker refuses the import. Both are true of that
 program and the form stops at its first, so it is an ordering difference and not a false refusal.

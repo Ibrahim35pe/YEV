@@ -779,15 +779,16 @@ The interpreter and the compiled program are each run in a directory of their ow
 conformance suite runs a case, so a program that writes a relative path writes it where neither the
 source tree nor another case can see it (part 11 §11.5).
 
-The corpus holds 545 cases, and the back end's share of it is measured against the 116 that reach a
-module: 115 it emits, and 1 it refuses by name with `YEV5028`, `a_loop_that_never_ends_is_stopped`,
-a loop whose end it cannot prove unreachable because it does not count statements. Of the rest, 259
-are programs the reader or the checker must reject, and the conformance suite holds each to the
-diagnostic in its `.err` file; 170 stop at the lowering with `YEV5016`, which is the work of parts
-09, 11 and 13 and not a gap in the back end. One of the 259 is `source_not_utf8.notutf8`, a source file that is not
-UTF-8: it is a case with a `.err` like any other, and it never reaches a module because the reader
-refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 545 and requires each to be one
-of those four, so no case disappears from both sets with nothing saying why.
+The corpus holds 551 cases: 550 programs, and one file that is not UTF-8, which is a case because a
+file the reader cannot decode is one of the answers it gives. The back end's share of it is measured
+against the 143 that reach a module: 142 it emits, and 1 it refuses by name with `YEV5028`,
+`a_loop_that_never_ends_is_stopped`, a loop whose end it cannot prove unreachable because it does not
+count statements. Of the rest, 260 are cases the reader or the checker must reject, and the
+conformance suite holds each to the diagnostic in its `.err` file; 148 stop at the lowering with
+`YEV5016`, which is the work of parts 09, 11 and 13 and not a gap in the back end. One of the 260 is
+`source_not_utf8.notutf8`: it is a case with a `.err` like any other, and it never reaches a module
+because the reader refuses it. `every_case_the_corpus_holds_is_accounted_for` walks all 551 and
+requires each to be one of those four, so no case disappears from both sets with nothing saying why.
 
 A conversion between the two numbers is emitted, and its range is the type's, not the machine's.
 `Int64` to `Float64` cannot fail: every `Int64` has a nearest `Float64` inside the finite range. The

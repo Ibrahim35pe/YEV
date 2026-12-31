@@ -22,7 +22,7 @@ fn phase_thirteen() -> String {
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();
     for claim in [
-        "511 of the corpus's 550 cases",
+        "511 of the corpus's 550 programs",
         "450 of the 548 cases",
         "1010 scopes",
         "838 bindings",
