@@ -1024,6 +1024,43 @@ fn a_panic_stops_the_run_with_the_interpreter_report() {
     );
 }
 
+/// An assertion that does not hold stops the run with the assertion's own number and the same
+/// shape of report as a `panic`: the head is `panic_head(true)`, which is the interpreter's
+/// `YEV4044`, and the sentence is the one the lowering built from the assertion's message.
+///
+/// The corpus reaches this path (`an_assertion_stops_the_run`), and the correspondence test compares
+/// that case like any other; this test exists because an untested branch in a guard is what has
+/// caught this target out four times tonight, and the branch here is one flag away from the panic's.
+#[test]
+fn an_assertion_that_does_not_hold_stops_the_run() {
+    let source =
+        "fn check(age: Int64) -> Int64 {\n    assert(age >= 0, \"an age is not negative\");\n    \
+                  return age;\n}\nprint(check(-1));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("assertion.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4044");
+    let reported = raised.message.clone();
+    let head = reported
+        .split_once(" (at ")
+        .map(|(before, _)| before)
+        .expect("the interpreter's report names where it was raised");
+    let expected = format!("error[{}]: {head}\n", raised.code);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "assertion");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the assertion's report is not the interpreter's head and sentence: {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what
