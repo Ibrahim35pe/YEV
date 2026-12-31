@@ -19,6 +19,7 @@
 
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
+use crate::target::Machine;
 use crate::yma::{self, Argument, Assembly, Directive, FixupKind, Item, Register};
 
 /// The version of the object format this assembler writes and this linker reads.
@@ -64,7 +65,13 @@ const STT_SECTION: u8 = 3;
 
 /// Assemble a parsed YMA file into an ELF64 relocatable object.
 pub fn object(assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
+    object_for(Machine::X86_64, assembly)
+}
+
+/// The same, for a named machine: the number the ELF header carries, and nothing else, changes.
+pub fn object_for(machine: Machine, assembly: &Assembly) -> Result<Vec<u8>, Diagnostic> {
     let mut builder = Builder::new();
+    builder.machine = machine;
     builder.run(assembly)?;
     Ok(builder.finish())
 }
@@ -304,6 +311,7 @@ struct Frame {
 }
 
 struct Builder {
+    machine: Machine,
     sections: Vec<Section>,
     symbols: Vec<Symbol>,
     numeric: Vec<Numeric>,
@@ -331,6 +339,7 @@ struct Builder {
 impl Builder {
     fn new() -> Builder {
         Builder {
+            machine: Machine::X86_64,
             sections: vec![
                 Section::progbits(".text", SHF_ALLOC | SHF_EXECINSTR, 16),
                 Section::progbits(".rodata", SHF_ALLOC, 8),
@@ -1216,7 +1225,7 @@ impl Builder {
         out[5] = 1; // ELFDATA2LSB
         out[6] = 1; // EV_CURRENT
         out[16..18].copy_from_slice(&1u16.to_le_bytes()); // ET_REL
-        out[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+        out[18..20].copy_from_slice(&self.machine.number().to_le_bytes()); // EM_X86_64 or EM_AARCH64
         out[20..24].copy_from_slice(&1u32.to_le_bytes()); // EV_CURRENT
                                                           // e_entry and e_phoff stay zero: a relocatable object is loaded nowhere and has no program
                                                           // headers.

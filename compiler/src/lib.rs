@@ -54,6 +54,7 @@ pub mod resolve_form;
 pub mod resolver;
 pub mod source;
 pub mod span;
+pub mod target;
 pub mod test_runner;
 pub mod token;
 pub mod types;

@@ -12,6 +12,7 @@
 
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::span::Span;
+use crate::target::Machine;
 
 /// A file that is not an ELF64 relocatable object.
 pub const NOT_AN_OBJECT: &str = "YEV6014";
@@ -30,7 +31,6 @@ const SHF_WRITE: u64 = 0x1;
 const SHF_EXECINSTR: u64 = 0x4;
 
 const ET_REL: u16 = 1;
-const EM_X86_64: u16 = 62;
 
 /// One section of an object: its name, what it holds, and the bytes it holds.
 #[derive(Debug, Clone)]
@@ -149,6 +149,11 @@ impl Object {
 
 /// Read an ELF64 relocatable object.
 pub fn read(bytes: &[u8]) -> Result<Object, Diagnostic> {
+    read_for(Machine::X86_64, bytes)
+}
+
+/// The same, for a named machine: an object built for another one is refused with its number.
+pub fn read_for(machine: Machine, bytes: &[u8]) -> Result<Object, Diagnostic> {
     let refusal = |message: String| -> Diagnostic {
         Diagnostic::new(
             Phase::Assemble,
@@ -183,10 +188,12 @@ pub fn read(bytes: &[u8]) -> Result<Object, Diagnostic> {
             "the file is of type {kind} and a linker takes relocatable objects, which are type {ET_REL}"
         )));
     }
-    let machine = u16(bytes, 18);
-    if machine != EM_X86_64 {
+    let found = u16(bytes, 18);
+    if found != machine.number() {
         return Err(refusal(format!(
-            "the file is for machine {machine} and this linker links {EM_X86_64}"
+            "the file is for machine {found} and this linker links {} ({})",
+            machine.number(),
+            machine.name()
         )));
     }
     let shoff = u64(bytes, 40) as usize;
@@ -572,6 +579,15 @@ struct Placement {
 
 /// Link objects into an executable that the kernel loads at `BASE` and starts at `_start`.
 pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic> {
+    link_for(Machine::X86_64, objects, names)
+}
+
+/// The same, for a named machine: the header says which one.
+pub fn link_for(
+    machine: Machine,
+    objects: &[Object],
+    names: &[String],
+) -> Result<Vec<u8>, Diagnostic> {
     for (index, object) in objects.iter().enumerate() {
         if object.version != Some(crate::elf::OBJECT_VERSION) {
             let name = names
@@ -748,7 +764,7 @@ pub fn link(objects: &[Object], names: &[String]) -> Result<Vec<u8>, Diagnostic>
             (symbol.name.clone(), address)
         })
         .collect();
-    Ok(write_executable(&placed, entry, &symbols))
+    Ok(write_executable(machine, &placed, entry, &symbols))
 }
 
 fn align_up(value: u64, align: u64) -> Option<u64> {
@@ -775,7 +791,12 @@ fn not_fitting(names: &[String], index: usize, section: &str, size: u64, align: 
 }
 
 /// The file: a header, the segments, the placed sections, and the headers that describe them.
-fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) -> Vec<u8> {
+fn write_executable(
+    machine: Machine,
+    placed: &[Placed],
+    entry: u64,
+    symbols: &[(String, u64)],
+) -> Vec<u8> {
     // The segments, by permission. The headers are the first one, and the three that follow are the
     // sections that share a permission and an address range.
     let mut ranges: Vec<(u32, u64, usize, usize)> = Vec::new(); // flags, vaddr, first section, last
@@ -949,7 +970,7 @@ fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) ->
     out[5] = 1;
     out[6] = 1;
     out[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
-    out[18..20].copy_from_slice(&62u16.to_le_bytes());
+    out[18..20].copy_from_slice(&machine.number().to_le_bytes());
     out[20..24].copy_from_slice(&1u32.to_le_bytes());
     out[24..32].copy_from_slice(&entry.to_le_bytes());
     out[32..40].copy_from_slice(&64u64.to_le_bytes());
@@ -974,9 +995,14 @@ fn write_executable(placed: &[Placed], entry: u64, symbols: &[(String, u64)]) ->
 /// own sentence: an object that does not say which version it is, a note that is not a version
 /// note, a note owned by someone else and a version that is wrong are four things to report.
 pub fn open(bytes: &[u8], name: &str) -> Result<Object, Diagnostic> {
+    open_for(Machine::X86_64, bytes, name)
+}
+
+/// The same, for a named machine: an object for another machine is refused with its number.
+pub fn open_for(machine: Machine, bytes: &[u8], name: &str) -> Result<Object, Diagnostic> {
     // The file's own checks come first: a file that is not an object of the target at all is
     // reader's own refusal, and saying anything about its version note would be a false sentence.
-    let mut object = read(bytes)?;
+    let mut object = read_for(machine, bytes)?;
     let refused = |reason: String| -> Diagnostic {
         Diagnostic::new(
             Phase::Assemble,
