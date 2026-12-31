@@ -1,0 +1,80 @@
+// The device capability seam of part 32 §32.1: one struct whose fields are functions,
+// one field per capability the specification's table names. An adapter is whichever
+// function the caller puts in the field, so the application reaches a device or a stub
+// without knowing which, and this library never calls a device itself.
+//
+// Every function answers an Int64 that stands for the result of the operation: 0 for a
+// capability that answered, and a negative code for one that did not, which is
+// YEV-MOB-01's explicit result in the only form this tree can carry before an adapter
+// exists. The codes are the refusal reasons the specification distinguishes.
+//
+// A capability's field is a function of no arguments, because the operation's own
+// arguments are part of the adapter the phase will fix in the API document
+// (YEV-MOB-15); what this seam fixes is the boundary, not the signature.
+
+struct Capabilities {
+    camera: () -> Int64,
+    media: () -> Int64,
+    audio: () -> Int64,
+    video: () -> Int64,
+    location: () -> Int64,
+    maps: () -> Int64,
+    sensors: () -> Int64,
+    nearby: () -> Int64,
+    biometric: () -> Int64,
+    contacts: () -> Int64,
+    files: () -> Int64,
+    haptics: () -> Int64,
+}
+
+// The stub adapter: every capability answers "unavailable" on a host that has none of
+// them, which is the truth on the one target this tree builds for.
+fn stub_camera() -> Int64 { return 0 - 101; }
+fn stub_media() -> Int64 { return 0 - 102; }
+fn stub_audio() -> Int64 { return 0 - 103; }
+fn stub_video() -> Int64 { return 0 - 104; }
+fn stub_location() -> Int64 { return 0 - 105; }
+fn stub_maps() -> Int64 { return 0 - 106; }
+fn stub_sensors() -> Int64 { return 0 - 107; }
+fn stub_nearby() -> Int64 { return 0 - 108; }
+fn stub_biometric() -> Int64 { return 0 - 109; }
+fn stub_contacts() -> Int64 { return 0 - 110; }
+fn stub_files() -> Int64 { return 0 - 111; }
+fn stub_haptics() -> Int64 { return 0 - 112; }
+
+fn stub_adapter() -> Capabilities {
+    return Capabilities(
+        stub_camera,
+        stub_media,
+        stub_audio,
+        stub_video,
+        stub_location,
+        stub_maps,
+        stub_sensors,
+        stub_nearby,
+        stub_biometric,
+        stub_contacts,
+        stub_files,
+        stub_haptics
+    );
+}
+
+// One line per capability, in the order the table writes them: the name, and what the
+// adapter answered for it. The render is what the walk reads.
+fn report(adapter: Capabilities) -> Unit {
+    print("camera " + int_text(adapter.camera()));
+    print("media " + int_text(adapter.media()));
+    print("audio " + int_text(adapter.audio()));
+    print("video " + int_text(adapter.video()));
+    print("location " + int_text(adapter.location()));
+    print("maps " + int_text(adapter.maps()));
+    print("sensors " + int_text(adapter.sensors()));
+    print("nearby " + int_text(adapter.nearby()));
+    print("biometric " + int_text(adapter.biometric()));
+    print("contacts " + int_text(adapter.contacts()));
+    print("files " + int_text(adapter.files()));
+    print("haptics " + int_text(adapter.haptics()));
+    return;
+}
+
+report(stub_adapter());
