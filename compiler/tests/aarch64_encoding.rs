@@ -392,3 +392,93 @@ fn a_bss_section_is_nobits_and_the_program_maps_it_writable() {
         "a writable segment is at least the buffer longer in memory than in the file: {tail}"
     );
 }
+
+/// Every instruction this emitter stores a value from is in the pass that gives it a slot.
+///
+/// The pre-pass is a hand-written list and the compiler cannot check it, so this reads the emitter's
+/// own source: the arms that bind `dst` are the instructions that answer a value, and each one has to
+/// appear in the list that allocates a slot for it. `Inst::Open` was missing from that list, and the
+/// handle it answered had nowhere to live - the failure showed up later, as a write refused for
+/// being "not a text this back end writes".
+#[test]
+fn every_instruction_that_answers_a_value_has_a_slot() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("native_arm64.rs");
+    let source = std::fs::read_to_string(&path).expect("this test reads the emitter's source");
+    // The arms are parsed as patterns rather than read off one line at a time: an arm that binds
+    // `dst` may be written across several lines, and a search that reads only the line the `Inst::`
+    // is on finds fewer arms than the emitter has - a guard that fails open.
+    let mut arms: Vec<String> = Vec::new();
+    let mut at = 0;
+    while let Some(found) = source[at..].find("Inst::") {
+        let name_at = at + found + "Inst::".len();
+        let name: String = source[name_at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let after = name_at + name.len();
+        if name.is_empty() {
+            at = after;
+            continue;
+        }
+        let rest = &source[after..];
+        let trimmed = rest.trim_start();
+        if !trimmed.starts_with('{') {
+            at = after;
+            continue;
+        }
+        let open = after + (rest.len() - trimmed.len());
+        let mut depth = 0i32;
+        let mut close = open;
+        for (offset, character) in source[open..].char_indices() {
+            match character {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + offset;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let fields = &source[open..close];
+        if fields.contains("dst") && !arms.contains(&name) {
+            arms.push(name);
+        }
+        at = after;
+    }
+    assert!(!arms.is_empty(), "the emitter's arms were not read at all");
+    assert_eq!(
+        arms.len(),
+        6,
+        "the emitter has more patterns that bind a value than this guard found: {arms:?}"
+    );
+    let start = source
+        .find("for block in &function.blocks")
+        .expect("the slot pass is in the emitter");
+    let end = source[start..]
+        .find("let frame =")
+        .map(|at| start + at)
+        .expect("the slot pass ends before the frame is sized");
+    // Commented lines are dropped before the search: a line that names the instruction inside a
+    // comment is not a line that gives it a slot, and a guard that counts comments fails open -
+    // which is how this read green with the pass line commented out.
+    let pass: String = source[start..end]
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    let mut missing: Vec<String> = Vec::new();
+    for arm in &arms {
+        if !pass.contains(&format!("Inst::{arm}")) {
+            missing.push(arm.clone());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "these arms answer a value and the slot pass does not give them one: {missing:?}"
+    );
+}

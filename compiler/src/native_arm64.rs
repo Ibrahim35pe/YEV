@@ -78,6 +78,238 @@ pub fn allocator() -> String {
     text
 }
 
+/// `yev_open`: the path's bytes in `x0`, its length in `x1`, the flags in `x2`; answers the
+/// descriptor in `x0`, and stops the run naming the path when the kernel refuses.
+///
+/// `openat` takes a path that ends in a zero and a text does not carry one, so the bytes are copied
+/// into the heap with a zero after them. That copy is why this could not exist before the allocator:
+/// the alternative was one fixed buffer, which makes every path in a program the same path. The
+/// pointers are advanced rather than indexed, because this assembler's address is a base register
+/// and a displacement and nothing else.
+///
+/// A refusal is not a handle. The kernel answers a failed call with a negative number, and a program
+/// that carried that around as a descriptor would fail later and somewhere else, so the run stops
+/// here with the interpreter's shape - its own code, which is the interpreter's to name - and a
+/// status that is not 0.
+pub fn opener() -> String {
+    let mut text = String::new();
+    text.push_str("yev_open:\n");
+    // The link register is saved because this routine calls the allocator, and a `bl` overwrites the
+    // register the caller's `ret` would have used: the first version of this did not save it and the
+    // program that called it segfaulted.
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp, #32]\n");
+    text.push_str("    str x0, [sp, #0]\n");
+    text.push_str("    str x1, [sp, #8]\n");
+    text.push_str("    str x2, [sp, #16]\n");
+    // The room is checked before anything is allocated, not after: the allocator writes the count
+    // word at the block it answers, so a block past the region would already have written over the
+    // bump pointer by the time a check could refuse it. Every open costs the path plus nine bytes and
+    // nothing is freed, so this is reached by many small opens as surely as by one absurd path.
+    text.push_str("    adr x9, yev_heap_next\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    cbnz x10, yev_open_have_base\n");
+    text.push_str("    adr x10, yev_heap\n");
+    text.push_str("yev_open_have_base:\n");
+    // The quantity compared is the one the allocator will consume - the count word plus the size
+    // rounded up to eight - not the path plus nine: reserving a different number is sound only while
+    // every base is eight-aligned, which is an invariant this check would not state.
+    text.push_str("    ldr x1, [sp, #8]\n");
+    text.push_str("    add x7, x1, #8\n");
+    text.push_str("    mov x13, #8\n");
+    text.push_str("    udiv x7, x7, x13\n");
+    text.push_str("    mul x7, x7, x13\n");
+    text.push_str("    add x7, x7, #8\n");
+    text.push_str("    add x7, x10, x7\n");
+    text.push_str("    adr x8, yev_heap_end\n");
+    text.push_str("    cmp x7, x8\n");
+    text.push_str("    b.hi yev_open_too_long\n");
+    text.push_str("    add x0, x1, #1\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    str x0, [sp, #24]\n");
+    text.push_str("    ldr x3, [sp, #0]\n");
+    text.push_str("    ldr x4, [sp, #8]\n");
+    text.push_str("    mov x5, #0\n");
+    text.push_str("yev_open_copy:\n");
+    text.push_str("    cmp x5, x4\n");
+    text.push_str("    b.hs yev_open_copied\n");
+    text.push_str("    ldrb w6, [x3, #0]\n");
+    text.push_str("    strb w6, [x0, #0]\n");
+    text.push_str("    add x3, x3, #1\n");
+    text.push_str("    add x0, x0, #1\n");
+    text.push_str("    add x5, x5, #1\n");
+    text.push_str("    b yev_open_copy\n");
+    text.push_str("yev_open_copied:\n");
+    text.push_str("    mov x6, #0\n");
+    text.push_str("    strb w6, [x0, #0]\n");
+    // openat(AT_FDCWD, path, flags, mode)
+    text.push_str("    ldr x1, [sp, #24]\n");
+    text.push_str("    mov x0, #100\n");
+    text.push_str("    neg x0, x0\n");
+    text.push_str("    ldr x2, [sp, #16]\n");
+    text.push_str("    mov x3, #420\n");
+    text.push_str("    mov x8, #56\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.pl yev_open_done\n");
+    text.push_str("    bl yev_open_failed\n");
+    text.push_str("yev_open_done:\n");
+    text.push_str("    ldr x30, [sp, #32]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    // The refusal: "cannot open `" then the path then "`: " then the errno number, and a status of
+    // 1. No frame of its own: the caller's is live, and the path's buffer and length are in it. The
+    // errno is kept in `x9`, which `yev_write` does not touch.
+    // The refusal in the interpreter's sentence: "cannot open `x`: <word> (os error N)". The words
+    // come from `crate::native::ERRNO_CAUSES`, the table the x86-64 emitter turns into the same
+    // stubs, so the two native back ends agree by construction rather than by two copies of a
+    // sentence. No frame of its own: the caller's is live, and the path's buffer and length are in
+    // it. The errno is kept in `x9`, which `yev_write` does not touch.
+    text.push_str("yev_open_failed:\n");
+    text.push_str("    mov x9, x0\n");
+    text.push_str("    neg x9, x9\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_cannot_open\n");
+    text.push_str("    mov x2, #13\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    ldr x1, [sp, #24]\n");
+    text.push_str("    ldr x2, [sp, #8]\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_open_cause\n");
+    text.push_str("    mov x2, #3\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    bl yev_write_errno\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    // The path that could not fit names itself too: a program with several opens should not stop
+    // without saying which file was too long.
+    text.push_str("yev_open_too_long:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_cannot_open\n");
+    text.push_str("    mov x2, #13\n");
+    text.push_str("    bl yev_write\n");
+    // `[sp, #0]` is the path the caller passed; `[sp, #24]` is the copy the allocator fills, and on
+    // this path nothing has allocated yet. Reading the copy wrote L bytes of uninitialised stack to
+    // the standard error, and the test that used a loop passed anyway because the frame still held
+    // the previous call's path.
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    ldr x1, [sp, #0]\n");
+    text.push_str("    ldr x2, [sp, #8]\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_open_cause\n");
+    text.push_str("    mov x2, #3\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_path_too_long\n");
+    text.push_str("    mov x2, #42\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    text.push_str("yev_close:\n");
+    text.push_str("    mov x8, #57\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_write_errno`: the positive errno in `x9`, written to the standard error as the interpreter
+/// writes it - the word for the number from `crate::native::ERRNO_CAUSES`, then " (os error N)" and
+/// a newline - and the caller decides what to do next.
+///
+/// It is a routine rather than a tail of the open refusal because a read that fails deserves the same
+/// sentence: a refusal that gives a number and no reason is the defect this table exists to remove,
+/// and it would be one whatever call it came from.
+pub fn errno_writer() -> String {
+    let mut text = String::new();
+    text.push_str("yev_write_errno:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    // The number is kept in the frame because the digits routine uses `x9` for its own buffer: the
+    // first version printed the number twice and the second print was the digits routine's leftovers.
+    text.push_str("    str x9, [sp, #8]\n");
+    for (number, _) in crate::native::ERRNO_CAUSES {
+        text.push_str(&format!(
+            "    cmp x9, #{number}\n    b.eq yev_errno_{number}\n"
+        ));
+    }
+    text.push_str("    b yev_errno_unknown\n");
+    for (number, cause) in crate::native::ERRNO_CAUSES {
+        text.push_str(&format!("yev_errno_{number}:\n"));
+        text.push_str("    mov x0, #2\n");
+        text.push_str(&format!("    adr x1, yev_cause_{number}\n"));
+        text.push_str(&format!("    mov x2, #{}\n", cause.len()));
+        text.push_str("    bl yev_write\n");
+        text.push_str("    b yev_errno_number\n");
+    }
+    // "Unknown error <n> (os error <n>)": the number comes before the parentheses, which is the
+    // sentence `native.rs` states for a number the table does not name. The head carries the trailing
+    // space that separates it from the number.
+    text.push_str("yev_errno_unknown:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_cause_unknown\n");
+    text.push_str("    mov x2, #14\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x9, [sp, #8]\n");
+    text.push_str("    mov x0, x9\n");
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("yev_errno_number:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_errno_open\n");
+    text.push_str("    mov x2, #11\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x9, [sp, #8]\n");
+    text.push_str("    mov x0, x9\n");
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_errno_close\n");
+    text.push_str("    mov x2, #2\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// The two pieces of the refusal message, in `.text` beside the other strings for the reason the
+/// program's own strings are there: `adr` reaches a name in its own section.
+pub fn opener_strings() -> String {
+    let mut text = String::new();
+    text.push_str("yev_cannot_open:\n    .ascii \"cannot open `\"\n");
+    text.push_str("yev_open_cause:\n    .ascii \"`: os error \"\n");
+    text.push_str(&format!(
+        "yev_newline:\n    .ascii {}\n",
+        crate::yma::ascii_literal("\n")
+    ));
+    text.push_str(&format!(
+        "yev_path_too_long:\n    .ascii {}\n",
+        crate::yma::ascii_literal("the path is longer than the heap has left\n")
+    ));
+    text.push_str(&format!(
+        "yev_errno_open:\n    .ascii {}\n",
+        crate::yma::ascii_literal(" (os error ")
+    ));
+    text.push_str(&format!(
+        "yev_errno_close:\n    .ascii {}\n",
+        crate::yma::ascii_literal(")\n")
+    ));
+    text.push_str(&format!(
+        "yev_cause_unknown:\n    .ascii {}\n",
+        crate::yma::ascii_literal("Unknown error ")
+    ));
+    for (number, cause) in crate::native::ERRNO_CAUSES {
+        text.push_str(&format!(
+            "yev_cause_{number}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(*cause)
+        ));
+    }
+    text
+}
+
 /// The region the allocator hands out of, and the word that says how far it has got.
 ///
 /// `.bss` rather than `.text`, because the region is written: a section with no file bytes is mapped
@@ -124,7 +356,16 @@ pub fn routines() -> String {
     // from its last byte. The frame is 64 bytes because the longest value is 19 digits and a sign
     // is one more, so the buffer cannot be overrun; it is a multiple of 16 so the stack stays
     // aligned for the call the routine makes.
+    // The integer routine takes its descriptor in `x16` rather than in a literal, so the same digits
+    // go to the standard output for a program and to the standard error for a refusal: the x86
+    // runtime keeps two routines for the two streams, and one body with the descriptor in a register
+    // is the same behaviour without the copy.
     text.push_str("yev_print_i64:\n");
+    text.push_str("    mov x16, #1\n");
+    text.push_str("    b yev_print_i64_to\n");
+    text.push_str("yev_print_i64_err:\n");
+    text.push_str("    mov x16, #2\n");
+    text.push_str("yev_print_i64_to:\n");
     text.push_str("    sub sp, sp, #64\n");
     // The link register is saved because the routine calls `yev_write`: a `bl` overwrites `x30`,
     // and the `ret` at the end would go back into the middle of this routine instead of to its
@@ -163,7 +404,7 @@ pub fn routines() -> String {
     text.push_str("    add x2, sp, #64\n");
     text.push_str("    sub x2, x2, x9\n");
     text.push_str("    mov x1, x9\n");
-    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x0, x16\n");
     text.push_str("    bl yev_write\n");
     text.push_str("    ldr x30, [sp]\n");
     text.push_str("    add sp, sp, #64\n");
@@ -224,6 +465,8 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
+    text.push_str(&opener());
+    text.push_str(&errno_writer());
     text.push_str(".globl _start\n_start:\n");
     // The program's entry, then the exit call. The x86 `_start` drains the tasks a program never
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
@@ -246,6 +489,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
         ));
     }
     text.push_str(&runtime_strings());
+    text.push_str(&opener_strings());
     // The heap last and in its own section: a section's bytes are placed as one, and a writable
     // region in the middle of the code would put the instructions after it off their four-byte
     // boundary and take the reach of every `adr` that crosses it with them.
@@ -293,6 +537,11 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
     // The frame: the link register first, then one eight-byte slot per value, rounded up to a
     // multiple of sixteen because the AArch64 procedure call standard requires the stack pointer to
     // be sixteen-byte aligned at every point a caller or callee can see it.
+    // Every instruction that answers a value gets a slot, and this list has to match the arms below
+    // that store one. It is written by hand because the compiler cannot check it: an arm that stores
+    // to a slot for an instruction missing here writes into whatever slot the next value took, which
+    // is how `Inst::Open`'s handle had nowhere to live until a write of it was refused.
+    // `tests/aarch64_encoding.rs` reads this list and the arms and refuses a new arm that is not in it.
     let mut slots: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
     let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
     for block in &function.blocks {
@@ -300,7 +549,9 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
             if let Inst::Param { dst, .. }
             | Inst::Const { dst, .. }
             | Inst::Call { dst, .. }
-            | Inst::Bin { dst, .. } = instruction
+            | Inst::Bin { dst, .. }
+            | Inst::Open { dst, .. }
+            | Inst::ReadText { dst, .. } = instruction
             {
                 let slot = slots.len() + 1;
                 slots.insert(*dst, slot);
@@ -459,6 +710,44 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                     if let Some(slot) = slots.get(dst) {
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
                         kinds.insert(*dst, Kind::Int);
+                    }
+                }
+                Inst::Open { dst, path, create } => {
+                    let Some(Kind::Str { label, length }) = kinds.get(path).cloned() else {
+                        return Err(refusal(format!(
+                            "an open in `{}` of a path that is not a text this back end writes",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    adr x0, {label}\n"));
+                    text.push_str(&format!("    mov x1, #{length}\n"));
+                    text.push_str(&format!("    mov x2, #{}\n", if *create { 577 } else { 0 }));
+                    text.push_str("    bl yev_open\n");
+                    if let Some(slot) = slots.get(dst) {
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
+                    }
+                    kinds.insert(*dst, Kind::Int);
+                }
+                Inst::WriteText { file, text: value } => {
+                    let (Some(file_slot), Some(Kind::Str { label, length })) =
+                        (slots.get(file), kinds.get(value).cloned())
+                    else {
+                        return Err(refusal(format!(
+                            "a write of a text that is not a text this back end writes, in `{}`",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
+                    text.push_str(&format!("    adr x1, {label}\n"));
+                    text.push_str(&format!("    mov x2, #{length}\n"));
+                    text.push_str("    bl yev_write\n");
+                }
+                Inst::Release { file, close } => {
+                    if *close {
+                        if let Some(slot) = slots.get(file) {
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                            text.push_str("    bl yev_close\n");
+                        }
                     }
                 }
                 Inst::Print { values } => {

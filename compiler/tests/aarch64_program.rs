@@ -280,11 +280,53 @@ fn run_assembly(text: &str, name: &str) -> (Option<i32>, String) {
     (status, written)
 }
 
-fn start(program: &std::path::Path) -> (Option<i32>, String) {
-    let output = Command::new(runner()) // guard: a program a variable names
+/// The runner's output for one program. The marker is on this line because the program is a path a
+/// variable names, and the guard that reads this suite allows one marked site per file, so both
+/// `start` and `start_fully` come through here rather than each carrying their own.
+fn run_runner(program: &std::path::Path) -> std::process::Output {
+    Command::new(runner()) // guard: a program a variable names
         .arg(program)
         .output()
-        .expect("the runner starts");
+        .expect("the runner starts")
+}
+
+/// The runner's answer, with both streams: a refusal is written to the standard error and a program's
+/// own output to the standard output, and a test that reads only one of them cannot tell a run that
+/// said nothing from a run that said it in the other place.
+fn start_fully(program: &std::path::Path) -> (Option<i32>, String, String) {
+    let output = run_runner(program);
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
+/// Assemble, link and run a program written by the emitter, answering both streams.
+fn run_assembly_fully(
+    text: &str,
+    name: &str,
+    directory: &std::path::Path,
+) -> (Option<i32>, String, String) {
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let path = directory.join(format!("program-{name}"));
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    start_fully(&path)
+}
+
+fn start(program: &std::path::Path) -> (Option<i32>, String) {
+    let output = run_runner(program);
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).to_string(),
@@ -694,6 +736,234 @@ fn the_allocator_hands_out_two_regions_that_do_not_overlap() {
         Some(7),
         "the allocator's regions overlapped, its count word was wrong, or a store through one \
          region reached the other: {written}"
+    );
+}
+
+/// A path longer than the heap has left stops the run with a message, instead of being copied past
+/// the region - where the bytes it would overwrite are the allocator's own bump pointer, and every
+/// allocation after that would be derived from the path.
+///
+/// The path is `MAX_ALLOCATION` bytes, one more than the buffer the allocator can answer, so the
+/// bound is reached by one byte rather than by a great deal.
+#[test]
+fn a_path_longer_than_the_heap_has_left_is_refused() {
+    let directory = scratch();
+    let long = "a".repeat(yev::native_arm64::MAX_ALLOCATION);
+    let source = format!("let out = open(\"{}\");\nprint(\"after\");\n", long);
+    let source = yev::Source::new("long-path.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let (status, written, said) = run_assembly_fully(&text, "long-path", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(1),
+        "a path longer than the heap did not stop the run: {written} / {said}"
+    );
+    assert!(
+        said.contains("the path is longer than the heap has left"),
+        "the refusal does not say what went wrong: {said:?}"
+    );
+    // And it names the path it could not take. Nothing opened before it, so a refusal that read the
+    // copy buffer instead of the caller's path would print nothing here - which is how this read
+    // green before the operand was fixed.
+    assert!(
+        said.contains(&"a".repeat(32)),
+        "the refusal does not name the path it could not take: {said:?}"
+    );
+}
+
+/// The heap runs out through many small opens rather than through one absurd path: every open costs
+/// the path plus nine bytes and nothing is freed, so a short path reaches the end of the region.
+///
+/// The check is before the allocation, not after it, because the allocator writes the count word at
+/// the block it answers: a block past the region would already have written over the bump pointer by
+/// the time a later check could refuse it. The program opens `/dev/null` six hundred times, which is
+/// more than the region can pay for, and the run must stop with the refusal rather than finish.
+#[test]
+fn many_small_opens_run_the_heap_out_and_the_run_stops() {
+    // The accept side first: 170 opens of a nine-byte path are what the region can pay for, since
+    // each costs the count word plus ten bytes rounded up - twenty-four - and 170 of those is 4080
+    // of 4096. A check that refused early would fail here rather than pass quietly.
+    for (opens, expected) in [(170u32, Some(0)), (171u32, Some(1))] {
+        let mut text = String::from(".text\n");
+        text.push_str(&yev::native_arm64::routines());
+        text.push_str(&yev::native_arm64::allocator());
+        text.push_str(&yev::native_arm64::opener());
+        text.push_str(&yev::native_arm64::errno_writer());
+        text.push_str(&format!(
+            ".globl _start\n_start:\n\
+             \x20   mov x19, #{opens}\n\
+             yev_open_loop:\n\
+             \x20   adr x0, yev_one\n\
+             \x20   mov x1, #9\n\
+             \x20   mov x2, #0\n\
+             \x20   bl yev_open\n\
+             \x20   sub x19, x19, #1\n\
+             \x20   cbnz x19, yev_open_loop\n\
+             \x20   mov x0, #0\n\
+             \x20   mov x8, #93\n\
+             \x20   svc #0\n\
+             yev_one:\n\
+             \x20   .ascii \"/dev/null\"\n"
+        ));
+        text.push_str(&yev::native_arm64::runtime_strings());
+        text.push_str(&yev::native_arm64::opener_strings());
+        text.push_str(&yev::native_arm64::heap());
+        let (status, written, said) = run_assembly_fully(&text, "heap-out", &scratch());
+        assert_eq!(
+            status, expected,
+            "{opens} opens of a nine-byte path answered {status:?}: {written} / {said}"
+        );
+        if opens == 171 {
+            assert!(
+                said.contains("the path is longer than the heap has left"),
+                "the run stopped without saying the heap was out: {said:?}"
+            );
+            assert!(
+                said.contains("/dev/null"),
+                "the refusal does not name the path that was too long: {said:?}"
+            );
+        }
+    }
+}
+
+/// A number the errno table does not name is written the way the x86 runtime writes it: "Unknown
+/// error 999 (os error 999)" - the number before the parentheses, because the word is "Unknown
+/// error" followed by the number rather than a sentence that stands alone.
+///
+/// No real call answers 999, so the routine is called with it directly: the point is the sentence, not
+/// the call that would produce it, and the errnos the table does not name (EINVAL, ENFILE, EROFS) are
+/// reachable in a real run.
+#[test]
+fn an_errno_the_table_does_not_name_is_written_with_its_number() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::routines());
+    text.push_str(&yev::native_arm64::errno_writer());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   mov x9, #999\n\
+         \x20   bl yev_write_errno\n\
+         \x20   mov x0, #0\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+    );
+    // The strings after the code: a string's bytes are not instructions, and nine bytes of them
+    // between two instructions put the next one off its four-byte boundary.
+    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::opener_strings());
+    let (status, written, said) = run_assembly_fully(&text, "unknown-errno", &scratch());
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        said, "Unknown error 999 (os error 999)\n",
+        "an errno the table does not name is not the sentence the x86 runtime writes: {said:?}"
+    );
+}
+
+/// A program creates a file, writes a text through the handle, and the file the host reads back
+/// holds exactly those bytes: `openat` with the flags `create` asks for, the path copied into the
+/// heap with a zero after it, and `write` through the descriptor the kernel answered.
+///
+/// The path is the test's own and is written into the program, so two runs cannot write one file.
+#[test]
+fn a_program_creates_a_file_and_writes_what_it_is_given() {
+    let directory = scratch();
+    let path = directory.join("written.txt");
+    let source = format!(
+        "let out = create(\"{}\");\nwrite_text(out, \"hello\");\n",
+        path.display()
+    );
+    let source = yev::Source::new("create.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let program = directory.join("program");
+    std::fs::write(&program, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written, said) = start_fully(&program);
+    let contents = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        contents, "hello",
+        "the file does not hold what the program wrote: {contents:?}"
+    );
+}
+
+/// A program that opens a file that is not there stops, names the path, and exits with a status that
+/// is not 0 - it does not carry a negative number around as a descriptor.
+#[test]
+fn a_program_that_opens_a_missing_file_stops_naming_it() {
+    let directory = scratch();
+    let path = directory.join("not-there.txt");
+    let source = format!(
+        "let missing = open(\"{}\");\nprint(\"after\");\n",
+        path.display()
+    );
+    let source = yev::Source::new("missing.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let program = directory.join("program");
+    std::fs::write(&program, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written, said) = start_fully(&program);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(1),
+        "a run that could not open the file did not stop with a status of its own: {written} / {said}"
+    );
+    assert!(
+        said.contains(&format!("cannot open `{}`", path.display())),
+        "the refusal does not name the path it could not open: {said:?}"
+    );
+    assert!(
+        said.contains("No such file or directory (os error 2)"),
+        "the refusal is not the interpreter's sentence, word and parentheses: {said:?}"
+    );
+    assert!(
+        said.ends_with('\n'),
+        "the refusal does not end its line, so it runs into whatever is printed next: {said:?}"
+    );
+    assert!(
+        !written.contains('2') && !written.contains("cannot"),
+        "part of the refusal went to the standard output: {written:?}"
+    );
+    assert!(
+        !written.contains("after"),
+        "the program went on after a failed open: {written}"
     );
 }
 
