@@ -633,6 +633,44 @@ binade bottoms the shared inventory holds.
 anchor on 20,662 values. It is a claim about one sentence, and the sentence stays as it is until it is
 answered.
 
+## Q-26 — Part 32 §32.10 says nothing in the part exists, and three of its layers do
+
+**The question.** Part [32](32-mobile-platform.md) §32.10 is headed "Where the implementation
+stands" and answers: "Nothing in this part exists. The bootstrap compiler has no lifecycle, no
+capability layer, no permission broker, no local database, no network engine, no notification
+handling and no device access of any kind: a YEV program reads one source file and writes text." The
+tree carries three of the six things that paragraph names: `bootstrap/mobile/capability.yev` is the
+capability seam with twelve capabilities, `bootstrap/mobile/permission.yev` is the permission broker
+with its seven states, and `bootstrap/mobile/lifecycle.yev` is the lifecycle contract, with the data
+policy in `bootstrap/mobile/data.yev` and the refusal path in
+`bootstrap/mobile/refusal_is_not_fatal.yev` - six files, 633 lines, held by fourteen tests over
+`compiler/tests/mobile_{adapter,api,capabilities,data,lifecycle,permissions}.rs`. Which sentence
+should the part carry?
+
+**What the tree holds, and what it does not.** It holds the seam, the broker, the lifecycle and the
+data policy as library values and state machines, which is the contract §32.2, §32.3 and §32.5
+describe; the stub adapter answers "unavailable" for every capability, because the one target this
+tree builds for has none of them. It does not hold one of the eighteen interfaces of §32.7:
+`docs/mobile/api.md` fixes their signatures and says in its second paragraph that it implements none
+of them. And there is no local database, no network engine, no notification handling and no device
+access, so four of the six things §32.10 names are still true as written.
+
+**The proposal.** The part's status paragraph say what exists and what does not, in those two halves:
+the seam, the broker, the lifecycle and the policy are library values in `bootstrap/mobile/`, the
+eighteen interfaces are fixed and unimplemented, and the device access, the database, the network and
+the notifications do not exist. This file does not edit part 32: the specification's text is the
+author's, and a status paragraph is his to rewrite.
+
+**What it blocks.** Nothing yet, and that is why it is written down rather than left. A reader who
+takes §32.10 at its word concludes that phase 17 has not started, and `ROADMAP.md` row 17 said exactly
+that until the repair that landed beside this entry. It becomes blocking when the phase's acceptance is
+read: YEV-ACC-20's reference application cannot be built on a part whose own status paragraph says its
+layers are absent.
+
+**What is not a question.** The three layers are not a mobile platform, and nothing here claims they
+are: there is no adapter, no device and no application. The question is what the part's status
+paragraph should say.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the
