@@ -29,7 +29,9 @@ const COMPARED: usize = 452;
 /// resolver wrote exactly the scopes Stage 0 wrote for that case, in order, and a case joins the list
 /// only when that has been watched. A listed case that stops matching is a defect; a case that is not
 /// listed is not claimed.
-const SCOPED: [&str; 450] = [
+const SCOPED: [&str; 452] = [
+    "an_empty_list_assigned_to_a_name_keeps_the_statement_range.yev",
+    "an_if_at_the_end_of_a_function_carries_only_its_own_names.yev",
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -489,8 +491,11 @@ const READS: usize = 3544;
 const ITEMS: usize = 342;
 
 /// The `binding` lines the resolver writes over those cases, pinned: the same number the form's own
-/// test pins, because a scope that binds a name and a resolver that writes it are the same fact.
-const BINDINGS: usize = 838;
+/// test pins, because a scope that binds a name and a resolver that writes it are the same fact -
+/// over the same 452 cases. It said 838 against the form's 844 for as long as this list held 450
+/// names: the two cases it left out carry six bindings between them, so the two tests were counting
+/// different sets while this comment claimed they were counting one fact.
+const BINDINGS: usize = 844;
 
 fn cases() -> Vec<PathBuf> {
     // The corpus's programs, from the one definition in `common`: this test walks source text, and
