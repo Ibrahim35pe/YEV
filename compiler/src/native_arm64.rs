@@ -189,119 +189,165 @@ fn entry(name: &str) -> String {
     format!("yev_{name}")
 }
 
-/// Where a computed value lives: a register, and for a string the label its bytes are at and how
-/// many there are.
-enum Placed {
-    Int(u8),
-    Bool(u8),
-    Str {
-        register: u8,
-        label: String,
-        length: usize,
-    },
+/// What a value is, for the print that reads it: an integer, a boolean, or a string whose bytes
+/// are at a label and whose length the emitter counted.
+#[derive(Clone)]
+enum Kind {
+    Int,
+    Bool,
+    Str { label: String, length: usize },
 }
 
-/// One function's assembly, for the instructions this back end has.
+/// One function's assembly.
+///
+/// Every value lives in a stack slot rather than in a register. A call clobbers the registers a
+/// value could be in - the argument registers are the caller's to lose - so a value that has to
+/// survive a call cannot be held in one. A slot costs a store and a load and removes the question.
 fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<String, Diagnostic> {
+    // The frame: the link register first, then one eight-byte slot per value, rounded up to a
+    // multiple of sixteen because the AArch64 procedure call standard requires the stack pointer to
+    // be sixteen-byte aligned at every point a caller or callee can see it.
+    let mut slots: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
+    let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
+    for block in &function.blocks {
+        for instruction in &block.insts {
+            if let Inst::Param { dst, .. }
+            | Inst::Const { dst, .. }
+            | Inst::Call { dst, .. }
+            | Inst::Bin { dst, .. } = instruction
+            {
+                let slot = slots.len() + 1;
+                slots.insert(*dst, slot);
+            }
+        }
+    }
+    let frame = ((16 + 8 * (slots.len() + 1)) as u64).div_ceil(16) * 16;
+    let offset_of = |slot: usize| -> u64 { 8 * slot as u64 };
+
     let mut text = String::new();
     text.push_str(&format!("{}:\n", entry(&function.name)));
-    // A function saves the link register, because it calls: a `bl` overwrites `x30`, and without
-    // this the `ret` at the end goes back into the middle of the function instead of to its caller.
-    // Sixteen bytes keeps the stack 16-byte aligned for the call.
-    text.push_str("    sub sp, sp, #16\n    str x30, [sp]\n");
-    // A value lives in a register until it is used, and the registers are handed out in order. The
-    // ones used here are the scratch registers, which the routines may overwrite across a call:
-    // every value is consumed before a call that could, because a print loads its argument first.
-    // The registers a value may live in: the scratch ones the routines do not keep anything in.
-    // `x30` is the link register and `x31` is not a name this assembler has, so a function that
-    // wants more registers than this is refused rather than reaching for one of those.
-    const FIRST_SCRATCH: u8 = 9;
-    const LAST_SCRATCH: u8 = 15;
-    let mut next = FIRST_SCRATCH;
-    let mut placed: std::collections::HashMap<ValueId, Placed> = std::collections::HashMap::new();
+    text.push_str(&format!("    sub sp, sp, #{frame}\n"));
+    text.push_str("    str x30, [sp]\n");
+
     for block in &function.blocks {
         for instruction in &block.insts {
             match instruction {
-                Inst::Const { dst, value } => match value {
-                    Constant::Int(number) => {
-                        if !(0..=0xFFFF).contains(number) {
-                            return Err(refusal(format!(
-                                "the constant {number} in `{}` does not fit the 16-bit immediate \
-                                 this back end writes",
-                                function.name
-                            )));
-                        }
-                        if next > LAST_SCRATCH {
-                            return Err(refusal(format!(
-                                "the function `{}` has more values than this back end has \
-                                 registers for: it uses x{} to x{}, and every constant takes one",
-                                function.name, FIRST_SCRATCH, LAST_SCRATCH
-                            )));
-                        }
-                        text.push_str(&format!("    mov x{next}, #{number}\n"));
-                        placed.insert(*dst, Placed::Int(next));
-                        next += 1;
-                    }
-                    Constant::Str(text_of_string) => {
-                        // The bytes are placed after the program's code and the value is the
-                        // address of them: `adr` writes the distance from the instruction to the
-                        // label, and the linker fills it once both have addresses. The length is
-                        // known here, so the call is given the number rather than reading it back.
-                        let length = text_of_string.len();
-                        if !(0..=0xFFFF).contains(&length) {
-                            return Err(refusal(format!(
-                                "a string of {length} bytes in `{}` does not fit the immediate a \
-                                 length is loaded with",
-                                function.name
-                            )));
-                        }
-                        if next > LAST_SCRATCH {
-                            return Err(refusal(format!(
-                                "the function `{}` has more values than this back end has \
-                                 registers for: it uses x{} to x{}, and every constant takes one",
-                                function.name, FIRST_SCRATCH, LAST_SCRATCH
-                            )));
-                        }
-                        let label = format!("yev_string_{}", strings.len());
-                        strings.push((label.clone(), text_of_string.clone()));
-                        text.push_str(&format!("    adr x{next}, {label}\n"));
-                        placed.insert(
-                            *dst,
-                            Placed::Str {
-                                register: next,
-                                label,
-                                length,
-                            },
-                        );
-                        next += 1;
-                    }
-                    Constant::Bool(value) => {
-                        if next > LAST_SCRATCH {
-                            return Err(refusal(format!(
-                                "the function `{}` has more values than this back end has \
-                                 registers for: it uses x{} to x{}, and every constant takes one",
-                                function.name, FIRST_SCRATCH, LAST_SCRATCH
-                            )));
-                        }
-                        let bit = u8::from(*value);
-                        text.push_str(&format!("    mov x{next}, #{bit}\n"));
-                        placed.insert(*dst, Placed::Bool(next));
-                        next += 1;
-                    }
-                    other => {
+                Inst::Param { dst, index } => {
+                    // The first eight integer arguments arrive in x0 to x7, in order, which is what
+                    // the procedure call standard says and what the caller below relies on.
+                    if *index >= 8 {
                         return Err(refusal(format!(
-                            "a constant of {other:?} in `{}`, which this back end does not write",
-                            function.name
-                        )))
+                            "parameter {} of `{}`: this back end passes the first eight in \
+                             registers, and the ones after that on the stack, which it does not \
+                             write yet",
+                            index, function.name
+                        )));
                     }
-                },
+                    let slot = slots[dst];
+                    text.push_str(&format!("    str x{}, [sp, #{}]\n", index, offset_of(slot)));
+                    kinds.insert(*dst, Kind::Int);
+                }
+                Inst::Const { dst, value } => {
+                    let slot = slots[dst];
+                    match value {
+                        Constant::Int(number) => {
+                            if !(0..=0xFFFF).contains(number) {
+                                return Err(refusal(format!(
+                                    "the constant {number} in `{}` does not fit the 16-bit \
+                                     immediate this back end writes",
+                                    function.name
+                                )));
+                            }
+                            text.push_str(&format!("    mov x9, #{number}\n"));
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
+                            kinds.insert(*dst, Kind::Int);
+                        }
+                        Constant::Bool(value) => {
+                            text.push_str(&format!("    mov x9, #{}\n", u8::from(*value)));
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
+                            kinds.insert(*dst, Kind::Bool);
+                        }
+                        Constant::Str(text_of_string) => {
+                            let length = text_of_string.len();
+                            if !(0..=0xFFFF).contains(&length) {
+                                return Err(refusal(format!(
+                                    "a string of {length} bytes in `{}` does not fit the \
+                                     immediate a length is loaded with",
+                                    function.name
+                                )));
+                            }
+                            let label = format!("yev_string_{}", strings.len());
+                            strings.push((label.clone(), text_of_string.clone()));
+                            text.push_str(&format!("    adr x9, {label}\n"));
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
+                            kinds.insert(*dst, Kind::Str { label, length });
+                        }
+                        other => {
+                            return Err(refusal(format!(
+                                "a constant of {other:?} in `{}`, which this back end does not \
+                                 write",
+                                function.name
+                            )))
+                        }
+                    }
+                }
+                Inst::Bin {
+                    dst, op, lhs, rhs, ..
+                } => {
+                    let (Some(left), Some(right)) = (slots.get(lhs), slots.get(rhs)) else {
+                        return Err(refusal(format!(
+                            "a computation on a value `{}` never computed",
+                            function.name
+                        )));
+                    };
+                    let mnemonic = match op {
+                        crate::yir::Op::Add => "add",
+                        crate::yir::Op::Sub => "sub",
+                        crate::yir::Op::Mul => "mul",
+                        other => {
+                            return Err(refusal(format!(
+                                "the operation {other:?} in `{}`, which this back end does not \
+                                 write",
+                                function.name
+                            )))
+                        }
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*left)));
+                    text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(*right)));
+                    text.push_str(&format!("    {mnemonic} x9, x9, x10\n"));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
+                    kinds.insert(*dst, Kind::Int);
+                }
+                Inst::Call {
+                    dst,
+                    function: callee,
+                    args,
+                    ..
+                } => {
+                    if args.len() > 8 {
+                        return Err(refusal(format!(
+                            "a call of `{callee}` with {} arguments: this back end passes the \
+                             first eight in registers and the rest on the stack, which it does not \
+                             write yet",
+                            args.len()
+                        )));
+                    }
+                    for (index, argument) in args.iter().enumerate() {
+                        let Some(slot) = slots.get(argument) else {
+                            return Err(refusal(format!(
+                                "a call passing a value `{}` never computed",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x{index}, [sp, #{}]\n", offset_of(*slot)));
+                    }
+                    text.push_str(&format!("    bl {}\n", entry(callee)));
+                    if let Some(slot) = slots.get(dst) {
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
+                        kinds.insert(*dst, Kind::Int);
+                    }
+                }
                 Inst::Print { values } => {
-                    // One value is what this back end prints. Two would be emitted as two calls,
-                    // and the first call leaves the register the second value lives in holding
-                    // zero - the integer routine's digit loop ends there - so a print of two would
-                    // write the first value and a zero. Refusing two is the honest floor: a back
-                    // end that accepts two and prints one of them wrong is worse than one that
-                    // says it does not have them.
                     if values.len() != 1 {
                         return Err(refusal(format!(
                             "a print of {} values in `{}`, and this back end prints one",
@@ -309,40 +355,51 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                             function.name
                         )));
                     }
-                    for value in values {
-                        let Some(where_it_is) = placed.get(value) else {
+                    let value = values[0];
+                    let Some(slot) = slots.get(&value) else {
+                        return Err(refusal(format!(
+                            "a print of a value `{}` never computed",
+                            function.name
+                        )));
+                    };
+                    match kinds.get(&value) {
+                        Some(Kind::Int) => {
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                            text.push_str("    bl yev_print_i64\n");
+                        }
+                        Some(Kind::Bool) => {
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                            text.push_str("    bl yev_print_bool\n");
+                        }
+                        Some(Kind::Str { label, length }) => {
+                            let (label, length) = (label.clone(), *length);
+                            text.push_str(&format!("    adr x1, {label}\n"));
+                            text.push_str(&format!("    mov x2, #{length}\n"));
+                            text.push_str("    mov x0, #1\n");
+                            text.push_str("    bl yev_write\n");
+                        }
+                        None => {
                             return Err(refusal(format!(
-                                "a print of a value `{}` never computed",
+                                "a print of a value whose kind this back end does not know, in \
+                                 `{}`",
                                 function.name
-                            )));
-                        };
-                        match where_it_is {
-                            Placed::Int(register) => {
-                                text.push_str(&format!("    mov x0, x{register}\n"));
-                                text.push_str("    bl yev_print_i64\n");
-                            }
-                            Placed::Bool(register) => {
-                                text.push_str(&format!("    mov x0, x{register}\n"));
-                                text.push_str("    bl yev_print_bool\n");
-                            }
-                            Placed::Str {
-                                label,
-                                length,
-                                register,
-                            } => {
-                                // The bytes are the program's own, written straight out: the
-                                // handle is the label, the length is the one the writer counted.
-                                let _ = register;
-                                text.push_str(&format!("    adr x1, {label}\n"));
-                                text.push_str(&format!("    mov x2, #{length}\n"));
-                                text.push_str("    mov x0, #1\n");
-                                text.push_str("    bl yev_write\n");
-                            }
+                            )))
                         }
                     }
                 }
-                Inst::Return { value: None } => {
-                    text.push_str("    ldr x30, [sp]\n    add sp, sp, #16\n    ret\n")
+                Inst::Return { value } => {
+                    if let Some(value) = value {
+                        let Some(slot) = slots.get(value) else {
+                            return Err(refusal(format!(
+                                "a return of a value `{}` never computed",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                    }
+                    text.push_str(&format!(
+                        "    ldr x30, [sp]\n    add sp, sp, #{frame}\n    ret\n"
+                    ));
                 }
                 other => {
                     return Err(refusal(format!(

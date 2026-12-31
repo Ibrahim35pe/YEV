@@ -260,7 +260,7 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
     let operands: Vec<&str> = if rest.is_empty() {
         Vec::new()
     } else {
-        rest.split(',').map(str::trim).collect()
+        split_operands(rest)
     };
     let parsed: Vec<Operand> = operands
         .iter()
@@ -394,6 +394,7 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "add" => "add",
         "sub" => "sub",
         "cmp" => "cmp",
+        "mul" => "mul",
         "neg" => "neg",
         "udiv" => "udiv",
         "msub" => "msub",
@@ -446,6 +447,12 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
 
 /// The bytes one parsed instruction encodes to.
 pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
+    // Every form here is the 64-bit one except the byte load and store, whose transfer register is
+    // `Wt`. A `w` name anywhere else is refused before any arm sees it, so no form can quietly
+    // encode the 64-bit operation a 32-bit one was written as.
+    if !matches!(instruction.mnemonic, "strb" | "ldrb") {
+        refuse_32_bit(&instruction.operands)?;
+    }
     let word = match (instruction.mnemonic, instruction.operands.as_slice()) {
         // The cast is safe because `parse` refuses an immediate outside 0..=0xFFFF before an
         // `Instruction` exists: the field is 16 bits and a value that did not fit would be written
@@ -512,6 +519,31 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
                 | (u32::from(source.index) << 5)
                 | u32::from(destination.index)
         }
+        // `ADD` (shifted register): ARM ARM, C6.2.5, `sf=1, op=0, S=0, 01011, shift=00, 0, Rm,
+        // imm6=0, Rn, Rd`.
+        (
+            "add",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0x8B00_0000
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `MUL` is `MADD Xd, Xn, Xm, XZR`: ARM ARM, C6.2.180, `sf=1, 0, 0, 11011, 000, Rm, o0=0,
+        // Ra=11111, Rn, Rd`. Multiplying into a zero addend is the product, and the field for the
+        // addend is what the instruction exists for.
+        (
+            "mul",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0x9B00_7C00
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
         // `CMP` (immediate) is `SUBS` with `Rd=31`, and register 31 in `Rd` is the zero register:
         // the comparison's result is the flags alone. ARM ARM, C6.2.268, `sf=1, op=1, S=1, 100010,
         // sh=0, imm12, Rn, Rd=11111`.
@@ -567,24 +599,22 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         ("str", [Operand::Register(transfer), Operand::Memory(address)])
             if transfer.width == Width::W64 =>
         {
-            (0xF900_0000 | (address_offset(address, 0, 1)? << 10))
-                | transfer_fields(address, transfer)
+            0xF900_0000 | address_offset(address, 8, 0, 1)? | transfer_fields(address, transfer)
         }
         ("ldr", [Operand::Register(transfer), Operand::Memory(address)])
             if transfer.width == Width::W64 =>
         {
-            (0xF940_0000 | (address_offset(address, 0, 1)? << 10))
-                | transfer_fields(address, transfer)
+            0xF940_0000 | address_offset(address, 8, 0, 1)? | transfer_fields(address, transfer)
         }
         ("strb", [Operand::Register(transfer), Operand::Memory(address)])
             if transfer.width == Width::W32 =>
         {
-            0x3900_0000 | address_offset(address, 0, 1)? | transfer_fields(address, transfer)
+            0x3900_0000 | address_offset(address, 1, 0, 1)? | transfer_fields(address, transfer)
         }
         ("ldrb", [Operand::Register(transfer), Operand::Memory(address)])
             if transfer.width == Width::W32 =>
         {
-            0x3940_0000 | address_offset(address, 0, 1)? | transfer_fields(address, transfer)
+            0x3940_0000 | address_offset(address, 1, 0, 1)? | transfer_fields(address, transfer)
         }
         // `MOV Xd, Xm` is `ORR Xd, XZR, Xm` (ARM ARM, C6.2.206, `sf=1, opc=01, 01010, shift=00, 0,
         // Rm, imm6=0, Rn=11111, Rd`), and `MOV Xd, SP` is `ADD Xd, SP, #0` (C6.2.4 with `Rn=31` in
@@ -723,6 +753,29 @@ fn comment_at(line: &str) -> Option<usize> {
     None
 }
 
+/// An instruction's operands, split at the commas that are not inside a bracket.
+///
+/// `ldr x0, [sp, #8]` is two operands: the register and one address. Splitting at every comma makes
+/// it three, and the address is then a bracket that never closes.
+fn split_operands(text: &str) -> Vec<&str> {
+    let mut operands = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (at, character) in text.char_indices() {
+        match character {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            ',' if depth == 0 => {
+                operands.push(text[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    operands.push(text[start..].trim());
+    operands
+}
+
 /// A directive's arguments, with a quoted string kept whole.
 ///
 /// `split_whitespace` would cut `.ascii "hello world"` into two arguments and the second would be
@@ -790,6 +843,31 @@ fn sub_immediate(destination: u8, source: u8, immediate: u32, s: bool, shift: bo
 /// The operands of one instruction as a slice, for the stack-pointer check.
 fn operand_list(operands: &[Register]) -> Vec<Register> {
     operands.to_vec()
+}
+
+/// Refuse a 32-bit register name in a form that is the 64-bit one.
+///
+/// `w0` and `x0` are one register, and `mov w0, w1` and `mov x0, x1` are different instructions
+/// that leave the upper half differently. Every data-processing form this assembler has is the
+/// 64-bit one, so a `w` name in one of them is refused by name rather than encoded as the 64-bit
+/// form: the source would name a 32-bit operation and the object would perform the 64-bit one.
+fn refuse_32_bit(operands: &[Operand]) -> Result<(), Diagnostic> {
+    for operand in operands {
+        if let Operand::Register(register) = operand {
+            if register.width == Width::W32 {
+                return Err(fault(
+                    format!(
+                        "`{}` names the low half of `x{}`, and this form is the 64-bit one: this \
+                         back end writes `x` registers in it",
+                        register.name, register.index
+                    ),
+                    0,
+                    1,
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuse the stack pointer in a form that has no place for it.
@@ -884,6 +962,7 @@ fn refuse_zero_register(operands: &[Operand]) -> Result<(), Diagnostic> {
 /// byte is one.
 fn address_offset(
     address: &crate::yma::Memory,
+    scale: i64,
     at: usize,
     length: usize,
 ) -> Result<u32, Diagnostic> {
@@ -894,18 +973,34 @@ fn address_offset(
             at + length,
         ));
     }
-    if !(0..=0xFFF).contains(&address.displacement) {
+    // The field counts transfers, not bytes: ARM ARM, C6.2.156 and C6.2.299, `imm12` is scaled by
+    // the size of the access, so a displacement of eight bytes is `imm12` 1 for a 64-bit load and
+    // 8 for a byte. A displacement the scale does not divide has no encoding at all, and the range
+    // is 0 to 4095 transfers rather than 0 to 4095 bytes.
+    if address.displacement % scale != 0 {
         return Err(fault(
             format!(
-                "the displacement {} does not fit the twelve bits an address offset carries: it \
-                 takes 0 to 4095",
+                "the displacement {} is not a multiple of {scale}, the size of the access this \
+                 form makes",
                 address.displacement
             ),
             at,
             at + length,
         ));
     }
-    Ok((address.displacement as u32) << 10)
+    let transfers = address.displacement / scale;
+    if !(0..=0xFFF).contains(&transfers) {
+        return Err(fault(
+            format!(
+                "the displacement {} is {transfers} transfers of {scale} bytes, and the twelve \
+                 bits an address offset carries hold 0 to 4095",
+                address.displacement
+            ),
+            at,
+            at + length,
+        ));
+    }
+    Ok((transfers as u32) << 10)
 }
 
 /// The `Rn` and `Rt` fields of a byte load or store.

@@ -490,6 +490,35 @@ host toolchain; the result runs."
 sentences until the AArch64 back end emits a program and the limits are measured there too. This is
 a proposal awaiting a decision; it is not a change to the document.
 
+## Q-20 — Where an AArch64 argument goes once the registers run out
+
+**The question.** The AArch64 procedure call standard passes the first eight integer arguments in
+`x0` to `x7` and the rest on the stack. The back end implements the first half: a parameter past the
+eighth is refused by name, with the parameter's index and the sentence saying that the ones after
+it go on the stack, which it does not write yet. The specification does not say how a parameter that
+arrives on the stack is named inside the callee, so there is nothing to implement against until it
+does.
+
+**What the standard settles, and what it leaves to the implementation.** The standard settles where
+the argument goes - on the stack, at the caller's `sp` when the call is made, sixteen-byte aligned,
+in order - and where a callee finds it: above its own frame, at the address it had on entry. What it
+does not settle is how a program names it, because that is not a question about the machine. A
+back end has to choose whether the callee copies a stack argument into its own frame at entry, or
+reads it in place through the incoming stack pointer, which it would then have to keep.
+
+**The proposal.** Read it in place, from the address `sp` had on entry, and keep that address in a
+callee-saved register for the life of the function, because every later stack adjustment moves `sp`.
+Copying into the frame at entry is the alternative and costs a load and a store per argument; it is
+simpler to read and it makes a parameter's address a frame offset like any other value's.
+
+**Recommendation.** Take the copy: this back end already keeps every value in a frame slot, so a
+parameter that arrives on the stack would land where every other value lives, and the function would
+have one addressing rule rather than two. The cost is one load and one store per stack argument,
+which is nothing next to a rule that has two cases.
+
+**Not implemented either way.** The refusal is the current state, and it is honest: a program with a
+ninth parameter is told which parameter and why.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

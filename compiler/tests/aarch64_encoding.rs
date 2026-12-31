@@ -260,3 +260,64 @@ fn a_string_ending_in_a_backslash_does_not_open_a_comment() {
         "the directive keeps its one backslash"
     );
 }
+
+/// The address offset counts transfers, not bytes, and the width of a register is honoured.
+///
+/// Both were latent until a frame slot put a value at a nonzero offset: the splitter refused
+/// `[x9, #8]` before the encoder saw it, so the missing scale could not be exercised, and nothing
+/// the emitter wrote named a `w` register. A green gate over either is a gate over code that never
+/// ran.
+#[test]
+fn an_address_offset_counts_transfers_and_a_32_bit_name_is_refused() {
+    // Eight bytes is one transfer in a 64-bit form, so `imm12` is 1 and the word is the base plus
+    // 1 << 10. The manual's field, C6.2.156: `imm12` is scaled by the access size.
+    let text = ".text\n.globl _start\n_start:\n    str x9, [sp, #8]\n    ldr x0, [sp, #16]\n";
+    let assembly = yev::aarch64::parse(text).expect("the bracket is one operand");
+    let object = yev::elf::object_for(yev::target::Machine::AArch64, &assembly).expect("assembles");
+    let read =
+        yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object").expect("reads");
+    let section = read
+        .sections
+        .iter()
+        .find(|section| section.name == ".text")
+        .expect("a text section");
+    let word = |at: usize| {
+        u32::from_le_bytes([
+            section.data[at],
+            section.data[at + 1],
+            section.data[at + 2],
+            section.data[at + 3],
+        ])
+    };
+    assert_eq!(
+        word(0),
+        0xF900_0000 | (1 << 10) | (31 << 5) | 9,
+        "eight bytes is one transfer, not eight"
+    );
+    assert_eq!(
+        word(4),
+        0xF940_0000 | (2 << 10) | (31 << 5),
+        "sixteen bytes is two transfers"
+    );
+    // A displacement the scale does not divide has no encoding at all.
+    let refused = yev::aarch64::parse(".text\n_start:\n    str x9, [sp, #7]\n")
+        .and_then(|assembly| yev::elf::object_for(yev::target::Machine::AArch64, &assembly))
+        .expect_err("seven bytes is not a multiple of eight");
+    assert!(
+        refused.message.contains("not a multiple of 8"),
+        "the refusal names the scale: {}",
+        refused.message
+    );
+    // And a 32-bit name in a 64-bit form is refused rather than encoded as the 64-bit one.
+    for line in ["mov w0, w1", "cmp w0, #0", "cbz w0, 1f", "add w0, w0, #1"] {
+        let text = format!(".text\n_start:\n    {line}\n1:\n");
+        let assembly = yev::aarch64::parse(&text).expect("the line is read");
+        let refused = yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+            .expect_err("it is refused");
+        assert!(
+            refused.message.contains("64-bit one"),
+            "`{line}` names a 32-bit register in a 64-bit form: {}",
+            refused.message
+        );
+    }
+}

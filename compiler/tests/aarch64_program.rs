@@ -149,6 +149,65 @@ fn a_program_that_prints_runs_and_writes_its_number() {
     }
 }
 
+/// A value that arrives from outside the routine that prints it.
+///
+/// Everything before this printed a constant the source wrote. Here the value crosses a call: it is
+/// built in one function, passed in an argument register, stored in the callee's frame, and printed
+/// there - which is the whole of the path a program's data takes.
+#[test]
+fn a_value_passed_across_a_call_is_what_gets_printed() {
+    let cases = [
+        ("fn show(x: Int64) { print(x); }\nshow(42);\n", "42"),
+        ("fn show(x: Int64) { print(x); }\nshow(0);\n", "0"),
+        (
+            "fn add(a: Int64, b: Int64) -> Int64 { return a + b; }\nprint(add(1, 2));\n",
+            "3",
+        ),
+        (
+            "fn twice(x: Int64) -> Int64 { return x + x; }\nprint(twice(21));\n",
+            "42",
+        ),
+        (
+            "fn mul(a: Int64, b: Int64) -> Int64 { return a * b; }\nprint(mul(6, 7));\n",
+            "42",
+        ),
+        (
+            "fn sub(a: Int64, b: Int64) -> Int64 { return a - b; }\nprint(sub(50, 8));\n",
+            "42",
+        ),
+    ];
+    for (source, expected) in cases {
+        let source = yev::Source::new("call.yev", source);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("the module lowers");
+        let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+        let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+        let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+        let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+            .expect("the linker reads it back");
+        let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+            .expect("the linker links it");
+        let directory =
+            std::env::temp_dir().join(format!("yev-aarch64-call-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("a directory to run in");
+        let path = directory.join("program");
+        std::fs::write(&path, &binary).expect("the program is written");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("the program is marked runnable");
+        }
+        let (status, written) = start(&path);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(
+            written, expected,
+            "the program writes the value that crossed the call"
+        );
+        assert_eq!(status, Some(0), "and exits with the status it asked for");
+    }
+}
+
 /// The two things the back end refuses, each naming the real cause rather than a symptom.
 #[test]
 fn a_print_of_two_values_and_a_function_out_of_registers_are_refused_by_name() {
@@ -164,19 +223,18 @@ fn a_print_of_two_values_and_a_function_out_of_registers_are_refused_by_name() {
         refused.message
     );
 
-    // Eight constants in one function: the registers a value may live in are x9 to x15, and the
-    // refusal names that rather than reaching x31, which is not a register this assembler has.
-    let mut program = String::new();
-    for number in 1..=8 {
-        program.push_str(&format!("print({number});\n"));
-    }
-    let source = yev::Source::new("many.yev", &program);
+    // A parameter this back end cannot pass: the first eight go in registers and the rest on the
+    // stack, and the refusal names the parameter rather than silently dropping it.
+    let source = yev::Source::new(
+        "nine.yev",
+        "fn f(a: Int64, b: Int64, c: Int64, d: Int64, e: Int64, g: Int64, h: Int64, i: Int64, j: Int64) { print(a); }\nf(1, 2, 3, 4, 5, 6, 7, 8, 9);\n",
+    );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("the module lowers");
     let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
     assert!(
-        refused.message.contains("registers for") && refused.message.contains("x9 to x15"),
-        "the refusal names the registers it has: {}",
+        refused.message.contains("parameter 8") && refused.message.contains("on the stack"),
+        "the refusal names the parameter and what it would need: {}",
         refused.message
     );
 }
