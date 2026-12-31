@@ -38,7 +38,7 @@ const PROGRAMS: [&str; 4] = [
 
 #[test]
 fn every_program_the_ui_library_is_made_of_answers_the_same_natively() {
-    let directory = std::env::temp_dir().join("yev-ui-native");
+    let directory = std::env::temp_dir().join(format!("yev-ui-native-{}", std::process::id()));
     for program in PROGRAMS {
         let path = root().join(program);
         assert!(

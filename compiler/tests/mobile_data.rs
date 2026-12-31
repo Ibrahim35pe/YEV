@@ -67,7 +67,7 @@ fn run_both(name: &str, program: &Path) -> (String, String) {
         "{name} runs in the interpreter: {}",
         String::from_utf8_lossy(&interpreted.stderr)
     );
-    let directory = std::env::temp_dir().join(format!("yev-data-{name}"));
+    let directory = std::env::temp_dir().join(format!("yev-data-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to build in");
     let binary = directory.join("program");
@@ -142,7 +142,7 @@ fn every_policy_answers_the_table_and_the_module_path_agrees() {
 
 #[test]
 fn a_model_that_leaves_a_policy_out_is_refused_rather_than_defaulted() {
-    let directory = std::env::temp_dir().join("yev-data-omitted");
+    let directory = std::env::temp_dir().join(format!("yev-data-omitted-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to write in");
     let program = directory.join("omitted.yev");

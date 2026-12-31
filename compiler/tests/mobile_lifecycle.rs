@@ -133,7 +133,8 @@ fn answers(name: &str) -> (String, String) {
         "the lifecycle program runs: {}",
         String::from_utf8_lossy(&interpreted.stderr)
     );
-    let directory = std::env::temp_dir().join(format!("yev-lifecycle-{name}"));
+    let directory =
+        std::env::temp_dir().join(format!("yev-lifecycle-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to build in");
     let binary = directory.join("program");
