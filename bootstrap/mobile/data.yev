@@ -1,0 +1,178 @@
+// The data policy of part 32 §32.5 and §32.6, as values a model cannot omit.
+//
+// YEV-MOB-08: a model that holds something sensitive declares how it is encrypted, backed up and
+// kept. YEV-MOB-10: the connection state is an estimate, not a promise - the application is told
+// what the device believes, and the word "online" is not a guarantee that a request will arrive.
+// YEV-MOB-11: a conflict is resolved by a policy the model declares, and "newest wins" is one
+// choice among them rather than the rule.
+//
+// The fields are mandatory because a struct's constructor takes every field: a model that leaves a
+// policy out is refused by the checker (YEV3044, "takes 3 values, and this gives 2") rather than
+// defaulted. That is the language's contribution and it is not the whole of this item - what this
+// file adds is the shape of the choices, so that "explicit" is something a test can read.
+
+// How the bytes of a sensitive field are kept at rest.
+enum Encryption {
+    // Encrypted with a key the platform holds for this application.
+    PlatformKey,
+    // Encrypted with a key the person supplies.
+    PersonKey,
+    // Held in the clear, which is a choice a model may declare and a reviewer can see.
+    Cleartext,
+}
+
+// Whether the bytes leave the device.
+enum Backup {
+    Included,
+    Excluded,
+}
+
+// How long a record is kept after the person asks for it to be removed.
+enum Retention {
+    Immediate,
+    Days(amount: Int64),
+    UntilAsked,
+}
+
+// What the device believes about its connection. It is an estimate: `Online` says the device has a
+// route, not that a request will arrive, and nothing in this file promises otherwise
+// (YEV-MOB-10, YEV-CLAIM-01).
+enum Connection {
+    Online,
+    Offline,
+    Unknown,
+}
+
+// What resolving two versions answers: the version they agree on, or a refusal. The refusal is a
+// case of its own rather than a sentinel inside the version domain, where a record whose version is
+// -1 and a policy that refused would be the same answer and nothing could tell them apart.
+enum Resolution {
+    Agreed(version: Int64),
+    Refused,
+}
+
+// What happens when two versions of one record disagree.
+enum Conflict {
+    NewestWins,
+    OldestWins,
+    Refuse,
+}
+
+// A record that holds something sensitive, so every policy is a field and none of them is a
+// default.
+struct Record {
+    name: String,
+    encryption: Encryption,
+    backup: Backup,
+    retention: Retention,
+    conflict: Conflict,
+}
+
+// The connection as the application sees it, with the queue it is carrying.
+struct Sync {
+    link: Connection,
+    pending: Int64,
+}
+
+fn encryption_name(policy: Encryption) -> String {
+    match policy {
+        when PlatformKey { return "platform-key"; }
+        when PersonKey { return "person-key"; }
+        when Cleartext { return "cleartext"; }
+    }
+}
+
+fn backup_name(policy: Backup) -> String {
+    match policy {
+        when Included { return "included"; }
+        when Excluded { return "excluded"; }
+    }
+}
+
+fn retention_name(policy: Retention) -> String {
+    match policy {
+        when Immediate { return "immediate"; }
+        when Days(amount) { return "days-" + int_text(amount); }
+        when UntilAsked { return "until-asked"; }
+    }
+}
+
+fn conflict_name(policy: Conflict) -> String {
+    match policy {
+        when NewestWins { return "newest-wins"; }
+        when OldestWins { return "oldest-wins"; }
+        when Refuse { return "refuse"; }
+    }
+}
+
+fn connection_name(link: Connection) -> String {
+    match link {
+        when Online { return "online"; }
+        when Offline { return "offline"; }
+        when Unknown { return "unknown"; }
+    }
+}
+
+// The version the two sides agree on, by the policy the model declares - the record's own field,
+// not a policy passed in beside it, so a model that declares one thing and merges by another cannot
+// be written. The same two versions under two policies answer differently, which is what makes the
+// declaration checkable: a merge that ignored its policy would answer the same thing three times.
+fn resolve(model: Record, local: Int64, remote: Int64) -> Resolution {
+    match model.conflict {
+        when NewestWins {
+            if (remote > local) { return Agreed(remote); }
+            return Agreed(local);
+        }
+        when OldestWins {
+            if (remote < local) { return Agreed(remote); }
+            return Agreed(local);
+        }
+        when Refuse { return Refused; }
+    }
+}
+
+fn resolution_text(answer: Resolution) -> String {
+    match answer {
+        when Agreed(version) { return int_text(version); }
+        when Refused { return "refused"; }
+    }
+}
+
+// What the application may do with the queue: a guess, said as a guess - and the queue's own
+// length is part of it, because a full queue cannot send whatever the link believes. Without this
+// the field would be printed and read by nothing, which is a declared fact that nothing uses.
+fn may_send(sync: Sync, capacity: Int64) -> String {
+    if (sync.pending >= capacity) {
+        return "full";
+    }
+    match sync.link {
+        when Online { return "send"; }
+        when Offline { return "wait"; }
+        when Unknown { return "ask"; }
+    }
+}
+
+let profile: Record = Record("ada", PersonKey, Excluded, Days(30), Refuse);
+print(profile.name + " " + encryption_name(profile.encryption) + " " + backup_name(profile.backup) + " " + retention_name(profile.retention) + " " + conflict_name(profile.conflict));
+
+// The same two versions through three models that differ only in the policy they declare.
+let models: List<Record> = [
+    Record("a", PersonKey, Excluded, Days(30), NewestWins),
+    Record("a", PersonKey, Excluded, Days(30), OldestWins),
+    Record("a", PersonKey, Excluded, Days(30), Refuse)
+];
+var i: Int64 = 0;
+while (i < len(models)) {
+    print(conflict_name(models[i].conflict) + " " + resolution_text(resolve(models[i], 5, 3)));
+    i = i + 1;
+}
+
+// Three links carrying nothing, and one carrying more than it may: the same link answers
+// differently when the queue is full, which is the field being read rather than printed.
+let links: List<Connection> = [Online, Offline, Unknown];
+var j: Int64 = 0;
+while (j < len(links)) {
+    print(connection_name(links[j]) + " " + may_send(Sync(links[j], 2), 8));
+    j = j + 1;
+}
+print(connection_name(Online) + " " + may_send(Sync(Online, 9), 8));
