@@ -247,10 +247,97 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// be documented, the command names it and carries on with the other five hundred and thirty, and it
 /// answers 1 so a person who asked for pages hears about the forty they did not get. A run that
 /// answered 0 with forty files missing would be the silent kind of wrong.
+/// The pages the command writes for the repository's sources, and the files it refuses.
+const DOCUMENTED_PAGES: usize = 537;
+const REFUSED: usize = 40;
+
+/// The `.yev` files the command reads, derived rather than written twice: every source is either a
+/// page or a refusal. The written tree holds one file the sources do not - the root index - so the
+/// file count is the page count plus one, and the sources are the pages and the refusals added.
+const SOURCE_FILES: usize = DOCUMENTED_PAGES + REFUSED;
+
+/// Every `.yev` file under `root`, as paths relative to it, sorted - the set `yev doc` reads.
+fn documented_sources(root: &Path) -> Vec<PathBuf> {
+    fn walk(directory: &Path, root: &Path, found: &mut Vec<PathBuf>) {
+        let entries = match std::fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(_) => return,
+        };
+        for entry in entries {
+            let Ok(entry) = entry else { continue };
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().and_then(|name| name.to_str()) == Some(".git") {
+                    continue;
+                }
+                walk(&path, root, found);
+            } else if path.extension().and_then(|extension| extension.to_str()) == Some("yev") {
+                found.push(
+                    path.strip_prefix(root)
+                        .expect("a file under the root")
+                        .to_path_buf(),
+                );
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, root, &mut found);
+    found.sort();
+    found
+}
+
+/// Copy the files `yev doc` reads into `into`, keeping their relative paths, and answer how many.
+fn copy_documented_sources(root: &Path, into: &Path, sources: &[PathBuf]) -> usize {
+    for relative in sources {
+        let target = into.join(relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).expect("a directory for a page");
+        }
+        std::fs::copy(root.join(relative), &target).expect("a copied source");
+    }
+    sources.len()
+}
+
 #[test]
 fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     let _lock = common::compiler_lock();
     use std::process::Command;
+
+    // The subject is the command's determinism, and the filesystem it happens to sit on is not: the
+    // repository lives on a mount that stalls for two minutes at a time, which the guard below reads
+    // as a run that has stopped printing. So both runs are made against one copy under /tmp, taken
+    // once, before either guard starts, and measured at about seven seconds for the whole tree.
+    //
+    // A copy can be truncated by the same stall, and then two runs agree on an equally incomplete
+    // tree - passing for exactly the reason this test exists to catch. So the copy is checked
+    // against the source three ways before it is used: the source walk is SOURCE_FILES, the copy
+    // walk is SOURCE_FILES, and the two sets of relative paths are equal, so a missing or renamed
+    // file fails as itself and names the path.
+    let repository = root();
+    let sources = documented_sources(&repository);
+    assert_eq!(
+        sources.len(),
+        SOURCE_FILES,
+        "the repository holds {} `.yev` files; the measurement is {SOURCE_FILES}",
+        sources.len()
+    );
+    let copy = common::scratch("doc-repository-copy");
+    let started = std::time::Instant::now();
+    let copied = copy_documented_sources(&repository, &copy, &sources);
+    let copying = started.elapsed();
+    let in_copy = documented_sources(&copy);
+    assert_eq!(
+        in_copy.len(),
+        SOURCE_FILES,
+        "the copy holds {copied} `.yev` files; the measurement is {SOURCE_FILES}"
+    );
+    assert_eq!(
+        in_copy, sources,
+        "the copy does not hold the repository's `.yev` files: {} in the copy, {} in the repository",
+        in_copy.len(),
+        sources.len()
+    );
+    eprintln!("copied {copied} sources in {copying:?}");
 
     let directory = common::scratch("doc-repository");
     let first = directory.join("first");
@@ -264,7 +351,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
         let run = common::output_with_stall(
             Command::new(env!("CARGO_BIN_EXE_yev"))
                 .arg("doc")
-                .arg(root())
+                .arg(&copy)
                 .arg("--out")
                 .arg(out),
             std::time::Duration::from_secs(120),
@@ -285,19 +372,24 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
         "a run with refused files answers 1, and it wrote {} pages",
         written.len()
     );
+    // The pages are the sources less the refusals, and the written tree is the pages plus the root
+    // index: the record's pages, `bootstrap/ui/tree.yev`, `state.yev`, `layout.yev`, `element.yev`,
+    // `bootstrap/mobile/capability.yev`, `permission.yev` and `refusal_is_not_fatal.yev`, and the
+    // index for `bootstrap/ui/`. The message states the derivation rather than a second number, so
+    // it cannot disagree with the constants the way a written total did.
     assert_eq!(
         written.len(),
-        538,
-        "the run wrote {} files; the measurement is 538 - 537 pages (the record's 532, `bootstrap/ui/tree.yev`, `bootstrap/ui/state.yev`, `bootstrap/ui/layout.yev`, `bootstrap/ui/element.yev`, `bootstrap/mobile/capability.yev`, `bootstrap/mobile/permission.yev`, `bootstrap/mobile/refusal_is_not_fatal.yev`, and the index for `bootstrap/ui/`) and the root index",
+        DOCUMENTED_PAGES + 1,
+        "the run wrote {} files; the measurement is {SOURCE_FILES} sources less {REFUSED} refused = {DOCUMENTED_PAGES} pages, plus the root index",
         written.len()
     );
     assert_eq!(
-        refused, 40,
+        refused, REFUSED,
         "{refused} files were refused; the measurement is 40, the fixtures the parser does not accept"
     );
     assert_eq!(
         written.len() - 1 + refused,
-        577,
+        SOURCE_FILES,
         "the pages and the refusals have to be the files: {} pages, {refused} refused",
         written.len() - 1
     );
