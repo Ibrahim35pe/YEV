@@ -18,6 +18,7 @@
 //! assert_eq!(String::from_utf8(output).unwrap(), "3\n");
 //! ```
 
+pub mod aarch64;
 pub mod ast;
 pub mod ast_form;
 pub mod check_form;
