@@ -235,6 +235,130 @@ fn a_print_of_two_values_and_a_function_out_of_registers_are_refused_by_name() {
     );
 }
 
+/// A parameter's kind is its type, not the register it arrived in: a `Bool` parameter prints the word
+/// the value stands for, where the register's number used to print as `1`.
+#[test]
+fn a_bool_parameter_prints_the_word_it_stands_for() {
+    let source = yev::Source::new(
+        "bool-parameter.yev",
+        "fn show(b: Bool) { print(b); }\nshow(true);\nshow(false);\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native_arm64::assembly(&module).expect("the emitter writes it");
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&assembly, "bool-parameter", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "truefalse", ""),
+        "a Bool parameter is not the word it stands for"
+    );
+}
+
+/// A text parameter is refused by name rather than printed as its address: a caller passes the
+/// address and not the length, so a callee cannot read one, and the arm that would use it says so.
+#[test]
+fn a_text_parameter_is_refused_by_name() {
+    let source = yev::Source::new(
+        "text-parameter.yev",
+        "fn show(s: String) { print(s); }\nshow(\"hi\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("does not know") && refused.message.contains("show"),
+        "the refusal does not name the arm and the function: {}",
+        refused.message
+    );
+}
+
+/// Two text parameters added is refused rather than pointer addition: the operands' kinds are
+/// unknown, which the arithmetic arm refuses before it reads a register.
+#[test]
+fn a_concatenation_of_two_text_parameters_is_refused_by_name() {
+    let source = yev::Source::new(
+        "cat.yev",
+        "fn cat(a: String, b: String) { print(a + b); }\ncat(\"x\", \"y\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("no length") || refused.message.contains("does not know"),
+        "the refusal does not say why a text parameter cannot be added: {}",
+        refused.message
+    );
+}
+
+/// A call's result is the callee's result type: a function that answers a text is refused where its
+/// result is printed, rather than the text's address printed as a number. The `if` matters - a
+/// single-block function is inlined, and the inlined form is a different instruction path.
+#[test]
+fn a_returned_text_is_refused_by_name() {
+    let source = yev::Source::new(
+        "pick.yev",
+        "fn pick(s: String, n: Int64) -> String { if (n == 0) { return s; } return \"other\"; }\nprint(pick(\"hi\", 0));\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("does not know"),
+        "the refusal does not name the unknown kind: {}",
+        refused.message
+    );
+}
+
+/// A write through a handle opened for reading stops the run: the kernel answers EBADF, and a run
+/// that carried on would print the word after a write that never happened.
+#[test]
+fn a_write_through_a_handle_opened_for_reading_stops_the_run() {
+    let directory = scratch();
+    let path = directory.join("read-only.txt");
+    std::fs::write(&path, "hello").expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nwrite_text(f, t);\nprint(\"done\");\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "write-through");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(1),
+        "a write through a read-only handle did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said, "cannot write through a file\n",
+        "the stop is not the sentence the x86 back end writes: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed after a write that failed: {written:?}"
+    );
+}
+
+/// A frame larger than the immediate a `sub` takes is built in chunks that fit: six hundred calls,
+/// each with its own constant and its own result, put the frame past the twelve-bit field, and the
+/// program runs rather than being refused with a sentence about an operand count. The callee has an
+/// `if` so it is not inlined, which is what keeps the six hundred constants in the caller.
+#[test]
+fn a_frame_past_the_immediate_is_built_in_chunks() {
+    let mut program = String::from("fn f(n: Int64) { if (n == 0) { print(n); } }\n");
+    for value in 0..600 {
+        program.push_str(&format!("f({value});\n"));
+    }
+    let directory = scratch();
+    let (status, written, said) = run_source(&program, &directory, "big-frame");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "0", ""),
+        "a frame past the immediate is not built in chunks that fit"
+    );
+}
+
 /// A scratch directory for one test, named for the test that asked for it.
 ///
 /// Two tests that build a directory from the process id alone share one, and under a parallel test

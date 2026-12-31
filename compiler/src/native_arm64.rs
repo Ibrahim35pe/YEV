@@ -11,7 +11,7 @@
 //! changed frame model, which a table cannot do.
 
 use crate::diagnostic::Diagnostic;
-use crate::yir::{Constant, Function, Inst, Module, ValueId};
+use crate::yir::{Constant, Function, Inst, Module, Type, ValueId};
 
 /// The routines every program carries, in the order the x86 runtime writes them.
 ///
@@ -341,6 +341,26 @@ pub fn reader() -> String {
     text
 }
 
+/// `direction sp, sp, #chunk` as many times as the frame needs, in chunks of 4080.
+///
+/// Measured: a program whose frame was built in chunks of 4095 was refused with "`sub` with 3
+/// operands is not a form this assembler has", and the same program with chunks of 4080 ran. The
+/// immediate is not what was refused - `sub sp, sp, #4095` and `add sp, sp, #4095` each assemble on
+/// their own - so the rule is the one the procedure call standard states: an adjustment of `sp` has
+/// to leave it sixteen-byte aligned, and 4080 is 255 sixteens while 4095 is not. Frames are already
+/// rounded up to sixteen, so every chunk and every remainder is a multiple of sixteen. The register
+/// form is not an alternative: it refuses `sp` as a source by name.
+fn frame_adjust(direction: &str, frame: u64) -> String {
+    let mut text = String::new();
+    let mut left = frame;
+    while left > 0 {
+        let chunk = left.min(4080);
+        text.push_str(&format!("    {direction} sp, sp, #{chunk}\n"));
+        left -= chunk;
+    }
+    text
+}
+
 /// The instructions that put `value` in `register`: a `mov` for what fits in sixteen bits and a
 /// `movz`/`movk` pair for what does not, because the immediate a `mov` takes is the narrow one.
 fn mov_wide(register: &str, value: usize) -> String {
@@ -437,6 +457,12 @@ pub fn opener_strings() -> String {
         crate::yma::ascii_literal(HEAP_FULL)
     ));
     text.push_str("yev_line_end:\n    .ascii \"\\n\"\n");
+    // The sentence the x86 back end writes when a descriptor cannot be written through, from the
+    // same words, so a stop on either path reads the same.
+    text.push_str(&format!(
+        "yev_cannot_write:\n    .ascii {}\n",
+        crate::yma::ascii_literal(CANNOT_WRITE)
+    ));
     text.push_str(&format!(
         "yev_errno_open:\n    .ascii {}\n",
         crate::yma::ascii_literal(" (os error ")
@@ -529,16 +555,44 @@ pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
 /// on rather than the number of bytes it wanted.
 pub const HEAP_FULL: &str = "the heap is full\n";
 
+/// What a run says when a write fails: the x86 back end's words for a descriptor that cannot be
+/// written through, which is what `write` answers on a handle opened for reading.
+pub const CANNOT_WRITE: &str = "cannot write through a file\n";
+
 pub fn routines() -> String {
     let mut text = String::new();
     // `yev_write`: the write call, with the descriptor, the buffer and the length already in `x0`,
     // `x1` and `x2`. `__NR_write` is 64 in `asm-generic/unistd.h`, which is where `EXIT`'s 93 comes
     // from as well. The x86 routine is the same three instructions with a different number in a
     // different register, and the call returns the count written in `x0`, which nothing here reads.
+    // `yev_write`: the descriptor in `x0`, the buffer in `x1`, the count in `x2`, written until the
+    // count is consumed. A write may take less than it was given, and the two callers that would
+    // show it are the number printer, where `12` would become `1` - a valid different number - and
+    // `write_text`, where the file would be silently short and the program would carry on. A failed
+    // call is not a short write: the run stops with the sentence the x86 back end writes for a
+    // descriptor that cannot be written through, because a program that carries on after it is
+    // answering a question about a file that was never written.
     text.push_str("yev_write:\n");
+    text.push_str("1:\n");
+    text.push_str("    cbz x2, 2f\n");
     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::WRITE));
     text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.le yev_write_failed\n");
+    text.push_str("    add x1, x1, x0\n");
+    text.push_str("    sub x2, x2, x0\n");
+    text.push_str("    b 1b\n");
+    text.push_str("2:\n");
     text.push_str("    ret\n");
+    text.push_str("yev_write_failed:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_cannot_write\n");
+    text.push_str(&format!("    mov x2, #{}\n", CANNOT_WRITE.len()));
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::WRITE));
+    text.push_str("    svc #0\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
     // `yev_print_i64`: the value in `x0`, written to the standard output.
     //
     // The x86 routine keeps its digits in a 64-byte frame below `%rbp` and writes them backwards
@@ -647,8 +701,16 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(".text\n");
     text.push_str(&routines());
     let mut strings: Vec<(String, String)> = Vec::new();
+    // What each function answers, by name: a call's result is the callee's result type, and without
+    // this map the only thing the arm could say about it was that it arrived in a register - which is
+    // the ABI's fact, not the value's kind.
+    let results: std::collections::HashMap<String, Type> = module
+        .functions
+        .iter()
+        .map(|function| (function.name.clone(), function.result.clone()))
+        .collect();
     for function in &module.functions {
-        text.push_str(&body(function, &mut strings)?);
+        text.push_str(&body(function, &mut strings, &results)?);
     }
     // The allocator and the heap it hands out of, together: `routines()` is the printing runtime
     // alone, because a caller that writes its own program supplies its own sections and would
@@ -730,7 +792,11 @@ enum Kind {
 /// Every value lives in a stack slot rather than in a register. A call clobbers the registers a
 /// value could be in - the argument registers are the caller's to lose - so a value that has to
 /// survive a call cannot be held in one. A slot costs a store and a load and removes the question.
-fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<String, Diagnostic> {
+fn body(
+    function: &Function,
+    strings: &mut Vec<(String, String)>,
+    results: &std::collections::HashMap<String, Type>,
+) -> Result<String, Diagnostic> {
     // The frame: the link register first, then one eight-byte slot per value, rounded up to a
     // multiple of sixteen because the AArch64 procedure call standard requires the stack pointer to
     // be sixteen-byte aligned at every point a caller or callee can see it.
@@ -760,7 +826,12 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
 
     let mut text = String::new();
     text.push_str(&format!("{}:\n", entry(&function.name)));
-    text.push_str(&format!("    sub sp, sp, #{frame}\n"));
+    // The frame is built in chunks that fit the immediate: the immediate a `sub` takes is twelve
+    // bits, and a function with six hundred values has a frame of 4832, which the encoder refused as
+    // "`sub` with 3 operands is not a form this assembler has" - a sentence about the operand count
+    // for a fault in the range. The register form is not the way out either: `sp` is not one of the
+    // registers that form takes, which its own refusal says.
+    text.push_str(&frame_adjust("sub", frame));
     text.push_str("    str x30, [sp]\n");
 
     for block in &function.blocks {
@@ -782,7 +853,21 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                     }
                     let slot = slots[dst];
                     text.push_str(&format!("    str x{}, [sp, #{}]\n", index, offset_of(slot)));
-                    kinds.insert(*dst, Kind::Int);
+                    // The kind is the parameter's type, not the register it arrived in: an argument
+                    // is a value, and what a register holds says nothing about what the value is. A
+                    // text parameter is left without a kind, because a caller passes the address and
+                    // not the length - the length is in the eight bytes before a text this back end
+                    // produced at run time and nowhere for a literal, so a callee cannot read one.
+                    // Every arm that uses a value refuses an unknown kind by name.
+                    match function.params.get(*index) {
+                        Some(Type::I64) => {
+                            kinds.insert(*dst, Kind::Int);
+                        }
+                        Some(Type::Bool) => {
+                            kinds.insert(*dst, Kind::Bool);
+                        }
+                        _ => {}
+                    }
                 }
                 Inst::Const { dst, value } => {
                     let slot = slots[dst];
@@ -848,6 +933,18 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                         return Err(refusal(format!(
                             "`{op:?}` on a text this program read at run time, in `{}`: this back end \
                              has no concatenation and no comparison by value for one yet",
+                            function.name
+                        )));
+                    }
+                    // A value whose kind is unknown is a text parameter or a returned text: a
+                    // pointer with no length beside it. Adding or comparing one answers a number
+                    // that is not what the program asked for, so it is refused here rather than
+                    // emitted - the same floor as the arm above, for the same reason.
+                    if !kinds.contains_key(lhs) || !kinds.contains_key(rhs) {
+                        return Err(refusal(format!(
+                            "`{op:?}` on a value whose kind this back end does not know, in `{}`: a \
+                             text parameter or a text a call answered has an address here and no \
+                             length, so no operation on it can be written",
                             function.name
                         )));
                     }
@@ -920,7 +1017,19 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                     text.push_str(&format!("    bl {}\n", entry(callee)));
                     if let Some(slot) = slots.get(dst) {
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
-                        kinds.insert(*dst, Kind::Int);
+                        // The result's kind is the callee's result type. A text result is left
+                        // without a kind for the same reason a text parameter is: the callee answers
+                        // an address and not the length, so anything that reads it is refused by
+                        // name instead of reading eight bytes that are not a count.
+                        match results.get(callee) {
+                            Some(Type::I64) => {
+                                kinds.insert(*dst, Kind::Int);
+                            }
+                            Some(Type::Bool) => {
+                                kinds.insert(*dst, Kind::Bool);
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 Inst::ReadText { dst, file } => {
@@ -1085,9 +1194,9 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                         };
                         text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
                     }
-                    text.push_str(&format!(
-                        "    ldr x30, [sp]\n    add sp, sp, #{frame}\n    ret\n"
-                    ));
+                    text.push_str("    ldr x30, [sp]\n");
+                    text.push_str(&frame_adjust("add", frame));
+                    text.push_str("    ret\n");
                 }
                 other => {
                     return Err(refusal(format!(

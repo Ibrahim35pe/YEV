@@ -66,6 +66,12 @@ fn program(load: &str) -> String {
     text.push_str("    mov x0, #7\n");
     text.push_str("    mov x8, #93\n");
     text.push_str("    svc #0\n");
+    // The write routine's own sentence, because a write that fails stops the run with it: this
+    // program is hand-written, so the string `routines()` refers to is this test's to emit.
+    text.push_str(&format!(
+        "yev_cannot_write:\n    .ascii {}\n",
+        yev::yma::ascii_literal(yev::native_arm64::CANNOT_WRITE)
+    ));
     text.push_str(&yev::native_arm64::runtime_strings());
     text
 }
