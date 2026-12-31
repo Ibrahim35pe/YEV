@@ -287,7 +287,17 @@ pub fn refusal_not_ready(name: &str, line: &Line) -> Diagnostic {
 /// not a claim about it.
 pub fn probe_linux(yev: &Path) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("yev-readiness-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|error| format!("no directory to build in: {error}"))?;
+    let outcome = probe_linux_in(yev, &dir);
+    // The directory is the probe's own and goes with it. Left behind, every `yev release --readiness`
+    // left a directory and a built binary in the temporary directory of the machine it measured, which
+    // is a report about a tree quietly filling the disk it runs on.
+    let _ = std::fs::remove_dir_all(&dir);
+    outcome
+}
+
+/// The probe itself, in a directory the caller made and the caller removes.
+fn probe_linux_in(yev: &Path, dir: &Path) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|error| format!("no directory to build in: {error}"))?;
     let source = dir.join("probe.yev");
     std::fs::write(&source, "let x: Int64 = 40 + 2;\n")
         .map_err(|error| format!("no source to build: {error}"))?;
@@ -315,9 +325,11 @@ pub fn probe_linux(yev: &Path) -> Result<String, String> {
             String::from_utf8_lossy(&run.stderr).trim()
         ));
     }
+    // The path is not named: the directory is removed before this sentence is read, and a report that
+    // names a file it has deleted sends its reader to look for something that is not there. What the
+    // sentence reports is that the probe ran, which is what the readiness claim rests on.
     Ok(format!(
-        "a program was built with `{}` and run, exit 0 ({})",
-        yev.display(),
-        binary.display()
+        "a program was built with `{}` and run, exit 0, in a directory of its own",
+        yev.display()
     ))
 }

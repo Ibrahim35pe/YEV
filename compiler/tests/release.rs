@@ -73,8 +73,14 @@ fn linux_readiness_passes_and_names_its_evidence() {
         "the report measured the tree rather than repeating what it was told: {out_text}"
     );
     assert!(
-        out_text.contains("probe.bin") && out_text.contains("exit 0"),
-        "the report names the artefact it built and ran: {out_text}"
+        out_text.contains("a program was built with") && out_text.contains("exit 0"),
+        "the report says it built and ran a program, which is the evidence the readiness claim rests \
+         on: {out_text}"
+    );
+    assert!(
+        !out_text.contains("probe.bin"),
+        "and it does not name the artefact's path: the probe removes its directory, and a report that \
+         names a file it deleted sends its reader to look for something that is not there: {out_text}"
     );
 }
 
@@ -152,4 +158,31 @@ fn a_tree_that_cannot_be_read_is_refused() {
         "the refusal carries its own code: {err}"
     );
     assert!(out_text.is_empty(), "no report is printed: {out_text}");
+}
+
+/// The readiness probe builds a program on this machine and runs it, and it used to leave the
+/// directory it did that in behind: one directory and one binary per `yev release --readiness`, in the
+/// temporary directory of the machine the report was measuring. This holds the set of the suite's
+/// temporary entries across a probe, which is the same set-difference the scratch tests use.
+#[test]
+fn the_readiness_probe_leaves_no_directory_behind() {
+    let before = common::temporary_entries();
+    let said = yev::release::probe_linux(Path::new(env!("CARGO_BIN_EXE_yev")))
+        .expect("the probe builds and runs a program on this machine");
+    assert!(
+        said.contains("in a directory of its own"),
+        "the sentence says where it ran rather than naming a path it has removed: {said}"
+    );
+    assert!(
+        !said.contains("probe.bin"),
+        "and it does not name the artefact's path, which the probe has removed: {said}"
+    );
+    // The difference, not the two sets: this machine has hundreds of entries from earlier runs, and a
+    // failure that prints all of them buries the one name that is the defect.
+    let after = common::temporary_entries();
+    let added: Vec<&String> = after.difference(&before).collect();
+    assert!(
+        added.is_empty(),
+        "a probe leaves the temporary directory as it found it, and this one added: {added:?}"
+    );
 }
