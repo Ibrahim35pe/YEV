@@ -1544,6 +1544,11 @@ pub fn runtime_strings() -> String {
     let mut text = String::new();
     // One space, the separator `print` writes between two values.
     text.push_str("yev_space:\n    .ascii \" \"\n");
+    // The sentence a division by zero stops with, which is the interpreter's own (part 07).
+    text.push_str(&format!(
+        "yev_division:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::DIVISION)
+    ));
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
     text
@@ -1780,6 +1785,13 @@ fn body(
                         Some(Type::String) => {
                             kinds.insert(*dst, Kind::Text);
                         }
+                        // A `Float64` argument arrives in an `x` register like any other eight
+                        // bytes, and its kind is what says those bytes are a number rather than an
+                        // integer. Without it the arithmetic arm meets a value it cannot name and
+                        // refuses the spec's own case through a sentence about text parameters.
+                        Some(Type::F64) => {
+                            kinds.insert(*dst, Kind::Float);
+                        }
                         _ => {}
                     }
                 }
@@ -1870,19 +1882,104 @@ fn body(
                             function.name
                         )));
                     }
-                    // A float operand is refused before a mnemonic is chosen: the arithmetic arm
-                    // picks add, sub or mul from the operation alone and stamps the result an
-                    // integer, so a float reaching it would be multiplied as a bit pattern and
-                    // answer a number that is not the value. With a float constant carrying a kind,
-                    // this check is what keeps the patch from being a regression.
-                    if matches!(kinds.get(lhs), Some(Kind::Float))
-                        || matches!(kinds.get(rhs), Some(Kind::Float))
-                    {
-                        return Err(refusal(format!(
-                            "`{op:?}` on a float in `{}`: this back end has no float arithmetic \
-                             yet, and a bit pattern is not a number",
-                            function.name
-                        )));
+                    // A float operand takes the floating-point path, before any integer mnemonic is
+                    // chosen: the arithmetic arm below picks add, sub or mul from the operation alone
+                    // and stamps the result an integer, so a float reaching it would be multiplied as
+                    // a bit pattern and answer a number that is not the value.
+                    //
+                    // The value is a bit pattern in an `x` register everywhere else in this back end
+                    // and a number in a `d` register here, which is what `FMOV` between the two files
+                    // is for. Both operands have to be floats: a mixed operation is one the language
+                    // does not have, and the type checker refuses it before this arm sees it.
+                    let left_is_float = matches!(kinds.get(lhs), Some(Kind::Float));
+                    let right_is_float = matches!(kinds.get(rhs), Some(Kind::Float));
+                    if left_is_float || right_is_float {
+                        if !(left_is_float && right_is_float) {
+                            return Err(refusal(format!(
+                                "`{op:?}` in `{}` with one float operand and one that is not: the \
+                                 language has no mixed operation, and this back end does not write \
+                                 one",
+                                function.name
+                            )));
+                        }
+                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*left)));
+                        text.push_str("    fmov d0, x9\n");
+                        text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(*right)));
+                        // `d1` takes the right operand's bits. Measured wrong before this line said
+                        // so: with `fmov d1, x9` both registers held the left value, so `1.0 / -0.0`
+                        // divided one by one, answered 1, and a comparison against the left operand
+                        // answered true - a wrong number that looks like a result.
+                        text.push_str("    fmov d1, x10\n");
+                        // The comparison's condition codes are not the integer arm's. After `FCMP`
+                        // the flags are Z for equal, N for less, C for greater or unordered, and V
+                        // for unordered - so `lt` (N != V) and `le` (Z or N != V) are TRUE for a pair
+                        // that cannot be ordered, and `mi` (N) and `ls` (C == 0 or Z) are the two that
+                        // are not. A NaN cannot be spelled today, and the codes are the ones a value
+                        // the language cannot make would still have to answer for. There is no `Gt`
+                        // or `Ge` case because the lowering writes `>` and `>=` as the `<` and `<=`
+                        // they mean, by swapping the operands.
+                        let condition = match op {
+                            crate::yir::Op::Lt => Some("mi"),
+                            crate::yir::Op::Le => Some("ls"),
+                            crate::yir::Op::Eq => Some("eq"),
+                            crate::yir::Op::NotEq => Some("ne"),
+                            _ => None,
+                        };
+                        if let Some(condition) = condition {
+                            let taken = format!("{}.fcmp{}", entry(&function.name), slots[dst]);
+                            text.push_str("    fcmp d0, d1\n");
+                            text.push_str("    mov x11, #0\n");
+                            text.push_str(&format!("    b.{condition} {taken}\n"));
+                            text.push_str("    b 1f\n");
+                            text.push_str(&format!("{taken}:\n"));
+                            text.push_str("    mov x11, #1\n");
+                            text.push_str("1:\n");
+                            text.push_str(&format!(
+                                "    str x11, [sp, #{}]\n",
+                                offset_of(slots[dst])
+                            ));
+                            kinds.insert(*dst, Kind::Bool);
+                            continue;
+                        }
+                        // `FDIV` does not trap: it answers an infinity or a NaN, so the guard is the
+                        // only thing that stops the run, and it has to be a comparison of the value
+                        // rather than of the bits. A bit test for zero lets `-0.0` through, whose bits
+                        // are `0x8000000000000000` and which is zero by IEEE, and the interpreter
+                        // stops on `1.0 / -0.0`.
+                        let divide = format!("{}.fdiv{}", entry(&function.name), slots[dst]);
+                        let mnemonic = match op {
+                            crate::yir::Op::Add => "fadd d2, d0, d1",
+                            crate::yir::Op::Sub => "fsub d2, d0, d1",
+                            crate::yir::Op::Mul => "fmul d2, d0, d1",
+                            crate::yir::Op::Div => {
+                                text.push_str("    fcmp d1, #0\n");
+                                text.push_str(&format!("    b.ne {divide}\n"));
+                                text.push_str("    mov x0, #2\n");
+                                text.push_str("    adr x1, yev_division\n");
+                                text.push_str(&format!(
+                                    "    mov x2, #{}\n",
+                                    crate::native::DIVISION.len()
+                                ));
+                                text.push_str("    bl yev_write\n");
+                                text.push_str("    mov x0, #1\n");
+                                text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+                                text.push_str("    svc #0\n");
+                                text.push_str(&format!("{divide}:\n"));
+                                "fdiv d2, d0, d1"
+                            }
+                            other => {
+                                return Err(refusal(format!(
+                                    "the operation {other:?} on two floats in `{}`, which this \
+                                     back end does not write",
+                                    function.name
+                                )))
+                            }
+                        };
+                        text.push_str(&format!("    {mnemonic}\n"));
+                        text.push_str("    fmov x9, d2\n");
+                        text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
+                        kinds.insert(*dst, Kind::Float);
+                        continue;
                     }
                     // A value whose kind is unknown is one this back end has no representation for.
                     // Adding or comparing one answers a number that is not what the program asked
@@ -1980,6 +2077,9 @@ fn body(
                             Some(Type::String) => {
                                 kinds.insert(*dst, Kind::Text);
                             }
+                            Some(Type::F64) => {
+                                kinds.insert(*dst, Kind::Float);
+                            }
                             _ => {}
                         }
                     }
@@ -1993,6 +2093,7 @@ fn body(
                         Type::I64 => Some(Kind::Int),
                         Type::Bool => Some(Kind::Bool),
                         Type::String => Some(Kind::Text),
+                        Type::F64 => Some(Kind::Float),
                         _ => None,
                     };
                     if let Some(kind) = kind {

@@ -565,20 +565,114 @@ fn inside_is_the_interval_with_its_flag_respected() {
 /// refuses by name: the arithmetic arm would pick a mnemonic from the operation alone and stamp an
 /// integer on the result, which is a multiply of a bit pattern. The refusal is asserted with the
 /// words it uses, because a float that silently became an integer is the defect this kind exists to
-/// prevent.
+/// A float operation the arm has no form for is refused by name, and the module is built here rather
+/// than compiled from source: the type checker refuses `%` on two floats, so a source that reaches
+/// the arm cannot be written, and a test that needed one would test the resolver instead of the back
+/// end. The refusal is the guard, and this is the thing that holds it.
 #[test]
-fn a_float_whose_bits_would_be_read_as_a_number_is_refused_by_name() {
-    let added = yev::Source::new(
-        "float-add.yev",
-        "fn f(x: Float64) -> Float64 { return x + 1.5; }\nprint(f(2.5));\n",
-    );
-    let compiled = yev::compile(&added).expect("the program is accepted");
-    let module = yev::lower_optimised(&compiled).expect("it lowers");
+fn a_float_operation_with_no_form_is_refused_by_name() {
+    use yev::yir::{Block, BlockId, Constant, Function, Inst, Module, Op, Type, ValueId};
+    let constant = |dst: u32, value: f64| Inst::Const {
+        dst: ValueId(dst),
+        value: Constant::Float(value),
+    };
+    let module = Module {
+        structs: Vec::new(),
+        enums: Vec::new(),
+        functions: vec![Function {
+            name: "f".to_string(),
+            params: Vec::new(),
+            result: Type::F64,
+            blocks: vec![Block {
+                id: BlockId(0),
+                insts: vec![
+                    constant(0, 1.0),
+                    constant(1, 2.0),
+                    Inst::Bin {
+                        dst: ValueId(2),
+                        op: Op::Rem,
+                        lhs: ValueId(0),
+                        rhs: ValueId(1),
+                        in_place: false,
+                    },
+                    Inst::Return {
+                        value: Some(ValueId(2)),
+                    },
+                ],
+                lines: Vec::new(),
+                spans: Vec::new(),
+                scopes: Vec::new(),
+            }],
+            scopes: vec![None],
+            variables: Vec::new(),
+        }],
+    };
     let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
     assert!(
-        refused.message.contains("no float arithmetic"),
-        "the arithmetic refusal does not say what is missing: {}",
+        refused.message.contains("Rem") && refused.message.contains("does not write"),
+        "the refusal does not name the operation it has no form for: {}",
         refused.message
+    );
+}
+
+/// The four operations and the four comparisons, through the spec's own case: every operand is a
+/// parameter, so the lowering's fold cannot answer them and the emitted instructions are the ones
+/// under test. The golden is the interpreter's, line for line.
+#[test]
+fn a_float_operation_is_the_one_the_source_asked_for() {
+    let case = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/conformance/cases/float_arithmetic_and_comparisons.yev"
+    );
+    let source = std::fs::read_to_string(case).expect("the case is in the tree");
+    let expected = interpreted_text(&source);
+    let directory = scratch();
+    let (status, written, said) = run_source(&source, &directory, "float-arithmetic");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), expected.as_str(), ""),
+        "the emitted operations are not the interpreter's"
+    );
+}
+
+/// A division by a float zero stops the run, and the divisor is a parameter so the folder cannot
+/// answer it: the three conformance cases for this fault are folded at compile time, so a guard that
+/// never ran would pass all three.
+///
+/// The divisor is `-0.0` on purpose. Its bits are `0x8000000000000000`, so a guard written as a bit
+/// test for zero lets it through and the run answers an infinity where the interpreter stops - and
+/// no case in the tree has a negative zero divisor, which is why this one does.
+///
+/// The sentence is compared as bytes against the one the interpreter raises for this same program,
+/// not searched for: a guard that stops correctly and writes almost the right sentence - a missing
+/// line end, a different code - passes a substring test and is still a wrong program.
+#[test]
+fn a_float_division_by_a_negative_zero_stops_the_run() {
+    let source = "fn divide(x: Float64, y: Float64) -> Bool {\n    return x / y == x;\n}\n\
+                  print(divide(1.0, -0.0));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("float-divide-zero.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (raised.code, raised.message.as_str()),
+        ("YEV4016", "division by zero"),
+        "the interpreter no longer calls this a division by zero, so this test is measuring \
+         something else"
+    );
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "float-divide-zero");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the run did not stop with the interpreter's sentence, byte for byte: {said:?}"
     );
 }
 
