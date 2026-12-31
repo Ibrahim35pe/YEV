@@ -289,6 +289,28 @@ fn a_value_from_two_branches_is_the_arm_taken() {
     );
 }
 
+/// A constant wider than the immediate a `mov` takes is materialised from its halfwords rather than
+/// refused: sixteen bits is the immediate's width and sixty-four is the language's, so every value in
+/// between has to be built. The five here are the boundary of the immediate, a value that needs three
+/// halfwords, a negative one, and the largest the type holds.
+#[test]
+fn a_constant_wider_than_the_immediate_is_materialised() {
+    let directory = scratch();
+    let source = "print(65535);\nprint(65536);\nprint(100000000);\nprint(-100000000);\n\
+                  print(9223372036854775807);\n";
+    let (status, written, said) = run_source(source, &directory, "wide-constants");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (
+            Some(0),
+            "6553565536100000000-1000000009223372036854775807",
+            ""
+        ),
+        "a constant wider than the immediate is not the value it names"
+    );
+}
+
 /// A division is refused by name, and the program that reaches it has to take a parameter: the
 /// folder evaluates `print(7 / 2)` at compile time, so a test written with constants would assert
 /// nothing about the back end.

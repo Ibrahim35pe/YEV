@@ -437,9 +437,28 @@ fn mov_wide(register: &str, value: usize) -> String {
     if value <= 0xFFFF {
         return format!("mov {register}, #{value}");
     }
-    let low = value & 0xFFFF;
-    let high = (value >> 16) & 0xFFFF;
-    format!("movz {register}, #{low}\n    movk {register}, #{high}, lsl #16")
+    // `movz` writes one halfword and zeroes the rest, and each `movk` fills another one: the first
+    // non-zero halfword is the `movz`, so a register is never written twice for a zero, and the
+    // halfwords after it are filled whether they are zero or not. A negative constant arrives here as
+    // its two's complement, which is the bit pattern the register has to hold.
+    let mut text = String::new();
+    let mut started = false;
+    for shift in [0u32, 16, 32, 48] {
+        let chunk = (value >> shift) & 0xFFFF;
+        if !started {
+            if chunk == 0 && shift != 48 {
+                continue;
+            }
+            text.push_str(&format!("movz {register}, #{chunk}"));
+            if shift > 0 {
+                text.push_str(&format!(", lsl #{shift}"));
+            }
+            started = true;
+        } else {
+            text.push_str(&format!("\n    movk {register}, #{chunk}, lsl #{shift}"));
+        }
+    }
+    text
 }
 
 /// `yev_write_errno`: the positive errno in `x0`, written to the standard error as the interpreter
@@ -991,14 +1010,15 @@ fn body(
                     let slot = slots[dst];
                     match value {
                         Constant::Int(number) => {
-                            if !(0..=0xFFFF).contains(number) {
-                                return Err(refusal(format!(
-                                    "the constant {number} in `{}` does not fit the 16-bit \
-                                     immediate this back end writes",
-                                    function.name
-                                )));
-                            }
-                            text.push_str(&format!("    mov x9, #{number}\n"));
+                            // A constant is materialised, not refused: the immediate a `mov` takes is
+                            // sixteen bits, and an integer is sixty-four, so the value is built from
+                            // its halfwords. Refusing here made `print(100000000)` a program this
+                            // target could not compile, in a sentence about the immediate width
+                            // rather than about the language.
+                            text.push_str(&format!(
+                                "    {}\n",
+                                mov_wide("x9", *number as u64 as usize)
+                            ));
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
                             kinds.insert(*dst, Kind::Int);
                         }
