@@ -117,12 +117,21 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
         if let Some(directive) = body.strip_prefix('.') {
             let mut parts = directive.split_whitespace();
             let name = parts.next().unwrap_or("");
-            let arguments: Vec<Argument> = parts
-                .map(|argument| Argument::Symbol(argument.trim_matches('"').to_string()))
+            let rest: Vec<&str> = parts.collect();
+            let arguments: Vec<Argument> = rest
+                .iter()
+                .map(|argument| {
+                    if argument.starts_with('"') {
+                        Argument::Text(argument.trim_matches('"').to_string())
+                    } else {
+                        Argument::Symbol(argument.trim_matches('"').to_string())
+                    }
+                })
                 .collect();
             let name: &'static str = match name {
                 "text" => ".text",
                 "globl" => ".globl",
+                "ascii" => ".ascii",
                 other => {
                     return Err(fault(
                         format!("`.{other}` is not a directive this assembler has"),
@@ -198,6 +207,7 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "svc" => "svc",
         "bl" => "bl",
         "ret" => "ret",
+        "adr" => "adr",
         other => {
             return Err(fault(
                 format!("`{other}` is not an instruction this assembler has yet"),
@@ -226,6 +236,21 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         }
         ("svc", [Operand::Immediate(immediate)]) => svc(*immediate as u16),
         ("ret", []) => 0xD65F_03C0, // RET X30: the link register
+        ("adr", [Operand::Register(register), Operand::Symbol(name)]) => {
+            // ADR Xd, label: a byte offset from the instruction to the name, split into its low two
+            // bits (`immlo`) and the rest (`immhi`). The offset is not known until the linker has
+            // placed both, so the field carries zero and a relocation says what to put there.
+            let word = 0x1000_0000u32 | u32::from(register.index);
+            return Ok(Encoding {
+                bytes: word.to_le_bytes().to_vec(),
+                fixups: vec![crate::yma::Fixup {
+                    offset: 0,
+                    kind: crate::yma::FixupKind::AdrPrelLo21,
+                    symbol: name.clone(),
+                    addend: 0,
+                }],
+            });
+        }
         ("bl", [Operand::Symbol(name)]) => {
             return Ok(Encoding {
                 bytes: 0x9400_0000u32.to_le_bytes().to_vec(),

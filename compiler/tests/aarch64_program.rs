@@ -57,7 +57,7 @@ fn a_program_that_only_exits_runs_on_the_target() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("the program is marked runnable");
     }
-    let status = start(&path);
+    let (status, _) = start(&path);
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(
         status,
@@ -95,7 +95,7 @@ fn the_emitted_runtime_runs() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("the program is marked runnable");
     }
-    let status = start(&path);
+    let (status, _) = start(&path);
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(
         status,
@@ -108,12 +108,15 @@ fn the_emitted_runtime_runs() {
 ///
 /// One site, so the suite's guard has one line to read: the program this starts is the one the
 /// test built, and the runner is only how the machine gets to it.
-fn start(program: &std::path::Path) -> Option<i32> {
-    let status = Command::new(runner()) // guard: a program a variable names
+fn start(program: &std::path::Path) -> (Option<i32>, String) {
+    let output = Command::new(runner()) // guard: a program a variable names
         .arg(program)
-        .status()
+        .output()
         .expect("the runner starts");
-    status.code()
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).to_string(),
+    )
 }
 
 /// A status that is not 0, so a program that does nothing cannot pass: the run reads what the
@@ -139,7 +142,7 @@ fn the_status_the_program_asks_for_is_the_status_it_exits_with() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("the program is marked runnable");
     }
-    let status = start(&path);
+    let (status, _) = start(&path);
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(
         status,
@@ -170,11 +173,42 @@ fn a_call_reaches_the_routine_it_names() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("the program is marked runnable");
     }
-    let status = start(&path);
+    let (status, _) = start(&path);
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(
         status,
         Some(42),
         "the call reached the routine it named rather than falling through to the exit after it"
     );
+}
+
+/// The runtime can write: a program that asks for the write call and hands it a message the text
+/// carries. The judge is stdout, which is the only thing that says the bytes arrived rather than
+/// the call returning.
+#[test]
+fn the_runtime_writes_the_bytes_it_is_given() {
+    let text = ".text\n.globl _start\n_start:\n    mov x0, #1\n    adr x1, message\n    mov x2, #2\n    bl yev_write\n    mov x0, #0\n    mov x8, #93\n    svc #0\nyev_write:\n    mov x8, #64\n    svc #0\n    ret\nmessage:\n    .ascii \"hi\"\n";
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = std::env::temp_dir().join(format!("yev-aarch64-write-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, out) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        out, "hi",
+        "the bytes the program handed the write call arrived"
+    );
+    assert_eq!(status, Some(0), "and the program exited normally");
 }

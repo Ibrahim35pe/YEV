@@ -1048,6 +1048,11 @@ impl Builder {
                 (_, FixupKind::PcRelative32) => R_X86_64_PC32,
                 (_, FixupKind::Plt32) => R_X86_64_PLT32,
                 (Machine::AArch64, FixupKind::Call26) => 283, // R_AARCH64_CALL26
+                // 274: `ADR_PREL_LO21` is 274 and `ADR_PREL_PG_HI21` is 275, per the AArch64 ELF ABI.
+                (Machine::AArch64, FixupKind::AdrPrelLo21) => 274, // R_AARCH64_ADR_PREL_LO21
+                (Machine::X86_64, FixupKind::AdrPrelLo21) => {
+                    unreachable!("an `ADR` relocation on an x86-64 object")
+                }
                 (Machine::X86_64, FixupKind::Call26) => {
                     // The x86-64 assembler has no form that emits this kind, so an object that
                     // reaches here was not written by it.

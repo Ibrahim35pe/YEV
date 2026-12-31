@@ -1006,6 +1006,9 @@ pub enum FixupKind {
     /// the instruction to the name. A call on AArch64 is this one, and it is the one relocation the
     /// two targets do not share a number for.
     Call26,
+    /// `R_AARCH64_ADR_PREL_LO21`: the field is an `ADR`, a byte offset from the instruction to the
+    /// name split across `immlo` and `immhi`. It is how a routine names a message it carries.
+    AdrPrelLo21,
 }
 
 /// An instruction's bytes, and the places in them a name has to reach.

@@ -23,6 +23,11 @@ pub const R_X86_64_PC32: u32 = 2;
 pub const R_X86_64_PLT32: u32 = 4;
 /// The call relocation AArch64 uses: a signed word offset in the low 26 bits of a `BL`.
 pub const R_AARCH64_CALL26: u32 = 283;
+/// The `ADR` relocation: a byte offset split across the instruction's `immlo` and `immhi`.
+///
+/// 274, from the AArch64 ELF ABI and not from the manual: 275 is `ADR_PREL_PG_HI21`, the
+/// page-relative `ADRP` form, which applies different arithmetic.
+pub const R_AARCH64_ADR_PREL_LO21: u32 = 274;
 
 const SHT_SYMTAB: u32 = 2;
 const SHT_RELA: u32 = 4;
@@ -325,6 +330,7 @@ pub fn relocation_name(kind: u32) -> String {
         R_X86_64_PC32 => "R_X86_64_PC32".to_string(),
         R_X86_64_PLT32 => "R_X86_64_PLT32".to_string(),
         R_AARCH64_CALL26 => "R_AARCH64_CALL26".to_string(),
+        R_AARCH64_ADR_PREL_LO21 => "R_AARCH64_ADR_PREL_LO21".to_string(),
         other => format!("R_X86_64_{other}"),
     }
 }
@@ -498,7 +504,7 @@ pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnost
             let known = matches!(
                 relocation.kind,
                 R_X86_64_64 | R_X86_64_PC32 | R_X86_64_PLT32
-            ) || relocation.kind == R_AARCH64_CALL26;
+            ) || matches!(relocation.kind, R_AARCH64_CALL26 | R_AARCH64_ADR_PREL_LO21);
             if !known {
                 let section = &object.sections[relocation.section];
                 return Err(Diagnostic::new(
@@ -742,6 +748,45 @@ pub fn link_for(
                 R_X86_64_PC32 | R_X86_64_PLT32 => {
                     let relative = (value as i64 - field as i64) as i32;
                     placed_section.bytes[at..at + 4].copy_from_slice(&relative.to_le_bytes());
+                }
+                R_AARCH64_ADR_PREL_LO21 if machine != Machine::AArch64 => {
+                    return Err(Diagnostic::new(
+                        Phase::Assemble,
+                        RELOCATION_TYPE,
+                        format!(
+                            "an object for {} carries an `ADR` relocation at {field:#x}, and that \
+                             relocation is AArch64's",
+                            machine.name()
+                        ),
+                        Span { start: 0, end: 1 },
+                    ));
+                }
+                R_AARCH64_ADR_PREL_LO21 => {
+                    // The offset is a byte distance from the instruction, and it is split: its low
+                    // two bits go in `immlo` (bits 30-29) and bits 20-2 in `immhi` (bits 23-5).
+                    let distance = value as i64 - field as i64;
+                    if !(-(1 << 20)..(1 << 20)).contains(&distance) {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!(
+                                "the `adr` at {field:#x} reaches {distance} bytes, and an `ADR` \
+                                 reaches -1048576 to 1048575"
+                            ),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let word = u32::from_le_bytes([
+                        placed_section.bytes[at],
+                        placed_section.bytes[at + 1],
+                        placed_section.bytes[at + 2],
+                        placed_section.bytes[at + 3],
+                    ]);
+                    let offset = distance as u32;
+                    let word = (word & 0x9F00_001F)
+                        | ((offset & 0x3) << 29)
+                        | (((offset >> 2) & 0x7_FFFF) << 5);
+                    placed_section.bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 R_AARCH64_CALL26 if machine != Machine::AArch64 => {
                     return Err(Diagnostic::new(
