@@ -3306,6 +3306,16 @@ fn emit_inst(
     Ok(())
 }
 
+/// The sentence a run that recurses past the language's call depth stops with, written once so the
+/// interpreter, the x86-64 back end and this arm cannot say three different things about one rule.
+pub(crate) fn depth_sentence(function: &str) -> String {
+    format!(
+        "error[YEV4005]: maximum call depth ({}) reached in `{function}`; is a recursive call \
+         missing its base case?\n",
+        crate::interp::MAX_CALL_DEPTH
+    )
+}
+
 /// The loop, if the function has one, that cannot leave: a branch on the constant `true` whose
 /// false edge nothing else enters and whose body never returns. A run of such a loop ends only by
 /// passing the interpreter's ceiling (part 17 §17.4), which this back end does not reproduce, so it

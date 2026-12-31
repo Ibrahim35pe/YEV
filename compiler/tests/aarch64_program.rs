@@ -919,6 +919,74 @@ fn a_float_that_leaves_its_range_inside_a_loop_stops_the_run() {
     );
 }
 
+/// A recursion past the language's call depth stops the run, with the interpreter's own sentence and
+/// its own number (part 08 §8.5, part 16 §16.2): the limit is a guarantee, not a property of the
+/// machine's stack. Found by the correspondence test, which named two corpus programs that never
+/// finished on this target while the interpreter stopped both at `YEV4005`.
+///
+/// The source here terminates by its own rule and still passes the depth, so the test is about the
+/// limit rather than about a missing base case.
+#[test]
+fn a_recursion_past_the_call_depth_stops_the_run() {
+    let source = "fn down(n: Int64) -> Int64 {\n    if (n == 0) {\n        return 0;\n    }\n    \
+                  return down(n - 1);\n}\nprint(down(1000));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("depth.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4005");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "depth");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the run did not stop at the language's depth with the interpreter's sentence: {written:?} {said:?}"
+    );
+}
+
+/// The two corpus cases the correspondence test found: both are a recursion the interpreter stops at
+/// the depth, and both ran until the machine's stack on this target before the counter existed.
+#[test]
+fn the_corpus_cases_that_pass_the_call_depth_stop_the_run() {
+    for case in [
+        "runaway_recursion",
+        "a_loop_that_cannot_leave_still_stops_at_the_depth_limit",
+    ] {
+        let path = format!(
+            "{}/../tests/conformance/cases/{case}.yev",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let source = std::fs::read_to_string(&path).expect("the case is in the tree");
+        let directory = scratch();
+        let raised = yev::run_in(
+            &yev::Source::new(format!("{case}.yev"), &source),
+            &directory,
+            &mut Vec::new(),
+        )
+        .expect_err("the interpreter stops on this program");
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(
+            raised.code, "YEV4005",
+            "{case} is not a depth case any more"
+        );
+        let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+        let directory = scratch();
+        let (status, written, said) = run_source(&source, &directory, case);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(
+            (status, written.as_str(), said.as_str()),
+            (Some(1), "", expected.as_str()),
+            "{case} did not stop at the language's depth: {written:?} {said:?}"
+        );
+    }
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what

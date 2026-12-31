@@ -642,6 +642,9 @@ pub fn float_state() -> String {
         text.push_str(&format!("{buffer}:\n    .space 900\n"));
     }
     text.push_str("yev_pf_out:\n    .space 1200\n");
+    // The call depth this run has reached, counted where the frames are made: the language's limit
+    // is a guarantee (part 08 §8.5, part 16 §16.2) and the machine's stack is a different fact.
+    text.push_str("yev_depth:\n    .space 8\n");
     for word in [
         "yev_pf_exact_len",
         "yev_pf_exact_point",
@@ -1663,6 +1666,14 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     for function in &module.functions {
         text.push_str(&body(function, &mut strings, &results)?);
     }
+    // The depth sentence of every function, after the program's own literals so a reader looking for
+    // the first literal of a program finds it first.
+    for function in &module.functions {
+        strings.push((
+            format!("yev_depth_message_{}", entry(&function.name)),
+            crate::native::depth_sentence(&function.name),
+        ));
+    }
     // The allocator and the heap it hands out of, together: `routines()` is the printing runtime
     // alone, because a caller that writes its own program supplies its own sections and would
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
@@ -1820,6 +1831,36 @@ fn body(
     // registers that form takes, which its own refusal says.
     text.push_str(&frame_adjust("sub", frame));
     text.push_str("    str x30, [sp]\n");
+    // The call depth is the language's, not the machine's: a recursion the interpreter stops at two
+    // hundred frames has to stop here at the same frame, or the program runs until the process's
+    // stack gives out - which is not a stop the language promised and not the sentence it promised.
+    // Counted in every prologue rather than only in functions the checker can see recursing,
+    // because a recursion it cannot see is exactly the one that would run away.
+    let depth_ok = format!("{}.depth_ok", entry(&function.name));
+    let depth_message = format!("yev_depth_message_{}", entry(&function.name));
+    text.push_str("    adr x9, yev_depth\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    add x10, x10, #1\n");
+    text.push_str("    str x10, [x9]\n");
+    text.push_str(&format!(
+        "    cmp x10, #{}\n",
+        crate::interp::MAX_CALL_DEPTH + 1
+    ));
+    text.push_str(&format!("    b.lo {depth_ok}\n"));
+    text.push_str("    mov x0, #2\n");
+    // A string's label points at its length word, and the bytes follow it: the message starts eight
+    // bytes in, which is why the pointer is moved rather than used as it arrives.
+    text.push_str(&format!("    adr x1, {depth_message}\n"));
+    text.push_str("    add x1, x1, #8\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::depth_sentence(&function.name).len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
+    text.push_str(&format!("{depth_ok}:\n"));
 
     // A phi is a value the block was entered with, one per block that can enter it, and the store
     // that gives it its value belongs to the block that leaves - not to the join, which is reached
@@ -2511,6 +2552,13 @@ fn body(
                     }
                     text.push_str("    ldr x30, [sp]\n");
                     text.push_str(&frame_adjust("add", frame));
+                    // The frame is given back and so is the depth: a call that returns leaves the
+                    // count where it found it, which is what makes the limit a depth rather than a
+                    // total.
+                    text.push_str("    adr x9, yev_depth\n");
+                    text.push_str("    ldr x10, [x9]\n");
+                    text.push_str("    sub x10, x10, #1\n");
+                    text.push_str("    str x10, [x9]\n");
                     text.push_str("    ret\n");
                 }
                 other => {
