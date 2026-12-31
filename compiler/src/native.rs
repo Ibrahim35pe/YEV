@@ -24,6 +24,7 @@
 //! value is the allocation this stage has.
 
 use crate::yir::{Constant, Function, Inst, Module, Op, Type, ValueId};
+use crate::yma::ascii_literal;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The target this back end emits for, as part 31 §31.2 and §31.7 name it: the architecture, the
@@ -714,9 +715,9 @@ fn emit_with_watches(
     out.push_str("    .section .rodata\n");
     for function in &module.functions {
         out.push_str(&format!(
-            "yev_function_name_{}:\n    .ascii {:?}\n",
+            "yev_function_name_{}:\n    .ascii {}\n",
             label(&function.name),
-            crate::link::written_name(&function.name)
+            ascii_literal(crate::link::written_name(&function.name))
         ));
     }
     out.push_str("    .text\n");
@@ -757,7 +758,7 @@ fn watch_hook(name: &str, label: &str, offset: i64, ty: &Type, stops: &mut Stops
         next_text += 1;
         stops
             .texts
-            .push_str(&format!("{label}:\n    .ascii {bytes:?}\n"));
+            .push_str(&format!("{label}:\n    .ascii {}\n", ascii_literal(bytes)));
         (label, bytes.len())
     };
     let words = format!("yev_watch_words_{name}");
@@ -860,7 +861,7 @@ fn stop_hook(
         next_text += 1;
         stops
             .texts
-            .push_str(&format!("{name}:\n    .ascii {bytes:?}\n"));
+            .push_str(&format!("{name}:\n    .ascii {}\n", ascii_literal(bytes)));
         (name, bytes.len())
     };
     stops.hooks.push_str(&format!(
@@ -4059,97 +4060,132 @@ yev_list_close:
         8 * (TASKS + 1)
     ));
     out.push_str("yev_depth:\n    .quad 0\n    .section .rodata\n");
-    out.push_str(&format!("yev_memory:\n    .ascii {:?}\n", MEMORY));
-    out.push_str(&format!("yev_file_size:\n    .ascii {:?}\n", FILE_SIZE));
-    out.push_str(&format!("yev_no_room:\n    .ascii {:?}\n", NO_ROOM));
     out.push_str(&format!(
-        "yev_task_no_room_message:\n    .ascii {:?}\n",
-        TASK_ROOM
+        "yev_memory:\n    .ascii {}\n",
+        ascii_literal(MEMORY)
     ));
     out.push_str(&format!(
-        "yev_task_room_spawn:\n    .ascii {:?}\nyev_task_room_close:\n    .ascii {:?}\n",
-        TASK_ROOM_SPAWN, TASK_ROOM_CLOSE
+        "yev_file_size:\n    .ascii {}\n",
+        ascii_literal(FILE_SIZE)
     ));
     out.push_str(&format!(
-        "yev_task_failed_head:\n    .ascii {:?}\nyev_task_failed_parent:\n    .ascii {:?}\nyev_task_failed_program:\n    .ascii {:?}\nyev_task_failed_close:\n    .ascii {:?}\n",
-        TASK_FAILED_HEAD, TASK_FAILED_PARENT, TASK_FAILED_PROGRAM, TASK_FAILED_CLOSE
+        "yev_no_room:\n    .ascii {}\n",
+        ascii_literal(NO_ROOM)
     ));
     out.push_str(&format!(
-        "yev_panic_head:\n    .ascii {:?}\n",
-        panic_head(false)
+        "yev_task_no_room_message:\n    .ascii {}\n",
+        ascii_literal(TASK_ROOM)
     ));
     out.push_str(&format!(
-        "yev_assert_head:\n    .ascii {:?}\n",
-        panic_head(true)
-    ));
-    out.push_str(&format!("yev_float_inf:\n    .ascii {:?}\n", INF));
-    out.push_str(&format!("yev_float_neg_inf:\n    .ascii {:?}\n", NEG_INF));
-    out.push_str(&format!(
-        "yev_float_range_head:\n    .ascii {:?}\n",
-        FLOAT_RANGE_HEAD
+        "yev_task_room_spawn:\n    .ascii {}\nyev_task_room_close:\n    .ascii {}\n",
+        ascii_literal(TASK_ROOM_SPAWN),
+        ascii_literal(TASK_ROOM_CLOSE)
     ));
     out.push_str(&format!(
-        "yev_float_range_tail:\n    .ascii {:?}\n",
-        FLOAT_RANGE_TAIL
-    ));
-    out.push_str(&format!("yev_frame_head:\n    .ascii {:?}\n", FRAME_HEAD));
+        "yev_task_failed_head:\n    .ascii {}\nyev_task_failed_parent:\n    .ascii {}\nyev_task_failed_program:\n    .ascii {}\nyev_task_failed_close:\n    .ascii {}\n", ascii_literal(TASK_FAILED_HEAD) , ascii_literal(TASK_FAILED_PARENT) , ascii_literal(TASK_FAILED_PROGRAM) , ascii_literal(TASK_FAILED_CLOSE) ));
     out.push_str(&format!(
-        "yev_frame_middle:\n    .ascii {:?}\n",
-        FRAME_MIDDLE
+        "yev_panic_head:\n    .ascii {}\n",
+        ascii_literal(panic_head(false))
     ));
-    out.push_str(&format!("yev_frame_tail:\n    .ascii {:?}\n", FRAME_TAIL));
+    out.push_str(&format!(
+        "yev_assert_head:\n    .ascii {}\n",
+        ascii_literal(panic_head(true))
+    ));
+    out.push_str(&format!(
+        "yev_float_inf:\n    .ascii {}\n",
+        ascii_literal(INF)
+    ));
+    out.push_str(&format!(
+        "yev_float_neg_inf:\n    .ascii {}\n",
+        ascii_literal(NEG_INF)
+    ));
+    out.push_str(&format!(
+        "yev_float_range_head:\n    .ascii {}\n",
+        ascii_literal(FLOAT_RANGE_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_float_range_tail:\n    .ascii {}\n",
+        ascii_literal(FLOAT_RANGE_TAIL)
+    ));
+    out.push_str(&format!(
+        "yev_frame_head:\n    .ascii {}\n",
+        ascii_literal(FRAME_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_frame_middle:\n    .ascii {}\n",
+        ascii_literal(FRAME_MIDDLE)
+    ));
+    out.push_str(&format!(
+        "yev_frame_tail:\n    .ascii {}\n",
+        ascii_literal(FRAME_TAIL)
+    ));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
     out.push_str(
         "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\n    .section .rodata\n",
     );
     out.push_str(&format!(
-        "yev_cannot_open:\n    .ascii {:?}\n",
-        CANNOT_OPEN_HEAD
+        "yev_cannot_open:\n    .ascii {}\n",
+        ascii_literal(CANNOT_OPEN_HEAD)
     ));
     out.push_str(&format!(
-        "yev_cannot_write_head:\n    .ascii {:?}\n",
-        CANNOT_WRITE_HEAD
+        "yev_cannot_write_head:\n    .ascii {}\n",
+        ascii_literal(CANNOT_WRITE_HEAD)
     ));
-    out.push_str(&format!("yev_open_cause:\n    .ascii {:?}\n", OPEN_CAUSE));
-    out.push_str(&format!("yev_errno_head:\n    .ascii {:?}\n", ERRNO_HEAD));
-    out.push_str(&format!("yev_errno_tail:\n    .ascii {:?}\n", ERRNO_TAIL));
     out.push_str(&format!(
-        "yev_unknown_errno:\n    .ascii {:?}\n",
-        UNKNOWN_ERRNO_HEAD
+        "yev_open_cause:\n    .ascii {}\n",
+        ascii_literal(OPEN_CAUSE)
+    ));
+    out.push_str(&format!(
+        "yev_errno_head:\n    .ascii {}\n",
+        ascii_literal(ERRNO_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_errno_tail:\n    .ascii {}\n",
+        ascii_literal(ERRNO_TAIL)
+    ));
+    out.push_str(&format!(
+        "yev_unknown_errno:\n    .ascii {}\n",
+        ascii_literal(UNKNOWN_ERRNO_HEAD)
     ));
     for &(number, cause) in ERRNO_CAUSES {
         out.push_str(&format!("yev_errno_{number}:\n    .ascii {cause:?}\n"));
     }
     out.push_str("yev_cannot_write:\n    .ascii \"cannot write through a file\"\n");
-    out.push_str(&format!("yev_cannot_hold:\n    .ascii {:?}\n", HOLD));
     out.push_str(&format!(
-        "yev_subsequence_head:\n    .ascii {:?}\n",
-        SUBSEQUENCE_HEAD
+        "yev_cannot_hold:\n    .ascii {}\n",
+        ascii_literal(HOLD)
     ));
     out.push_str(&format!(
-        "yev_subsequence_middle:\n    .ascii {:?}\n",
-        SUBSEQUENCE_MIDDLE
+        "yev_subsequence_head:\n    .ascii {}\n",
+        ascii_literal(SUBSEQUENCE_HEAD)
     ));
     out.push_str(&format!(
-        "yev_subsequence_between:\n    .ascii {:?}\n",
-        SUBSEQUENCE_BETWEEN
+        "yev_subsequence_middle:\n    .ascii {}\n",
+        ascii_literal(SUBSEQUENCE_MIDDLE)
     ));
     out.push_str(&format!(
-        "yev_subsequence_tail:\n    .ascii {:?}\n",
-        SUBSEQUENCE_TAIL
-    ));
-    out.push_str(&format!("yev_at_head:\n    .ascii {:?}\n", AT_HEAD));
-    out.push_str(&format!(
-        "yev_text_byte_head:\n    .ascii {:?}\n",
-        TEXT_BYTE_HEAD
+        "yev_subsequence_between:\n    .ascii {}\n",
+        ascii_literal(SUBSEQUENCE_BETWEEN)
     ));
     out.push_str(&format!(
-        "yev_text_byte_middle:\n    .ascii {:?}\n",
-        TEXT_BYTE_MIDDLE
+        "yev_subsequence_tail:\n    .ascii {}\n",
+        ascii_literal(SUBSEQUENCE_TAIL)
     ));
     out.push_str(&format!(
-        "yev_text_byte_tail:\n    .ascii {:?}\n",
-        TEXT_BYTE_TAIL
+        "yev_at_head:\n    .ascii {}\n",
+        ascii_literal(AT_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_text_byte_head:\n    .ascii {}\n",
+        ascii_literal(TEXT_BYTE_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_text_byte_middle:\n    .ascii {}\n",
+        ascii_literal(TEXT_BYTE_MIDDLE)
+    ));
+    out.push_str(&format!(
+        "yev_text_byte_tail:\n    .ascii {}\n",
+        ascii_literal(TEXT_BYTE_TAIL)
     ));
     for (label, text) in [
         ("yev_text_slice_head", TEXT_SLICE_HEAD),
@@ -4162,13 +4198,22 @@ yev_list_close:
     ] {
         out.push_str(&format!("{label}:\n    .ascii {text:?}\n"));
     }
-    out.push_str(&format!("yev_at_middle:\n    .ascii {:?}\n", AT_MIDDLE));
-    out.push_str(&format!("yev_at_tail:\n    .ascii {:?}\n", AT_TAIL));
-    out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
-    out.push_str(&format!("yev_anonymous:\n    .ascii {:?}\n", ANONYMOUS));
     out.push_str(&format!(
-        "yev_convert_tail:\n    .ascii {:?}\n",
-        CONVERT_TAIL
+        "yev_at_middle:\n    .ascii {}\n",
+        ascii_literal(AT_MIDDLE)
+    ));
+    out.push_str(&format!(
+        "yev_at_tail:\n    .ascii {}\n",
+        ascii_literal(AT_TAIL)
+    ));
+    out.push_str("yev_ft_zero:\n    .ascii \"0\"\n");
+    out.push_str(&format!(
+        "yev_anonymous:\n    .ascii {}\n",
+        ascii_literal(ANONYMOUS)
+    ));
+    out.push_str(&format!(
+        "yev_convert_tail:\n    .ascii {}\n",
+        ascii_literal(CONVERT_TAIL)
     ));
 
     // The sentences the stops write, one label per sentence: a hook writes fixed bytes and reads
@@ -4176,8 +4221,14 @@ yev_list_close:
     out.push_str(hook_texts);
     out.push_str("yev_two63:\n    .quad 4890909195324358656\n");
     out.push_str("yev_neg_two63:\n    .quad 14114281232179134464\n");
-    out.push_str(&format!("yev_division:\n    .ascii {:?}\n", DIVISION));
-    out.push_str(&format!("yev_overflow:\n    .ascii {:?}\n", OVERFLOW));
+    out.push_str(&format!(
+        "yev_division:\n    .ascii {}\n",
+        ascii_literal(DIVISION)
+    ));
+    out.push_str(&format!(
+        "yev_overflow:\n    .ascii {}\n",
+        ascii_literal(OVERFLOW)
+    ));
     // A build that counts its pushes prints the counts when the program ends, one line each: the
     // pushes that grew a list where it was, the pushes that copied, the pushes that copied a list
     // nothing else held, then the texts that copied and the texts that grew where they were. Each

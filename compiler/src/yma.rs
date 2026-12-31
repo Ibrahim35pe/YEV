@@ -475,6 +475,37 @@ fn escape_of(character: char) -> Option<char> {
     }
 }
 
+/// The text of a `.ascii` argument, escaped the way the reader reads it.
+///
+/// This is the writer for the reader beside it: the six escapes `escape_of` knows are the six it
+/// writes, and every other character goes through as its own bytes. That is the whole rule, and it
+/// is the reason it is not Rust's `{:?}`: `{:?}` is debug formatting, its escape set is Rust's to
+/// change, and it writes `\u{a0}` for a no-break space - a code point, in a directive that carries
+/// bytes. An assembler that read `\u{a0}` would have to choose UTF-8 on the program's behalf.
+///
+/// Only `\n` has to be escaped to keep a string on one line; the other five are escaped because the
+/// reader reads them and a backslash or a quote would end the argument.
+pub fn ascii(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\0' => out.push_str("\\0"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The same, in the quotes a directive's argument is written with.
+pub fn ascii_literal(text: impl AsRef<str>) -> String {
+    format!("\"{}\"", ascii(text.as_ref()))
+}
+
 /// The text an escape-written string stands for, refusing an escape it does not know.
 pub(crate) fn unescape_checked(text: &str) -> Result<String, char> {
     let mut out = String::with_capacity(text.len());
