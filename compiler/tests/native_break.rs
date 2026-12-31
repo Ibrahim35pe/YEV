@@ -343,13 +343,28 @@ fn a_name_bound_by_a_copy_is_not_yet_bound_above_its_own_let() {
     );
 }
 
+/// A file this case writes, under the temporary directory and named for the case and the process.
+///
+/// The path used to be fixed in the source text (`/tmp/yev-stop-handle.txt`), which is one file for
+/// every run of every copy of this suite on the machine: two runs writing it at once leave each
+/// other's bytes, and nothing removed it afterwards. The assertion reads the debugger's standard
+/// error today, so the overlap is latent - it stops being latent the day an assertion reads the file
+/// or depends on `create` succeeding.
+fn case_file(tag: &str) -> PathBuf {
+    common::scratch_path(&format!("stop-{tag}")).with_extension("txt")
+}
+
 /// A stop prints a handle as the state the machine holds: the descriptor in its slot is ownership,
 /// and the -1 the release writes is a name that no longer holds the file. There is no third state to
 /// print, because a released handle is never in scope at a stop - its scope has ended.
 #[test]
 fn a_stop_prints_a_handle_as_owned() {
-    let text = "let out = create(\"/tmp/yev-stop-handle.txt\");\nwrite_text(out, \"written\");\nprint(\"after\");\n";
-    let path = write_case("handle-owned", text);
+    let file = case_file("handle-owned");
+    let text = format!(
+        "let out = create(\"{}\");\nwrite_text(out, \"written\");\nprint(\"after\");\n",
+        file.display()
+    );
+    let path = write_case("handle-owned", &text);
     let binary = path.with_extension("bin");
     let (built, error) = build(&path, &binary, &["--break", "3"]);
     assert_eq!(built, 0, "the build failed: {error}");
@@ -360,6 +375,7 @@ fn a_stop_prints_a_handle_as_owned() {
         "a handle a stop can see was not printed as owned: {err}"
     );
     assert!(out.contains("after"), "the program did not finish: {out}");
+    let _ = std::fs::remove_file(&file);
 }
 
 /// A name that moved its handle no longer holds it, and the stop says so: the name it went to owns
@@ -367,8 +383,12 @@ fn a_stop_prints_a_handle_as_owned() {
 /// states are visible together.
 #[test]
 fn a_stop_prints_a_handle_that_moved_as_moved() {
-    let text = "let out = create(\"/tmp/yev-stop-moved.txt\");\n{\n    let inner = out;\n    print(\"inside\");\n}\nprint(\"after\");\n";
-    let path = write_case("handle-moved", text);
+    let file = case_file("handle-moved");
+    let text = format!(
+        "let out = create(\"{}\");\n{{\n    let inner = out;\n    print(\"inside\");\n}}\nprint(\"after\");\n",
+        file.display()
+    );
+    let path = write_case("handle-moved", &text);
     let binary = path.with_extension("bin");
     let (built, error) = build(&path, &binary, &["--break", "4"]);
     assert_eq!(built, 0, "the build failed: {error}");
@@ -382,4 +402,5 @@ fn a_stop_prints_a_handle_that_moved_as_moved() {
         err.contains("    inner = File (owned)\n"),
         "the name a handle moved to was not printed as owned: {err}"
     );
+    let _ = std::fs::remove_file(&file);
 }

@@ -345,8 +345,59 @@ pub fn output_within_for(
     }
 }
 
+/// The names this process has handed out, and where each was asked for.
+///
+/// CI once failed on `slots.rs` asking for `directory("corpus")` from two places: one test's `remove_dir_all`
+/// landed between the other's `create_dir_all` and its `write`, and the loser saw `ENOENT` on a
+/// machine that scheduled the two tests differently from this one. The literal check the gate runs
+/// over the sources cannot see a name that arrives through a variable, so the claim is made here, at
+/// the one place every helper asks for a path, and a second ask names both call sites.
+static CLAIMED: std::sync::Mutex<Vec<(String, &'static std::panic::Location<'static>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Claims a path for this process, or fails naming the two places that asked for it.
+#[track_caller]
+fn claim(path: &std::path::Path) {
+    let here = std::panic::Location::caller();
+    let name = path.display().to_string();
+    // A test that asks for a path twice panics while this lock is held, and poisoning it would turn
+    // that one failure into a binary where every test fails: take it back, as `compiler_lock` does.
+    let mut claimed = CLAIMED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match claimed.iter().find(|(taken, _)| *taken == name) {
+        // Two places picking one name is the defect: each of them wipes the other's directory. One
+        // place asking twice is one caller asking for a fresh directory again, which is what a test
+        // that runs a case interpreted and then linked does on purpose.
+        Some((_, first)) if *first != here => panic!(
+            "the scratch path `{name}` is asked for from two places: at {first} and at {here}. Give \
+             one of them a name of its own: two places sharing a path fail with ENOENT on whichever \
+             machine runs them in parallel."
+        ),
+        Some(_) => {}
+        None => claimed.push((name, here)),
+    }
+}
+
+/// A path of this process's own for one test, without creating anything.
+#[track_caller]
 pub fn scratch_path(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("yev-{name}-{}", std::process::id()))
+    let path = std::env::temp_dir().join(format!("yev-{name}-{}", std::process::id()));
+    claim(&path);
+    path
+}
+
+/// A directory of this process's own, named here rather than by the caller.
+///
+/// A helper that takes its name from its caller only moves the choice: two callers can still pass
+/// the same string, and a name that arrives through a variable is one the gate's literal check
+/// cannot see. Each call takes the next number, so no two directories can share a name whatever the
+/// tests are called, and the claim above still catches a name that comes in from anywhere else.
+#[track_caller]
+pub fn scratch_unnamed() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    scratch(&format!("dir-{number}"))
 }
 
 /// The lock a test takes before it spawns the compiler.
@@ -387,6 +438,7 @@ pub fn compiler_lock() -> std::sync::MutexGuard<'static, ()> {
 /// developer running one target while another runs the suite - would otherwise `remove_dir_all` each
 /// other's directory of the same name. A test that builds its own path instead of asking here is a
 /// test that can collide, so the helper is where the guarantee lives rather than each file.
+#[track_caller]
 pub fn scratch(name: &str) -> std::path::PathBuf {
     let path = scratch_path(name);
     let _ = std::fs::remove_dir_all(&path);

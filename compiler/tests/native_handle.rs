@@ -118,7 +118,12 @@ fn a_write_the_interpreter_cannot_do_stops_the_run_at_the_call() {
     let text = "let out = create(\"/dev/full\");\nwrite_text(out, \"written where there is no room\");\nprint(\"after\");\n";
     let path = write_case("interpreter-full", text);
     let source = yev::Source::new(path.to_string_lossy().to_string(), text.to_string());
-    let directory = common::scratch("native-handle-interpreter-full");
+    // The case's own directory, the one `write_case` made: asking for it again by name would be a
+    // second claim on the same path, and it is already this test's.
+    let directory = path
+        .parent()
+        .expect("the case has a directory of its own")
+        .to_path_buf();
     let mut out = Vec::new();
     let stopped = yev::run_in(&source, &directory, &mut out).expect_err("the run stops");
     assert_eq!(

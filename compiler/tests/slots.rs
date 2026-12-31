@@ -13,34 +13,14 @@ mod common;
 
 use yev::source::Source;
 
-/// The names this run has handed out, and where each was asked for.
-static CLAIMED: std::sync::Mutex<Vec<(String, &'static std::panic::Location<'static>)>> =
-    std::sync::Mutex::new(Vec::new());
-
 /// A directory of this test's own, so two cases cannot see each other's files.
 ///
-/// Cargo runs one test binary's tests in parallel, so a name handed out twice is one test's scratch
-/// directory deleted under another's feet: the second `create_dir_all` is followed by the first
-/// test's `remove_dir_all` and the next `write` answers `ENOENT`. That is what failed CI on the nine
-/// at `slots.rs:955` — `directory("corpus")` was asked for by two tests — and it passed here because
-/// the scheduling on this machine did not interleave them. So a name is claimed once per process and
-/// a second ask fails naming the directory and both places it was asked for, rather than racing on
-/// whichever machine has more cores.
-#[track_caller]
-fn directory(name: &str) -> PathBuf {
-    let here = std::panic::Location::caller();
-    {
-        let mut claimed = CLAIMED.lock().expect("the claimed names are not poisoned");
-        if let Some((_, first)) = claimed.iter().find(|(taken, _)| taken == name) {
-            panic!(
-                "the scratch directory `yev-slots-{name}` is asked for twice: at {first} and at \
-                 {here}. Give one of them a name of its own: two tests sharing a directory fail \
-                 with ENOENT on whichever machine runs them in parallel."
-            );
-        }
-        claimed.push((name.to_string(), here));
-    }
-    common::scratch(&format!("slots-{name}"))
+/// It takes no name. The claim that catches a duplicate lives in `common`, at the one place every
+/// helper asks for a path, so this file does not keep a second registry that only covers its own
+/// callers - the failure CI hit (`directory()` asked for twice) is caught there for every
+/// file, including a name that arrives through a variable.
+fn directory() -> PathBuf {
+    common::scratch_unnamed()
 }
 
 /// The text the emitter writes for a program.
@@ -196,7 +176,7 @@ fn a_slots_offsets_climb_in_the_order_the_slots_have() {
 fn no_local_label_is_a_symbol_or_a_relocation() {
     let text = emitted(LOOPS);
     let (bytes, _) = placed(&text);
-    let directory = directory("symbols");
+    let directory = directory();
     let object = directory.join("program.o");
     std::fs::write(&object, &bytes).expect("the object is written");
 
@@ -283,7 +263,7 @@ fn the_symbol_count_does_not_grow_with_the_slots() {
             .iter()
             .filter(|(name, _, _)| name.starts_with(".Lyev_count_s"))
             .count();
-        let directory = directory(&format!("count-{statements}"));
+        let directory = directory();
         let object = directory.join("program.o");
         std::fs::write(&object, &bytes).expect("the object is written");
         let symbols = Command::new("readelf")
@@ -393,7 +373,7 @@ fn symbols_of(path: &PathBuf) -> std::collections::HashMap<String, u64> {
 #[test]
 fn the_linked_program_places_every_slot_where_the_object_did() {
     let text = emitted(LOOPS);
-    let directory = directory("linked");
+    let directory = directory();
     let source = directory.join("program.s");
     std::fs::write(&source, &text).expect("the text is written");
     let object = directory.join("program.o");
@@ -488,7 +468,7 @@ fn the_linked_program_places_every_slot_where_the_object_did() {
 #[test]
 fn the_object_reader_agrees_with_readelf() {
     let text = emitted(LOOPS);
-    let directory = directory("reader");
+    let directory = directory();
     let source = directory.join("program.s");
     std::fs::write(&source, &text).expect("the text is written");
     let object = directory.join("program.o");
@@ -595,7 +575,7 @@ fn the_slots_cover_the_function_with_no_gap_and_no_overlap() {
 /// of leaving the sweep under a floor.
 #[test]
 fn every_slot_in_the_corpus_is_where_the_assembler_put_it() {
-    let directory = directory("corpus");
+    let directory = directory();
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut slots = 0usize;
     let mut functions = 0usize;
@@ -841,7 +821,7 @@ fn hold_slots_to_instructions(
 
 #[test]
 fn every_slot_begins_at_an_instruction() {
-    let directory = directory("instructions");
+    let directory = directory();
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases)
         .expect("the corpus is there")
@@ -938,7 +918,7 @@ fn every_slot_begins_at_an_instruction() {
 /// the frame word's offset, applied to a count instead of a constant.
 #[test]
 fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently() {
-    let directory = directory("corpus-counts");
+    let directory = directory();
     let cases_directory =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
     let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&cases_directory)
@@ -1061,5 +1041,37 @@ fn the_record_states_how_many_slot_labels_the_two_assemblers_place_differently()
         stated.contains(&programs) && stated.contains(&differing),
         "the record states the programs and the labels that differ: {sentence} counts {programs} \
          programs, {labels} labels and {differing} that differ"
+    );
+}
+
+/// The claim is what catches a name that arrives through a variable, which the gate's literal check
+/// cannot see: a second ask for one path fails, and the failure names both places that asked.
+#[test]
+fn a_path_asked_for_twice_fails_and_names_both_places() {
+    let first = common::scratch_path("claimed-twice");
+    // A second place, not a second ask from this one: two call sites are what the claim refuses.
+    fn another_place() -> PathBuf {
+        common::scratch_path("claimed-twice")
+    }
+    let failed = std::panic::catch_unwind(another_place);
+    let message = match failed {
+        Ok(_) => panic!(
+            "a path asked for twice was handed out twice: {}",
+            first.display()
+        ),
+        Err(payload) => payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string()))
+            .expect("the failure carries its message"),
+    };
+    assert!(
+        message.contains("is asked for from two places"),
+        "the failure does not say what went wrong: {message}"
+    );
+    let places = message.matches("slots.rs:").count();
+    assert_eq!(
+        places, 2,
+        "the failure does not name both places it was asked for: {message}"
     );
 }

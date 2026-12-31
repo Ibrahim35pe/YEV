@@ -9,11 +9,9 @@ use std::process::{Command, Output};
 #[path = "common/mod.rs"]
 mod common;
 
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-freestanding-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("the case directory");
-    dir
+fn dir() -> PathBuf {
+    // The helper names it, so no two callers can agree on one.
+    common::scratch_unnamed()
 }
 
 fn build(dir: &Path, source: &str) -> (Output, PathBuf) {
@@ -39,7 +37,7 @@ fn stderr(output: &Output) -> String {
 /// a freestanding build links it, writes no arena, and the binary runs.
 #[test]
 fn an_integer_program_builds_freestanding_and_runs() {
-    let dir = dir("integer");
+    let dir = dir();
     let (out, binary) = build(
         &dir,
         "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\nlet x: Int64 = add(1, 2);\n",
@@ -69,7 +67,7 @@ fn an_integer_program_builds_freestanding_and_runs() {
 /// because every reachable program builds its list before it pushes to it.
 #[test]
 fn a_list_is_refused_with_its_line() {
-    let dir = dir("push");
+    let dir = dir();
     let (out, _) = build(
         &dir,
         "var xs: List < Int64 > = [];\nxs = push(xs, 1);\nprint(int_text(len(xs)));\n",
@@ -99,7 +97,7 @@ fn push_is_an_allocation() {
 /// worse than a refusal. This is the case that has to stay refused.
 #[test]
 fn a_print_through_int_text_is_refused() {
-    let dir = dir("print");
+    let dir = dir();
     let (out, _) = build(&dir, "let x: Int64 = 1;\nprint(int_text(x));\n");
     let err = stderr(&out);
     assert!(!out.status.success(), "the build is refused: {err}");
@@ -114,7 +112,7 @@ fn a_print_through_int_text_is_refused() {
 /// case that has no `print` in it is refused on the `int_text` itself.
 #[test]
 fn int_text_is_an_allocation() {
-    let dir = dir("int-text");
+    let dir = dir();
     let (out, _) = build(&dir, "let x: Int64 = 1;\nlet s: String = int_text(x);\n");
     let err = stderr(&out);
     assert!(!out.status.success(), "the build is refused: {err}");

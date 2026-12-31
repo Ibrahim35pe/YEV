@@ -58,7 +58,8 @@ impl Drop for CaseDirectory {
 /// A directory for one execution of one case, the same length as `CASE_PATH_PREFIX` so every line
 /// of a program keeps the columns it had: a diagnostic points at the same place with and without
 /// the replacement, which is what lets a `.err` case name a path at all. The name carries a value
-/// that is not a process number alone, so two runs on one machine cannot pick the same one.
+/// that is not a process number alone, so two runs on one machine cannot pick the same one - and the
+/// process number is folded into the low half the mask keeps, so it is in the name rather than above it.
 fn case_directory() -> CaseDirectory {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let run = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64;
@@ -66,7 +67,12 @@ fn case_directory() -> CaseDirectory {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.subsec_nanos() as u64)
         .unwrap_or(0);
-    let mixed = (std::process::id() as u64) << 32 ^ now ^ run;
+    // The process id is folded into the low half rather than shifted above the mask: `pid << 32`
+    // and `& 0xffff_ffff` kept bits 0..31, so the id contributed nothing and two processes with the
+    // same clock and counter picked the same directory (measured: pids 1111 and 2222 both gave
+    // `yevrun-075bcd12`). Folding keeps the id in the name the mask keeps.
+    let mixed = ((std::process::id() as u64) << 32) ^ now ^ (run << 7);
+    let mixed = mixed ^ (mixed >> 32);
     let path = format!("/tmp/yevrun-{:08x}/", mixed & 0xffff_ffff);
     assert_eq!(path.len(), CASE_PATH_PREFIX.len());
     // A name left behind by an earlier run is not this execution's.

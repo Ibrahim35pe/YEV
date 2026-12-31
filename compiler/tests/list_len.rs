@@ -8,11 +8,9 @@ use std::process::Command;
 #[path = "common/mod.rs"]
 mod common;
 
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-list-len-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("the case directory");
-    dir
+fn dir() -> PathBuf {
+    // The helper names it, so no two callers can agree on one.
+    common::scratch_unnamed()
 }
 
 fn write(dir: &Path, source: &str) -> PathBuf {
@@ -24,7 +22,7 @@ fn write(dir: &Path, source: &str) -> PathBuf {
 /// `.len()` is refused, and the refusal names `len(x)` and says why the method form does not work.
 #[test]
 fn the_method_form_names_the_spelling_that_works() {
-    let dir = dir("method");
+    let dir = dir();
     let source = write(
         &dir,
         "var xs: List<Int64> = [1, 2, 3];\nprint(int_text(xs.len()));\n",
@@ -53,7 +51,7 @@ fn the_method_form_names_the_spelling_that_works() {
 /// The spelling the refusal names works: `len(x)` builds and answers the count.
 #[test]
 fn the_spelling_it_names_builds_and_answers() {
-    let dir = dir("builtin");
+    let dir = dir();
     let source = write(
         &dir,
         "var xs: List<Int64> = [1, 2, 3];\nprint(int_text(len(xs)));\n",
@@ -79,7 +77,7 @@ fn the_spelling_it_names_builds_and_answers() {
 /// actually has, not for every method a program invents.
 #[test]
 fn a_name_that_is_not_a_builtin_gets_no_suggestion() {
-    let dir = dir("other");
+    let dir = dir();
     let source = write(
         &dir,
         "var xs: List<Int64> = [1];\nprint(int_text(xs.size()));\n",
@@ -103,7 +101,7 @@ fn a_name_that_is_not_a_builtin_gets_no_suggestion() {
 /// `YEV5016`, and neither is typed as its receiver.
 #[test]
 fn a_resolved_method_that_cannot_be_lowered_is_refused_in_both_positions() {
-    let dir = dir("items");
+    let dir = dir();
     for (name, source) in [
         ("statement", "var xs: List<Int64> = [1];\nxs.items();\n"),
         (
@@ -143,7 +141,7 @@ fn a_resolved_method_that_cannot_be_lowered_is_refused_in_both_positions() {
 /// are different questions and the compiler answers the one that is true.
 #[test]
 fn a_list_assigned_to_an_int_is_a_type_error() {
-    let dir = dir("typed-wrong");
+    let dir = dir();
     let path = write(
         &dir,
         "var xs: List<Int64> = [1];\nlet y: Int64 = xs.items();\n",

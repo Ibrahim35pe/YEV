@@ -44,7 +44,9 @@ fn debug_with(
     tasks: bool,
 ) -> Run {
     let source = Source::new("debug.yev", text);
-    let directory = common::scratch("debugger");
+    // Named here rather than by the caller: every test in this binary comes through this helper, and
+    // one fixed name would be one directory wiped under whichever test is using it.
+    let directory = common::scratch_unnamed();
     let compiled = yev::compile(&source).expect("the program compiles");
     let mut trace = Vec::new();
     let mut output = Vec::new();
@@ -84,7 +86,8 @@ fn frames(trace: &str) -> Vec<String> {
 /// The same program with nothing watching it.
 fn plain(text: &str) -> String {
     let source = Source::new("debug.yev", text);
-    let directory = common::scratch("debugger-plain");
+    // Named here rather than by the caller: this helper runs for many tests in this binary.
+    let directory = common::scratch_unnamed();
     let mut output = Vec::new();
     yev::run_in(&source, &directory, &mut output).expect("the program runs");
     String::from_utf8(output).expect("the program writes text")

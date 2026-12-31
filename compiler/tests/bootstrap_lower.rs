@@ -162,14 +162,15 @@ fn run(command: &str, path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-/// The lowering in YEV, built once with the path of the file it reads written into it.
+/// The lowering in YEV, built with the path of the file it reads written into it.
 ///
-/// The directory is named for the test that asks for it. `common::scratch` wipes the directory it
-/// answers, so two tests sharing one name wipe each other's tree between the write and the run:
+/// The directory is named by the helper, not by the caller. `common::scratch` wipes the directory it
+/// answers, so two callers sharing one name wipe each other's tree between the write and the run:
 /// measured on this file at `--test-threads=5`, eight of twenty runs compared a case against another
-/// case's tree. A name per test is the whole of the fix - there is then nothing to share.
-fn built(test: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let directory = common::scratch(&format!("bootstrap-lower-{test}"));
+/// case's tree. Taking the name away is the whole of the fix - there is then nothing to share, and
+/// nothing a caller can get wrong.
+fn built() -> (PathBuf, PathBuf, PathBuf) {
+    let directory = common::scratch_unnamed();
     let tree = directory.join("tree.txt");
     let source = directory.join("source.txt");
     let program_path = directory.join("lower.yev");
@@ -221,20 +222,24 @@ fn lowered(tree: &Path, source: &Path, binary: &Path, path: &Path) -> String {
 /// tree between the write and the run.
 #[test]
 fn two_tests_get_two_directories() {
-    let one = built("first");
-    let other = built("second");
+    let one = built();
+    let other = built();
     assert_ne!(one.0, other.0, "two callers share one tree file");
     assert_ne!(one.2, other.2, "two callers share one binary");
-    let again = built("first");
-    assert_eq!(
-        one.0, again.0,
-        "one caller keeps the directory it asked for"
+    // The second call wipes only its own directory: the first caller's built lowering is still
+    // there, which is what a shared name would have taken away between the first caller's write and
+    // its run. The tree and source files are outputs of the lowering, so they exist only after it
+    // has run, and the binary is the one thing `built` itself leaves behind.
+    assert!(
+        one.2.exists(),
+        "the second call wiped the first caller's build: {}",
+        one.2.display()
     );
 }
 
 #[test]
 fn the_lowering_in_yev_answers_the_cases_it_claims() {
-    let (tree, source, binary) = built("claimed");
+    let (tree, source, binary) = built();
     let mut defects: Vec<String> = Vec::new();
     let mut answered = 0usize;
     for name in CLAIMED {
@@ -260,7 +265,7 @@ fn the_lowering_in_yev_answers_the_cases_it_claims() {
 
 #[test]
 fn the_lowering_in_yev_claims_nothing_it_does_not_answer() {
-    let (tree, source, binary) = built("nothing-it-does-not-answer");
+    let (tree, source, binary) = built();
     let mut lowering = 0usize;
     let mut claimed: Vec<String> = Vec::new();
     for path in cases() {
@@ -354,7 +359,7 @@ fn the_harness_reports_a_form_that_differs_by_one_byte() {
 /// case run with another case's source is a run against another program.
 #[test]
 fn the_harness_reports_a_source_from_another_case() {
-    let (tree, source, binary) = built("another-cases-source");
+    let (tree, source, binary) = built();
     // A case whose form names a line - a call to a function the file declares - because that is
     // where the source is read at all.
     let first = directory().join("runaway_recursion.yev");
@@ -388,7 +393,7 @@ fn the_harness_reports_a_source_from_another_case() {
 /// come from.
 #[test]
 fn a_for_is_written() {
-    let (tree, source, binary) = built("for");
+    let (tree, source, binary) = built();
     let programs = [
         "for (i in range(0, 2)) {\n  print(i);\n}\n",
         "for (i in range(0, 2)) {\n  print(1);\n}\nfor (j in range(0, 2)) {\n  print(j);\n}\n",
@@ -419,7 +424,7 @@ fn a_for_is_written() {
 
 #[test]
 fn a_match_is_written() {
-    let (tree, source, binary) = built("match");
+    let (tree, source, binary) = built();
     // One, two and three arms on purpose: the blocks are numbered tests first, then the bodies,
     // then the trap, and every corpus case has three arms - an off-by-one at one or two arms is
     // invisible to all of them.
@@ -443,7 +448,7 @@ fn a_match_is_written() {
 
 #[test]
 fn an_enum_is_written() {
-    let (tree, source, binary) = built("enum");
+    let (tree, source, binary) = built();
     let programs = [
         // The module line counts it and one line names its cases in declaration order, each with
         // its field types - a case with no field is `()`.
@@ -468,7 +473,7 @@ fn an_enum_is_written() {
 
 #[test]
 fn a_struct_is_written() {
-    let (tree, source, binary) = built("struct");
+    let (tree, source, binary) = built();
     let programs = [
         // The module line counts it, its own line names its fields in declaration order, a
         // construction is `build` and a field read is `field <value> <slot>`.
@@ -492,7 +497,7 @@ fn a_struct_is_written() {
 
 #[test]
 fn an_empty_loop_body_takes_the_conditions_range() {
-    let (tree, source, binary) = built("empty-body");
+    let (tree, source, binary) = built();
     // The detection is the part that was wrong twice: a loop whose body is empty is told apart from
     // one whose body is a single statement by what follows the condition in the tree, and both
     // shapes are compared here so the detector cannot pass by rewriting the wrong loop's span.
@@ -515,7 +520,7 @@ fn an_empty_loop_body_takes_the_conditions_range() {
 
 #[test]
 fn a_boolean_is_written() {
-    let (tree, source, binary) = built("boolean");
+    let (tree, source, binary) = built();
     let programs = [
         // A boolean literal is a constant and the tree prints its value itself.
         "let b = true;\nprint(b);\n",
@@ -537,7 +542,7 @@ fn a_boolean_is_written() {
 
 #[test]
 fn a_signature_is_written() {
-    let (tree, source, binary) = built("signature");
+    let (tree, source, binary) = built();
     // A signature names its types the way a `let` annotation does, so a generic in one is written
     // in the form's spelling - `List<String>` is `[String]`, in the header and in the parameter's
     // own local. No corpus case had a generic in a signature until the fixed point found this.
@@ -560,7 +565,7 @@ fn a_signature_is_written() {
 
 #[test]
 fn an_optional_is_written() {
-    let (tree, source, binary) = built("optional");
+    let (tree, source, binary) = built();
     let programs = [
         // `some` is one instruction; `none` carries the place's type and keeps the place's range.
         "let present: ?Int64 = some(3);\nlet absent: ?Int64 = none;\nprint(present ?? 1, absent ?? 2);\n",
@@ -584,7 +589,7 @@ fn an_optional_is_written() {
 
 #[test]
 fn a_conversion_is_written() {
-    let (tree, source, binary) = built("convert");
+    let (tree, source, binary) = built();
     let programs = [
         // A whole number widened to a fraction, and a fraction cut towards zero: `convert <value>
         // <type>`, written where the whole `x as T` is.
@@ -606,7 +611,7 @@ fn a_conversion_is_written() {
 
 #[test]
 fn a_push_is_written() {
-    let (tree, source, binary) = built("push");
+    let (tree, source, binary) = built();
     let programs = [
         // `push` is a value operation: `append <list> <value>`, and neither name it is given
         // changes.
@@ -630,7 +635,7 @@ fn a_push_is_written() {
 
 #[test]
 fn an_index_is_written() {
-    let (tree, source, binary) = built("index");
+    let (tree, source, binary) = built();
     let programs = [
         // A position written as a constant and a position read from a name: `at <list> <index>`,
         // written where the whole `items[i]` is rather than where the position is.
@@ -661,7 +666,7 @@ fn an_index_is_written() {
 /// leaves from the `if`'s join rather than from the loop's own body block.
 #[test]
 fn an_if_carry_is_written() {
-    let (tree, source, binary) = built("ifcarry");
+    let (tree, source, binary) = built();
     let programs = [
         "var x = 0;\nif (1 < 2) {\n  x = 1;\n} else {\n  x = 2;\n}\nprint(x);\n",
         // One arm assigns, with an `else`: the `phi` takes the then arm's copy and the value the
@@ -705,7 +710,7 @@ fn an_if_carry_is_written() {
 /// assignment after the loop, the fourth an `if` inside a loop with the assignment after the `if`.
 #[test]
 fn a_loop_carry_is_written() {
-    let (tree, source, binary) = built("loopcarry");
+    let (tree, source, binary) = built();
     let programs = [
         "fn f() -> Int64 {\n    var x = 0;\n    var y = 0;\n    var i = 0;\n    while (i < 3) {\n        x = x + 1;\n        i = i + 1;\n    }\n    y = x + 1;\n    return y;\n}\n\nprint(f());\n",
         "fn f(c: Bool) -> Int64 {\n    var x = 0;\n    var y = 0;\n    var i = 0;\n    if (c) {\n        while (i < 3) {\n            x = x + 1;\n            i = i + 1;\n        }\n        y = x + 1;\n    }\n    return y;\n}\n\nprint(f(true), f(false));\n",
@@ -733,7 +738,7 @@ fn a_loop_carry_is_written() {
 /// call's, not the argument's.
 #[test]
 fn an_int_text_is_written() {
-    let (tree, source, binary) = built("inttext");
+    let (tree, source, binary) = built();
     let programs = [
         "print(int_text(7));\n",
         "fn f(start: Int64) -> String {\n    return int_text(start);\n}\n\nprint(f(1));\n",
@@ -760,7 +765,7 @@ fn an_int_text_is_written() {
 /// instruction carrying the call's range.
 #[test]
 fn a_float_builtin_is_written() {
-    let (tree, source, binary) = built("floatbuiltin");
+    let (tree, source, binary) = built();
     let programs = [
         "fn f(t: String) -> Float64 {\n    let n:? Float64 = float_parse(t);\n    return 1.5;\n}\n\nprint(f(\"2.5\"));\n",
         "fn f(n: Float64) -> String {\n    return float_text(n);\n}\n\nprint(f(1.5));\n",
@@ -782,7 +787,7 @@ fn a_float_builtin_is_written() {
 
 #[test]
 fn a_while_is_written() {
-    let (tree, source, binary) = built("while");
+    let (tree, source, binary) = built();
     let programs = [
         "var i = 0;\nwhile (i < 3) {\n  print(1);\n}\nprint(2);\n",
         "var i = 0;\nwhile (i < 3) {\n  i = i + 1;\n}\nprint(i);\n",
@@ -816,7 +821,7 @@ fn a_while_is_written() {
 /// the language: it would have refused before this rule and lowers now.
 #[test]
 fn an_arm_that_declares_a_name_does_not_carry_it() {
-    let (tree, source, binary) = built("declared-in-an-arm");
+    let (tree, source, binary) = built();
     let directory = tree.parent().expect("a directory").to_path_buf();
     let case = directory.join("declared.yev");
     std::fs::write(
@@ -842,7 +847,7 @@ fn an_arm_that_declares_a_name_does_not_carry_it() {
 /// now emits the same way `yev lower` does, byte for byte.
 #[test]
 fn a_condition_that_short_circuits_is_lowered_as_one() {
-    let (tree, source, binary) = built("short-circuit");
+    let (tree, source, binary) = built();
     let directory = tree.parent().expect("a directory").to_path_buf();
     for (name, text) in [
         (

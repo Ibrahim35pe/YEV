@@ -14,11 +14,10 @@ use yev::yma;
 mod common;
 
 /// A directory of this test's own, so two cases cannot see each other's files.
-fn directory(name: &str) -> PathBuf {
-    let path = common::scratch(&format!("elf-{name}"));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("a directory of its own");
-    path
+///
+/// It takes no name: the helper names it, so no two callers can agree on one.
+fn directory() -> PathBuf {
+    common::scratch_unnamed()
 }
 
 /// Assembles a YMA text into an object, or reports the refusal the text earned.
@@ -142,7 +141,7 @@ _start:
 message:
     .ascii "bye\n"
 "#;
-    let directory = directory("rodata-directive");
+    let directory = directory();
     let path = directory.join("program.o");
     std::fs::write(&path, object(text).expect("it assembles")).expect("it is writable");
 
@@ -197,7 +196,7 @@ message:
 
 #[test]
 fn the_hosts_reader_decodes_the_object() {
-    let directory = directory("readelf");
+    let directory = directory();
     let path = directory.join("program.o");
     std::fs::write(&path, object(PROGRAM).expect("it assembles")).expect("it is writable");
 
@@ -248,7 +247,7 @@ fn the_hosts_reader_decodes_the_object() {
 
 #[test]
 fn the_hosts_linker_links_it_and_the_program_runs() {
-    let directory = directory("link");
+    let directory = directory();
     let path = directory.join("program.o");
     let binary = directory.join("program");
     std::fs::write(&path, object(PROGRAM).expect("it assembles")).expect("it is writable");
@@ -293,7 +292,7 @@ fn the_frames_are_the_frames_the_host_describes_for_the_same_text() {
     // function is filled in by the linker, so an object read on its own describes a location the
     // linker has not written yet. The comparison is therefore of the two linked programs, which is
     // the thing a debugger would actually walk.
-    let directory = directory("frames");
+    let directory = directory();
     let mine = directory.join("mine.o");
     let theirs = directory.join("theirs.o");
     std::fs::write(&mine, object(PROGRAM).expect("it assembles")).expect("it is writable");
