@@ -50,7 +50,7 @@ fn a_capability_with_no_adapter_answers_unavailable_and_the_program_carries_on()
          line comes after both"
     );
 
-    let directory = std::env::temp_dir().join("yev-adapter");
+    let directory = common::scratch();
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to build in");
     let binary = directory.join("program");
@@ -83,7 +83,7 @@ fn a_capability_with_no_adapter_answers_unavailable_and_the_program_carries_on()
 fn a_target_this_compiler_does_not_produce_is_refused_by_name() {
     // The other half of the boundary: a build for a platform whose adapter would be needed is
     // refused before anything is emitted, with the target and the one this compiler produces named.
-    let directory = std::env::temp_dir().join("yev-adapter-target");
+    let directory = common::scratch();
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to build in");
     let binary = directory.join("program");

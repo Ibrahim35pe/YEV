@@ -16,8 +16,8 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-ui-{name}-{}", std::process::id()));
+fn dir(_name: &str) -> common::Scratch {
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     dir

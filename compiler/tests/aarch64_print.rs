@@ -6,6 +6,9 @@
 //! a failure names the value that failed. The exit status is asserted separately: a routine that
 //! writes the right digits and exits with the wrong status is still broken.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use std::process::Command;
 
 use yev::target::Machine;
@@ -28,15 +31,14 @@ fn runner() -> String {
 }
 
 /// Assemble, link and run one program, and answer its status and the bytes it wrote.
-fn run(text: &str, name: &str) -> (Option<i32>, String) {
+fn run(text: &str, _name: &str) -> (Option<i32>, String) {
     let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
     let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("the object writer");
     let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
         .expect("the linker reads it back");
     let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
         .expect("the linker links it");
-    let directory =
-        std::env::temp_dir().join(format!("yev-aarch64-print-{name}-{}", std::process::id()));
+    let directory = common::scratch();
     std::fs::create_dir_all(&directory).expect("a directory to run in");
     let path = directory.join("program");
     std::fs::write(&path, &binary).expect("the program is written");

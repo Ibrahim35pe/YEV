@@ -1121,7 +1121,7 @@ fn a_build_asked_for_another_target_is_refused_by_name() {
     // Part 25 §25.1 names eight platforms; this compiler carries a back end for one. A build
     // asked for another must say so rather than write a binary for the machine it is on, which
     // is a program that runs here and nowhere the caller asked for.
-    let dir = std::env::temp_dir().join(format!("yev-target-name-{}", std::process::id()));
+    let dir = common::scratch();
     let _ = std::fs::create_dir_all(&dir);
     let source = dir.join("case.yev");
     std::fs::write(&source, "let x: Int64 = 1;\nprint(int_text(x));\n").expect("the case");
@@ -1151,7 +1151,7 @@ fn a_build_asked_for_another_target_is_refused_by_name() {
 
 #[test]
 fn a_build_asked_for_the_target_it_produces_builds() {
-    let dir = std::env::temp_dir().join(format!("yev-target-same-{}", std::process::id()));
+    let dir = common::scratch();
     let _ = std::fs::create_dir_all(&dir);
     let source = dir.join("case.yev");
     std::fs::write(&source, "let x: Int64 = 1;\nprint(int_text(x));\n").expect("the case");
@@ -1283,7 +1283,7 @@ fn every_instruction_address_resolves_to_the_line_and_function_it_came_from() {
 /// way: the same route a person takes, and the binary it produces is for the machine it names.
 #[test]
 fn build_produces_an_aarch64_binary_from_a_source_file() {
-    let directory = std::env::temp_dir().join(format!("yev-cli-arm64-{}", std::process::id()));
+    let directory = common::scratch();
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("a directory to build in");
     let source = directory.join("hello.yev");

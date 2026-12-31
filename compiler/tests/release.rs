@@ -3,7 +3,7 @@
 //! platform this tree did not build and run here is not ready however its packaging reads.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 #[path = "common/mod.rs"]
@@ -11,8 +11,8 @@ mod common;
 
 /// A repository with one commit, so a report has a tree to measure that this test made rather than
 /// one that depends on the working tree the suite is running in.
-fn repo(name: &str) -> (PathBuf, String) {
-    let dir = std::env::temp_dir().join(format!("yev-release-{name}-{}", std::process::id()));
+fn repo(_name: &str) -> (common::Scratch, String) {
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     let git = |args: &[&str]| {
@@ -141,7 +141,7 @@ fn a_release_without_a_report_is_refused() {
 /// rather than printed as ready.
 #[test]
 fn a_tree_that_cannot_be_read_is_refused() {
-    let dir = std::env::temp_dir().join(format!("yev-release-none-{}", std::process::id()));
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     let out = release(&dir, &["--readiness", "linux"]);

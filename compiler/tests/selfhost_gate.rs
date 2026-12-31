@@ -5,6 +5,9 @@
 //! more functions than the file has, must fail loudly instead of lowering part of the file and
 //! reporting a comparison that is missing a function.
 
+#[path = "common/mod.rs"]
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -17,8 +20,8 @@ fn root() -> PathBuf {
 
 const CASE: &str = "fn pick(flag: Bool, n: Int64) -> String {\n    if (flag) {\n        return \"a\";\n    }\n    return \"b\";\n}\n\nlet start: String = pick(true, 1);\n";
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-selfhost-{name}-{}", std::process::id()));
+fn scratch(_name: &str) -> common::Scratch {
+    let dir = common::scratch();
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     std::fs::write(dir.join("case.yev"), CASE).expect("the case file");

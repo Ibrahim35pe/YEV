@@ -16,8 +16,8 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn build(name: &str, extra: &[&str]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-ui-layout-{name}-{}", std::process::id()));
+fn build(_name: &str, extra: &[&str]) -> common::ScratchFile {
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     let binary = dir.join("layout.bin");
@@ -34,7 +34,8 @@ fn build(name: &str, extra: &[&str]) -> PathBuf {
         "the layout library builds: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    binary
+    // The binary's directory travels with it: dropping it here would remove the program the caller runs.
+    dir.keep(binary)
 }
 
 /// The golden layout: three heights of 1, 2 and 3, at a narrow width and at a wide one.

@@ -74,7 +74,7 @@ fn parsed(line: &str) -> Option<(usize, usize, usize, &str)> {
 
 #[test]
 fn the_spelling_of_a_small_program_is_pinned() {
-    let directory = std::env::temp_dir().join(format!("yev-ast-{}", std::process::id()));
+    let directory = common::scratch();
     std::fs::create_dir_all(&directory).expect("a scratch directory");
     let path = directory.join("small.yev");
     std::fs::write(

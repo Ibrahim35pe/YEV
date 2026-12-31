@@ -318,8 +318,7 @@ fn a_refused_capability_does_not_stop_the_program() {
 
     // The same program through the back end: the refusal is a value on both paths, and a native
     // run that stopped or answered differently fails here.
-    let directory =
-        std::env::temp_dir().join(format!("yev-refusal-is-not-fatal-{}", std::process::id()));
+    let directory = common::scratch();
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to build in");
     let binary = directory.join("program");

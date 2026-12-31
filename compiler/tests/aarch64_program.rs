@@ -1802,14 +1802,15 @@ fn a_frame_past_the_immediate_is_built_in_chunks() {
 /// run the loser executes the winner's program - which is a failure that reads like a compiler
 /// defect and is a test defect. The name is the test's, so no two tests can share one by accident,
 /// and a third test gets its own by calling this rather than by copying a neighbour.
-fn scratch() -> std::path::PathBuf {
+fn scratch() -> common::Scratch {
     // The name comes from here, not from the caller: a caller-chosen name is two tests choosing the
     // same one, which is the defect this replaced. Each call takes the next number, so no two
     // directories can share a name whatever the tests are called.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let directory =
-        std::env::temp_dir().join(format!("yev-aarch64-{}-{number}", std::process::id()));
+    // The helper numbers its own directories now: `common::scratch` takes the next one, so this
+    // counter is no longer what keeps two callers apart.
+    let _ = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = common::scratch();
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a directory to run in");
     directory

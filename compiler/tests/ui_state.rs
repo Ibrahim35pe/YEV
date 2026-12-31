@@ -15,8 +15,8 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn build(name: &str, extra: &[&str]) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("yev-ui-state-{name}-{}", std::process::id()));
+fn build(_name: &str, extra: &[&str]) -> (common::Scratch, PathBuf) {
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     let binary = dir.join("state.bin");

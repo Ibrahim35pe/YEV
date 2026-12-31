@@ -1,11 +1,13 @@
 //! A file that imports its siblings is a directory of modules with this file as the entry
 //! (`YEV3125` used to say a file on its own has no other file).
 
-use std::fs;
-use std::path::PathBuf;
+#[path = "common/mod.rs"]
+mod common;
 
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("yev-sibling-{name}-{}", std::process::id()));
+use std::fs;
+
+fn dir(_name: &str) -> common::Scratch {
+    let dir = common::scratch();
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("the case directory");
     dir
