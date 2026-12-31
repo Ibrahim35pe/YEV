@@ -111,7 +111,7 @@ fn a_comment_does_not_start_inside_a_quoted_string() {
 /// rather than checked by running it.
 #[test]
 fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
-    let cases: [(&str, u32, &str); 16] = [
+    let cases: [(&str, u32, &str); 19] = [
         // ADD (immediate), C6.2.4: `sf=1, op=0, S=0, 100010, sh=0, imm12=64, Rn=31 (SP), Rd=31`.
         ("sub sp, sp, #64", 0xD101_03FF, "SUB (immediate), C6.2.266"),
         ("add sp, sp, #64", 0x9101_03FF, "ADD (immediate), C6.2.4"),
@@ -132,6 +132,21 @@ fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
             0xCB09_0042,
             "SUB (shifted register), C6.2.267",
         ),
+        // `ADDS` and `SUBS` are the same two forms with `S=1`: C6.2.5 and C6.2.281. The overflow
+        // guard reads their flags, so the bit that makes them flag-setting is pinned here - an
+        // `adds` encoded as an `add` sets nothing and the guard would never fire.
+        (
+            "adds x9, x9, x10",
+            0xAB0A_0129,
+            "ADD (shifted register), C6.2.5 with S=1",
+        ),
+        (
+            "subs x9, x9, x10",
+            0xEB0A_0129,
+            "SUB (shifted register), C6.2.281 with S=1",
+        ),
+        // SMULH, C6.2.268: `sf=1, 0, 0, 11011, 010, Rm, o0=0, Ra=11111, Rn, Rd`.
+        ("smulh x11, x9, x10", 0x9B4A_7D2B, "SMULH, C6.2.268"),
         // `CMP Xn, #imm` is SUBS with `Rd=31`, which is the zero register in that field.
         ("cmp x10, #0", 0xF100_015F, "SUBS (immediate), C6.2.268"),
         // A non-zero immediate is the case that pins `sh=0`: with the shift field set, this

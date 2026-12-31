@@ -676,6 +676,102 @@ fn a_float_division_by_a_negative_zero_stops_the_run() {
     );
 }
 
+/// An integer that leaves the range stops the run, and the sentence is the interpreter's own,
+/// compared byte for byte.
+///
+/// This is a defect that was found rather than planned: the corpus case below overflows inside a
+/// loop that cannot leave, and until this guard existed the AArch64 program printed wrapped numbers
+/// forever while the interpreter and the x86-64 build both stopped at `YEV4078`. A wrong number that
+/// keeps going is worse than a refusal, because it looks like an answer.
+#[test]
+fn an_integer_that_leaves_its_range_stops_the_run() {
+    let source = "fn add(a: Int64, b: Int64) -> Int64 {\n    return a + b;\n}\n\
+                  print(add(2, 3));\nprint(add(9223372036854775807, 1));\nprint(\"unreachable\");\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("overflow.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (raised.code, raised.message.as_str()),
+        ("YEV4078", "a run computes an integer outside the range Int64 has"),
+        "the interpreter no longer calls this an overflow, so this test is measuring something else"
+    );
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "overflow");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "5\n", expected.as_str()),
+        "the run did not print what came before the overflow and then stop with the interpreter's \
+         sentence: {written:?} {said:?}"
+    );
+}
+
+/// The same guard inside a loop that does leave, so a check that only fires in a loop that cannot
+/// leave is not what passes this: the product leaves the range on its way to the exit, not by never
+/// The same guard inside a loop that does leave, so a check that only fires in a loop that cannot
+/// leave is not what passes this: the product leaves the range on its way to the exit, not by never
+/// reaching it. A name bound once cannot be assigned again, so the accumulation is a recursion that
+/// leaves through its base case.
+#[test]
+fn a_product_that_leaves_the_range_inside_a_loop_stops_the_run() {
+    let source = "fn step(i: Int64, total: Int64) -> Int64 {\n    if (i == 70) {\n        \
+                  return total;\n    }\n    return step(i + 1, total * 2);\n}\n\
+                  print(step(0, 1));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("product.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4078");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "product");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the product's overflow did not stop the run: {written:?} {said:?}"
+    );
+}
+
+/// The corpus case that found the missing guard, through the path a reader would take: the program
+/// is built and run, and it has to stop where the interpreter stops.
+#[test]
+fn the_corpus_case_that_overflows_in_a_loop_that_cannot_leave_stops_the_run() {
+    let case = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/conformance/cases/a_loop_that_cannot_leave_still_stops_on_an_overflow.yev"
+    );
+    let source = std::fs::read_to_string(case).expect("the case is in the tree");
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("overflow-loop.yev", &source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4078");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(&source, &directory, "overflow-loop");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the corpus case did not stop on this target: {written:?} {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what

@@ -432,7 +432,10 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "ret" => "ret",
         "adr" => "adr",
         "add" => "add",
+        "adds" => "adds",
         "sub" => "sub",
+        "subs" => "subs",
+        "smulh" => "smulh",
         "cmp" => "cmp",
         "mul" => "mul",
         "neg" => "neg",
@@ -600,6 +603,45 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         ) => {
             refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
             0x8B00_0000
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `ADDS` is `ADD` with `S=1`, so the flags answer whether the sum left the range: ARM ARM,
+        // C6.2.5 with `S=1`. The instruction exists here for the overflow guard, which is the only
+        // thing in this back end that reads a flag other than a comparison's.
+        (
+            "adds",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0xAB00_0000
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `SUBS` is `SUB` with `S=1`: ARM ARM, C6.2.281 with `S=1`. `CMP` above is the same
+        // instruction with `Rd` the zero register; this one keeps its difference as well as its
+        // flags, which is what the guard needs.
+        (
+            "subs",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0xEB00_0000
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `SMULH` is the high 64 bits of a signed 128-bit product: ARM ARM, C6.2.268, `sf=1, 0, 0,
+        // 11011, 010, Rm, o0=0, Ra=11111, Rn, Rd`. A product that fits has a high half that is the
+        // sign of the low half and nothing else, which is what the multiply guard compares.
+        (
+            "smulh",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0x9B40_7C00
                 | (u32::from(other.index) << 16)
                 | (u32::from(source.index) << 5)
                 | u32::from(destination.index)

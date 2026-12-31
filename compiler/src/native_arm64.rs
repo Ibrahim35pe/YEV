@@ -1534,6 +1534,16 @@ pub fn routines() -> String {
     text.push_str("    ldr x30, [sp]\n");
     text.push_str("    add sp, sp, #16\n");
     text.push_str("    ret\n");
+
+    // The stop every guarded integer operation reaches, in the interpreter's own sentence.
+    text.push_str("yev_overflow_stop:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_overflow\n");
+    text.push_str(&format!("    mov x2, #{}\n", crate::native::OVERFLOW.len()));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
     text
 }
 
@@ -1548,6 +1558,12 @@ pub fn runtime_strings() -> String {
     text.push_str(&format!(
         "yev_division:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::DIVISION)
+    ));
+    // The same stop for an integer that leaves the range, which is the sentence the interpreter
+    // raises for it (part 17 §17.4) - one routine, reached from every guarded operation.
+    text.push_str(&format!(
+        "yev_overflow:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::OVERFLOW)
     ));
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
@@ -2017,9 +2033,17 @@ fn body(
                         kinds.insert(*dst, Kind::Bool);
                         continue;
                     }
+                    // An integer operation that leaves the range stops the run, as the interpreter
+                    // does (part 17 §17.4): the x86-64 back end reads the overflow flag after the
+                    // instruction, and this one has no flag to read unless the instruction sets it,
+                    // so `add` and `sub` are written as `ADDS` and `SUBS` and the guard is `B.VS`.
+                    // A wrong answer here is worse than a refusal - the program prints a wrapped
+                    // number and keeps going - which is how this was found: a corpus case that
+                    // overflows inside a loop that cannot leave ran forever on this target and
+                    // stopped at `YEV4078` on the other two paths.
                     let mnemonic = match op {
-                        crate::yir::Op::Add => "add",
-                        crate::yir::Op::Sub => "sub",
+                        crate::yir::Op::Add => "adds",
+                        crate::yir::Op::Sub => "subs",
                         crate::yir::Op::Mul => "mul",
                         other => {
                             return Err(refusal(format!(
@@ -2031,7 +2055,40 @@ fn body(
                     };
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*left)));
                     text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(*right)));
-                    text.push_str(&format!("    {mnemonic} x9, x9, x10\n"));
+                    match op {
+                        // `MUL` is `MADD` into the zero register, which sets no flags, so the
+                        // product's high half is computed separately: a product that fits has a
+                        // high half that is its low half's sign and nothing else.
+                        crate::yir::Op::Mul => {
+                            let negative =
+                                format!("{}.mulneg{}", entry(&function.name), slots[dst]);
+                            let carried = format!("{}.mulok{}", entry(&function.name), slots[dst]);
+                            // The high half is taken BEFORE the product is written, because the
+                            // product lands in `x9` - the same register the operand is in. Measured
+                            // wrong the other way round: the guard compared the high half of the
+                            // product with itself, answered "fits", and a program whose product left
+                            // the range printed `0` and exited 0 where the interpreter stopped.
+                            text.push_str("    smulh x11, x9, x10\n");
+                            text.push_str("    mul x9, x9, x10\n");
+                            text.push_str("    cmp x9, #0\n");
+                            text.push_str(&format!("    b.mi {negative}\n"));
+                            text.push_str("    cmp x11, #0\n");
+                            text.push_str("    b.ne yev_overflow_stop\n");
+                            text.push_str(&format!("    b {carried}\n"));
+                            text.push_str(&format!("{negative}:\n"));
+                            // `-1` is not an immediate this assembler writes, so the test is
+                            // `high + 1 == 0`: the high half of a product that fits is `0` for a
+                            // positive one and `-1` for a negative one, and only those.
+                            text.push_str("    add x12, x11, #1\n");
+                            text.push_str("    cmp x12, #0\n");
+                            text.push_str("    b.ne yev_overflow_stop\n");
+                            text.push_str(&format!("{carried}:\n"));
+                        }
+                        _ => {
+                            text.push_str(&format!("    {mnemonic} x9, x9, x10\n"));
+                            text.push_str("    b.vs yev_overflow_stop\n");
+                        }
+                    }
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
                     kinds.insert(*dst, Kind::Int);
                 }
