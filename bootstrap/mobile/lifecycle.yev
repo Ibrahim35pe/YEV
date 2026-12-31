@@ -1,0 +1,149 @@
+// The application lifecycle of part 32 §32.4, as values a program can match on.
+//
+// The table in §32.4 names seven states and events the system gives an application, and says what
+// YEV must do in each. The system owns the process: it may suspend it, stop it or reclaim it, so
+// the contract is not control - it is a duty to save what is needed, to release what is not, and
+// to rebuild what can be rebuilt. YEV-MOB-13's rule that an application must not promise itself
+// continuous background execution is the same fact from the other side, so no phase here asks for
+// it and the record has no field to ask with.
+//
+// The rows do not reduce to "save" and "do not save": "background and suspended" says release,
+// "memory pressure" says discard and rebuild, "permission changed" says re-evaluate. A boolean
+// would flatten three behaviours into one false, so the duty is an enum whose cases are the
+// table's own verbs.
+
+enum Phase {
+    LaunchAndResume,
+    ActiveAndForeground,
+    InactiveAndTransition,
+    BackgroundAndSuspended,
+    MemoryPressure,
+    ProcessTermination,
+    PermissionChanged,
+}
+
+// What a phase asks of the application, one case per verb §32.4 uses.
+enum Duty {
+    // Nothing is asked: the phase allows work rather than requiring any.
+    Nothing,
+    // Rebuild what was saved, and assume no service is ready yet.
+    Restore,
+    // Save the temporary state that is needed, before the transition where possible.
+    Save,
+    // Release resources and complete only what is permitted.
+    Release,
+    // Reduce caches and media; what is discarded here is what can be rebuilt.
+    Discard,
+    // Re-evaluate the capabilities the application holds.
+    Recheck,
+}
+
+// The restoration record: what the application carries across a transition, and what it did with
+// it. It is a value, so a test reads it rather than a comment claiming it.
+struct Record {
+    duty: Duty,
+    // State saved under `key` that a resume can rebuild.
+    saved: Bool,
+    // Whether this phase rebuilt it.
+    restored: Bool,
+    // Whether this phase let go of resources it was holding.
+    released: Bool,
+    // Whether what it let go can be rebuilt. This is what separates the two duties that both
+    // let go: §32.4 says memory pressure reduces caches "and reload what can be rebuilt", and
+    // says nothing of the kind about background and suspended, so a discard is reloadable and a
+    // release is not.
+    reloadable: Bool,
+    key: String,
+}
+
+fn name_of(phase: Phase) -> String {
+    match phase {
+        when LaunchAndResume { return "launch-and-resume"; }
+        when ActiveAndForeground { return "active-and-foreground"; }
+        when InactiveAndTransition { return "inactive-and-transition"; }
+        when BackgroundAndSuspended { return "background-and-suspended"; }
+        when MemoryPressure { return "memory-pressure"; }
+        when ProcessTermination { return "process-termination"; }
+        when PermissionChanged { return "permission-changed"; }
+    }
+}
+
+fn duty_name(duty: Duty) -> String {
+    match duty {
+        when Nothing { return "nothing"; }
+        when Restore { return "restore"; }
+        when Save { return "save"; }
+        when Release { return "release"; }
+        when Discard { return "discard"; }
+        when Recheck { return "recheck"; }
+    }
+}
+
+fn duty_of(phase: Phase) -> Duty {
+    match phase {
+        // "Minimal initialisation, safe state restoration, and no assumption that every service
+        // is ready." - §32.4, launch and resume.
+        when LaunchAndResume { return Restore; }
+        // "Allow interaction, interface updates and foreground work." - §32.4, active and
+        // foreground. The phase permits work; it asks for nothing.
+        when ActiveAndForeground { return Nothing; }
+        // "Stop sensitive interactions and save the temporary state that is needed." - §32.4,
+        // inactive and transition.
+        when InactiveAndTransition { return Save; }
+        // "Stop unnecessary work, release resources, and complete only what is permitted." -
+        // §32.4, background and suspended.
+        when BackgroundAndSuspended { return Release; }
+        // "Reduce caches and media, and reload what can be rebuilt." - §32.4, memory pressure.
+        when MemoryPressure { return Discard; }
+        // "Do not rely on guaranteed termination code; save state before the transition where
+        // possible." - §32.4, process termination.
+        when ProcessTermination { return Save; }
+        // "Re-evaluate the application's capabilities and handle a permission being withdrawn
+        // while it runs." - §32.4, permission changed.
+        when PermissionChanged { return Recheck; }
+    }
+}
+
+// The record after a phase: the duty says what happens, and the record says what it did to what
+// the application was carrying.
+//
+// A phase that saves leaves state under a key. A phase that restores rebuilds exactly what was
+// saved and leaves it saved. A phase that releases lets go of resources and keeps the saved state,
+// because the application will be resumed. A phase that discards lets go of caches and media and
+// marks what it let go as rebuildable - which is the one thing that tells it apart from a release,
+// and the reason the record has a field for it rather than two duties that print the same thing.
+// A phase that re-evaluates, or that asks for nothing, carries the record through unchanged.
+fn enter(phase: Phase, before: Record) -> Record {
+    let duty: Duty = duty_of(phase);
+    match duty {
+        when Restore { return Record(duty, before.saved, before.saved, false, false, before.key); }
+        when Save { return Record(duty, true, false, false, false, "temporary"); }
+        when Release { return Record(duty, before.saved, false, true, false, before.key); }
+        when Discard { return Record(duty, before.saved, false, true, true, before.key); }
+        when Recheck { return Record(duty, before.saved, false, false, false, before.key); }
+        when Nothing { return Record(duty, before.saved, false, false, false, before.key); }
+    }
+}
+
+fn bool_text(value: Bool) -> String {
+    if (value) { return "true"; }
+    return "false";
+}
+
+let phases: List<Phase> = [
+    LaunchAndResume, ActiveAndForeground, InactiveAndTransition, BackgroundAndSuspended,
+    MemoryPressure, ProcessTermination, PermissionChanged
+];
+
+// The application has been running: something was saved under a key before this walk began, which
+// is what an application relaunched after a termination looks like - and the launch row is the one
+// whose duty is to rebuild it. Starting from nothing saved would let the launch row assert
+// `restored=false` against `saved=false`, which is a fact about the starting value rather than
+// about the row.
+var carried: Record = Record(Nothing, true, false, false, false, "temporary");
+var i: Int64 = 0;
+while (i < len(phases)) {
+    carried = enter(phases[i], carried);
+    print(name_of(phases[i]) + " " + duty_name(carried.duty) + " saved=" + bool_text(carried.saved) + " restored=" + bool_text(carried.restored) + " released=" + bool_text(carried.released) + " reloadable=" + bool_text(carried.reloadable) + " key=" + carried.key);
+    i = i + 1;
+}
