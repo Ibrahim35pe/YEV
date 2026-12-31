@@ -1579,6 +1579,17 @@ pub fn routines() -> String {
         text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
         text.push_str("    svc #0\n");
     }
+    // A divisor of zero stops the run with the interpreter's sentence and the interpreter's own
+    // constant, which is the same string the x86-64 runtime writes.
+    text.push_str("yev_division_stop:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_division\n");
+    text.push_str("    mov x2, #");
+    text.push_str(&format!("{}\n", crate::native::DIVISION.len()));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
     text.push_str("yev_overflow_stop:\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_overflow\n");
@@ -2182,6 +2193,7 @@ fn body(
                         crate::yir::Op::Add => "adds",
                         crate::yir::Op::Sub => "subs",
                         crate::yir::Op::Mul => "mul",
+                        crate::yir::Op::Div => "sdiv",
                         other => {
                             return Err(refusal(format!(
                                 "the operation {other:?} in `{}`, which this back end does not \
@@ -2220,6 +2232,22 @@ fn body(
                             text.push_str("    cmp x12, #0\n");
                             text.push_str("    b.ne yev_overflow_stop\n");
                             text.push_str(&format!("{carried}:\n"));
+                        }
+                        // `SDIV` traps on nothing: a zero divisor is undefined and the smallest
+                        // `Int64` over `-1` leaves the range, so both are guarded before it, the
+                        // way the x86-64 runtime guards `idiv` (part 07 §7.1, part 17 §17.4).
+                        crate::yir::Op::Div => {
+                            let divide = format!("{}.divide{}", entry(&function.name), slots[dst]);
+                            text.push_str("    cmp x10, #0\n");
+                            text.push_str("    b.eq yev_division_stop\n");
+                            text.push_str(&format!("    {}\n", mov_wide("x12", i64::MIN as usize)));
+                            text.push_str("    cmp x9, x12\n");
+                            text.push_str(&format!("    b.ne {divide}\n"));
+                            text.push_str("    add x12, x10, #1\n");
+                            text.push_str("    cmp x12, #0\n");
+                            text.push_str("    b.eq yev_overflow_stop\n");
+                            text.push_str(&format!("{divide}:\n"));
+                            text.push_str("    sdiv x9, x9, x10\n");
                         }
                         _ => {
                             text.push_str(&format!("    {mnemonic} x9, x9, x10\n"));

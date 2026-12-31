@@ -111,7 +111,7 @@ fn a_comment_does_not_start_inside_a_quoted_string() {
 /// rather than checked by running it.
 #[test]
 fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
-    let cases: [(&str, u32, &str); 19] = [
+    let cases: [(&str, u32, &str); 20] = [
         // ADD (immediate), C6.2.4: `sf=1, op=0, S=0, 100010, sh=0, imm12=64, Rn=31 (SP), Rd=31`.
         ("sub sp, sp, #64", 0xD101_03FF, "SUB (immediate), C6.2.266"),
         ("add sp, sp, #64", 0x9101_03FF, "ADD (immediate), C6.2.4"),
@@ -145,6 +145,9 @@ fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
             0xEB0A_0129,
             "SUB (shifted register), C6.2.281 with S=1",
         ),
+        // SDIV, C6.2.253: `sf=1, 0, 0, 11010, 00001, Rm, 000011, Rn, Rd`. Signed, so the quotient
+        // rounds toward zero, which is the division the interpreter does.
+        ("sdiv x9, x9, x10", 0x9ACA_0D29, "SDIV, C6.2.253"),
         // SMULH, C6.2.268: `sf=1, 0, 0, 11011, 010, Rm, o0=0, Ra=11111, Rn, Rd`.
         ("smulh x11, x9, x10", 0x9B4A_7D2B, "SMULH, C6.2.268"),
         // `CMP Xn, #imm` is SUBS with `Rd=31`, which is the zero register in that field.

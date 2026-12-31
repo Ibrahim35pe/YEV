@@ -440,6 +440,7 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "mul" => "mul",
         "neg" => "neg",
         "udiv" => "udiv",
+        "sdiv" => "sdiv",
         "msub" => "msub",
         "str" => "str",
         "strb" => "strb",
@@ -655,6 +656,18 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         ) => {
             refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
             0x9B00_7C00
+                | (u32::from(other.index) << 16)
+                | (u32::from(source.index) << 5)
+                | u32::from(destination.index)
+        }
+        // `SDIV` (register): ARM ARM, C6.2.253, `sf=1, 0, 0, 11010, 00001, Rm, 000011, Rn, Rd`.
+        // Signed, so the quotient rounds toward zero, which is what the interpreter's division does.
+        (
+            "sdiv",
+            [Operand::Register(destination), Operand::Register(source), Operand::Register(other)],
+        ) => {
+            refuse_stack_pointer(operand_list(&[*destination, *source, *other]), 0, 1)?;
+            0x9AC0_0C00
                 | (u32::from(other.index) << 16)
                 | (u32::from(source.index) << 5)
                 | u32::from(destination.index)

@@ -1061,6 +1061,73 @@ fn an_assertion_that_does_not_hold_stops_the_run() {
     );
 }
 
+/// Integer division answers what the interpreter answers, in both signs: `SDIV` rounds toward zero,
+/// which is the rule the language states, and a check of one sign would not see a shift-based
+/// implementation that rounds down instead.
+#[test]
+fn a_division_is_the_one_the_source_asked_for() {
+    let source = "fn d(a: Int64, b: Int64) -> Int64 {\n    return a / b;\n}\nprint(d(7, 2));\n\
+                  print(d(-7, 2));\nprint(d(7, -2));\nprint(d(-7, -2));\n";
+    let expected = interpreted_text(source);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "division");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), expected.as_str(), ""),
+        "the emitted division is not the interpreter's"
+    );
+}
+
+/// A divisor of zero stops the run, and the divisor is a parameter so the fold cannot answer it.
+#[test]
+fn a_division_by_zero_stops_the_run() {
+    let source = "fn d(a: Int64, b: Int64) -> Int64 {\n    return a / b;\n}\nprint(d(7, 0));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("divide-zero.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4016");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "divide-zero");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the division by zero did not stop the run with the interpreter's sentence: {said:?}"
+    );
+}
+
+/// The smallest `Int64` over `-1` leaves the range, which is the other thing `SDIV` does not trap on.
+#[test]
+fn a_division_that_leaves_the_range_stops_the_run() {
+    let source = "fn d(a: Int64, b: Int64) -> Int64 {\n    return a / b;\n}\n\
+                  print(d(-9223372036854775807 - 1, -1));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("divide-overflow.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4078");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "divide-overflow");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the division's overflow did not stop the run: {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what
@@ -1311,20 +1378,23 @@ fn a_constant_wider_than_the_immediate_is_materialised() {
     );
 }
 
-/// A division is refused by name, and the program that reaches it has to take a parameter: the
-/// folder evaluates `print(7 / 2)` at compile time, so a test written with constants would assert
-/// nothing about the back end.
+/// The remainder is refused by name, and the program that reaches it takes a parameter: the folder
+/// evaluates `print(7 % 2)` at compile time, so a test written with constants would assert nothing
+/// about the back end.
+///
+/// This test used to be the division's refusal, and division is written now - so the premise moved
+/// to the operation that is still refused rather than the test being removed.
 #[test]
-fn a_division_is_refused_by_name() {
+fn a_remainder_is_refused_by_name() {
     let source = yev::Source::new(
-        "divide.yev",
-        "fn f(x: Int64) -> Int64 { if (x == 0) { return 0; } return x / 2; }\nprint(f(7));\n",
+        "remainder.yev",
+        "fn f(x: Int64) -> Int64 { if (x == 0) { return 0; } return x % 2; }\nprint(f(7));\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
     assert!(
-        refused.message.contains("Div"),
+        refused.message.contains("Rem"),
         "the refusal does not name the operation: {}",
         refused.message
     );
