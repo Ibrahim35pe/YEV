@@ -341,15 +341,48 @@ pub fn reader() -> String {
     text
 }
 
+/// The bytes the emitted text has produced so far: four for an instruction, a string's own length for
+/// `.ascii`, eight for `.quad`, the count for `.space`, and nothing for a label. It exists so the
+/// first literal can be anchored to an eight-byte boundary - the assembler has no `.align`, so the
+/// padding has to be computed, and a computed pad needs the offset rather than a count of lines.
+fn section_bytes(emitted: &str) -> usize {
+    let mut bytes = 0;
+    for line in emitted.lines() {
+        let line = line.trim();
+        if line.is_empty()
+            || line.ends_with(':')
+            || line.starts_with('.')
+                && !line.starts_with(".ascii")
+                && !line.starts_with(".quad")
+                && !line.starts_with(".space")
+        {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix(".ascii ") {
+            let inner = rest.trim().trim_matches('"');
+            bytes += crate::yma::unescape_checked(inner).map_or(inner.len(), |text| text.len());
+        } else if let Some(rest) = line.strip_prefix(".quad ") {
+            bytes += 8 * rest.split(',').count();
+        } else if let Some(rest) = line.strip_prefix(".space ") {
+            bytes += rest.trim().parse::<usize>().unwrap_or(0);
+        } else {
+            bytes += 4;
+        }
+    }
+    bytes
+}
+
 /// `direction sp, sp, #chunk` as many times as the frame needs, in chunks of 4080.
 ///
-/// Measured: a program whose frame was built in chunks of 4095 was refused with "`sub` with 3
-/// operands is not a form this assembler has", and the same program with chunks of 4080 ran. The
-/// immediate is not what was refused - `sub sp, sp, #4095` and `add sp, sp, #4095` each assemble on
-/// their own - so the rule is the one the procedure call standard states: an adjustment of `sp` has
-/// to leave it sixteen-byte aligned, and 4080 is 255 sixteens while 4095 is not. Frames are already
-/// rounded up to sixteen, so every chunk and every remainder is a multiple of sixteen. The register
-/// form is not an alternative: it refuses `sp` as a source by name.
+/// Two rules meet here. `ADD`/`SUB` immediate is taken only when the immediate is twelve bits with
+/// `sh = 0` and there is no shift form, so the largest adjustment one instruction can make is 4095 -
+/// measured: `sub sp, sp, #4095` assembles and `#4096` is refused. And `sp` has to stay sixteen-byte
+/// aligned at every point a callee can see it, so every chunk and the remainder must be a multiple of
+/// sixteen. 4080 is the largest multiple of sixteen at most 4095, which is why it is the chunk: 4095
+/// would leave `sp` eight bytes out of alignment and the next call would read a frame from the wrong
+/// place, silently. Frames are already rounded up to sixteen, so the remainder is one too.
+///
+/// The register form is not an alternative: it refuses `sp` as a source by name.
 fn frame_adjust(direction: &str, frame: u64) -> String {
     let mut text = String::new();
     let mut left = frame;
@@ -735,11 +768,41 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // because a string's bytes are not instructions: five bytes of text between two instructions
     // put the next one off its four-byte boundary, and the call that followed it was refused as a
     // branch reaching a name -45 bytes away.
+    // Each string is its length in eight bytes and then its bytes, the shape a text has at run time:
+    // one representation for a literal and for a text a program read, so an arm that prints or writes
+    // one does not have to know which it was given, and a callee can read the length of the text it
+    // was passed. The word is little-endian, which is the target's order.
+    // Each literal is its length word and its bytes, and then padding to eight bytes, so the next
+    // literal's word is eight-aligned and the `ldr` that reads a length never runs unaligned. The
+    // padding is derived from the length rather than written as a fixed number of bytes, and it is
+    // the same rule the heap's pad follows: an alignment that holds because the code in front of it
+    // happens to end on a boundary is not an alignment, it is a coincidence - adding one instruction
+    // to a runtime routine would move every literal onto a different one.
+    // The first literal is anchored too. A literal's own bytes are padded so the next one is
+    // aligned, which makes every literal after the first aligned relative to the first - and leaves
+    // the first one wherever the instructions in front of it happened to end. Measured: `print("a")`
+    // put `yev_string_0` at 0x59c, four modulo eight, and so did a literal passed as a `String`
+    // parameter and the path in the read-text program. So the padding before the first literal is
+    // computed from the byte offset the section has reached, which is why the emitter counts bytes
+    // rather than lines: the assembler has no `.align`, and a pad that is not computed from the
+    // offset is the same coincidence one level up.
+    if !strings.is_empty() {
+        let offset = section_bytes(&text);
+        let pad = (8 - offset % 8) % 8;
+        if pad > 0 {
+            text.push_str(&format!("    .space {pad}\n"));
+        }
+    }
     for (label, text_of_string) in &strings {
+        let length = text_of_string.len();
         text.push_str(&format!(
-            "{label}:\n    .ascii {}\n",
+            "{label}:\n    .quad {length}\n    .ascii {}\n",
             crate::yma::ascii_literal(text_of_string)
         ));
+        let pad = (8 - length % 8) % 8;
+        if pad > 0 {
+            text.push_str(&format!("    .space {pad}\n"));
+        }
     }
     text.push_str(&runtime_strings());
     text.push_str(&opener_strings());
@@ -854,17 +917,19 @@ fn body(
                     let slot = slots[dst];
                     text.push_str(&format!("    str x{}, [sp, #{}]\n", index, offset_of(slot)));
                     // The kind is the parameter's type, not the register it arrived in: an argument
-                    // is a value, and what a register holds says nothing about what the value is. A
-                    // text parameter is left without a kind, because a caller passes the address and
-                    // not the length - the length is in the eight bytes before a text this back end
-                    // produced at run time and nowhere for a literal, so a callee cannot read one.
-                    // Every arm that uses a value refuses an unknown kind by name.
+                    // is a value, and what a register holds says nothing about what the value is.
                     match function.params.get(*index) {
                         Some(Type::I64) => {
                             kinds.insert(*dst, Kind::Int);
                         }
                         Some(Type::Bool) => {
                             kinds.insert(*dst, Kind::Bool);
+                        }
+                        // A text argument is a pointer with its length in the eight bytes before it:
+                        // a literal is emitted that way and so is a text the program read, so a
+                        // callee reads the length from the value it was given.
+                        Some(Type::String) => {
+                            kinds.insert(*dst, Kind::Text);
                         }
                         _ => {}
                     }
@@ -898,9 +963,16 @@ fn body(
                                     function.name
                                 )));
                             }
+                            // The label names the length word, and the slot holds the address of
+                            // the first byte: a literal and a text this back end produced at run
+                            // time are then one representation - a pointer with the count in the
+                            // eight bytes before it - so a text can cross a call and a callee can
+                            // read its length. The count is the bytes, not the characters, which is
+                            // what `yev_write` wants.
                             let label = format!("yev_string_{}", strings.len());
                             strings.push((label.clone(), text_of_string.clone()));
                             text.push_str(&format!("    adr x9, {label}\n"));
+                            text.push_str("    add x9, x9, #8\n");
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
                             kinds.insert(*dst, Kind::Str { label, length });
                         }
@@ -936,10 +1008,9 @@ fn body(
                             function.name
                         )));
                     }
-                    // A value whose kind is unknown is a text parameter or a returned text: a
-                    // pointer with no length beside it. Adding or comparing one answers a number
-                    // that is not what the program asked for, so it is refused here rather than
-                    // emitted - the same floor as the arm above, for the same reason.
+                    // A value whose kind is unknown is one this back end has no representation for.
+                    // Adding or comparing one answers a number that is not what the program asked
+                    // for, so it is refused here rather than emitted.
                     if !kinds.contains_key(lhs) || !kinds.contains_key(rhs) {
                         return Err(refusal(format!(
                             "`{op:?}` on a value whose kind this back end does not know, in `{}`: a \
@@ -1028,6 +1099,11 @@ fn body(
                             Some(Type::Bool) => {
                                 kinds.insert(*dst, Kind::Bool);
                             }
+                            // The callee answers a text's pointer, and the length is in the eight
+                            // bytes before it, so the result is the same shape a parameter is.
+                            Some(Type::String) => {
+                                kinds.insert(*dst, Kind::Text);
+                            }
                             _ => {}
                         }
                     }
@@ -1051,14 +1127,38 @@ fn body(
                     kinds.insert(*dst, Kind::Text);
                 }
                 Inst::Open { dst, path, create } => {
-                    let Some(Kind::Str { label, length }) = kinds.get(path).cloned() else {
-                        return Err(refusal(format!(
-                            "an open in `{}` of a path that is not a text this back end writes",
-                            function.name
-                        )));
+                    // A path is a text, and a text is a pointer with its length in front of it -
+                    // whether it was a literal or something the program read or was passed. Both
+                    // shapes are the same now, so both are accepted here.
+                    let (path_pointer, path_length) = match kinds.get(path) {
+                        Some(Kind::Str { label, length }) => (
+                            format!("    adr x0, {label}\n    add x0, x0, #8\n"),
+                            format!("    mov x1, #{length}\n"),
+                        ),
+                        Some(Kind::Text) => {
+                            let Some(slot) = slots.get(path) else {
+                                return Err(refusal(format!(
+                                    "a path in `{}` that no slot was given to",
+                                    function.name
+                                )));
+                            };
+                            (
+                                format!(
+                                    "    ldr x0, [sp, #{}]\n    sub x9, x0, #8\n    ldr x1, [x9]\n",
+                                    offset_of(*slot)
+                                ),
+                                String::new(),
+                            )
+                        }
+                        _ => {
+                            return Err(refusal(format!(
+                                "an open in `{}` of a path that is not a text this back end writes",
+                                function.name
+                            )))
+                        }
                     };
-                    text.push_str(&format!("    adr x0, {label}\n"));
-                    text.push_str(&format!("    mov x1, #{length}\n"));
+                    text.push_str(&path_pointer);
+                    text.push_str(&path_length);
                     text.push_str(&format!("    mov x2, #{}\n", if *create { 577 } else { 0 }));
                     text.push_str("    bl yev_open\n");
                     // A handle with nowhere to live would be dropped without a word, and the write
@@ -1095,6 +1195,8 @@ fn body(
                     };
                     text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
                     text.push_str(&format!("    adr x1, {label}\n"));
+                    // Past the length word: the label names the word, and the bytes follow it.
+                    text.push_str("    add x1, x1, #8\n");
                     text.push_str(&format!("    mov x2, #{length}\n"));
                     text.push_str("    bl yev_write\n");
                 }
@@ -1140,6 +1242,7 @@ fn body(
                         Some(Kind::Str { label, length }) => {
                             let (label, length) = (label.clone(), *length);
                             text.push_str(&format!("    adr x1, {label}\n"));
+                            text.push_str("    add x1, x1, #8\n");
                             text.push_str(&format!("    mov x2, #{length}\n"));
                             text.push_str("    mov x0, #1\n");
                             text.push_str("    bl yev_write\n");

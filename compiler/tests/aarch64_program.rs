@@ -256,21 +256,176 @@ fn a_bool_parameter_prints_the_word_it_stands_for() {
     );
 }
 
-/// A text parameter is refused by name rather than printed as its address: a caller passes the
-/// address and not the length, so a callee cannot read one, and the arm that would use it says so.
+/// A loop is refused for the join it needs, by name. This is a guard on the gap rather than on a
+/// behaviour: a `while` carrying a value lowers to a `Phi` at the loop head, the back end has no arm
+/// for one, and no loop of any kind runs on this target today. When `Phi` lands this test goes red,
+/// and the program in it becomes the run test that proves the loop.
 #[test]
-fn a_text_parameter_is_refused_by_name() {
+fn a_loop_is_refused_for_the_join_it_needs() {
+    let source = yev::Source::new(
+        "loop.yev",
+        "var i = 0;\nwhile (i < 3) { print(i); i = i + 1; }\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("Phi"),
+        "the refusal does not name the join the loop needs: {}",
+        refused.message
+    );
+}
+
+/// A division is refused by name, and the program that reaches it has to take a parameter: the
+/// folder evaluates `print(7 / 2)` at compile time, so a test written with constants would assert
+/// nothing about the back end.
+#[test]
+fn a_division_is_refused_by_name() {
+    let source = yev::Source::new(
+        "divide.yev",
+        "fn f(x: Int64) -> Int64 { if (x == 0) { return 0; } return x / 2; }\nprint(f(7));\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("Div"),
+        "the refusal does not name the operation: {}",
+        refused.message
+    );
+}
+
+/// A literal's length word is eight-aligned in the object, not merely aligned relative to the literal
+/// before it: the address is read out of the object rather than inferred from the emitted text, and
+/// `print("a")` is the program that puts it four bytes out when only the literals' own padding is
+/// computed. Measured on the tree before the anchor: `yev_string_0` at 0x59c, four modulo eight.
+#[test]
+fn a_literal_is_eight_aligned_in_the_object() {
+    for (name, program) in [
+        ("one", "print(\"a\");\n"),
+        (
+            "parameter",
+            "fn show(s: String) { print(s); }\nshow(\"a\");\n",
+        ),
+        ("two", "print(\"hi\");\nprint(\"there\");\n"),
+    ] {
+        let source = yev::Source::new("aligned.yev", program);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("it lowers");
+        let assembly = yev::native_arm64::assembly(&module).expect("the emitter writes it");
+        let parsed = yev::aarch64::parse(&assembly).expect("the assembler reads it");
+        let object = yev::elf::object_for(yev::target::Machine::AArch64, &parsed)
+            .expect("the object writer takes it");
+        let symbols = yev::elf::symbols(&object).expect("the object's symbols are readable");
+        let mut seen = 0;
+        for symbol in symbols {
+            if !symbol.name.starts_with("yev_string_") {
+                continue;
+            }
+            seen += 1;
+            assert_eq!(
+                symbol.value % 8,
+                0,
+                "{}: `{}` is at {:#x}, which is {} modulo eight",
+                name,
+                symbol.name,
+                symbol.value,
+                symbol.value % 8
+            );
+        }
+        assert!(
+            seen > 0,
+            "{name}: no literal was emitted, so the check is vacuous"
+        );
+    }
+}
+
+/// A text parameter prints the text: a literal and a text the program read are one representation
+/// now - a pointer with the length in the eight bytes before it - so a callee reads the length of the
+/// value it was given. Before this it printed the address as a number.
+#[test]
+fn a_text_parameter_prints_the_text() {
     let source = yev::Source::new(
         "text-parameter.yev",
         "fn show(s: String) { print(s); }\nshow(\"hi\");\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    let assembly = yev::native_arm64::assembly(&module).expect("the emitter writes it");
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&assembly, "text-parameter", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "hi", ""),
+        "a text parameter is not the text it was given"
+    );
+}
+
+/// A text the program read and then passed to a function prints the text: the two representations
+/// are one now, so the value `read_text` answers and the value a parameter holds are the same shape.
+#[test]
+fn a_read_text_passed_to_a_function_prints_the_text() {
+    let directory = scratch();
+    let path = directory.join("passed.txt");
+    std::fs::write(&path, "hello from the file").expect("the file is written");
+    let source = format!(
+        "fn show(s: String) {{ print(s); }}\nlet f = open(\"{}\");\nlet t = read_text(f);\n\
+         show(t);\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "passed-text");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "hello from the file", ""),
+        "a text read from a file and passed to a function is not the text"
+    );
+}
+
+/// Each literal's bytes are padded so the next length word is eight-aligned: a word at an address
+/// that is two modulo eight is read by an unaligned `ldr`, which works on this memory and is the
+/// fragility the heap pad was added for. Two literals of length two and five need six and three bytes
+/// of padding, and the assertion names those numbers rather than counting the emitted text.
+#[test]
+fn a_literal_is_padded_so_the_next_length_word_is_aligned() {
+    let source = yev::Source::new("pads.yev", "print(\"hi\");\nprint(\"there\");\n");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let assembly = yev::native_arm64::assembly(&module).expect("the emitter writes it");
     assert!(
-        refused.message.contains("does not know") && refused.message.contains("show"),
-        "the refusal does not name the arm and the function: {}",
-        refused.message
+        assembly.contains("yev_string_0:\n    .quad 2\n    .ascii \"hi\"\n    .space 6\n"),
+        "the first literal is not its word, its bytes and six bytes of padding:\n{assembly}"
+    );
+    assert!(
+        assembly.contains("yev_string_1:\n    .quad 5\n    .ascii \"there\"\n    .space 3\n"),
+        "the second literal is not its word, its bytes and three bytes of padding:\n{assembly}"
+    );
+}
+
+/// A text parameter reaching `write_text`. A `File` cannot be a parameter - the resolver refuses it
+/// with YEV3095, "a `File` is a resource, and a resource stays in the scope that opened it" - so the
+/// handle is opened inside the function and the text is the thing that arrives across the call, which
+/// is the operand the arm had no test for.
+#[test]
+fn a_text_parameter_is_written_to_a_file() {
+    let directory = scratch();
+    let path = directory.join("written.txt");
+    let source = format!(
+        "fn put(s: String) {{ let g = create(\"{}\"); write_text(g, s); }}\nput(\"hello\");\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "put-text");
+    let read_back = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "", ""),
+        "writing a text parameter to a file did not run"
+    );
+    assert_eq!(
+        read_back, "hello",
+        "the file does not hold the text the parameter carried"
     );
 }
 
@@ -286,28 +441,32 @@ fn a_concatenation_of_two_text_parameters_is_refused_by_name() {
     let module = yev::lower_optimised(&compiled).expect("it lowers");
     let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
     assert!(
-        refused.message.contains("no length") || refused.message.contains("does not know"),
+        refused.message.contains("no concatenation") || refused.message.contains("does not know"),
         "the refusal does not say why a text parameter cannot be added: {}",
         refused.message
     );
 }
 
-/// A call's result is the callee's result type: a function that answers a text is refused where its
-/// result is printed, rather than the text's address printed as a number. The `if` matters - a
-/// single-block function is inlined, and the inlined form is a different instruction path.
+/// A call's result is the callee's result type, and a text result is the same representation a text
+/// parameter is: the callee answers a pointer with the length in front of it, so `print` writes the
+/// text. Before this the address was printed as a number. The `if` matters - a single-block function
+/// is inlined, and the inlined form is a different instruction path.
 #[test]
-fn a_returned_text_is_refused_by_name() {
+fn a_returned_text_prints_the_text() {
     let source = yev::Source::new(
         "pick.yev",
         "fn pick(s: String, n: Int64) -> String { if (n == 0) { return s; } return \"other\"; }\nprint(pick(\"hi\", 0));\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
-    assert!(
-        refused.message.contains("does not know"),
-        "the refusal does not name the unknown kind: {}",
-        refused.message
+    let assembly = yev::native_arm64::assembly(&module).expect("the emitter writes it");
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&assembly, "returned-text", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "hi", ""),
+        "a returned text is not the text the callee answered"
     );
 }
 

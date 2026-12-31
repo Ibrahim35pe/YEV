@@ -243,6 +243,9 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
                 "bss" => ".bss",
                 "data" => ".data",
                 "space" => ".space",
+                // A length word in front of a text: the object writer has taken `.quad` all along,
+                // and the parser is the only thing that did not name it.
+                "quad" => ".quad",
                 other => {
                     return Err(fault(
                         format!("`.{other}` is not a directive this assembler has"),
