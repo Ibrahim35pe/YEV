@@ -1,15 +1,31 @@
 // The permission broker of part 32 §32.2, behind the capability seam.
 //
-// YEV-MOB-02: no engine asks for a permission itself; every request passes through this
-// broker, which answers with the state the specification distinguishes (YEV-MOB-03) and
-// says what the application may do next. YEV-MOB-06: a refusal is never fatal - there is
-// no state whose answer stops the program, and the `fatal` field exists so that claim is
-// something a test can read rather than something this comment asserts.
+// YEV-MOB-02 says no engine asks for a permission itself: every request passes through this
+// broker, which answers with the state the specification distinguishes (YEV-MOB-03).
+//
+// The broker answers from the permission state alone. YEV-MOB-02 says it reviews four things
+// before answering - the reason for use, the declaration in the application manifest, the current
+// permission state, and whether the moment of the request is appropriate. Three of the four are
+// not here: this function takes the state, and nothing in this file reads a reason, a manifest
+// declaration or the moment. A caller that has none of them gets a true answer about the state and
+// nothing else; the day the other three arrive they arrive as parameters, not as a second
+// function.
+//
+// YEV-MOB-06: a refusal is never fatal - there is no state whose answer stops the program, and
+// the `fatal` field exists so that claim is something a test can read rather than something this
+// comment asserts. The field is a constant, and a constant is passed by a broker that never
+// refuses at all, so the property is held by a program as well: `refusal_is_not_fatal.yev`.
+//
+// This is not YEV-MOB-01's operation result. MOB-01 names five results - success, refusal,
+// cancellation, unavailability, a system failure - and the sets do not match in either direction:
+// this answer carries `limited` and `needs-setting`, which the five do not have, and lacks
+// `system failure`, which they do. The engine's operation result carries the five and does not
+// exist yet; the seam's capabilities answer an `Int64`. `Answer` is a permission answer.
 //
 // The broker's answer is a function of the state alone. That is the property the walk in
-// `compiler/tests/mobile_permissions.rs` holds it to across every capability and every
-// state: a capability that answered differently would be an engine reaching around the
-// broker, which is the defect YEV-MOB-02 names.
+// `compiler/tests/mobile_permissions.rs` holds it to across every capability and every state: a
+// capability that answered differently would be an engine reaching around the broker, which is
+// the defect YEV-MOB-02 names.
 
 enum Permission {
     Granted,
@@ -22,7 +38,10 @@ enum Permission {
 }
 
 struct Answer {
-    // What the application may do next: 0 to proceed, a negative code for the alternative.
+    // The broker's own vocabulary for the answer: 0 to proceed, a negative code for the
+    // alternative. Part 32 names states and never next steps, so this is the broker's word for
+    // the answer rather than a promise about what an application does with it, and the test pins
+    // each state's code in a table rather than letting the six differ only from each other.
     code: Int64,
     // Whether the application may ask again later. A refusal is not a permanent no, and a
     // refusal for good is not a retry.
@@ -70,11 +89,31 @@ let states: List<Permission> = [
     Granted, Refused, RefusedForGood, Limited, Unavailable, NeedsSetting, Cancelled
 ];
 
+// Twelve adapters, one per capability: the walk asks a capability rather than reading the
+// broker's answer, so the cross-capability half of the test has a path on which it could fail.
+// An adapter that answered `Answer(0, false, false)` itself would be caught, and so would one
+// that answered a different code for the same state - which is what YEV-MOB-02 means by no
+// engine reaching around the broker.
+let adapters: List<(Permission) -> Answer> = [
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); },
+    fn(perm: Permission) -> Answer { return answer_for(perm); }
+];
+
 var i: Int64 = 0;
 while (i < len(capabilities)) {
     var j: Int64 = 0;
     while (j < len(states)) {
-        let answer: Answer = answer_for(states[j]);
+        let answer: Answer = adapters[i](states[j]);
         print(capabilities[i] + " " + name_of(states[j]) + " " + int_text(answer.code) + " " + bool_text(answer.again) + " " + bool_text(answer.fatal));
         j = j + 1;
     }

@@ -240,8 +240,8 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// The property is the command's, not `page()`'s: two calls to the same function on the same string
 /// in one process cannot catch an ordering that comes from the walk, a path that comes from the
 /// filesystem, or a page written twice. So this runs the command twice, into two directories, and
-/// compares every file it wrote, and it counts what it wrote: 574 `.yev` files, 534 of them with a
-/// page and 40 refused for not parsing, plus the index - 537 files written, and 536 + 40 = 576.
+/// compares every file it wrote, and it counts what it wrote: 577 `.yev` files, 537 of them with a
+/// page and 40 refused for not parsing, plus the index - 538 files written, and 537 + 40 = 577.
 ///
 /// The run answers 1, and that is the contract rather than a fault: a file the parser refuses cannot
 /// be documented, the command names it and carries on with the other five hundred and thirty, and it
@@ -287,8 +287,8 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len(),
-        537,
-        "the run wrote {} files; the measurement is 537 - 536 pages (the record's 531, `bootstrap/ui/tree.yev`, `bootstrap/ui/state.yev`, `bootstrap/ui/layout.yev`, `bootstrap/ui/element.yev`, `bootstrap/mobile/capability.yev`, `bootstrap/mobile/permission.yev`, and the index for `bootstrap/ui/`) and the root index",
+        538,
+        "the run wrote {} files; the measurement is 538 - 537 pages (the record's 532, `bootstrap/ui/tree.yev`, `bootstrap/ui/state.yev`, `bootstrap/ui/layout.yev`, `bootstrap/ui/element.yev`, `bootstrap/mobile/capability.yev`, `bootstrap/mobile/permission.yev`, `bootstrap/mobile/refusal_is_not_fatal.yev`, and the index for `bootstrap/ui/`) and the root index",
         written.len()
     );
     assert_eq!(
@@ -297,7 +297,7 @@ fn two_runs_of_the_command_over_the_repository_write_the_same_tree() {
     );
     assert_eq!(
         written.len() - 1 + refused,
-        576,
+        577,
         "the pages and the refusals have to be the files: {} pages, {refused} refused",
         written.len() - 1
     );

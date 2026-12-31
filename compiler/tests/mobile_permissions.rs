@@ -15,10 +15,22 @@
 //!   is exactly the defect YEV-MOB-02 names;
 //! - no cell is fatal (YEV-MOB-06), read from the field rather than from a comment;
 //! - the six states that are not `granted` answer six different negative codes, and the
-//!   granted one answers zero, so two states cannot collapse into one answer silently.
+//!   granted one answers zero, so two states cannot collapse into one answer silently;
+//! - and every state's answer matches its own row in a table, which is the only assertion here
+//!   that says what an answer SHOULD be: the others compare cells to each other, and a broker
+//!   that was uniformly wrong kept that shape - four mutations of the broker passed this walk
+//!   before the table existed.
+//!
+//! This walk holds the broker to the one thing it decides - the answer for a state, the same for
+//! every capability. It does not hold the other three inputs YEV-MOB-02 names, because the broker
+//! does not read them yet, and it does not hold YEV-MOB-06's end-to-end claim that a refused
+//! program keeps running, which `bootstrap/mobile/refusal_is_not_fatal.yev` does.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "common/mod.rs"]
+mod common;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -78,6 +90,31 @@ fn written(case: &str) -> String {
     out
 }
 
+/// The answer each state gives, in the broker's own vocabulary, with the sentence it stands on.
+///
+/// YEV-MOB-03 names the seven states and says their answers differ; it names no codes, so the
+/// codes below are the broker's own vocabulary and this table is what pins them. It exists
+/// because every other assertion here compares cells to each other - capability to capability,
+/// state to state - and a broker that was uniformly wrong kept the shape: `RefusedForGood`
+/// answering `again=true`, every state answering `again=true`, a refusal carrying code `0`, and
+/// two states swapping codes all passed the walk before this table was here.
+const ANSWERS: [(&str, &str, &str); 7] = [
+    // "granted": the application may proceed, and there is nothing to ask again for.
+    ("granted", "0", "false"),
+    // "refused": not now, and the application may ask again later.
+    ("refused", "-1", "true"),
+    // "refused with no further asking": asking again is the defect this row prevents.
+    ("refused-for-good", "-2", "false"),
+    // "limited or partial": what was granted is less than what was asked, and more may follow.
+    ("limited", "-3", "true"),
+    // "unavailable": nothing to ask on this device now, and a later run may find it.
+    ("unavailable", "-4", "false"),
+    // "requires a system setting": asking again is right once the setting is set.
+    ("needs-setting", "-5", "true"),
+    // "request cancelled": the person stopped this request, and may allow the next one.
+    ("cancelled", "-6", "true"),
+];
+
 #[test]
 fn every_capability_is_answered_for_every_state_the_broker_distinguishes() {
     let capabilities = capabilities();
@@ -86,6 +123,11 @@ fn every_capability_is_answered_for_every_state_the_broker_distinguishes() {
         states.len(),
         7,
         "§32.2 names seven permission states: {states:?}"
+    );
+    assert_eq!(
+        ANSWERS.len(),
+        states.len(),
+        "the table has a row per state the enum declares: {ANSWERS:?}"
     );
     let run = Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("run")
@@ -139,6 +181,28 @@ fn every_capability_is_answered_for_every_state_the_broker_distinguishes() {
              fatal, so no cell may stop the program",
             facts[4]
         );
+        // The state's own row, which is the only anchor in this file to what an answer should
+        // be rather than to what the other answers are.
+        let row = ANSWERS
+            .iter()
+            .find(|(name, _, _)| *name == state)
+            .unwrap_or_else(|| {
+                panic!(
+                "`{state}` has no row in the table: every state the enum declares has one, and a \
+                 state added without a row fails here rather than passing on its shape"
+            )
+            });
+        assert_eq!(
+            (facts[2], facts[3]),
+            (row.1, row.2),
+            "`{capability}` in state `{state}` answers code={} again={} where the table says `{}` \
+             and `{}`: the answer belongs to the state, and a broker that is uniformly wrong keeps \
+             every cell equal to every other cell",
+            facts[2],
+            facts[3],
+            row.1,
+            row.2
+        );
         let answer = (
             facts[2].to_string(),
             facts[3].to_string(),
@@ -183,4 +247,101 @@ fn every_capability_is_answered_for_every_state_the_broker_distinguishes() {
         before,
         "the six states that are not granted answer six different codes: {codes:?}"
     );
+}
+
+/// YEV-MOB-06 as a program: a refusal arrives as a value, the program keeps running, and the
+/// granted path runs too.
+///
+/// The field `fatal` is a constant - no state is fatal - and a constant assertion is passed by a
+/// broker that never produces a refusal at all. This test is the other half: the smallest program
+/// that asks, is refused, and carries on with something observable afterwards, run on both paths
+/// a program runs on. Its limit is stated in the program: the program chooses to continue, so what
+/// it holds is the broker's answer and the runtime, not the application's choices.
+#[test]
+fn a_refused_capability_does_not_stop_the_program() {
+    let program = root().join("bootstrap/mobile/refusal_is_not_fatal.yev");
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("run")
+        .arg(&program)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        run.status.success(),
+        "the program runs to its end with a refusal in it: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let rendered = String::from_utf8_lossy(&run.stdout).to_string();
+    let lines: Vec<&str> = rendered.lines().collect();
+    assert_eq!(
+        lines.len(),
+        3,
+        "the program prints the refusal, the granted path and its last line: {rendered:?}"
+    );
+    assert!(
+        lines[0].starts_with("camera refused:"),
+        "the refused capability says so first: {rendered:?}"
+    );
+    assert!(
+        lines[1].starts_with("microphone granted:"),
+        "the granted capability runs its own path: {rendered:?}"
+    );
+    assert_eq!(
+        lines[2], "the program is still running",
+        "the last line is printed after the refusal, so a refusal that stopped the program fails here"
+    );
+
+    // The code the broker itself answers for `refused`, read from the broker's own walk rather
+    // than repeated: the program carries a copy of the shape, and this holds the copy to it.
+    let broker = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("run")
+        .arg(root().join("bootstrap/mobile/permission.yev"))
+        .output()
+        .expect("the broker runs");
+    let broker = String::from_utf8_lossy(&broker.stdout).to_string();
+    let refused_code = broker
+        .lines()
+        .find_map(|line| {
+            let facts: Vec<&str> = line.split_whitespace().collect();
+            (facts.get(1) == Some(&"refused")).then(|| facts[2].to_string())
+        })
+        .expect("the broker answers the refused state");
+    let program_source = std::fs::read_to_string(&program).expect("the program is readable");
+    // A negative literal is written `0 - 1` in this language, so the program's text may spell
+    // the code either way; the code itself is what is compared.
+    let magnitude = refused_code.trim_start_matches('-');
+    assert!(
+        program_source.contains(&format!("return Answer(0 - {}, true, false);", magnitude))
+            || program_source.contains(&format!("return Answer({}, true, false);", refused_code)),
+        "the program's refusal is the broker's own code, {refused_code}, rather than a second \\
+         vocabulary that could drift from it"
+    );
+
+    // The same program through the back end: the refusal is a value on both paths, and a native
+    // run that stopped or answered differently fails here.
+    let directory = std::env::temp_dir().join("yev-refusal-is-not-fatal");
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory to build in");
+    let binary = directory.join("program");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the program builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let ran = common::output(&binary, None).expect("the built program runs");
+    assert_eq!(
+        (
+            ran.status.code(),
+            String::from_utf8_lossy(&ran.stdout).to_string()
+        ),
+        (Some(0), rendered.clone()),
+        "the module path answers what the interpreter answers"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }

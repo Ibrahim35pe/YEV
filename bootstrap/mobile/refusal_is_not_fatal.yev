@@ -1,0 +1,40 @@
+// YEV-MOB-06 as a program rather than as a field: "Refusing a permission MUST NOT be treated as
+// a fatal application error. The application offers an alternative or disables that feature
+// alone." So a capability is asked, the answer is a refusal, and the program keeps running with
+// something observable afterwards - and a second capability is granted, so both branches exist
+// and the granted path is not a path nobody ever ran.
+//
+// The broker's answer is repeated here because a file on its own cannot import the library, and
+// the repetition is held to the broker rather than trusted: the test reads the code the broker
+// answers for `refused` and asserts that this program's refusal carries the same one.
+//
+// Its honest limit: the program chooses to continue, so what it holds is the broker's answer and
+// the runtime that carries a negative code through a call - not the application's own choices,
+// which are the application's.
+
+struct Answer {
+    code: Int64,
+    again: Bool,
+    fatal: Bool,
+}
+
+fn answer_for(perm: Int64) -> Answer {
+    if (perm == 0) {
+        return Answer(0, false, false);
+    }
+    return Answer(0 - 1, true, false);
+}
+
+// A capability is a function the application calls; the refusal arrives as a value.
+let camera: () -> Int64 = fn() -> Int64 { return answer_for(1).code; };
+let microphone: () -> Int64 = fn() -> Int64 { return answer_for(0).code; };
+
+let refused: Int64 = camera();
+if (refused < 0) {
+    print("camera refused: the picker is used instead");
+}
+let granted: Int64 = microphone();
+if (granted == 0) {
+    print("microphone granted: the recorder starts");
+}
+print("the program is still running");
