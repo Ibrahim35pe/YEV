@@ -1,0 +1,82 @@
+// The permission broker of part 32 §32.2, behind the capability seam.
+//
+// YEV-MOB-02: no engine asks for a permission itself; every request passes through this
+// broker, which answers with the state the specification distinguishes (YEV-MOB-03) and
+// says what the application may do next. YEV-MOB-06: a refusal is never fatal - there is
+// no state whose answer stops the program, and the `fatal` field exists so that claim is
+// something a test can read rather than something this comment asserts.
+//
+// The broker's answer is a function of the state alone. That is the property the walk in
+// `compiler/tests/mobile_permissions.rs` holds it to across every capability and every
+// state: a capability that answered differently would be an engine reaching around the
+// broker, which is the defect YEV-MOB-02 names.
+
+enum Permission {
+    Granted,
+    Refused,
+    RefusedForGood,
+    Limited,
+    Unavailable,
+    NeedsSetting,
+    Cancelled,
+}
+
+struct Answer {
+    // What the application may do next: 0 to proceed, a negative code for the alternative.
+    code: Int64,
+    // Whether the application may ask again later. A refusal is not a permanent no, and a
+    // refusal for good is not a retry.
+    again: Bool,
+    // YEV-MOB-06 in one field: no state is fatal.
+    fatal: Bool,
+}
+
+fn name_of(perm: Permission) -> String {
+    match perm {
+        when Granted { return "granted"; }
+        when Refused { return "refused"; }
+        when RefusedForGood { return "refused-for-good"; }
+        when Limited { return "limited"; }
+        when Unavailable { return "unavailable"; }
+        when NeedsSetting { return "needs-setting"; }
+        when Cancelled { return "cancelled"; }
+    }
+}
+
+fn answer_for(perm: Permission) -> Answer {
+    match perm {
+        when Granted { return Answer(0, false, false); }
+        when Refused { return Answer(0 - 1, true, false); }
+        when RefusedForGood { return Answer(0 - 2, false, false); }
+        when Limited { return Answer(0 - 3, true, false); }
+        when Unavailable { return Answer(0 - 4, false, false); }
+        when NeedsSetting { return Answer(0 - 5, true, false); }
+        when Cancelled { return Answer(0 - 6, true, false); }
+    }
+}
+
+fn bool_text(value: Bool) -> String {
+    if (value) { return "true"; }
+    return "false";
+}
+
+// The capabilities the seam names, in §32.1's order, so the walk covers every one of them
+// against every state rather than the pairs somebody listed.
+let capabilities: List<String> = [
+    "camera", "media", "audio", "video", "location", "maps",
+    "sensors", "nearby", "biometric", "contacts", "files", "haptics"
+];
+let states: List<Permission> = [
+    Granted, Refused, RefusedForGood, Limited, Unavailable, NeedsSetting, Cancelled
+];
+
+var i: Int64 = 0;
+while (i < len(capabilities)) {
+    var j: Int64 = 0;
+    while (j < len(states)) {
+        let answer: Answer = answer_for(states[j]);
+        print(capabilities[i] + " " + name_of(states[j]) + " " + int_text(answer.code) + " " + bool_text(answer.again) + " " + bool_text(answer.fatal));
+        j = j + 1;
+    }
+    i = i + 1;
+}
