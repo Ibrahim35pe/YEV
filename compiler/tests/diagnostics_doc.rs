@@ -752,6 +752,9 @@ fn every_source_file_that_raises_a_diagnostic_is_one_this_test_reads() {
         // The AArch64 back end raises YEV6033 for a displacement its `adr` cannot reach, so it is a
         // file with codes of its own and this test reads its rows too.
         .chain(std::iter::once("native_arm64.rs".to_string()))
+        // The assembler's parser names YEV6016 where it explains what a numeric local label that
+        // finds no target does, so it is a file with codes of its own and this test reads its rows.
+        .chain(std::iter::once("aarch64.rs".to_string()))
         .collect();
     let entries = std::fs::read_dir(source_directory()).expect("the source directory is readable");
     let mut unlisted = Vec::new();

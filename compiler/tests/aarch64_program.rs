@@ -289,6 +289,30 @@ fn a_value_from_two_branches_is_the_arm_taken() {
     );
 }
 
+/// Two branches in one function, whose joins depend on both: the edge label a conditional jump uses
+/// has to land on that block's own edge, not on another block's and not on the next routine's. A
+/// label that landed elsewhere would run the other edge's stores and give a wrong number rather than
+/// a crash, which is why the four answers are all different.
+#[test]
+fn two_branches_in_one_function_take_their_own_edges() {
+    let directory = scratch();
+    let source = "fn f(a: Bool, b: Bool) -> Int64 {\n\
+                  \x20   var x = 0;\n\
+                  \x20   if (a) { x = 1; }\n\
+                  \x20   if (b) { x = x + 10; }\n\
+                  \x20   return x;\n\
+                  }\n\
+                  print(f(true, true));\nprint(f(true, false));\n\
+                  print(f(false, true));\nprint(f(false, false));\n";
+    let (status, written, said) = run_source(source, &directory, "two-branches");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "111100", ""),
+        "a branch took the wrong edge"
+    );
+}
+
 /// A constant wider than the immediate a `mov` takes is materialised from its halfwords rather than
 /// refused: sixteen bits is the immediate's width and sixty-four is the language's, so every value in
 /// between has to be built. The five here are the boundary of the immediate, a value that needs three

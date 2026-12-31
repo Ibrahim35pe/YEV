@@ -918,6 +918,13 @@ fn refuse_stack_pointer(
 
 /// Whether an operand is a numeric local label: `1f` is the next `1:` and `2b` the one before, the
 /// spelling the runtime uses for the two loops and the two jumps over a sign.
+///
+/// Its scope is the whole section, not the routine, and two of its failures are silent. Measured: a
+/// `1f` with another `1:` nested between it and its target lands on the inner one, and assembles and
+/// links; and a `1f` that finds no `1:` after it in its own routine binds to the next routine's
+/// rather than being refused. The only loud failure is a reference with no target anywhere in the
+/// section (`YEV6016`). Code this emitter generates therefore names its labels rather than numbering
+/// them, and a numeric label is for the hand-written runtime routines that use it in a straight line.
 fn numeric_label(operand: &str) -> bool {
     let mut characters = operand.chars();
     let mut digits = 0;

@@ -1392,15 +1392,22 @@ fn body(
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*slot)));
                     // The two edges write different phi slots before they leave, so the condition
                     // jumps over the else edge's stores to the then edge's: the conditional jump is
-                    // immediate, so both arms fit in this block with one label between them.
-                    text.push_str("    cbnz x9, 1f\n");
+                    // immediate, so both arms fit in this block with one label between them. The
+                    // label is named from the block it is in rather than numbered, because a numeric
+                    // label's scope is the whole section and its failures are silent: a `1f` with
+                    // another `1:` nested between it and its target lands on the inner one, and a
+                    // `1f` that finds no target in its own routine binds to the next routine's
+                    // instead of being refused. Both were measured. A name this emitter derives
+                    // cannot be either.
+                    let edge = format!("{}.edge{}.then", entry(&function.name), block.id.0);
+                    text.push_str(&format!("    cbnz x9, {edge}\n"));
                     phi_stores(&mut text, &phis, &slots, block.id, *else_block, &offset_of);
                     text.push_str(&format!(
                         "    b {}.b{}\n",
                         entry(&function.name),
                         else_block.0
                     ));
-                    text.push_str("1:\n");
+                    text.push_str(&format!("{edge}:\n"));
                     phi_stores(&mut text, &phis, &slots, block.id, *then_block, &offset_of);
                     text.push_str(&format!(
                         "    b {}.b{}\n",
