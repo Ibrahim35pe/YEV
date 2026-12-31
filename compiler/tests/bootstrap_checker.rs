@@ -63,8 +63,8 @@ const CLAIMED: [&str; 43] = [
     "function_argument_mismatch.yev",
 ];
 
-/// The codes the checker in YEV answers, pinned: thirteen of the twenty-two the list of forty names,
-/// and a fourteenth would be a code this test does not hold.
+/// The codes the checker in YEV answers, pinned: sixteen of the twenty-two the list of forty-three
+/// names, and a seventeenth would be a code this test does not hold.
 const CODES: usize = 16;
 
 fn cases() -> Vec<PathBuf> {
@@ -421,7 +421,7 @@ fn resolver_scopes(path: &Path) -> Option<Vec<String>> {
 /// The walk the checker carries is the resolver's, and this holds it to the
 /// resolver's own record: every scope line with its number and its span, every binding line under the
 /// scope it belongs to, and every read with the scope it was found in and the binding it resolved to,
-/// over the 450 cases the resolver answers. The read's resolution is compared and not only its name and
+/// over the 452 cases the resolver answers. The read's resolution is compared and not only its name and
 /// span: a comparison that stopped at the first fields is how a wrong resolution would read as a pass.
 #[test]
 fn the_checkers_walk_is_the_resolvers_walk() {
@@ -549,18 +549,18 @@ fn the_checkers_walk_is_the_resolvers_walk() {
     );
     assert_eq!(
         bindings, 844,
-        "the binding lines over those cases moved: the resolver's record names 842"
+        "the binding lines over those cases moved: the resolver's record names 844"
     );
     assert_eq!(
         reads, 3544,
-        "the read lines over those cases moved: the resolver's record names 3533"
+        "the read lines over those cases moved: the resolver's record names 3544"
     );
 }
 
 /// The checker and the form agree over the whole corpus, except where both name a defect.
 ///
 /// The list of claimed cases cannot show a false positive: a program the checker refuses and the
-/// compiler accepts is not on the list. This walks all 548 cases and names the ones where the two
+/// compiler accepts is not on the list. This walks all 550 cases and names the ones where the two
 /// disagree while the checker writes a diagnostic. One case is there: an attribute written in front of
 /// an `import`, where the compiler refuses the attribute and the checker refuses the import - two
 /// findings about one program, and the form stops at its first. A second name here is a defect to fix
