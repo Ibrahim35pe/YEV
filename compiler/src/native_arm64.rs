@@ -1580,6 +1580,21 @@ pub fn runtime_strings() -> String {
 /// a return. Everything else is refused by name rather than skipped, because a back end that
 /// silently leaves an instruction out produces a program that runs and does less than it says.
 pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
+    // A loop that cannot leave is refused here for the same reason the x86-64 back end refuses it,
+    // with the same sentence from the same function: the interpreter stops such a run at its
+    // ceiling with YEV4042 (part 17 §17.4) and this arm does not count statements, so compiling it
+    // hands back a program that never stops. Found by the correspondence test, which ran one such
+    // program for five seconds and got nothing.
+    for function in &module.functions {
+        if let Some(reason) = crate::native::unending(module, function) {
+            return Err(Diagnostic::new(
+                crate::diagnostic::Phase::Lower,
+                crate::lower::NOT_COMPILED,
+                crate::native::unending_sentence(&function.name, &reason),
+                crate::span::Span { start: 0, end: 0 },
+            ));
+        }
+    }
     let mut text = String::new();
     text.push_str(".text\n");
     text.push_str(&routines());

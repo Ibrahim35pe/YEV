@@ -663,13 +663,7 @@ fn emit_with_watches(
             return Err(crate::diagnostic::Diagnostic::new(
                 crate::diagnostic::Phase::Lower,
                 NOT_COMPILED,
-                format!(
-                    "a loop that cannot leave on its condition is not compiled to machine code yet: \
-                     the interpreter stops a run at its ceiling with YEV4042 and this back end does \
-                     not count statements, so `{}` is refused rather than left to run where the \
-                     interpreter would stop ({reason})",
-                    function.name
-                ),
+                crate::native::unending_sentence(&function.name, &reason),
                 crate::span::Span { start: 0, end: 0 },
             ));
         }
@@ -3316,7 +3310,18 @@ fn emit_inst(
 /// false edge nothing else enters and whose body never returns. A run of such a loop ends only by
 /// passing the interpreter's ceiling (part 17 §17.4), which this back end does not reproduce, so it
 /// is refused rather than left to run where the interpreter would stop.
-fn unending(module: &Module, function: &Function) -> Option<String> {
+///
+/// The sentence both back ends refuse an unending loop with, so the two cannot drift apart.
+pub(crate) fn unending_sentence(function: &str, reason: &str) -> String {
+    format!(
+        "a loop that cannot leave on its condition is not compiled to machine code yet: the \
+         interpreter stops a run at its ceiling with YEV4042 and this back end does not count \
+         statements, so `{function}` is refused rather than left to run where the interpreter \
+         would stop ({reason})"
+    )
+}
+
+pub(crate) fn unending(module: &Module, function: &Function) -> Option<String> {
     let mut constants: std::collections::HashMap<u32, &Constant> = Default::default();
     for block in &function.blocks {
         for inst in &block.insts {

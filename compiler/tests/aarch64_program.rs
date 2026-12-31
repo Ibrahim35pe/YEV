@@ -772,6 +772,62 @@ fn the_corpus_case_that_overflows_in_a_loop_that_cannot_leave_stops_the_run() {
     );
 }
 
+/// A loop that cannot leave is refused by name, with the sentence the x86-64 back end refuses it
+/// with - one function in the emitter writes both, so the two cannot drift apart.
+///
+/// It is refused because the interpreter stops such a run at its ceiling (part 17 §17.4) and this
+/// arm does not count statements: compiling it hands back a program that never stops, which is what
+/// A loop that cannot leave is refused by name, with the sentence the x86-64 back end refuses it
+/// with - one function in the emitter writes both, so the two cannot drift apart.
+///
+/// It is refused because the interpreter stops such a run at its ceiling (part 17 §17.4) and this
+/// arm does not count statements: compiling it hands back a program that never stops, which is what
+/// the correspondence test measured before this refusal existed - five seconds, no output, no exit.
+#[test]
+fn a_loop_that_cannot_leave_is_refused_by_name() {
+    let source = "while (true) {\n    print(1);\n}\nprint(2);\n";
+    let compiled = yev::compile(&yev::Source::new("spin.yev", source)).expect("it compiles");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert_eq!(refused.code, "YEV5028");
+    assert!(
+        refused.message.contains("cannot leave") && refused.message.contains("YEV4042"),
+        "the refusal does not carry the shared sentence: {}",
+        refused.message
+    );
+}
+
+/// The boundary of that refusal: a loop on a run-time condition is not caught by it (part 16 says
+/// so in as many words), so it is compiled and runs - a refusal that caught this one would be
+/// refusing a program that terminates.
+#[test]
+fn a_loop_on_a_run_time_condition_is_compiled() {
+    let source = "fn up(n: Int64) -> Int64 {\n    while (n < 3) {\n        print(n);\n    }\n    \
+                  return n;\n}\nprint(up(5));\n";
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "run-time-condition");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "5\n", ""),
+        "a loop on a run-time condition was not compiled and run: {written:?} {said:?}"
+    );
+}
+
+/// The corpus case the correspondence test found hanging, through the same path a reader takes.
+#[test]
+fn the_corpus_case_that_never_ends_is_refused_by_name() {
+    let case = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/conformance/cases/a_loop_that_never_ends_is_stopped.yev"
+    );
+    let source = std::fs::read_to_string(case).expect("the case is in the tree");
+    let compiled = yev::compile(&yev::Source::new("never-ends.yev", &source)).expect("it compiles");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert_eq!(refused.code, "YEV5028");
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what
