@@ -896,6 +896,8 @@ fn entry(name: &str) -> String {
 #[derive(Clone)]
 enum Kind {
     Int,
+    /// A `Float64`: sixty-four bits that are a number only when something reads them as one.
+    Float,
     Bool,
     Str {
         label: String,
@@ -1049,6 +1051,18 @@ fn body(
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
                             kinds.insert(*dst, Kind::Str { label, length });
                         }
+                        Constant::Float(number) => {
+                            // The bits, not the value: nothing in this back end reads them as a
+                            // number yet, and the kind is what tells every arm that it must not
+                            // treat them as one. A float is sixty-four bits, so it is materialised
+                            // the way any wide constant is.
+                            text.push_str(&format!(
+                                "    {}\n",
+                                mov_wide("x9", number.to_bits() as usize)
+                            ));
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
+                            kinds.insert(*dst, Kind::Float);
+                        }
                         other => {
                             return Err(refusal(format!(
                                 "a constant of {other:?} in `{}`, which this back end does not \
@@ -1078,6 +1092,20 @@ fn body(
                         return Err(refusal(format!(
                             "`{op:?}` on a text this program read at run time, in `{}`: this back end \
                              has no concatenation and no comparison by value for one yet",
+                            function.name
+                        )));
+                    }
+                    // A float operand is refused before a mnemonic is chosen: the arithmetic arm
+                    // picks add, sub or mul from the operation alone and stamps the result an
+                    // integer, so a float reaching it would be multiplied as a bit pattern and
+                    // answer a number that is not the value. With a float constant carrying a kind,
+                    // this check is what keeps the patch from being a regression.
+                    if matches!(kinds.get(lhs), Some(Kind::Float))
+                        || matches!(kinds.get(rhs), Some(Kind::Float))
+                    {
+                        return Err(refusal(format!(
+                            "`{op:?}` on a float in `{}`: this back end has no float arithmetic \
+                             yet, and a bit pattern is not a number",
                             function.name
                         )));
                     }
@@ -1351,6 +1379,13 @@ fn body(
                             text.push_str("    ldr x2, [x3]\n");
                             text.push_str("    mov x0, #1\n");
                             text.push_str("    bl yev_write\n");
+                        }
+                        Some(Kind::Float) => {
+                            return Err(refusal(format!(
+                                "a print of a float in `{}`: this back end has no float formatter \
+                                 yet, and the bits are not the number",
+                                function.name
+                            )));
                         }
                         Some(Kind::Bool) => {
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));

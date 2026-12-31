@@ -313,6 +313,37 @@ fn two_branches_in_one_function_take_their_own_edges() {
     );
 }
 
+/// A float constant has a kind of its own, and every arm that would treat its bits as a number
+/// refuses by name: the print arm has no formatter, and the arithmetic arm would pick a mnemonic from
+/// the operation alone and stamp an integer on the result, which is a multiply of a bit pattern. Both
+/// refusals are asserted with the words they use, because a float that silently became an integer is
+/// the defect this kind exists to prevent.
+#[test]
+fn a_float_is_refused_by_name_where_its_bits_would_be_read_as_a_number() {
+    let printed = yev::Source::new("float-print.yev", "print(1.5);\n");
+    let compiled = yev::compile(&printed).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("no float formatter"),
+        "the print refusal does not say what is missing: {}",
+        refused.message
+    );
+
+    let added = yev::Source::new(
+        "float-add.yev",
+        "fn f(x: Float64) -> Float64 { return x + 1.5; }\nprint(f(2.5));\n",
+    );
+    let compiled = yev::compile(&added).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("no float arithmetic"),
+        "the arithmetic refusal does not say what is missing: {}",
+        refused.message
+    );
+}
+
 /// A constant wider than the immediate a `mov` takes is materialised from its halfwords rather than
 /// refused: sixteen bits is the immediate's width and sixty-four is the language's, so every value in
 /// between has to be built. The five here are the boundary of the immediate, a value that needs three
