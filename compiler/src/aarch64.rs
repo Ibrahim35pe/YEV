@@ -76,11 +76,36 @@ static REGISTERS_W: [&str; 31] = [
     "w28", "w29", "w30",
 ];
 
+/// The names `d0` to `d31`, the double-precision floating-point registers.
+///
+/// There are thirty-two of them, not thirty-one: unlike the general-purpose file, `d31` is an
+/// ordinary register and not a stack pointer or a zero register. `Width::W64` is what the name says
+/// about the register's size; what makes it a floating-point register is the letter, and every form
+/// below that takes one checks the letter, because a `d` register and an `x` register share an index
+/// space in the encoding and nothing else.
+static REGISTERS_D: [&str; 32] = [
+    "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14",
+    "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26", "d27",
+    "d28", "d29", "d30", "d31",
+];
+
+/// Whether this operand is a floating-point register, by the letter its name starts with.
+fn is_fp_register(operand: &Operand) -> bool {
+    matches!(operand, Operand::Register(register) if register.name.starts_with('d'))
+}
+
 /// A register by name, with the number the encoding uses.
 fn register(name: &str) -> Option<Register> {
     if let Some(index) = REGISTERS.iter().position(|candidate| *candidate == name) {
         return Some(Register {
             name: REGISTERS[index],
+            width: Width::W64,
+            index: index as u8,
+        });
+    }
+    if let Some(index) = REGISTERS_D.iter().position(|candidate| *candidate == name) {
+        return Some(Register {
+            name: REGISTERS_D[index],
             width: Width::W64,
             index: index as u8,
         });
@@ -420,6 +445,14 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "b" => "b",
         "cbz" => "cbz",
         "cbnz" => "cbnz",
+        "fadd" => "fadd",
+        "fsub" => "fsub",
+        "fmul" => "fmul",
+        "fdiv" => "fdiv",
+        "fcmp" => "fcmp",
+        "fmov" => "fmov",
+        "scvtf" => "scvtf",
+        "fcvtzs" => "fcvtzs",
         other => {
             // A conditional branch is one mnemonic per condition, and the condition is the name's
             // tail: `b.eq` is `B.EQ`. The table is the manual's condition codes, so a name that is
@@ -467,6 +500,31 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
     // encode the 64-bit operation a 32-bit one was written as.
     if !matches!(instruction.mnemonic, "strb" | "ldrb") {
         refuse_32_bit(&instruction.operands)?;
+    }
+    // The floating-point forms take a register class of their own, and the two classes do not
+    // overlap: `d1` and `x1` are the same index in two files, so a form that took the wrong one would
+    // encode a valid instruction on the wrong register. The dispatch is here, once, rather than in
+    // every integer arm.
+    if matches!(
+        instruction.mnemonic,
+        "fadd" | "fsub" | "fmul" | "fdiv" | "fcmp" | "fmov" | "scvtf" | "fcvtzs"
+    ) {
+        return encode_fp(instruction);
+    }
+    for operand in &instruction.operands {
+        if let Operand::Register(register) = operand {
+            if is_fp_register(operand) {
+                return Err(fault(
+                    format!(
+                        "`{}` is a floating-point register and `{}` does not take one: the forms \
+                         that do are fadd, fsub, fmul, fdiv, fcmp, fmov, scvtf and fcvtzs",
+                        register.name, instruction.mnemonic
+                    ),
+                    0,
+                    1,
+                ));
+            }
+        }
     }
     let word = match (instruction.mnemonic, instruction.operands.as_slice()) {
         // The cast is safe because `parse` refuses an immediate outside 0..=0xFFFF before an
@@ -872,6 +930,134 @@ fn operand_list(operands: &[Register]) -> Vec<Register> {
 /// that leave the upper half differently. Every data-processing form this assembler has is the
 /// 64-bit one, so a `w` name in one of them is refused by name rather than encoded as the 64-bit
 /// form: the source would name a 32-bit operation and the object would perform the 64-bit one.
+/// The words the floating-point forms take, each one the manual's base with its fields cleared.
+///
+/// ARM ARM C6.2: FADD is `0x1E602800`, FSUB `0x1E603800`, FMUL `0x1E600800`, FDIV `0x1E601800`,
+/// FCMP against a register `0x1E602000` and against zero `0x1E602008`, FMOV from a general register
+/// `0x9E670000` and to one `0x9E660000`, SCVTF `0x9E620000` and FCVTZS `0x9E780000`. The last four
+/// take `Rn` and `Rd` and no `Rm`; the first four and the register form of FCMP take all three.
+const FADD: u32 = 0x1E60_2800;
+const FSUB: u32 = 0x1E60_3800;
+const FMUL: u32 = 0x1E60_0800;
+const FDIV: u32 = 0x1E60_1800;
+const FCMP_REGISTER: u32 = 0x1E60_2000;
+const FCMP_ZERO: u32 = 0x1E60_2008;
+const FMOV_TO_FP: u32 = 0x9E67_0000;
+const FMOV_FROM_FP: u32 = 0x9E66_0000;
+const SCVTF: u32 = 0x9E62_0000;
+const FCVTZS: u32 = 0x9E78_0000;
+
+/// One floating-point instruction, encoded.
+///
+/// The operand order is the manual's and it is the reason this is a function of its own: `FSUB Dd,
+/// Dn, Dm` is `Dn - Dm` and `FDIV` is `Dn / Dm`, so the left operand of the source has to land in
+/// `Rn`. A form that swapped them for subtraction or division would answer the reciprocal and
+/// nothing would refuse it.
+fn encode_fp(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
+    let word = match (instruction.mnemonic, instruction.operands.as_slice()) {
+        (
+            "fadd" | "fsub" | "fmul" | "fdiv",
+            [Operand::Register(destination), Operand::Register(left), Operand::Register(right)],
+        ) => {
+            for operand in [
+                Operand::Register(*destination),
+                Operand::Register(*left),
+                Operand::Register(*right),
+            ] {
+                if !is_fp_register(&operand) {
+                    return Err(fault(
+                        format!(
+                            "`{}` is not a floating-point register, and this form takes three of \
+                             them",
+                            match operand {
+                                Operand::Register(register) => register.name,
+                                _ => "the operand",
+                            }
+                        ),
+                        0,
+                        1,
+                    ));
+                }
+            }
+            let base = match instruction.mnemonic {
+                "fadd" => FADD,
+                "fsub" => FSUB,
+                "fmul" => FMUL,
+                _ => FDIV,
+            };
+            base | (u32::from(right.index) << 16)
+                | (u32::from(left.index) << 5)
+                | u32::from(destination.index)
+        }
+        ("fcmp", [Operand::Register(left), Operand::Register(right)]) => {
+            if !is_fp_register(&Operand::Register(*left))
+                || !is_fp_register(&Operand::Register(*right))
+            {
+                return Err(fault(
+                    "`fcmp` compares two floating-point registers, and this form was given one \
+                     that is not"
+                        .to_string(),
+                    0,
+                    1,
+                ));
+            }
+            FCMP_REGISTER | (u32::from(right.index) << 16) | (u32::from(left.index) << 5)
+        }
+        // `FCMP Dn, #0.0`: the manual's zero form, `imm8=0`. The text writes `#0` because this
+        // assembler's immediates are integers, and the field is the same one either way.
+        ("fcmp", [Operand::Register(left), Operand::Immediate(0)]) => {
+            if !is_fp_register(&Operand::Register(*left)) {
+                return Err(fault(
+                    "`fcmp` against zero compares a floating-point register, and this one is not"
+                        .to_string(),
+                    0,
+                    1,
+                ));
+            }
+            FCMP_ZERO | (u32::from(left.index) << 5)
+        }
+        ("fmov", [Operand::Register(destination), Operand::Register(source)])
+            if is_fp_register(&Operand::Register(*destination))
+                && !is_fp_register(&Operand::Register(*source)) =>
+        {
+            FMOV_TO_FP | (u32::from(source.index) << 5) | u32::from(destination.index)
+        }
+        ("fmov", [Operand::Register(destination), Operand::Register(source)])
+            if !is_fp_register(&Operand::Register(*destination))
+                && is_fp_register(&Operand::Register(*source)) =>
+        {
+            FMOV_FROM_FP | (u32::from(source.index) << 5) | u32::from(destination.index)
+        }
+        ("scvtf", [Operand::Register(destination), Operand::Register(source)])
+            if is_fp_register(&Operand::Register(*destination)) =>
+        {
+            SCVTF | (u32::from(source.index) << 5) | u32::from(destination.index)
+        }
+        ("fcvtzs", [Operand::Register(destination), Operand::Register(source)])
+            if is_fp_register(&Operand::Register(*source)) =>
+        {
+            FCVTZS | (u32::from(source.index) << 5) | u32::from(destination.index)
+        }
+        _ => {
+            return Err(fault(
+                format!(
+                    "`{}` with these operands is not a floating-point form this assembler has: \
+                     it has fadd, fsub, fmul and fdiv of three `d` registers, fcmp of two or of one \
+                     and `#0`, fmov between a `d` and an `x` register, scvtf from `x` to `d`, and \
+                     fcvtzs from `d` to `x`",
+                    instruction.mnemonic
+                ),
+                0,
+                1,
+            ))
+        }
+    };
+    Ok(Encoding {
+        bytes: word.to_le_bytes().to_vec(),
+        fixups: Vec::new(),
+    })
+}
+
 fn refuse_32_bit(operands: &[Operand]) -> Result<(), Diagnostic> {
     for operand in operands {
         if let Operand::Register(register) = operand {

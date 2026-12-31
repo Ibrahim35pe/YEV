@@ -186,6 +186,90 @@ fn the_arithmetic_forms_encode_the_words_the_manual_gives() {
     }
 }
 
+/// The floating-point forms, pinned to the manual the same way the arithmetic forms are.
+///
+/// There is no host assembler for this target, so a base word that is wrong is a valid encoding of a
+/// different instruction and nothing else would notice. The fields are named in the case's source
+/// comment so a reader can check the shift: `FSUB Dd, Dn, Dm` puts the right operand in `Rm`, the
+/// left in `Rn` and the destination in `Rd`, and a form that swapped the first two would compute the
+/// reciprocal of what the source says.
+#[test]
+fn the_floating_point_forms_encode_the_words_the_manual_gives() {
+    let cases: [(&str, u32, &str); 10] = [
+        (
+            "fadd d0, d1, d2",
+            0x1E622820,
+            "FADD (scalar, double), C6.2.85",
+        ),
+        ("fsub d3, d4, d5", 0x1E653883, "FSUB, C6.2.90"),
+        ("fmul d6, d7, d8", 0x1E6808E6, "FMUL, C6.2.99"),
+        ("fdiv d9, d10, d11", 0x1E6B1949, "FDIV, C6.2.93"),
+        ("fcmp d12, d13", 0x1E6D2180, "FCMP (register), C6.2.91"),
+        (
+            "fcmp d14, #0",
+            0x1E6021C8,
+            "FCMP (against zero), C6.2.91, imm8=0",
+        ),
+        (
+            "fmov d15, x16",
+            0x9E67020F,
+            "FMOV (general), C6.2.96: Xn to Dd",
+        ),
+        ("fmov x17, d18", 0x9E660251, "FMOV (general): Dn to Xd"),
+        ("scvtf d19, x20", 0x9E620293, "SCVTF, C6.2.246"),
+        ("fcvtzs x21, d22", 0x9E7802D5, "FCVTZS, C6.2.92"),
+    ];
+    for (line, expected, source) in cases {
+        let text = format!(".text\n.globl _start\n_start:\n    {line}\n");
+        let assembly = yev::aarch64::parse(&text).expect("the assembler reads the form");
+        let object = yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+            .expect("the object writer writes it");
+        let read = yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object")
+            .expect("the linker reads it back");
+        let section = read
+            .sections
+            .iter()
+            .find(|section| section.name == ".text")
+            .expect("a text section");
+        let word = u32::from_le_bytes([
+            section.data[0],
+            section.data[1],
+            section.data[2],
+            section.data[3],
+        ]);
+        assert_eq!(
+            word, expected,
+            "`{line}` is {expected:#010X} from {source}, and the assembler wrote {word:#010X}"
+        );
+    }
+}
+
+/// A register from the wrong file is refused by name, in both directions: an integer form given a
+/// `d` register, and a floating-point form given an `x` one. `d1` and `x1` are one index in two
+/// files, so an assembler that let either through would encode the instruction on the other register
+/// and produce a number that looks like a result.
+#[test]
+fn a_register_from_the_other_file_is_refused_by_name() {
+    for (line, named) in [
+        ("add x0, d1, x2", "d1"),
+        ("fadd d0, d1, x2", "x2"),
+        ("fcmp d0, d1, d2", "fcmp"),
+        ("fmov d0, d1", "fmov"),
+    ] {
+        let text = format!(".text\n.globl _start\n_start:\n    {line}\n");
+        // The class belongs to the form rather than to the line, so the line reads and the refusal
+        // comes where the operands are matched to a form: the encoder is where a test has to look.
+        let assembly = yev::aarch64::parse(&text).expect("the line reads as an instruction");
+        let refused = yev::elf::object_for(yev::target::Machine::AArch64, &assembly)
+            .expect_err("the form is refused");
+        let sentence = format!("{refused:?}");
+        assert!(
+            sentence.contains(named),
+            "`{line}` is refused without naming `{named}`: {sentence}"
+        );
+    }
+}
+
 /// The two names register 31 has are refused where the field holds the other one.
 ///
 /// The refusal comes where the form is matched rather than where the line is read: the class

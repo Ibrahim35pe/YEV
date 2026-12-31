@@ -629,6 +629,80 @@ fn prints_as_the_host_writes(values: &[f64], name: &str) {
     );
 }
 
+/// The floating-point words are the instructions the machine runs, not only the words the manual
+/// says: the encoding test pins the bits and this runs them.
+///
+/// Each case is chosen so that the wrong reading of a field gives a different exit status. `FDIV
+/// d2, d0, d1` with `d0 = 3` and `d1 = 2` answers 1, and the reciprocal answers 0, so a form that put
+/// the left operand in `Rm` instead of `Rn` cannot pass. `FSUB d2, d0, d1` with `d0 = 2` and `d1 = 3`
+/// answers -1, which is 255 as a status, and 1 the other way round. `SCVTF` and `FCVTZS` are the
+/// conversion in and out, and `FCMP Dn, #0` is what the division guard tests.
+#[test]
+fn the_floating_point_words_are_the_instructions_the_machine_runs() {
+    let cases: [(u32, u32, &str, &str, i32); 4] = [
+        (3, 2, "fdiv d2, d0, d1", "a division of 3 by 2 answers 1", 1),
+        (
+            2,
+            3,
+            "fsub d2, d0, d1",
+            "a subtraction of 2 less 3 answers -1",
+            255,
+        ),
+        (7, 2, "fadd d2, d0, d1", "a sum of 7 and 2 answers 9", 9),
+        (
+            6,
+            4,
+            "fmul d2, d0, d1",
+            "a product of 6 and 4 answers 24",
+            24,
+        ),
+    ];
+    for (left, right, operation, what, expected) in cases {
+        let text = format!(
+            ".text\n.globl _start\n_start:\n\
+             \x20   mov x0, #{left}\n\
+             \x20   mov x1, #{right}\n\
+             \x20   scvtf d0, x0\n\
+             \x20   scvtf d1, x1\n\
+             \x20   {operation}\n\
+             \x20   fcvtzs x3, d2\n\
+             \x20   mov x0, x3\n\
+             \x20   mov x8, #93\n\
+             \x20   svc #0\n"
+        );
+        let directory = scratch();
+        let (status, written, said) = run_assembly_fully(&text, "float-words", &directory);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(
+            status,
+            Some(expected),
+            "{what}, and the run answered {status:?}: {written} / {said}"
+        );
+    }
+    // The comparison against zero is the guard's instruction: `FCMP Dn, #0.0` sets Z when the value
+    // is zero, and this run exits 0 only when it is.
+    let text = ".text\n.globl _start\n_start:\n\
+         \x20   mov x0, #0\n\
+         \x20   scvtf d0, x0\n\
+         \x20   fcmp d0, #0\n\
+         \x20   b.ne yev_not_zero\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_not_zero:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n";
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(text, "float-compare", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "a comparison of zero against zero took the wrong branch: {written} / {said}"
+    );
+}
+
 /// The five mutations part 16 names, each held by the value chosen for it: a lower bound moved by one
 /// is caught by `0.30000000000000004`, the even/odd closure inverted by `1e23`, the widening below a
 /// binade bottom dropped by the bottom itself, and the search one digit early and one digit late by
