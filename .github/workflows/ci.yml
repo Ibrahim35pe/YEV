@@ -80,6 +80,14 @@ jobs:
       - name: Cache the build
         uses: Swatinem/rust-cache@v2
 
+      - name: Install the AArch64 runner
+        # The ignored sweeps are not all the interpreter's: `two_hundred_thousand_patterns_are_
+        # written_as_the_host_writes_them` assembles and runs an AArch64 program, and it fails rather
+        # than skipping when it has nothing to run one with - which is what the first push to main
+        # after the formatter landed reported, on this job and not on the one that has a runner. The
+        # step is the main job's, repeated here for the same reason it is there.
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+
       - name: Run the long sweeps
         env:
           YEV_SWEEP_PATTERNS: 10000
