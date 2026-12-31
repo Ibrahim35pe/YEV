@@ -1542,6 +1542,8 @@ pub fn routines() -> String {
 /// four-byte boundary.
 pub fn runtime_strings() -> String {
     let mut text = String::new();
+    // One space, the separator `print` writes between two values.
+    text.push_str("yev_space:\n    .ascii \" \"\n");
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
     text
@@ -2127,60 +2129,82 @@ fn body(
                     }
                 }
                 Inst::Print { values } => {
-                    if values.len() != 1 {
-                        return Err(refusal(format!(
-                            "a print of {} values in `{}`, and this back end prints one",
-                            values.len(),
-                            function.name
-                        )));
-                    }
-                    let value = values[0];
-                    let Some(slot) = slots.get(&value) else {
-                        return Err(refusal(format!(
-                            "a print of a value `{}` never computed",
-                            function.name
-                        )));
-                    };
-                    match kinds.get(&value) {
-                        Some(Kind::Int) => {
-                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
-                            text.push_str("    bl yev_print_i64\n");
-                        }
-                        Some(Kind::Text) => {
-                            text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*slot)));
-                            text.push_str("    sub x3, x1, #8\n");
-                            text.push_str("    ldr x2, [x3]\n");
+                    // `print` writes its values, one space between them and a line end after the
+                    // last: that is what part 16 says the instruction does, what the interpreter
+                    // writes, and what the x86-64 runtime writes. A back end that printed one value
+                    // or separated them with a comma would pass any test that printed a single
+                    // value and be wrong for every program that prints more. The line end is written
+                    // after the loop rather than by any value, so an empty `print()` writes it alone.
+                    for (position, value) in values.iter().enumerate() {
+                        if position > 0 {
+                            text.push_str("    adr x1, yev_space\n");
+                            text.push_str("    mov x2, #1\n");
                             text.push_str("    mov x0, #1\n");
                             text.push_str("    bl yev_write\n");
                         }
-                        Some(Kind::Float) => {
-                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
-                            text.push_str("    bl yev_float_text\n");
-                            text.push_str("    mov x2, x1\n");
-                            text.push_str("    mov x1, x0\n");
-                            text.push_str("    mov x0, #1\n");
-                            text.push_str("    bl yev_write\n");
-                        }
-                        Some(Kind::Bool) => {
-                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
-                            text.push_str("    bl yev_print_bool\n");
-                        }
-                        Some(Kind::Str { label, length }) => {
-                            let (label, length) = (label.clone(), *length);
-                            text.push_str(&format!("    adr x1, {label}\n"));
-                            text.push_str("    add x1, x1, #8\n");
-                            text.push_str(&format!("    mov x2, #{length}\n"));
-                            text.push_str("    mov x0, #1\n");
-                            text.push_str("    bl yev_write\n");
-                        }
-                        None => {
+                        let Some(slot) = slots.get(value) else {
                             return Err(refusal(format!(
-                                "a print of a value whose kind this back end does not know, in \
-                                 `{}`",
+                                "a print of a value `{}` never computed",
                                 function.name
-                            )))
+                            )));
+                        };
+                        match kinds.get(value) {
+                            Some(Kind::Int) => {
+                                text.push_str(&format!(
+                                    "    ldr x0, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                                text.push_str("    bl yev_print_i64\n");
+                            }
+                            Some(Kind::Text) => {
+                                text.push_str(&format!(
+                                    "    ldr x1, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                                text.push_str("    sub x3, x1, #8\n");
+                                text.push_str("    ldr x2, [x3]\n");
+                                text.push_str("    mov x0, #1\n");
+                                text.push_str("    bl yev_write\n");
+                            }
+                            Some(Kind::Float) => {
+                                text.push_str(&format!(
+                                    "    ldr x0, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                                text.push_str("    bl yev_float_text\n");
+                                text.push_str("    mov x2, x1\n");
+                                text.push_str("    mov x1, x0\n");
+                                text.push_str("    mov x0, #1\n");
+                                text.push_str("    bl yev_write\n");
+                            }
+                            Some(Kind::Bool) => {
+                                text.push_str(&format!(
+                                    "    ldr x0, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                                text.push_str("    bl yev_print_bool\n");
+                            }
+                            Some(Kind::Str { label, length }) => {
+                                let (label, length) = (label.clone(), *length);
+                                text.push_str(&format!("    adr x1, {label}\n"));
+                                text.push_str("    add x1, x1, #8\n");
+                                text.push_str(&format!("    mov x2, #{length}\n"));
+                                text.push_str("    mov x0, #1\n");
+                                text.push_str("    bl yev_write\n");
+                            }
+                            None => {
+                                return Err(refusal(format!(
+                                    "a print of a value whose kind this back end does not know, \
+                                     in `{}`",
+                                    function.name
+                                )))
+                            }
                         }
                     }
+                    text.push_str("    adr x1, yev_line_end\n");
+                    text.push_str("    mov x2, #1\n");
+                    text.push_str("    mov x0, #1\n");
+                    text.push_str("    bl yev_write\n");
                 }
                 Inst::Branch {
                     cond,

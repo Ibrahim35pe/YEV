@@ -624,9 +624,9 @@ pub fn program_chunked(values: &[f64], per_function: usize) -> String {
     for (index, chunk) in chunks.iter().enumerate() {
         text.push_str(&format!("fn show_{index}() {{\n"));
         for value in *chunk {
-            // The line end is printed as a text of its own: the x86-64 `print` ends a line and the
-            // AArch64 one does not, so a program that is compared line by line has to write it.
-            text.push_str(&format!("print({value:?});\nprint(\"\\n\");\n"));
+            // One `print` a value, and no line end of its own: `print` writes its values and ends the
+            // line in both back ends, which is what part 16 says it does (16:55).
+            text.push_str(&format!("print({value:?});\n"));
         }
         text.push_str("}\n");
     }
