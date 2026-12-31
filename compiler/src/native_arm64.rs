@@ -474,11 +474,16 @@ pub fn heap() -> String {
     text.push_str("yev_heap_end:\n");
     text.push_str("yev_read_scratch:\n");
     text.push_str(&format!("    .space {READ_SCRATCH}\n"));
-    // The scratch is `READ_LIMIT + 1` bytes, one past an eight-byte boundary, and the bump pointer
-    // after it is loaded and stored with eight-byte accesses: the padding is derived from the
-    // scratch's length rather than written as a number, and the scratch itself is not padded,
-    // because its extra byte is what tells a file of exactly the limit from one past it.
-    text.push_str(&format!("    .space {}\n", (8 - READ_SCRATCH % 8) % 8));
+    // The bump pointer after the scratch is loaded and stored with eight-byte accesses, so the bytes
+    // between the scratch and it are however many put it on an eight-byte boundary - from where the
+    // region starts, not from the scratch's length alone: the region's size is added first, because
+    // a padding that holds only while `HEAP_BYTES` happens to be a multiple of eight is the kind of
+    // number that is right today and silently wrong when one constant changes. The scratch itself is
+    // never padded: its extra byte is what tells a file of exactly the limit from one past it.
+    text.push_str(&format!(
+        "    .space {}\n",
+        (8 - (HEAP_BYTES + READ_SCRATCH) % 8) % 8
+    ));
     text.push_str("yev_heap_next:\n");
     text.push_str("    .space 8\n");
     text
@@ -512,10 +517,11 @@ pub const READ_SCRATCH: usize = READ_LIMIT + 1;
 /// block. At the region's present size that is 65528.
 ///
 /// Not the region's size. A block of `HEAP_BYTES` would put its own bytes over `yev_heap_next`, which
-/// sits immediately after the region - the allocator would then read the program's data as the bump
-/// pointer and hand out addresses derived from it, silently and at exactly the size the region's own
-/// size suggests it can hold. The number is written down once, here, and the test that pins the
-/// boundary builds its constant from this one rather than repeating it.
+/// sits immediately after the region, so the allocator checks the bound before it stores the count
+/// word and stops the run with the heap-full sentence rather than reading the program's data as its
+/// bump pointer. The number is written down once, here, and the tests that pin the boundary build
+/// their constants from this one: the largest block is accepted, and the region's own size is
+/// refused.
 pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
 
 /// What a run says when an allocation does not fit in the region. Nothing is freed, so this is

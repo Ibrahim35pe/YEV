@@ -947,9 +947,12 @@ fn a_second_read_that_does_not_fit_stops_the_run() {
     let directory = scratch();
     let path = directory.join("the-limit.txt");
     std::fs::write(&path, "z".repeat(yev::native_arm64::READ_LIMIT)).expect("the file is written");
+    // The marker between the two reads is what tells a refusal of the second read from a refusal of
+    // the first: a run where the first read is refused also exits 1 with the heap-full sentence and
+    // prints nothing, so without the marker a bound that moved a block tighter is green.
     let source = format!(
-        "let a = open(\"{}\");\nlet first = read_text(a);\nlet b = open(\"{}\");\n\
-         let second = read_text(b);\nprint(second);\n",
+        "let a = open(\"{}\");\nlet first = read_text(a);\nprint(\"first read\\n\");\n\
+         let b = open(\"{}\");\nlet second = read_text(b);\nprint(second);\n",
         path.display(),
         path.display()
     );
@@ -965,9 +968,10 @@ fn a_second_read_that_does_not_fit_stops_the_run() {
         yev::native_arm64::HEAP_FULL,
         "the stop is not the heap-full sentence: {said:?}"
     );
-    assert!(
-        written.is_empty(),
-        "the program printed a text it could not have read whole: {written:?}"
+    assert_eq!(
+        written, "first read\n",
+        "the first read did not succeed, or the second printed a text it could not have read whole: \
+         {written:?}"
     );
 }
 
@@ -1162,9 +1166,10 @@ fn a_program_that_opens_a_missing_file_stops_naming_it() {
 /// The largest block the allocator can answer stays inside the region: its last byte is below
 /// `yev_heap_end`, so the count word that follows the region is not the program's to write.
 ///
-/// The size is `MAX_ALLOCATION`, which is the region less the count word. Asking for the region's
-/// own size puts the block's bytes over `yev_heap_next`, and the allocator then reads the program's
-/// data as its bump pointer - silent, and at exactly the size the region suggests it can hold.
+/// The size is `MAX_ALLOCATION`, which is the region less the count word: the largest block that
+/// fits. The other side of that boundary is a test of its own - the region's own size is refused
+/// with the heap-full sentence - because a block of `HEAP_BYTES` would put its bytes over
+/// `yev_heap_next` and the bound is what stops it.
 #[test]
 fn the_largest_block_stays_inside_the_region() {
     let mut text = String::from(".text\n");
@@ -1203,6 +1208,48 @@ fn the_largest_block_stays_inside_the_region() {
         Some(7),
         "the largest block reached past the region, or the region is smaller than its constant: \
          {written}"
+    );
+}
+
+/// The other side of the allocator's boundary: the region's own size is refused, with the sentence
+/// the allocator writes, because a block of that many bytes would put its own bytes over
+/// `yev_heap_next`. The largest block that fits is accepted by the test above; this is the size that
+/// does not, and the two together pin the exact-fit rule from both sides.
+#[test]
+fn an_allocation_of_the_region_is_refused() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::routines());
+    text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&format!(
+        ".globl _start\n_start:\n\
+         \x20   movz x0, #{}\n\
+         \x20   movk x0, #{}, lsl #16\n\
+         \x20   bl yev_alloc\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+        yev::native_arm64::HEAP_BYTES & 0xFFFF,
+        yev::native_arm64::HEAP_BYTES >> 16
+    ));
+    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::opener_strings());
+    text.push_str(&yev::native_arm64::heap());
+    let directory = scratch();
+    let (status, written, said) = run_assembly_fully(&text, "region-size", &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(1),
+        "an allocation of the whole region was answered instead of refused: {written}"
+    );
+    assert_eq!(
+        said,
+        yev::native_arm64::HEAP_FULL,
+        "the stop is not the heap-full sentence: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed something before the refusal: {written:?}"
     );
 }
 
