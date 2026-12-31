@@ -15,6 +15,10 @@ use crate::yir::{Constant, Function, Inst, Module, ValueId};
 
 /// The routines every program carries, in the order the x86 runtime writes them.
 ///
+/// The target this back end builds for, named the way the matrix in part 25 §25.1 names a platform
+/// and the way `--target` takes it.
+pub const TARGET: &str = "aarch64-unknown-linux-gnu";
+
 /// One routine so far. `_start` is the whole of what a program that only exits needs, and it is
 /// where the mirror begins: the x86 `_start` calls `yev_main`, drains the tasks a program never
 /// joined, and makes the exit call; this one has nothing to call yet and nothing to drain.

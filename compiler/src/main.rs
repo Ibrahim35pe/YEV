@@ -574,6 +574,10 @@ fn main() -> ExitCode {
             let mut profile = Profile::Release;
             // Whether this build is given an arena at all (part 17 §17.2, YEV-RUN-02).
             let mut freestanding = false;
+            // The machine this build produces code for. The default is the target this compiler has
+            // always built for; `--target` names the other one and nothing else changes it. It is a
+            // setting of the build rather than an argument threaded through every call, the way the
+            // arena a build was asked for is.
             let mut position = 1;
             while position < args.len() {
                 match args[position].as_str() {
@@ -596,12 +600,17 @@ fn main() -> ExitCode {
                         position += 1;
                         match args.get(position) {
                             Some(name) => {
-                                if *name != yev::native::TARGET {
+                                if *name == yev::native::TARGET {
+                                    MACHINE.store(0, std::sync::atomic::Ordering::Relaxed);
+                                } else if *name == yev::native_arm64::TARGET {
+                                    MACHINE.store(1, std::sync::atomic::Ordering::Relaxed);
+                                } else {
                                     let refused = yev::native::unsupported_target(name);
                                     eprintln!("error[{}]: {}", refused.code, refused.message);
                                     eprintln!(
-                                        "the targets it produces: {} (part 25 §25.1 names eight platforms; the other seven need a back end this bootstrap does not carry)",
-                                        yev::native::TARGET
+                                        "the targets it produces: {} and {} (part 25 §25.1 names eight platforms; the other six need a back end this bootstrap does not carry)",
+                                        yev::native::TARGET,
+                                        yev::native_arm64::TARGET
                                     );
                                     return ExitCode::from(EXIT_USAGE);
                                 }
@@ -824,6 +833,21 @@ enum Profile {
     Release,
 }
 
+/// The machine this build produces code for.
+///
+/// A build has one target, and it is chosen once, at the command line. It is held here rather than
+/// threaded through every call for the same reason the arena is: the value belongs to the build,
+/// and a parameter that every caller passes the same value of is a parameter that says nothing.
+static MACHINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The target this build produces for.
+fn machine() -> yev::target::Machine {
+    match MACHINE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => yev::target::Machine::AArch64,
+        _ => yev::target::Machine::X86_64,
+    }
+}
+
 fn build(
     path: &str,
     output: Option<&str>,
@@ -982,6 +1006,26 @@ fn emit(
     watches: &[String],
     freestanding: bool,
 ) -> ExitCode {
+    if machine() == yev::target::Machine::AArch64 {
+        // What this build asked the x86-64 debugger for, named so the refusal can name it back.
+        let mut asked: Vec<&str> = Vec::new();
+        if profile == Profile::Debug {
+            asked.push("a line table (a debug build)");
+        }
+        if !breaks.is_empty() {
+            asked.push("a breakpoint");
+        }
+        if stepping {
+            asked.push("a step count");
+        }
+        if !watches.is_empty() {
+            asked.push("a watch");
+        }
+        if freestanding {
+            asked.push("a freestanding build");
+        }
+        return emit_arm64(compiled, source, binary, &asked);
+    }
     let lowered = match profile {
         Profile::Debug => yev::lower::lower(compiled.program(), compiled.source()),
         Profile::Release => yev::lower_optimised(compiled),
@@ -1166,6 +1210,104 @@ fn emit(
     // deliberately rather than by omission.
     // The object stays beside the program: the compiler produces object files, and a build that
     // threw its own away would leave nothing to link by hand (part 31 §31.2).
+    println!("{}", binary.display());
+    ExitCode::from(EXIT_OK)
+}
+
+/// Compile a program for AArch64 Linux.
+///
+/// The same four steps the x86-64 build takes - lower, emit, assemble, link - with the target's own
+/// emitter, assembler and object writer. What it does not carry is named rather than ignored: the
+/// debugger's line table, a breakpoint, a step count, a watch and a freestanding build are all
+/// x86-64's in this tree, and a build asked for one of them on this target is refused before
+/// anything is written.
+fn emit_arm64(
+    compiled: &yev::Compiled,
+    source: &Source,
+    binary: &Path,
+    asked: &[&str],
+) -> ExitCode {
+    if !asked.is_empty() {
+        eprintln!(
+            "error: this back end does not write {}: {} is the x86-64 build's, and a build asked \
+             for it here is refused rather than built without it",
+            asked.join(" or "),
+            if asked.len() == 1 { "it" } else { "they" }
+        );
+        return ExitCode::from(EXIT_USAGE);
+    }
+    let lowered = yev::lower_optimised(compiled);
+    let module = match lowered {
+        Ok(module) => module,
+        Err(diagnostic) => {
+            report(&diagnostic, source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let text = match yev::native_arm64::assembly(&module) {
+        Ok(text) => text,
+        Err(diagnostic) => {
+            report(&diagnostic, source);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let assembly = match yev::aarch64::parse(&text) {
+        Ok(assembly) => assembly,
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let object = match yev::elf::object_for(yev::target::Machine::AArch64, &assembly) {
+        Ok(bytes) => bytes,
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    };
+    let assembly_path = binary.with_extension("s");
+    let object_path = binary.with_extension("o");
+    if let Err(error) = std::fs::write(&assembly_path, &text) {
+        eprintln!(
+            "error: could not write {}: {error}",
+            assembly_path.display()
+        );
+        return ExitCode::from(EXIT_ERROR);
+    }
+    if let Err(error) = std::fs::write(&object_path, &object) {
+        eprintln!("error: could not write {}: {error}", object_path.display());
+        return ExitCode::from(EXIT_ERROR);
+    }
+    let linked = yev::linker::open_for(yev::target::Machine::AArch64, &object, "the object")
+        .and_then(|read| {
+            yev::linker::link_for(
+                yev::target::Machine::AArch64,
+                &[read],
+                &["the object".to_string()],
+            )
+        });
+    match linked {
+        Ok(bytes) => {
+            if let Err(error) = std::fs::write(binary, &bytes) {
+                eprintln!("error: could not write {}: {error}", binary.display());
+                return ExitCode::from(EXIT_ERROR);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Err(error) =
+                    std::fs::set_permissions(binary, std::fs::Permissions::from_mode(0o755))
+                {
+                    eprintln!("error: could not mark {}: {error}", binary.display());
+                    return ExitCode::from(EXIT_ERROR);
+                }
+            }
+        }
+        Err(diagnostic) => {
+            eprintln!("error[{}]: {}", diagnostic.code, diagnostic.message);
+            return ExitCode::from(EXIT_ERROR);
+        }
+    }
     println!("{}", binary.display());
     ExitCode::from(EXIT_OK)
 }

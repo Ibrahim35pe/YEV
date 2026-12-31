@@ -1125,10 +1125,12 @@ fn a_build_asked_for_another_target_is_refused_by_name() {
     let _ = std::fs::create_dir_all(&dir);
     let source = dir.join("case.yev");
     std::fs::write(&source, "let x: Int64 = 1;\nprint(int_text(x));\n").expect("the case");
+    // The name this test used was `aarch64-unknown-linux-gnu`, which this compiler now builds for;
+    // the case it is about is a target it does not, so the name moved rather than the test.
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
         .arg(&source)
-        .args(["--target", "aarch64-unknown-linux-gnu"])
+        .args(["--target", "aarch64-apple-darwin"])
         .output()
         .expect("the command runs");
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1266,4 +1268,68 @@ fn every_instruction_address_resolves_to_the_line_and_function_it_came_from() {
         checked > 4,
         "the walk covered the instructions of both functions, not a handful: {checked}"
     );
+}
+
+/// `yev build --target aarch64-unknown-linux-gnu` from a source file, with no test harness in the
+/// way: the same route a person takes, and the binary it produces is for the machine it names.
+#[test]
+fn build_produces_an_aarch64_binary_from_a_source_file() {
+    let directory = std::env::temp_dir().join(format!("yev-cli-arm64-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("a directory to build in");
+    let source = directory.join("hello.yev");
+    fs::write(&source, "print(7);\n").expect("the program is written");
+    let binary = directory.join("hello");
+    let output = yev(&[
+        "build",
+        &source.to_string_lossy(),
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "-o",
+        &binary.to_string_lossy(),
+    ]);
+    assert!(
+        output.status.success(),
+        "the build succeeds: {}",
+        stderr(&output)
+    );
+    let bytes = fs::read(&binary).expect("the binary is written");
+    assert_eq!(
+        u16::from_le_bytes([bytes[18], bytes[19]]),
+        183,
+        "the program says it is for AArch64"
+    );
+    // The machine the build runs on cannot execute it, so the run is the runner's: it is asked for
+    // by name and the test fails rather than skipping when there is none.
+    let runner =
+        std::env::var("YEV_QEMU_AARCH64").unwrap_or_else(|_| "/usr/bin/qemu-aarch64".to_string());
+    let ran = Command::new(&runner) // guard: a program a variable names
+        .arg(&binary)
+        .output()
+        .unwrap_or_else(|error| {
+            panic!("this test runs an AArch64 program and needs {runner}: {error}")
+        });
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stdout),
+        "7",
+        "the program the command line built writes its number"
+    );
+    // And the flags that belong to the x86-64 debugger are refused by name rather than ignored.
+    let refused = yev(&[
+        "build",
+        &source.to_string_lossy(),
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--profile",
+        "debug",
+        "-o",
+        &binary.to_string_lossy(),
+    ]);
+    assert!(!refused.status.success(), "a debug build is refused");
+    assert!(
+        stderr(&refused).contains("does not write a line table"),
+        "the refusal says what is missing: {}",
+        stderr(&refused)
+    );
+    let _ = fs::remove_dir_all(&directory);
 }
