@@ -104,6 +104,81 @@ fn the_emitted_runtime_runs() {
     );
 }
 
+/// A program's own `print`, emitted by the back end, assembled, linked and run.
+///
+/// This is the first test in which the module decides what the program does: before it, the
+/// runtime was written by hand and the emitter ignored the module. The assertion is the exact text
+/// the program wrote, one value at a time, so a failure names the value that failed.
+#[test]
+fn a_program_that_prints_runs_and_writes_its_number() {
+    for (source, expected) in [
+        ("print(0);\n", "0"),
+        ("print(42);\n", "42"),
+        ("print(\"hello\");\n", "hello"),
+        ("print(\"a b\");\n", "a b"),
+        ("print(\"tab\\there\");\n", "tab\there"),
+        ("print(\"no\u{a0}break\");\n", "no\u{a0}break"),
+    ] {
+        let source = yev::Source::new("print.yev", source);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("the module lowers");
+        let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+        let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+        let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+        let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+            .expect("the linker reads it back");
+        let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+            .expect("the linker links it");
+        let directory =
+            std::env::temp_dir().join(format!("yev-aarch64-emitted-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("a directory to run in");
+        let path = directory.join("program");
+        std::fs::write(&path, &binary).expect("the program is written");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("the program is marked runnable");
+        }
+        let (status, written) = start(&path);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(written, expected, "the program writes its number as digits");
+        assert_eq!(status, Some(0), "and exits with the status it asked for");
+    }
+}
+
+/// The two things the back end refuses, each naming the real cause rather than a symptom.
+#[test]
+fn a_print_of_two_values_and_a_function_out_of_registers_are_refused_by_name() {
+    // Two values: the integer routine's digit loop ends with its working register at zero, so the
+    // second call would print a zero rather than the second value. Refused, with the count.
+    let source = yev::Source::new("two.yev", "print(1, 2);\n");
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("print of 2 values") && refused.message.contains("prints one"),
+        "the refusal says how many values and what the back end has: {}",
+        refused.message
+    );
+
+    // Eight constants in one function: the registers a value may live in are x9 to x15, and the
+    // refusal names that rather than reaching x31, which is not a register this assembler has.
+    let mut program = String::new();
+    for number in 1..=8 {
+        program.push_str(&format!("print({number});\n"));
+    }
+    let source = yev::Source::new("many.yev", &program);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("registers for") && refused.message.contains("x9 to x15"),
+        "the refusal names the registers it has: {}",
+        refused.message
+    );
+}
+
 /// Start one program under the runner and answer the status it exited with.
 ///
 /// One site, so the suite's guard has one line to read: the program this starts is the one the
