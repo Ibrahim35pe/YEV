@@ -21,19 +21,19 @@ Phase 0 is done. The plan starts at Phase 1.
 | 6 | Errors and contracts | [12](docs/spec/12-errors-and-contracts.md) | 5 | complete; the record is part 12 §12.8 and `docs/reviews/phase-6-complete-evidence.md`; `throws`, `try`/`catch`, invariants and the verification engine wait for Q-02 and for the type engine |
 | 7 | Modules, packages and the build system | [05](docs/spec/05-projects-modules-and-imports.md), [15](docs/spec/15-packages-and-supply-chain.md), [22](docs/spec/22-tooling.md) §22.1 | 6 | accepted; the record is part 05 §5.6 and `docs/reviews/phase-7-complete-evidence.md`; packages, a lock file and the registry are not built and wait for the phase that brings them |
 | 8 | The standard library core | [20](docs/spec/20-standard-library.md) §20.1–§20.11 | 7 | accepted at `73f0e98`; `yev.collections`, `yev.math` and `yev.text` are built, on the text primitives `text_length`, `text_slice` and `text_byte`, and the verdict is `docs/reviews/phase-8.md`; the rest of part 20 is not built |
-| 8B | The rest of the standard library | [20](docs/spec/20-standard-library.md) §20.6–§20.11 | 8 | not started; Phase 8 built `yev.core`, `yev.collections`, `yev.math` and `yev.text`, and the rest of part 20 is a note in its state rather than work with an owner. This row is that owner: `yev.io` beyond reading one file, `yev.json` and `yev.data`, `yev.net`, `yev.time`, and the parts of `yev.text` and `yev.collections` §20.2 and §20.3 name and the build does not carry. Done means each module is a YEV module the build carries, with a project test per module, and a program that imports one compiles to a binary as well as running - which today it cannot, because `yev.core`'s traits are generic and the back end refuses a generic function (`YEV5016`) |
+| 8B | The rest of the standard library | [20](docs/spec/20-standard-library.md) §20.6–§20.11 | 8 | not started, and the tree measures what that costs: `compiler/library/yev/` holds four modules - `core.yev`, `collections.yev`, `math.yev`, `text.yev` - and nothing for `io`, `json`, `data`, `net` or `time`, and a program that imports the library runs under the interpreter and does not build (`YEV5016`, a generic function the back end refuses). Phase 8 built `yev.core`, `yev.collections`, `yev.math` and `yev.text`, and the rest of part 20 is a note in its state rather than work with an owner. This row is that owner: `yev.io` beyond reading one file, `yev.json` and `yev.data`, `yev.net`, `yev.time`, and the parts of `yev.text` and `yev.collections` §20.2 and §20.3 name and the build does not carry. Done means each module is a YEV module the build carries, with a project test per module, and a program that imports one compiles to a binary as well as running - which today it cannot, because `yev.core`'s traits are generic and the back end refuses a generic function (`YEV5016`) |
 | 9 | Concurrency | [13](docs/spec/13-concurrency.md) | 8 | accepted at `9aa2fdd`, and the verdict is `docs/reviews/phase-9.md`; the queue, cancellation with a checkpoint between a running task's statements, statement-level `await`, `Task<T>` with its result, the boundary rule for a `File` and a `TaskGroup`, the task tree, `TaskGroup`, and a parent that does not finish before its children are built; `Channel`, `Stream`, `async` and `actor` are Phase 9B's |
 | 9B | The resumable interpreter and the waits built on it | [13](docs/spec/13-concurrency.md) §13.3, §13.5, [20](docs/spec/20-standard-library.md) §20.10 | 9 | finished; a task's state is a stack of frames, a call to a function that may suspend pushes one, `await` in a called function suspends and resumes there, `async` is a keyword and the property travels with the value, with `YEV3140` and `YEV3141` as its refusals, a loop at the top level of a frame's body keeps its position, `sleep` waits on the queue's clock, `Channel<T>` carries values between tasks with `send` and `receive` as waits that keep the loop's position and are refused inside a bigger statement (`YEV4074`), an actor is a task looping on `receive` with its state a name in the body's scope (§13.5.8), `Stream<T>` is the receive-only view of a channel with `stream` and `next` (§13.5.9), and `with_timeout` runs an operation as a task with a deadline, answers `none` when the time is out and stops the tasks the operation started (§13.5.10); the record is `docs/reviews/phase-9-evidence.md` |
-| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | finished; attributes with a closed registry and the placement rule `YEV2048`, `@deprecated` refused at every use of the name (`YEV3151`–`YEV3153`), `@derive(Eq)` generating `equal` and printed by `yev derive <file>` (`YEV3154`), `@reflect` printed by `yev metadata <file>` (`YEV3157`, `YEV3158`), and hygienic macro rewrites expanded before the program is checked (`YEV3160`–`YEV3165`); the record is `docs/reviews/phase-9-evidence.md` |
+| 10 | Metaprogramming and reflection | [14](docs/spec/14-metaprogramming-and-reflection.md) | 9 | finished; attributes with a closed registry and the placement rule `YEV2048`, `@deprecated` refused at every use of the name (`YEV3151`–`YEV3153`), `@derive(Eq)` generating `equal` and printed by `yev derive <file>` (`YEV3154`), `@reflect` printed by `yev metadata <file>` (`YEV3157`, `YEV3158`), and hygienic macro rewrites expanded before the program is checked (`YEV3160`–`YEV3165`); the record is `docs/reviews/phase-9-evidence.md`, which is phase 9's evidence file and not this phase's, and `docs/reviews/` holds no file whose subject is phase 10, so this phase has no review of its own; and its third Acceptance item, a release build with reflection disabled producing a smaller artefact that a test measures, is held nowhere - the "Recorded for a later phase" table hands it to Phase 11, and Phase 11 is closed without it |
 | 11 | YIR and the first native back end | [16](docs/spec/16-compiler-and-ir.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.2 | 10 | done: YIR and the validator that refuses a module violating a rule, the lowering, four optimisation passes, and a native back end over the subset §16.5 lists — instruction selection, legalisation by refusal, frame construction, encoding through the host's assembler and linker, the stopgap part 31 §31.3–§31.6 replace, a line table in a debug build, unwind information for every function, and a first-cut register allocator that keeps one register's worth of constants out of their slots. Not in this close: more registers, the callee-saved ones with their save and restore, and a slot-free path for fused values, which are the allocator's next increment; and the three profiles that are refused by name. What the phase built and what it moved out is in [docs/reviews/phase-11.md](docs/reviews/phase-11.md) |
-| 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | done: YMA's text, its parser and its length table over the 1,451 distinct instruction lines the back end emits (`YEV6001`–`YEV6006`); the encoder, held to the host's bytes over those same lines; an ELF64 relocatable object the host's `ld` links (`YEV6007`–`YEV6013`), with `.eh_frame` and a `.note.yev` note carrying the object format's version (`YEV6021`); the YEV Linker, which reads an object and refuses one it cannot date, resolves names across objects and writes a link map (`YEV6014`–`YEV6019`), and places the sections at 0x400000 in segments by permission with `_start` as the entry and a non-executable stack (`YEV6020`, `YEV6025`, `YEV6026`); and the phase's acceptance sentence: every one of the 142 cases the back end emits runs linked by this assembler and this linker and answers what the interpreter answers. Not in this close: `yev build` still shells out to the host's `as` and then `ld`, so the YEV linker is reached from the library and from the acceptance test rather than from the command a user runs; the ABI document, the disassembler, the line table in the object, shared libraries and incremental linking. 527 tests |
+| 12 | Assembler, linker, ABI and object formats | [31](docs/spec/31-independence-and-native-toolchain.md) §31.3–§31.6 | 11 | done: YMA's text, its parser and its length table over the 2,085 distinct instruction lines the back end emits (`compiler/tests/yma-lengths.txt`, one line per distinct line, measured on this tree; `YEV6001`–`YEV6006`); the encoder, held to the host's bytes over those same lines; an ELF64 relocatable object the host's `ld` links (`YEV6007`–`YEV6013`), with `.eh_frame` and a `.note.yev` note carrying the object format's version (`YEV6021`); the YEV Linker, which reads an object and refuses one it cannot date, resolves names across objects and writes a link map (`YEV6014`–`YEV6019`), and places the sections at 0x400000 in segments by permission with `_start` as the entry and a non-executable stack (`YEV6020`, `YEV6025`, `YEV6026`); and the phase's acceptance sentence: every one of the 142 cases the back end emits runs linked by this assembler and this linker and answers what the interpreter answers. Not in this close: the ABI document, the disassembler, shared libraries and incremental linking. `yev build` no longer shells out to the host's `as` and then `ld`: since `f93a4f4` it parses the YMA text, writes the object with `elf::object_keeping_locals` and links with `linker::link`, and `compiler/src/main.rs` runs no host tool at all; and the line table is in the object (`.debug_line`, `compiler/src/elf.rs`). The tree holds 1,004 `#[test]` functions - 232 in `compiler/src` and 772 in `compiler/tests` - where this cell said 527 tests |
 | 13 | Self-hosting and the reproducible bootstrap | [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 12 | in progress, and this is what the tree carries of it: item (1) is `docs/bootstrap/subset.md` with the probe that holds it, and item (2) is the lexer in `bootstrap/lexer/`, which `docs/bootstrap/tokens.md` holds to Stage 0's tokens; and the parser's target is written down as `yev ast <file>` with `docs/bootstrap/ast.md` and `compiler/tests/bootstrap_ast.rs` holding it, which is the form the parser in YEV will be compared against rather than the parser itself, and the parser in YEV is `bootstrap/parser/parse.yev`, which reads the token form, writes it back and prints the tree it read in that form, held by `compiler/tests/bootstrap_parser.rs` to every stream and every tree Stage 0 writes: it covers all 511 of the corpus's 550 programs that Stage 0 answers, and the other 39 are refused by Stage 0 before there is a stream or a tree, so they are not measured; every line of a covered case is compared, so a case is held to its header, its statements, its patterns, its items and its expressions together rather than to a header alone; three cases were added to the corpus to turn stated boundaries into watched ones - a trait with two type parameters, a conversion to a type that takes arguments and a call through a parenthesised value - and a fourth turned out not to be a boundary at all, because the language has no positional field; the test carries two guards of its own, that a case it does not answer stops at a boundary Stage 0's tree shows and that every family of line the parser writes is one the comparison collects, which is what a silently dropped line cost a case to learn; `docs/bootstrap/parser.md` says what the form is and which shapes the corpus does not carry; and the resolver's target is written down after it, as `yev resolve <file>` with `docs/bootstrap/resolve.md` and `compiler/tests/bootstrap_resolve.rs` holding it - the scopes the pass opened, the names each binds, every place a name is read with the binding it resolved to, and the items the file declares, over the 452 of the 550 programs the pass answers, with 1019 scopes, 844 bindings, 3544 uses and 342 items pinned; and the resolver in YEV is `bootstrap/resolver/resolve.yev`, which reads the same token form and answers the whole of that form - the file's own scope, the scope each function's body opens with the parameters it binds, every statement the walk reaches, the items it declares, and every read with the scope it was found in and the binding it resolved to - held by `compiler/tests/bootstrap_resolver.rs` to Stage 0's scopes over all 452 cases the pass answers, named one by one in the test, and to its 844 binding lines and 342 item lines over all 452, the same number the form writes over the same 452 cases - it read 838 for as long as the comparison covered 450 of them, and the two cases it left out carry the six bindings between them - with the reads written by name, span, the scope each was found in and the binding it resolved to over all 452 of those cases, 3544 reads; and the checker's target is written down after it, as `yev types <file>` with `docs/bootstrap/check.md` and `compiler/tests/bootstrap_check.rs` holding it - the diagnostics the compiler raises, 269 of them over the 259 of the 550 programs it refuses, each named by its code and its span and held to the ones the human report names, in the same order, and the types the checker gave - 144 lines over the 98 of the 291 programs it accepts, nine distinct types, in the order the expressions are written; the checker in YEV is `bootstrap/checker/check.yev`, which answers sixteen of the twenty-two codes over the forty-three cases named in `compiler/tests/bootstrap_checker.rs` - a program that declares `main`, a macro declared twice, an attribute written twice, an `import` in a file on its own, a macro call naming a name no macro declares, a macro call that passes a number of arguments its macro does not take, and a declaration or a case that takes a builtin's name, a name read where no scope binds it, four ways of assigning to a name bound once, and a pattern naming a case the program does not declare - and raises nothing over the 291 programs the compiler accepts, and its walk opens the scopes the resolver's walk opens and binds the names it binds - the same lines, in the same order, over the 452 cases the resolver answers, 1019 scopes, 844 bindings and 3544 reads with the binding each resolved to, and its type table is held to `yev types` over the 78 cases it claims, 118 of the form's 144 lines, with a corpus-wide guard that it writes no type line the form does not over all 97 cases that carry a table; it is held first to the 43 of the 259 refusals a walk with names, scopes, signatures and the item table can decide, with the other 180 of the checker's 220 named as unclaimed and the 39 the front end answers held too; four of the twenty-two codes are measured and blocked rather than unstarted: `YEV3016`'s argument group, where a call's argument is held to the type its parameter declares - one case landed, the argument passed to a value of function type - and three wait on a method's parameters, a struct construction's fields, and a mismatch written inside a function type itself, each named with what it needs; and a richer type table - the type of every expression and of every binding - is a named follow-on item and not a gap in that form: it is its own decision, after this phase closes and after the lowering and Stage 2's fixed point, which prove more than a wider table would, and the reference implementation is not widened while the match against it is being built; item (4) — the lowering and the back end in YEV — is built: `docs/reviews/phase-13.md` is the review that landed it and `docs/bootstrap/stage-13.md` is the account, and its number is that the walk lowering the compiler's own source writes the same lines `yev lower` writes, 62 of 62, 0 diff lines, measured on that chain's own tree. Item (3), the checker in YEV, is partly built: sixteen of the twenty-two codes over the forty-three cases above, with the rest named as unclaimed. Items (5) to (7) — the fixed point, the conformance suite run by the Stage-2 binary, and the clean rebuild — are not built. Stage 1 is the compiler's own parts written in YEV and built by Stage 0, Stage 2 is that compiler building itself to a fixed point, and Stage 3 is the rebuild in a clean environment with the trust chain written down. The list, in the order the parts depend on each other: (1) the subset of YEV the compiler source may use, stated before the source and held by a probe until there is a source to hold; (2) the front end in YEV - source loading, the lexer and the parser - answering the same tokens and the same trees as Stage 0 on the corpus; (3) the checker in YEV, answering the same diagnostics with the same codes and spans; (4) the lowering and the back end in YEV, emitting the same YMA text as Stage 0 for every case; (5) Stage 2, the fixed point: Stage 1 builds the compiler, the result builds it again, and the two binaries are byte-identical; (6) the conformance suite run by the Stage-2 binary, with no semantic difference; (7) Stage 3, the clean-room rebuild with the fingerprints of Stage 0's tools and the trust chain in `docs/bootstrap/`. Nothing beyond those seven. Two prerequisites of item (2), named because the front end cannot be written without them and they sit inside it rather than beside it: the back end reaches `text_length`, `text_slice` and `text_byte`, which the language has had since the phase that built text and the lowering does not emit; and part 20 gains `read_bytes(path) -> ?List<Int64>`, because a compiler is handed a file and reads its bytes, an optional because a missing file is ordinary, and bytes because a primitive that pre-decided an encoding would put that decision in the wrong place. Both arrived in phase 13, neither changes the meaning of anything already specified, and each says in the specification why it is the shape it is. A prerequisite of item (5) met in phase 13 and named here so it is not read as a convenience: `yev build <dir>` builds a project, which it did not - it read the directory as a file and stopped with `YEV1000`. Stage 1 is a project and Stage 2 is that compiler building it, so a directory that cannot be built is a hole on the path of the fixed point. A candidate increment for after this close, named so it is not lost: an in-place `push` for a uniquely owned list, which would lift the n²/2 arena cost part 16 §16.5 measures and records. It is finished after row 14, not before it |
 | 13B | The Unicode tables the bootstrap lexer needs | [06](docs/spec/06-lexical-structure.md) §6.2, [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 13 | built and closed at `aa2dcf3` / tree `b408261d`: the push route fetched both UCD files from unicode.org and compared them with the checked-in copies byte for byte, and confirmed the long-sweeps job ran the ignored sweep rather than skipping it. The scan carries the Alphabetic and Numeric properties as two range tables, written into `bootstrap/lexer/scan.yev` by `tools/unicode/gen.py` from `UnicodeData.txt` and `PropList.txt`, version 18.0.0 of the Unicode Character Database, both checked in beside the script, so the table is reproduced without a network and `--check` fails if the scan and the data disagree. `the_scan_unicode_table_is_rusts_alphabetic_property` holds every range's first and last codepoint and the codepoint on each side of it to `char::is_alphabetic()` and `char::is_numeric()`, and the ignored `every_codepoint_is_the_one_unicode_calls_alphabetic`, run by the long-sweeps job, holds all 1,114,112 of them. `let été = 1;` and `مرحبا = 1;` lex the same on both sides and `let € = 1;` is a stop on both, which is the class this row was opened for |
-| 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | done, and this is what the tree carries of it: a debug build writes YDI beside the program and `yev ydi` reads it back, the format is at version 5 and carries the line of every instruction, the scopes and the names they bind, where a value lives in the frame, where each slot's bytes begin in the object the assembler wrote, and the spawn site of every task — the byte map held against the assembler's own symbol table for every slot of every program the conformance suite runs. The formatter is complete: `yev format` in place, `--check` and `--stdout`, idempotent over all 561 `.yev` files of the repository in memory, with every comment kept and the token stream unchanged (`docs/format.md`). The debugger debugs the interpreter — `yev debug`, a breakpoint on a line stops the run, a name is read at the stop, the task tree is displayed, and the run continues to completion (`docs/debugger.md`); stepping (`--step`) stops on the statements that follow a stop, a watchpoint (`--watch`) stops when the value bound to a name changes and not when the line that assigns it runs, and the stack is printed as a list of frames with the names each frame owns and no other frame's; a script (`--script <file|->`) gives the loop its commands between stops - the same breakpoint list, the same watch list and the same step count the flags set, with an unknown command reported and the run finishing - and the native debugger is row 14B. The doc generator is built: `yev doc <file|dir>... [--out <dir>] [--check]` writes one Markdown page per source file and an index, describing the types as they are written rather than as the checker infers them, with `--check` following the formatter's contract - 0, 3 with the paths, 1 for a file it cannot read or compile, and it never writes (`docs/doc.md`). The linter is built: `yev lint <file|dir>... [--allow <code>]... [--deny <code>]...` reports what its two rules find in a program the compiler accepts, in `YEV7xxx`, with the severity as the word in front of the code and two ways to silence a lint - `--allow` for a run and `// allow(<code>)` in the source - and the prefix table in `docs/diagnostics.md` gains the `YEV5xxx` row it was missing (`docs/lint.md`). The language server's query layer is built: `yev lsp <file> --at <line:column> (--definition | --references | --completion)` answers from the record `resolve` returns, the position a 1-based line and character column, and a name that is a function or a builtin has no declaration in the file (`docs/lsp.md`). The server is built: `yev lsp --stdio [<project-dir>]` speaks the protocol on standard input and output - `Content-Length` framing, `initialize`/`shutdown`/`exit` with the exit codes the protocol asks for, definition, references and completion answered from the buffers the client opened or from disk, an id echoed with the type it arrived with, a request that cannot be parsed answered `-32700` with a null id rather than dropped, and a document that is neither open nor readable answered `-32803` with the connection left working; and the compiler's diagnostics published for a document when the client opens, changes or closes it - the protocol's own fields, the code and its link target, the message alone, and the parser's one error rather than an empty list for a file that does not parse, with a file changed on disk deliberately not watched (`docs/lsp.md`). The test runner is built: `yev test <file|dir>... [--test <name>] [--filter <text>]` runs every function marked `@test` - a test takes nothing and answers nothing, and the attribute is refused otherwise - each one on its own, with the program's own statements run before every test and a program that stops before the suite reported once as that rather than as every test's failure; a test's name is written and flushed before it runs, so a run the process cannot survive still names the test that did it; a name two files share is refused and both are listed, a filter says how many it matched, and a path with no test in it is a usage error rather than a pass (`docs/test-runner.md`). The profiler is built: `yev profile <file> [--top <n>]` reports each function's calls, total time, self time, share and statement count, from the interpreter rather than from the compiled binary - time is read at the statement boundary the debugger uses, so the number is what the interpreter spends and the doc says so in its first paragraph; a recursive call is counted once per call with its time subtracted from its caller's self time once; a program that does not finish is stopped by the step budget and its table printed before the diagnostic; and a run shorter than a hundred clock resolutions or a millisecond is qualified above the table with the resolution it measured, rather than suppressed (`docs/profile.md`). Nothing in this row is unbuilt now |
+| 14 | Debugger, YDI and the developer tools | [22](docs/spec/22-tooling.md), [23](docs/spec/23-testing-debugging-and-performance.md), [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 13 | done, and this is what the tree carries of it: a debug build writes YDI beside the program and `yev ydi` reads it back, the format is at version 7 (`compiler/src/ydi.rs`, `YDI_VERSION: u32 = 7`) and carries the line of every instruction, the scopes and the names they bind, where a value lives in the frame, where each slot's bytes begin in the object the assembler wrote, and the spawn site of every task — the byte map held against the assembler's own symbol table for every slot of every program the conformance suite runs. The formatter is complete: `yev format` in place, `--check` and `--stdout`, idempotent over all 580 `.yev` files of the repository in memory (`compiler/tests/format.rs` pins 580 files, 535 of them carrying a comment and 2,950 comments between them), with every comment kept and the token stream unchanged (`docs/format.md`). The debugger debugs the interpreter — `yev debug`, a breakpoint on a line stops the run, a name is read at the stop, the task tree is displayed, and the run continues to completion (`docs/debugger.md`); stepping (`--step`) stops on the statements that follow a stop, a watchpoint (`--watch`) stops when the value bound to a name changes and not when the line that assigns it runs, and the stack is printed as a list of frames with the names each frame owns and no other frame's; a script (`--script <file|->`) gives the loop its commands between stops - the same breakpoint list, the same watch list and the same step count the flags set, with an unknown command reported and the run finishing - and the native debugger is row 14B. The doc generator is built: `yev doc <file|dir>... [--out <dir>] [--check]` writes one Markdown page per source file and an index, describing the types as they are written rather than as the checker infers them, with `--check` following the formatter's contract - 0, 3 with the paths, 1 for a file it cannot read or compile, and it never writes (`docs/doc.md`). The linter is built: `yev lint <file|dir>... [--allow <code>]... [--deny <code>]...` reports what its two rules find in a program the compiler accepts, in `YEV7xxx`, with the severity as the word in front of the code and two ways to silence a lint - `--allow` for a run and `// allow(<code>)` in the source - and the prefix table in `docs/diagnostics.md` gains the `YEV5xxx` row it was missing (`docs/lint.md`). The language server's query layer is built: `yev lsp <file> --at <line:column> (--definition | --references | --completion)` answers from the record `resolve` returns, the position a 1-based line and character column, and a name that is a function or a builtin has no declaration in the file (`docs/lsp.md`). The server is built: `yev lsp --stdio [<project-dir>]` speaks the protocol on standard input and output - `Content-Length` framing, `initialize`/`shutdown`/`exit` with the exit codes the protocol asks for, definition, references and completion answered from the buffers the client opened or from disk, an id echoed with the type it arrived with, a request that cannot be parsed answered `-32700` with a null id rather than dropped, and a document that is neither open nor readable answered `-32803` with the connection left working; and the compiler's diagnostics published for a document when the client opens, changes or closes it - the protocol's own fields, the code and its link target, the message alone, and the parser's one error rather than an empty list for a file that does not parse, with a file changed on disk deliberately not watched (`docs/lsp.md`). The test runner is built: `yev test <file|dir>... [--test <name>] [--filter <text>]` runs every function marked `@test` - a test takes nothing and answers nothing, and the attribute is refused otherwise - each one on its own, with the program's own statements run before every test and a program that stops before the suite reported once as that rather than as every test's failure; a test's name is written and flushed before it runs, so a run the process cannot survive still names the test that did it; a name two files share is refused and both are listed, a filter says how many it matched, and a path with no test in it is a usage error rather than a pass (`docs/test-runner.md`). The profiler is built: `yev profile <file> [--top <n>]` reports each function's calls, total time, self time, share and statement count, from the interpreter rather than from the compiled binary - time is read at the statement boundary the debugger uses, so the number is what the interpreter spends and the doc says so in its first paragraph; a recursive call is counted once per call with its time subtracted from its caller's self time once; a program that does not finish is stopped by the step budget and its table printed before the diagnostic; and a run shorter than a hundred clock resolutions or a millisecond is qualified above the table with the resolution it measured, rather than suppressed (`docs/profile.md`). Nothing in this row is unbuilt now |
 | 14B | The native debugger | [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 14 | closed. The technique is the cooperative trap, not ptrace: `Block.lines` carries a line per instruction, so the emitter writes `call yev_break` before the first instruction whose line is a breakpoint, and the hook preserves the flags, every register it touches and the stack's alignment, so a debug build with a breakpoint prints the same output and exits with the same status as one without. A stop prints the line, the function, and every name in scope with its value, read at the offsets YDI's `places` gives: an integer, a `Bool` and a `String` are rendered, a handle prints `File (owned)` or `File (moved)`, any other type prints as its type, a name whose binding has not run prints `not yet bound at this line` from the source line the record carries for it, and a value the allocator kept in a register prints `kept in a register, not in the frame`. `--step` traps every line the module carries; `--watch <name>` stops when the value changes rather than when the line runs, with a word of `.bss` per name for the value and one for whether it has been written, so a first store of zero stops and a repeated value does not, and a name whose every binding is in a register is refused at build time rather than built and left to never fire (`docs/debugger.md`). The back end compiles a handle for this to describe: `open`, `create`, `read_text` and `write_text`, with the scope that opened a handle closing it when the scope ends - on the fall-through, on a `return`, and on a `break` or a `continue`, each held by a test that runs out of descriptors without it - and a name whose handle moved written -1, which is what the stop reads (`compiler/tests/native_handle.rs`, `compiler/tests/native_break.rs`). What this row does NOT do, and a reader of it should not assume: breakpoints are chosen at build time, so there is no attaching to a running process; there is no `released` state in a stop, because a released handle's scope has ended and no name for it is in scope at any stop; and a stop reads the frame it stops in, so a task's own frame is printed only when the stop is inside that task. A write that fails part way through a large text is emitted and untested: provoking it needs a filesystem that fills mid-write.
-| 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | done, and this is what the tree carries of it: the core's contract is `docs/bootstrap/core.md`, held by `compiler/tests/core_contract.rs` to the assembly the back end emits rather than to the document; the target is named - `yev build --target x86_64-unknown-linux-gnu` builds, and every other name in §25.1's matrix is refused by name with `YEV6027`; a freestanding build is real: `--freestanding` writes `yev_arena: .space 0` and `yev_heap: .quad 0`, an integer-only program links and runs, and a program that allocates is refused with `YEV6028` naming the function and the line of its first allocation, with the classification exhaustive over the builtin registry rather than listed beside it; the readiness report is `yev release --readiness <platform>`, which measures its own tree (`YEV6031` refuses a report asked for a tree it did not measure, `YEV6032` a tree it cannot read), passes for `linux` by building a program with this binary and running it here, and reports the other seven as not ready with the SDK, toolchain or signing identity each one needs; and the memory model is decided: one arena, a link-time size with a measured ceiling, and no run-time knob, with the self-hosting walk's own need measured at between 768 and 769 MiB in `docs/bootstrap/limits.md`. The stage's number is the platforms whose readiness report passes in this tree, 1 of 8. |
-| 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | in progress: the record corrections, the component tree and its render, the accessibility record, the catalogue at 5 of 79 delivered, reactive state, layout and the mask predicate are on main, and the rest of the stage is open. The row said "not started" while those commits were on main |
-| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | not started |
+| 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | in progress, and the phase's own acceptance is not met - this cell said done and nothing in the tree holds that word: `docs/reviews/` holds no file whose subject is phase 15 and its section carried no State paragraph, so the word was the only status. What the tree carries: the core's contract is `docs/bootstrap/core.md`, held by `compiler/tests/core_contract.rs` to the assembly the back end emits rather than to the document; two targets are named - `yev build --target x86_64-unknown-linux-gnu` and `yev build --target aarch64-unknown-linux-gnu` both build, and every other name in §25.1's matrix is refused by `YEV6027`, which names both targets the compiler does build; a freestanding build is real: `--freestanding` writes `yev_arena: .space 0` and `yev_heap: .quad 0`, an integer-only program links and runs, and a program that allocates is refused with `YEV6028` naming the function and the line of its first allocation, with the classification exhaustive over the builtin registry rather than listed beside it; the readiness report is `yev release --readiness <platform>`, which measures its own tree (`YEV6031` refuses a report asked for a tree it did not measure, `YEV6032` a tree it cannot read), passes for `linux` by building a program with this binary and running it here, and reports the other seven as not ready with the SDK, toolchain or signing identity each one needs; and the memory model is decided: one arena, a link-time size with a measured ceiling, and no run-time knob, with the self-hosting walk's own need measured at between 768 and 769 MiB in `docs/bootstrap/limits.md`. The phase's number is the platforms whose readiness report passes in this tree, 1 of 8. Its Acceptance asks that every declared target has a build in continuous integration and a reproducible artefact, and neither holds: `.github/workflows/ci.yml` is one `ubuntu-latest` job that formats, lints, builds and tests plus a second job of the long sweeps, so no target has a build of its own there, and the `reproducible` profile of part 16 §16.4 is still refused by name, so nothing pins a build's bytes. |
+| 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | in progress, and this cell states the phase's status and only that. Stage 16 closed and was reviewed at `0cc2fc3` in `docs/reviews/phase-16-3.md` - "This is the close of stage 16", verdict "The stage holds", with the second review covering items 0 to 5 at `80fdd39` and this one the checkpoint, the catalogue decision, the natural shape, the multi-slot return convention, the 31 deliveries and the guard that ties a delivered row to the node it builds; 36 rendered rows matched to the 36 delivered catalogue rows; 901 passed over 76 result lines, 0 failed - so the record corrections, the component tree and its render, the accessibility record, reactive state, layout and the mask predicate are on main. The catalogue is 36 of the 79 components delivered, which `compiler/tests/ui_catalog.rs` asserts ("36 of the 79 are delivered, and the count moves when the library does") and `docs/bootstrap/ui-catalog.txt` carries as 36 delivered and 43 not-delivered; the "5 of 79" this cell said is `docs/bootstrap/stage-16-catalogue-decision.md`'s opening snapshot - 5 delivered, 31 expressible, 43 with a reason - which is the decision the stage was opened with and not what the library delivers. Open in the phase, none of it in the tree: the animation engine, the theme system, localisation and RTL, a semantics tree (every element carries an accessibility record and no test walks a tree), virtualisation, the navigation engine with routes, deep links and state restoration (`NavigationStack` and `TabBar` are components only), the rendering engine with two-dimensional drawing, the resource engine, the input engine, the application model and the Studio preview. Three of the phase's four Acceptance items are not held: the multi-screen application with a virtualised list and an accessible form, the accessibility test that walks the tree, and the Arabic right-to-left test. The review also records one claim nothing holds - the census, which no test would fail if it were wrong - so the stage's numbers are its reviewer's measurements rather than a guard. The row said "not started" while those commits were on main |
+| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | in progress, and this is the phase's status: the capability seam (`bootstrap/mobile/capability.yev`, twelve capabilities), the permission broker (`permission.yev`, seven states, every capability answered for every state, 84 cases), the lifecycle contract (`lifecycle.yev`), the data policy (`data.yev`), the adapter seam (`adapter.yev`) and the refusal path (`refusal_is_not_fatal.yev`) are built - six files, 633 lines, held by fourteen tests over `compiler/tests/mobile_{adapter,api,capabilities,data,lifecycle,permissions}.rs`; `docs/mobile/api.md` fixes the 18 interfaces of part 32 §32.7 and says in its second paragraph that it implements none of them; and the AArch64 back end the pipeline needs is in the tree - `compiler/src/aarch64.rs`, `compiler/src/native_arm64.rs`, `compiler/src/target.rs`, 72 tests over `compiler/tests/aarch64_{encoding,print,program}.rs`, with CI installing `qemu-user` to run what it assembles - so `yev build --target aarch64-unknown-linux-gnu` produces a file. Not built, and each is what the phase's acceptance needs: none of the eighteen interfaces of §32.7 is implemented; no Android or iOS adapter, only the refusal path tested; no notifications or deep links; no local database, secure storage, network or offline sync; no background scheduler; no privacy manifest or SBOM; no release manager or signing; no reference application (YEV-ACC-20); and Q-07, the Mobile IR question, is still open, which the phase's section says stops it at the first item that needs a second pipeline layer. Part 32 §32.10 still says nothing in the part exists, which the tree contradicts; that mismatch is recorded as Q-26 in `docs/spec/OPEN-QUESTIONS.md` |
 | 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | not started |
 | 19 | The host out of the path a project needs | [01](docs/spec/01-vision-and-scope.md) §1.1–§1.2, [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 13 | not started; it owns the host toolchain out of the path a project needs, and the self build is Phase 13's, so the two do not repeat each other |
 | 20 | The vocabulary frozen for release 1.0 | [06](docs/spec/06-lexical-structure.md) §6.2 | 19 | not started; it owns YEV-LEX-08, so every reserved word is either implemented or freed and the list is fixed |
@@ -47,6 +47,25 @@ phase 8 at `73f0e98`, phase 9 at `9aa2fdd`, phase 9B at `564bca8`, phase 11 at `
 phases before them are
 recorded by their verdicts in `docs/reviews/`, which name the commit they ran at where they could;
 none of them records the commit the phase finished at, so no cell names one it cannot support.
+
+## A phase, and a stage inside it
+
+Two words, and this file uses them for two sizes of work. A **phase** is a row of the table
+above. A **stage** is a unit of work inside a phase: stage 16 is the interface framework's own
+sequence of items, and `docs/bootstrap/stage-13.md` is the account of item (4) of phase 13.
+
+Every State cell above states the **phase's** status and nothing else. Where a stage inside a
+phase closed and was reviewed, the cell names it as a sub-item with its review and the commit
+the review ran at - "stage 16 closed and was reviewed at `0cc2fc3` in
+`docs/reviews/phase-16-3.md`" - and never as the phase's status. A document whose title says
+"close" says which thing closed: `docs/reviews/phase-16-3.md` opens "This is the close of
+stage 16" and closes a stage, not phase 16, and `docs/bootstrap/stage-13.md` is titled for
+item (4)'s close because items (5) to (7) of phase 13 are unbuilt.
+
+That distinction is what made this file lie once. "The close of stage 16" was read as "phase
+16 is finished", and a row was written from the reading rather than from the tree. A reader
+who wants a phase's state reads its row; a reader who wants to know whether a stage closed
+reads the review the cell names.
 
 ---
 
@@ -673,15 +692,21 @@ propagation, dead code elimination and inlining to a fixed point, each held to t
 and checked by `compiler/tests/optimisation.rs`, which runs every corpus program that reaches a module
 with the passes on and with them off and compares both answers.
 
-`yev build` writes an x86-64 executable for `x86_64-unknown-linux-gnu`, the target part 31 §31.2
-fixes, out of `compiler/src/native.rs`: `Int64`, `Float64`, `Bool`, `Unit` and `String`, the
-arithmetic and comparisons on both numbers, a conversion between them, `==` and `!=` on two texts,
-calls, branches, `return`, and `print` of a number, a `Bool` or a text, with a division by zero, an `Int64` that leaves its range and a call
-deeper than the language allows stopping under the interpreter's codes and in its words. A text is a
-handle to bytes the module owns, so nothing is allocated. What it does not compile yet it refuses by
-name with `YEV5028` rather than emit something that runs and is wrong. The host's `as` and `ld` turn
-the module into a file, and they are a stated stopgap: Phase 12 is where YEV's own assembler and
+`yev build` writes an x86-64 executable for `x86_64-unknown-linux-gnu`, the target part 31
+§31.2 fixes, out of `compiler/src/native.rs`: `Int64`, `Float64`, `Bool`, `Unit` and `String`,
+the arithmetic and comparisons on both numbers, a conversion between them, `==` and `!=` on
+two texts, calls, branches, `return`, and `print` of a number, a `Bool` or a text, with a
+division by zero, an `Int64` that leaves its range and a call deeper than the language allows
+stopping under the interpreter's codes and in its words. A text is a handle to bytes the
+module owns, so nothing is allocated. What it does not compile yet it refuses by name with
+`YEV5028` rather than emit something that runs and is wrong. The host's `as` and `ld` turn the
+module into a file, and they are a stated stopgap: Phase 12 is where YEV's own assembler and
 linker take that place, and nothing in the back end assumes they stay.
+
+Since `f93a4f4` this is history rather than the state: `yev build` parses the YMA text, writes
+the object with `elf::object_keeping_locals` and links it with `linker::link`, and
+`compiler/src/main.rs` runs no host tool at all. The stopgap the paragraph above describes was
+Phase 12's, and Phase 12 took it.
 
 Measured on the corpus at this stage: of 551 conformance cases, 143 reach a module and 142 of those
 are compiled; the other one is refused by name, a loop whose end the back end cannot prove
@@ -743,16 +768,17 @@ supported target.
 
 **Depends on.** Phase 11.
 
-**State.** Started at `aa2c7f9`. Two increments are in the tree. The first is YMA, the assembler's own
-text, specified in part 31 §31.3 with its five decisions: operands in the order the architecture's
-manual writes them, an operand's class readable from its spelling, one branch width and it is the near
-width, a label that is a name or a number, and an instruction set that is exactly the set the back end
-emits. `compiler/src/yma.rs` parses that text, and `compiler/src/yma_forms.rs` is its table: 115 forms
-over 68 mnemonics, each one a shape the back end emitted on some program in the corpus. The length of
-an instruction is a function of its operands and not a constant per mnemonic, measured over the 1,451
-distinct instruction lines the emitter produces on the corpus (`compiler/tests/yma-lengths.txt`,
-regenerated by `tools/yma-lengths.sh`), with the shapes the corpus does not contain measured against
-the host assembler while the test runs. The refusals are `YEV6001` to `YEV6006`.
+**State.** Started at `aa2c7f9`. Two increments are in the tree. The first is YMA, the
+assembler's own text, specified in part 31 §31.3 with its five decisions: operands in the
+order the architecture's manual writes them, an operand's class readable from its spelling,
+one branch width and it is the near width, a label that is a name or a number, and an
+instruction set that is exactly the set the back end emits. `compiler/src/yma.rs` parses that
+text, and `compiler/src/yma_forms.rs` is its table: 115 forms over 68 mnemonics, each one a
+shape the back end emitted on some program in the corpus. The length of an instruction is a
+function of its operands and not a constant per mnemonic, measured over the 2,085 distinct
+instruction lines the emitter produces on the corpus (`compiler/tests/yma-lengths.txt`,
+regenerated by `tools/yma-lengths.sh`), with the shapes the corpus does not contain measured
+against the host assembler while the test runs. The refusals are `YEV6001` to `YEV6006`.
 
 The second increment is the encoder and the object file. The encoder turns a parsed line into bytes,
 and it is the same function that answers the line's length, so the two cannot drift apart; its guard
@@ -765,10 +791,14 @@ host describes for the same text. `compiler/tests/round_trip.rs` takes the phase
 as far as this increment can: all 142 cases the back end emits are lowered, emitted, translated to
 YMA, assembled here, linked by the host's `ld`, run, and compared with the interpreter.
 
-Not started, and named so the cell above cannot be read as more: the linker, the ABI document, the
-disassembler, and the line table in the object. The host's `as` and `ld` are still what turns a
-program into a file on the path `yev build` takes, and the round trip's translation of the emitter's
-spelling into YMA is a stopgap with an owner.
+Built since this paragraph was written, and measured where it is used: the YEV Linker -
+`compiler/src/linker.rs`, held by 24 tests in `compiler/tests/linker.rs`, reached by
+`round_trip.rs` for every case the back end emits, and reached by `yev build` itself since
+`f93a4f4` - and the line table in the object, `.debug_line`, written at `compiler/src/elf.rs`.
+
+Not built, and named so the cell above cannot be read as more: the ABI document and the
+disassembler. The round trip's translation of the emitter's spelling into YMA is still a
+stopgap with an owner.
 
 ---
 
@@ -803,11 +833,18 @@ is recorded in the build record.
 list of pairs costs, because the subset has no map; it is a measurement, not a stage.
 
 Not built, and each is what the phase's acceptance needs: the checker in YEV answering the whole of
-the form, which answers five of the twenty-two codes today and says nothing over the rest; the
-lowering and the back end in YEV; Stage 2, the fixed point where the compiler built by itself builds
-itself to an identical result; the conformance suite run by the Stage-2 binary; and Stage 3, the
-clean rebuild in a clean environment with Stage 0's identity in the build record. The phase's
-acceptance is those stages and not a lexer, so the phase is not done.
+the form, which answers sixteen of the twenty-two codes today over the forty-three cases
+`compiler/tests/bootstrap_checker.rs` names and says nothing over the rest; Stage 2, the fixed
+point where the compiler built by itself builds itself to an identical result; the conformance
+suite run by the Stage-2 binary; and Stage 3, the clean rebuild in a clean environment with
+Stage 0's identity in the build record. The phase's acceptance is those stages and not a lexer,
+so the phase is not done.
+
+Built, and this paragraph said otherwise until the record was repaired: the lowering and the
+back end in YEV. `docs/reviews/phase-13.md` is the review that landed it and
+`docs/bootstrap/stage-13.md` is the account, and its number is that the walk lowering the
+compiler's own source writes the same lines `yev lower` writes - 62 of 62, 0 diff lines,
+measured on that chain's own tree.
 
 It owns Stages 1 to 3 of part 31 §31.8 and nothing beyond them. Whether a machine without the host
 toolchain can build YEV is Phase 19's acceptance, not this phase's.
@@ -864,6 +901,19 @@ documentation exist (YEV-IND-06, §31.2).
 
 **Depends on.** Phase 13.
 
+**State.** The row says done, and nothing else in the tree holds that word: `docs/reviews/`
+holds no file whose subject is phase 15, so the row was its only status. What the tree carries
+is the core's contract (`docs/bootstrap/core.md`, held by `compiler/tests/core_contract.rs`),
+two targets (`x86_64-unknown-linux-gnu` and, since 31 December 2026,
+`aarch64-unknown-linux-gnu`, every other name refused by `YEV6027` naming both), a
+freestanding build (`--freestanding`, `YEV6028`) and the readiness report
+(`yev release --readiness <platform>`, `YEV6031` and `YEV6032`). What it does not carry is the
+phase's acceptance - "every declared target has a build in continuous integration and a
+reproducible artefact": `.github/workflows/ci.yml` is one `ubuntu-latest` job that formats,
+lints, builds and tests plus a second job of the long sweeps, so no target has a build of its
+own there; the readiness report passes for 1 of the 8 platforms; and the `reproducible`
+profile of part 16 §16.4 is still refused by name, so nothing pins a build's bytes.
+
 ---
 
 ## Phase 16 — The interface framework and the UI engines
@@ -888,6 +938,20 @@ an accessibility test walks the tree rather than the pixels (YEV-UI-11). The
 Arabic right-to-left layout is tested, not assumed.
 
 **Depends on.** Phase 14.
+
+**State.** In progress, and this paragraph states the phase's status rather than a stage's.
+Stage 16 closed and was reviewed at `0cc2fc3` in `docs/reviews/phase-16-3.md` - "This is the
+close of stage 16", verdict "The stage holds", 36 rendered rows matched to the 36 delivered
+catalogue rows, 901 passed over 76 result lines with 0 failed - and the review records the one
+claim nothing holds: the census. What the phase holds on main is the record corrections, the
+component tree and its render, the accessibility record every element carries, reactive state,
+layout and the mask predicate, and 36 of the 79 catalogue components delivered. What it does
+not hold is the rest of the Work list: the animation engine, the theme system, localisation
+and RTL, a semantics tree, virtualisation, the navigation engine with routes, deep links and
+state restoration, the rendering engine with two-dimensional drawing, the resource engine, the
+input engine, the application model and the Studio preview. Three of the four Acceptance items
+are not held: the multi-screen application with a virtualised list and an accessible form, the
+accessibility test that walks the tree, and the Arabic right-to-left test.
 
 ---
 
@@ -936,6 +1000,24 @@ the application source tree.
 
 **Depends on.** Phase 16.
 
+**State.** In progress. Built: the capability seam with twelve capabilities
+(`bootstrap/mobile/capability.yev`), the permission broker with its seven states, every
+capability answered for every state over 84 cases (`permission.yev`,
+`compiler/tests/mobile_permissions.rs`), the lifecycle contract (`lifecycle.yev`), the data
+policy (`data.yev`), the adapter seam (`adapter.yev`) and the refusal path
+(`refusal_is_not_fatal.yev`) - six files, 633 lines, fourteen tests - the eighteen interfaces
+of part 32 §32.7 fixed in `docs/mobile/api.md` and implemented nowhere, and the AArch64 back
+end the pipeline needs (`compiler/src/aarch64.rs`, `compiler/src/native_arm64.rs`,
+`compiler/src/target.rs`, 72 tests over `compiler/tests/aarch64_*.rs`, CI installing
+`qemu-user`), so `yev build --target aarch64-unknown-linux-gnu` produces a file. Not built:
+every one of the eighteen interfaces, an Android or iOS adapter (only the refusal path is
+tested), notifications and deep links, a local database, secure storage, network and offline
+sync, the background scheduler, the privacy manifest and the SBOM, the release manager and
+signing, and the reference application of YEV-ACC-20. Q-07 is still open, which the section
+above says stops the phase at the first item that needs a second pipeline layer. Part 32
+§32.10 still says nothing in the part exists; that mismatch is recorded as Q-26 in
+`docs/spec/OPEN-QUESTIONS.md`.
+
 ---
 
 ## Phase 18 — Engines beyond the core
@@ -955,6 +1037,10 @@ require. An engine whose name appears in this repository without those is a defe
 and a documentation test checks that every named engine has a status.
 
 **Depends on.** Phase 17.
+
+**State.** Not started. No engine of the P2 and P3 catalogue is in the tree: `compiler/src`
+holds no engine module, `bootstrap/` holds none, and part 18 §18.3 says none exists. This
+phase has no review and no test, so the row's word is its only status.
 
 ---
 
@@ -988,6 +1074,58 @@ tool and the runtime a project touches.
 **State.** Not started. What it does not repeat is Phase 13's work: the compiler building
 itself and the reproducible fixed point are that phase's acceptance, and this one starts from
 the compiler it produced.
+
+---
+
+## Phase 20 — The vocabulary frozen for release 1.0
+
+**Goal.** The reserved-word list is fixed, so a program written against the language stays a
+program the language accepts.
+
+**Specification implemented.** Part [06](docs/spec/06-lexical-structure.md) §6.2 and YEV-LEX-08,
+which says the final list MUST be fixed before release 1.0, with YEV-LEX-09 on what a new word
+costs.
+
+**Work.** Every word part 06 §6.2 reserves is either implemented by a phase before this one or
+freed, and the ones that stay reserved without a meaning say which phase would give them one.
+`actor` is the case this phase inherits: an actor is built as a task looping on `receive`
+(part [13](docs/spec/13-concurrency.md) §13.5.8), the keyword was decided against at the end of
+Phase 9B, and the word is kept so the language can add the keyword later without breaking a
+program that used the name.
+
+**Acceptance.** Every word in part 06 §6.2 is implemented, freed, or recorded here with the phase
+that would implement it. The compiler's reserved list and the specification's list are the same
+list, checked by a test. A program that uses a freed word as a name compiles, and one that uses a
+reserved word as a name is refused where it is written (`YEV1010`).
+
+**Depends on.** Phase 19, because the vocabulary cannot be frozen before the language it names
+has stopped growing.
+
+**State.** Not started. The decision it inherits is written in part 06 §6.3 and part 13 §13.5.8.
+
+---
+
+## Phase 21 — A release anyone can install
+
+**Goal.** A versioned toolchain a person can download and run without building it.
+
+**Specification implemented.** Part [26](docs/spec/26-governance-and-versioning.md) and part
+[25](docs/spec/25-platform-targets-and-packaging.md).
+
+**Work.** An archive per platform the target matrix supports, with the compiler binary inside
+it; a checksum published beside it; the version the archive answers to `yev --version`; and a
+stated support boundary - which platforms, which target, and what the archive does not
+include.
+
+**Acceptance.** A person downloads an archive for a platform the matrix supports, runs the
+compiler out of it without building anything, and `yev --version` reports the version the
+archive was published as; the checksum beside it matches the archive.
+
+**Depends on.** Phase 13, and on Phase 15 for the matrix the archive is published per platform
+of.
+
+**State.** Not started. It is not Phase 15's: that phase owns the target matrix and the
+packaging formats, and this one owns a download a stranger can use.
 
 ---
 
@@ -1031,31 +1169,3 @@ mobile platforms — is measured in years of engineering, not in weeks, and a sc
 invented here would be a claim this repository cannot keep. What the plan promises is
 order: each phase is buildable, testable and honest at its own boundary, and no phase
 depends on a promise from a later one.
-
----
-
-## Phase 20 — The vocabulary frozen for release 1.0
-
-**Goal.** The reserved-word list is fixed, so a program written against the language stays a
-program the language accepts.
-
-**Specification implemented.** Part [06](docs/spec/06-lexical-structure.md) §6.2 and YEV-LEX-08,
-which says the final list MUST be fixed before release 1.0, with YEV-LEX-09 on what a new word
-costs.
-
-**Work.** Every word part 06 §6.2 reserves is either implemented by a phase before this one or
-freed, and the ones that stay reserved without a meaning say which phase would give them one.
-`actor` is the case this phase inherits: an actor is built as a task looping on `receive`
-(part [13](docs/spec/13-concurrency.md) §13.5.8), the keyword was decided against at the end of
-Phase 9B, and the word is kept so the language can add the keyword later without breaking a
-program that used the name.
-
-**Acceptance.** Every word in part 06 §6.2 is implemented, freed, or recorded here with the phase
-that would implement it. The compiler's reserved list and the specification's list are the same
-list, checked by a test. A program that uses a freed word as a name compiles, and one that uses a
-reserved word as a name is refused where it is written (`YEV1010`).
-
-**Depends on.** Phase 19, because the vocabulary cannot be frozen before the language it names
-has stopped growing.
-
-**State.** Not started. The decision it inherits is written in part 06 §6.3 and part 13 §13.5.8.
