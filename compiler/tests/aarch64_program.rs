@@ -340,6 +340,78 @@ fn a_literal_is_eight_aligned_in_the_object() {
     }
 }
 
+/// A handle that another name takes takes the handle with it (part 11 §11.5): the lowering emits a
+/// `Copy` for it, and the program only prints the file's text if the descriptor survived the copy.
+/// The test asserts the module really holds a `Copy`, so it cannot pass on a tree that stopped
+/// emitting one.
+#[test]
+fn a_handle_taken_by_another_name_reads_the_file() {
+    let directory = scratch();
+    let path = directory.join("moved.txt");
+    std::fs::write(&path, "hello from the file").expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet g = f;\nlet t = read_text(g);\nprint(t);\n",
+        path.display()
+    );
+    let checked = yev::Source::new("copied.yev", source.clone());
+    let compiled = yev::compile(&checked).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let copies = module
+        .functions
+        .iter()
+        .flat_map(|function| function.blocks.iter())
+        .flat_map(|block| block.insts.iter())
+        .filter(|instruction| matches!(instruction, yev::yir::Inst::Copy { .. }))
+        .count();
+    let (status, written, said) = run_source(&source, &directory, "moved-handle");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        copies > 0,
+        "the module holds no Copy, so this test would pass without the arm it is about"
+    );
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "hello from the file", ""),
+        "the handle did not survive the copy"
+    );
+}
+
+/// A text through an inlined identity function: the optimiser emits a `Copy` for the argument and one
+/// for the return, and the program prints the text only if both carry the text's kind with them. The
+/// module assertion keeps it honest on a tree where the inliner stops firing.
+#[test]
+fn a_text_through_an_inlined_function_prints_the_text() {
+    let directory = scratch();
+    let path = directory.join("inlined.txt");
+    std::fs::write(&path, "hello from the file").expect("the file is written");
+    let source = format!(
+        "fn id(s: String) -> String {{ return s; }}\nlet f = open(\"{}\");\nlet t = read_text(f);\n\
+         print(id(t));\n",
+        path.display()
+    );
+    let checked = yev::Source::new("copied.yev", source.clone());
+    let compiled = yev::compile(&checked).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let copies = module
+        .functions
+        .iter()
+        .flat_map(|function| function.blocks.iter())
+        .flat_map(|block| block.insts.iter())
+        .filter(|instruction| matches!(instruction, yev::yir::Inst::Copy { .. }))
+        .count();
+    let (status, written, said) = run_source(&source, &directory, "inlined-text");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        copies > 0,
+        "the module holds no Copy, so this test would pass without the arm it is about"
+    );
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), "hello from the file", ""),
+        "the text did not survive the inlined copies"
+    );
+}
+
 /// A text parameter prints the text: a literal and a text the program read are one representation
 /// now - a pointer with the length in the eight bytes before it - so a callee reads the length of the
 /// value it was given. Before this it printed the address as a number.

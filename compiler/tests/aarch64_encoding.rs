@@ -453,7 +453,7 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
     assert!(!arms.is_empty(), "the emitter's arms were not read at all");
     assert_eq!(
         arms.len(),
-        6,
+        7,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source

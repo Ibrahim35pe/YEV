@@ -877,7 +877,8 @@ fn body(
             | Inst::Call { dst, .. }
             | Inst::Bin { dst, .. }
             | Inst::Open { dst, .. }
-            | Inst::ReadText { dst, .. } = instruction
+            | Inst::ReadText { dst, .. }
+            | Inst::Copy { dst, .. } = instruction
             {
                 let slot = slots.len() + 1;
                 slots.insert(*dst, slot);
@@ -1107,6 +1108,35 @@ fn body(
                             _ => {}
                         }
                     }
+                }
+                Inst::Copy { dst, value } => {
+                    let Some(slot) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a copy in `{}` that no slot was given to",
+                            function.name
+                        )));
+                    };
+                    let Some(source) = slots.get(value) else {
+                        return Err(refusal(format!(
+                            "a copy in `{}` of a value `{}` never computed",
+                            function.name, function.name
+                        )));
+                    };
+                    // The kind is the source's, because a copy of a value is that value: a slot
+                    // holds the same bits and the same kind says what they mean. A source whose
+                    // kind this back end does not know is refused rather than copied, because
+                    // copying it would hand the unknown kind on to an arm that has no check for it -
+                    // the defect the parameter and call arms had, moved one instruction along.
+                    let Some(kind) = kinds.get(value).cloned() else {
+                        return Err(refusal(format!(
+                            "a copy in `{}` of a value whose kind this back end does not know: the \
+                             value has a slot and nothing that says what it holds",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*source)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*slot)));
+                    kinds.insert(*dst, kind);
                 }
                 Inst::ReadText { dst, file } => {
                     let Some(slot) = slots.get(file) else {
