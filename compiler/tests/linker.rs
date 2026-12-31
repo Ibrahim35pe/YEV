@@ -574,8 +574,8 @@ fn a_relocation_type_the_linker_does_not_apply_is_refused_by_name() {
         refusal.message
     );
     assert!(
-        refusal.message.contains("R_X86_64_42"),
-        "the message names the type: {}",
+        refusal.message.contains("relocation type 42"),
+        "the message names the type as a number, with no host's prefix on it: {}",
         refusal.message
     );
     let _ = std::fs::remove_dir_all(&directory);

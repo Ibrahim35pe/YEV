@@ -41,22 +41,38 @@ pub const SPACE_SIZE: &str = "YEV6012";
 /// A frame that has no name to describe, or a frame directive outside a frame.
 pub const UNNAMED_FRAME: &str = "YEV6013";
 
-/// The relocation numbers of the target (part 31 §31.6). They are the platform's, not YEV's: a
-/// linker reads them from its own table, which is what makes the object readable by it.
-const R_X86_64_64: u32 = 1;
-const R_X86_64_PC32: u32 = 2;
-const R_X86_64_PLT32: u32 = 4;
+// Every number below comes from a document, and each group names its own. They live here and
+// nowhere else: the writer and the linker read one binding each, so a number that is wrong is wrong
+// in one place and a correction is a correction rather than a search.
 
-const SHF_WRITE: u64 = 0x1;
-const SHF_ALLOC: u64 = 0x2;
-const SHF_EXECINSTR: u64 = 0x4;
+/// The System V ABI's x86-64 relocation table: 1 `R_X86_64_64`, 2 `R_X86_64_PC32`,
+/// 4 `R_X86_64_PLT32`.
+pub const R_X86_64_64: u32 = 1;
+pub const R_X86_64_PC32: u32 = 2;
+pub const R_X86_64_PLT32: u32 = 4;
 
-const SHT_PROGBITS: u32 = 1;
-const SHT_SYMTAB: u32 = 2;
-const SHT_NOTE: u32 = 7;
-const SHT_STRTAB: u32 = 3;
-const SHT_RELA: u32 = 4;
-const SHT_NOBITS: u32 = 8;
+/// The AArch64 ELF ABI's relocation table, as `include/elf/aarch64.h` in binutils and
+/// `arch/arm64/include/asm/elf.h` in the kernel list it: 273 `LD_PREL_LO19`, 274 `ADR_PREL_LO21`,
+/// 275 `ADR_PREL_PG_HI21` (the page-relative `ADRP` form, different arithmetic), 277
+/// `ADD_ABS_LO12_NC`, 283 `CALL26`. Not the ARM ARM: that is instruction encodings, this is
+/// relocation numbers, and they are two documents.
+pub const R_AARCH64_ADR_PREL_LO21: u32 = 274;
+pub const R_AARCH64_CALL26: u32 = 283;
+
+/// The ELF specification's file types and its section header table.
+pub const ET_REL: u16 = 1;
+
+/// The section types and the flags.
+pub const SHF_WRITE: u64 = 0x1;
+pub const SHF_ALLOC: u64 = 0x2;
+pub const SHF_EXECINSTR: u64 = 0x4;
+
+pub const SHT_PROGBITS: u32 = 1;
+pub const SHT_SYMTAB: u32 = 2;
+pub const SHT_NOTE: u32 = 7;
+pub const SHT_STRTAB: u32 = 3;
+pub const SHT_RELA: u32 = 4;
+pub const SHT_NOBITS: u32 = 8;
 
 const STB_LOCAL: u8 = 0;
 const STB_GLOBAL: u8 = 1;

@@ -11,33 +11,19 @@
 //! only against its own writer would agree with a shared mistake.
 
 use crate::diagnostic::{Diagnostic, Phase};
+use crate::elf::{ET_REL, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_RELA, SHT_SYMTAB};
 use crate::span::Span;
 use crate::target::Machine;
 
 /// A file that is not an ELF64 relocatable object.
 pub const NOT_AN_OBJECT: &str = "YEV6014";
 
-/// The relocation numbers the target defines (part 31 §31.6), with the names a link map uses.
-pub const R_X86_64_64: u32 = 1;
-pub const R_X86_64_PC32: u32 = 2;
-pub const R_X86_64_PLT32: u32 = 4;
-/// The call relocation AArch64 uses: a signed word offset in the low 26 bits of a `BL`.
-pub const R_AARCH64_CALL26: u32 = 283;
-/// The `ADR` relocation: a byte offset split across the instruction's `immlo` and `immhi`.
-///
-/// 274, from the AArch64 ELF ABI and not from the manual: 275 is `ADR_PREL_PG_HI21`, the
-/// page-relative `ADRP` form, which applies different arithmetic.
-pub const R_AARCH64_ADR_PREL_LO21: u32 = 274;
-
-const SHT_SYMTAB: u32 = 2;
-const SHT_RELA: u32 = 4;
-const SHT_NOBITS: u32 = 8;
-
-const SHF_ALLOC: u64 = 0x2;
-const SHF_WRITE: u64 = 0x1;
-const SHF_EXECINSTR: u64 = 0x4;
-
-const ET_REL: u16 = 1;
+/// The relocation numbers are `elf`'s: they are the format's, not the linker's, and one binding
+/// each is what makes a correction one edit. They are re-exported here because a link map names
+/// them, and a name is the linker's vocabulary rather than the format's.
+pub use crate::elf::{
+    R_AARCH64_ADR_PREL_LO21, R_AARCH64_CALL26, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32,
+};
 
 /// One section of an object: its name, what it holds, and the bytes it holds.
 #[derive(Debug, Clone)]
@@ -331,7 +317,9 @@ pub fn relocation_name(kind: u32) -> String {
         R_X86_64_PLT32 => "R_X86_64_PLT32".to_string(),
         R_AARCH64_CALL26 => "R_AARCH64_CALL26".to_string(),
         R_AARCH64_ADR_PREL_LO21 => "R_AARCH64_ADR_PREL_LO21".to_string(),
-        other => format!("R_X86_64_{other}"),
+        // A number this linker does not know is printed as a number. Naming it `R_X86_64_n` would
+        // put an x86-64 prefix on an AArch64 relocation in the one message a reader gets.
+        other => format!("relocation type {other}"),
     }
 }
 
