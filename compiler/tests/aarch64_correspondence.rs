@@ -86,10 +86,27 @@ fn run_emitted(
     )
 }
 
+/// The one pair of codes a program may stop with on the two paths and still be the same stop.
+///
+/// Part 16 §16.2 (`docs/spec/16-compiler-and-ir.md:271-272`) and the `YEV5021` row of
+/// `docs/diagnostics.md:378`: a conversion the type cannot hold stops the run with `YEV5021` on a
+/// target and with the sentence the interpreter stops with under `YEV4017`, "so a program that asks
+/// for a conversion the type cannot hold answers the same both ways". The sentence is the same; the
+/// code is the validator's on one path and the interpreter's on the other, and the pairing is his,
+/// not this test's convenience. Every other code is compared exactly.
+const ONE_PAIR_OF_CODES: [(&str, &str); 1] = [("YEV4017", "YEV5021")];
+
+/// A headline split into its code and the sentence after it: `error[CODE]: sentence`.
+fn headline_parts(headline: &str) -> Option<(&str, &str)> {
+    let rest = headline.strip_prefix("error[")?;
+    let (code, rest) = rest.split_once("]: ")?;
+    Some((code, rest))
+}
+
 /// The programs this arm refuses, by name, in the corpus's order. A set and not a count: a count
 /// passes a swap, where one case starts being refused for a new reason while another starts being
 /// built, and the pair leaves the number identical. Measured on the tree this list was written on.
-const REFUSED_BY_THE_ARM: [&str; 68] = [
+const REFUSED_BY_THE_ARM: [&str; 63] = [
     "a_call_through_a_parenthesised_value",
     "a_closure_captures_a_copy",
     "a_closure_is_a_function_value",
@@ -120,12 +137,7 @@ const REFUSED_BY_THE_ARM: [&str; 68] = [
     "an_empty_bracket_is_a_map_of_no_entries",
     "an_optional_of_a_function_type",
     "call_through_a_position",
-    "convert_a_fraction_out_of_range",
-    "convert_a_negative_fraction_below_the_range_stops",
-    "convert_a_negative_value_computed_at_run_time_stops",
     "convert_a_value_at_run_time_truncates",
-    "convert_a_whole_number_at_run_time_widens",
-    "convert_the_top_of_int64_is_out_of_range",
     "destructuring_a_case_field",
     "enum_and_match",
     "enum_case_without_fields",
@@ -272,7 +284,27 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
         // newline is a different report, and a comparison that reads `lines()` cannot see it.
         let target_headline = said.split_inclusive('\n').next().unwrap_or("");
         let headline_differs = match &interpreted.2 {
-            Some(expected) => target_headline != expected,
+            Some(expected) => {
+                if target_headline == expected {
+                    false
+                } else {
+                    match (headline_parts(expected), headline_parts(target_headline)) {
+                        (Some((want, want_rest)), Some((got, got_rest)))
+                            if want != got
+                                && ONE_PAIR_OF_CODES.iter().any(
+                                    |(on_the_interpreter, on_the_target)| {
+                                        *on_the_interpreter == want && *on_the_target == got
+                                    },
+                                ) =>
+                        {
+                            // The documented pair: the sentence has to be the same, the code is
+                            // allowed to be the one his documents say each path uses.
+                            want_rest != got_rest
+                        }
+                        _ => true,
+                    }
+                }
+            }
             None => false,
         };
         if interpreter_stopped != emitted_stopped || interpreted.1 != written || headline_differs {
@@ -349,7 +381,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (75, 68),
+        (80, 63),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }

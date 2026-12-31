@@ -311,6 +311,11 @@ pub const FLOAT_RANGE_TAIL: &str =
 
 /// What a run says when a `Float64` converted to an `Int64` does not fit: the interpreter's sentence,
 /// with the value's own text between the two halves (part 07 §7.1).
+/// What a conversion that cannot hold its value stops with on a target: the interpreter's sentence
+/// under the code the validator gives the same stop (`YEV5021`), which part 16 §16.2 says is the
+/// pairing a conversion has - the sentence is the same both ways and the codes differ on purpose.
+pub const CONVERT_HEAD: &str = "error[YEV5021]: the value `";
+
 pub const CONVERT_TAIL: &str =
     "` is outside the range of `Int64`, which holds -9223372036854775808 to 9223372036854775807\n";
 

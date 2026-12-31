@@ -1632,6 +1632,18 @@ pub fn runtime_strings() -> String {
             crate::yma::ascii_literal(piece)
         ));
     }
+    // The sentence a conversion that cannot hold its value stops with: the head names `YEV5021`
+    // because that is the code the validator gives this stop, and the tail is the interpreter's own
+    // (part 16 §16.2 - the sentence is the same both ways, the codes are not).
+    for (label, piece) in [
+        ("yev_convert_head", crate::native::CONVERT_HEAD),
+        ("yev_convert_tail", crate::native::CONVERT_TAIL),
+    ] {
+        text.push_str(&format!(
+            "{label}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(piece)
+        ));
+    }
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
     text
@@ -1710,6 +1722,39 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&errno_writer());
     text.push_str(&reader());
     text.push_str(&float_routines());
+    // A float that does not fit an `Int64` stops with the sentence the interpreter raises for it and
+    // the code the validator gives it: `x0` holds the value's bits, which are printed as the
+    // interpreter prints them, so the sentence names the value that did not fit.
+    text.push_str("yev_convert_stop:\n");
+    // The routine does not return - it writes the sentence and exits - so nothing here has to be
+    // restored, and only the two registers that hold the text across the writes are saved.
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x19, [sp]\n");
+    text.push_str("    str x20, [sp, #8]\n");
+    text.push_str("    bl yev_float_text\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_convert_head\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::CONVERT_HEAD.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    mov x1, x19\n");
+    text.push_str("    mov x2, x20\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_convert_tail\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::CONVERT_TAIL.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
     text.push_str(".globl _start\n_start:\n");
     // The program's entry, then the exit call. The x86 `_start` drains the tasks a program never
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
@@ -1845,6 +1890,7 @@ fn body(
             | Inst::List { dst, .. }
             | Inst::Length { dst, .. }
             | Inst::At { dst, .. }
+            | Inst::Convert { dst, .. }
             | Inst::Phi { dst, .. } = instruction
             {
                 let slot = slots.len() + 1;
@@ -2711,6 +2757,71 @@ fn body(
                     text.push_str("    ldr x9, [x9]\n");
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
                     kinds.insert(*dst, Kind::Int);
+                }
+                Inst::Convert { dst, value, to } => {
+                    let (Some(source), Some(target)) = (slots.get(value), slots.get(dst)) else {
+                        return Err(refusal(format!(
+                            "a conversion in `{}` of a value or into a place never computed",
+                            function.name
+                        )));
+                    };
+                    let from = match kinds.get(value) {
+                        Some(Kind::Float) => Kind::Float,
+                        Some(Kind::Bool) => Kind::Bool,
+                        _ => Kind::Int,
+                    };
+                    match (from, to) {
+                        // A whole number widened: `scvtf` rounds to nearest, which is what the
+                        // interpreter answers for the one value that cannot be written exactly.
+                        (Kind::Int, crate::yir::Type::F64) => {
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
+                            text.push_str("    scvtf d0, x0\n");
+                            text.push_str("    fmov x9, d0\n");
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
+                            kinds.insert(*dst, Kind::Float);
+                        }
+                        // A fraction truncated towards zero, range-checked first: the machine's own
+                        // conversion answers a value nobody asked for outside the range, so the
+                        // comparison with both ends happens before it (part 07 §7.1).
+                        (Kind::Float, crate::yir::Type::I64) => {
+                            let outside =
+                                format!("{}.convert{}", entry(&function.name), slots[dst]);
+                            let inside =
+                                format!("{}.convert_ok{}", entry(&function.name), slots[dst]);
+                            text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*source)));
+                            text.push_str("    fmov d0, x9\n");
+                            text.push_str(&format!(
+                                "    {}\n",
+                                mov_wide("x12", (2f64.powi(63)).to_bits() as usize)
+                            ));
+                            text.push_str("    fmov d1, x12\n");
+                            text.push_str("    fcmp d0, d1\n");
+                            text.push_str(&format!("    b.ge {outside}\n"));
+                            text.push_str(&format!(
+                                "    {}\n",
+                                mov_wide("x12", (-(2f64.powi(63))).to_bits() as usize)
+                            ));
+                            text.push_str("    fmov d1, x12\n");
+                            text.push_str("    fcmp d0, d1\n");
+                            text.push_str(&format!("    b.lt {outside}\n"));
+                            text.push_str("    fcvtzs x9, d0\n");
+                            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
+                            text.push_str(&format!("    b {inside}\n"));
+                            text.push_str(&format!("{outside}:\n"));
+                            text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
+                            text.push_str("    bl yev_convert_stop\n");
+                            text.push_str(&format!("{inside}:\n"));
+                            kinds.insert(*dst, Kind::Int);
+                        }
+                        _ => {
+                            return Err(refusal(format!(
+                                "a conversion from a value of one kind to `{to:?}` in `{}`: this \
+                                 back end converts a whole number to a fraction and a fraction to a \
+                                 whole number, and nothing else",
+                                function.name
+                            )));
+                        }
+                    }
                 }
                 Inst::At { dst, value, index } => {
                     // The length is the first slot, so a position is inside the list when it is
