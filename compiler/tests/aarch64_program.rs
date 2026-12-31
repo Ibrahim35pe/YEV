@@ -118,6 +118,8 @@ fn a_program_that_prints_runs_and_writes_its_number() {
         ("print(\"a b\");\n", "a b"),
         ("print(\"tab\\there\");\n", "tab\there"),
         ("print(\"no\u{a0}break\");\n", "no\u{a0}break"),
+        ("print(true);\n", "true"),
+        ("print(false);\n", "false"),
     ] {
         let source = yev::Source::new("print.yev", source);
         let compiled = yev::compile(&source).expect("the program is accepted");

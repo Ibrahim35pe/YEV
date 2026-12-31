@@ -66,6 +66,7 @@ fn program(load: &str) -> String {
     text.push_str("    mov x0, #7\n");
     text.push_str("    mov x8, #93\n");
     text.push_str("    svc #0\n");
+    text.push_str(&yev::native_arm64::runtime_strings());
     text
 }
 

@@ -97,6 +97,37 @@ pub fn routines() -> String {
     text.push_str("    ldr x30, [sp]\n");
     text.push_str("    add sp, sp, #64\n");
     text.push_str("    ret\n");
+    // `yev_print_bool`: the value in `x0`, written as the word it stands for. The x86 routine tests
+    // it, picks one of two messages and falls into the write; this one does the same with a
+    // conditional branch over the second message, because a branch to a name is a relocation the
+    // linker fills and a jump over one is the same thing written shorter.
+    text.push_str("yev_print_bool:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.eq 1f\n");
+    text.push_str("    adr x1, yev_true\n");
+    text.push_str("    mov x2, #4\n");
+    text.push_str("    b 2f\n");
+    text.push_str("1:\n");
+    text.push_str("    adr x1, yev_false\n");
+    text.push_str("    mov x2, #5\n");
+    text.push_str("2:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// The runtime's own strings, written last for the same reason a program's are: a string's bytes
+/// are not instructions, and four bytes of text between two instructions put the next one off its
+/// four-byte boundary.
+pub fn runtime_strings() -> String {
+    let mut text = String::new();
+    text.push_str("yev_true:\n    .ascii \"true\"\n");
+    text.push_str("yev_false:\n    .ascii \"false\"\n");
     text
 }
 
@@ -138,6 +169,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
             crate::yma::ascii_literal(text_of_string)
         ));
     }
+    text.push_str(&runtime_strings());
     Ok(text)
 }
 
@@ -161,6 +193,7 @@ fn entry(name: &str) -> String {
 /// many there are.
 enum Placed {
     Int(u8),
+    Bool(u8),
     Str {
         register: u8,
         label: String,
@@ -242,6 +275,19 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                         );
                         next += 1;
                     }
+                    Constant::Bool(value) => {
+                        if next > LAST_SCRATCH {
+                            return Err(refusal(format!(
+                                "the function `{}` has more values than this back end has \
+                                 registers for: it uses x{} to x{}, and every constant takes one",
+                                function.name, FIRST_SCRATCH, LAST_SCRATCH
+                            )));
+                        }
+                        let bit = u8::from(*value);
+                        text.push_str(&format!("    mov x{next}, #{bit}\n"));
+                        placed.insert(*dst, Placed::Bool(next));
+                        next += 1;
+                    }
                     other => {
                         return Err(refusal(format!(
                             "a constant of {other:?} in `{}`, which this back end does not write",
@@ -274,6 +320,10 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                             Placed::Int(register) => {
                                 text.push_str(&format!("    mov x0, x{register}\n"));
                                 text.push_str("    bl yev_print_i64\n");
+                            }
+                            Placed::Bool(register) => {
+                                text.push_str(&format!("    mov x0, x{register}\n"));
+                                text.push_str("    bl yev_print_bool\n");
                             }
                             Placed::Str {
                                 label,
