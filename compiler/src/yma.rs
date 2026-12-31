@@ -1002,6 +1002,10 @@ pub enum FixupKind {
     /// `R_X86_64_64`: the field holds the address of the name in eight bytes, which is what a
     /// `.quad name` in a data section is.
     Absolute64,
+    /// `R_AARCH64_CALL26`: the field is the low 26 bits of a `BL`, a signed word offset counted from
+    /// the instruction to the name. A call on AArch64 is this one, and it is the one relocation the
+    /// two targets do not share a number for.
+    Call26,
 }
 
 /// An instruction's bytes, and the places in them a name has to reach.

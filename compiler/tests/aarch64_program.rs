@@ -147,3 +147,34 @@ fn the_status_the_program_asks_for_is_the_status_it_exits_with() {
         "the program exits with the status it asked for"
     );
 }
+
+/// A call, and the run is the judge: the routine it calls exits with 42, and the instruction after
+/// the call would exit with 7. A branch whose offset is wrong lands in the wrong place or falls
+/// through, and either way the status says so.
+#[test]
+fn a_call_reaches_the_routine_it_names() {
+    let text = ".text\n.globl _start\n_start:\n    bl finish\n    mov x0, #7\n    mov x8, #93\n    svc #0\nfinish:\n    mov x0, #42\n    mov x8, #93\n    svc #0\n";
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = std::env::temp_dir().join(format!("yev-aarch64-call-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let status = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(42),
+        "the call reached the routine it named rather than falling through to the exit after it"
+    );
+}

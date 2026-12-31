@@ -21,6 +21,8 @@ pub const NOT_AN_OBJECT: &str = "YEV6014";
 pub const R_X86_64_64: u32 = 1;
 pub const R_X86_64_PC32: u32 = 2;
 pub const R_X86_64_PLT32: u32 = 4;
+/// The call relocation AArch64 uses: a signed word offset in the low 26 bits of a `BL`.
+pub const R_AARCH64_CALL26: u32 = 283;
 
 const SHT_SYMTAB: u32 = 2;
 const SHT_RELA: u32 = 4;
@@ -322,6 +324,7 @@ pub fn relocation_name(kind: u32) -> String {
         R_X86_64_64 => "R_X86_64_64".to_string(),
         R_X86_64_PC32 => "R_X86_64_PC32".to_string(),
         R_X86_64_PLT32 => "R_X86_64_PLT32".to_string(),
+        R_AARCH64_CALL26 => "R_AARCH64_CALL26".to_string(),
         other => format!("R_X86_64_{other}"),
     }
 }
@@ -346,6 +349,8 @@ pub const DUPLICATE_DEFINITION: &str = "YEV6015";
 pub const UNDEFINED_SYMBOL: &str = "YEV6016";
 /// A relocation type this linker does not apply.
 pub const RELOCATION_TYPE: &str = "YEV6017";
+/// A branch that cannot reach the name it names.
+pub const RELOCATION_RANGE: &str = "YEV6033";
 /// A constructor array, which the startup this linker produces does not call.
 pub const CONSTRUCTOR_ARRAY: &str = "YEV6018";
 /// A common block, whose place this linker does not decide.
@@ -490,10 +495,11 @@ pub fn resolve(objects: &[Object], names: &[String]) -> Result<LinkMap, Diagnost
             ));
         }
         for relocation in &object.relocations {
-            if !matches!(
+            let known = matches!(
                 relocation.kind,
                 R_X86_64_64 | R_X86_64_PC32 | R_X86_64_PLT32
-            ) {
+            ) || relocation.kind == R_AARCH64_CALL26;
+            if !known {
                 let section = &object.sections[relocation.section];
                 return Err(Diagnostic::new(
                     Phase::Assemble,
@@ -736,6 +742,56 @@ pub fn link_for(
                 R_X86_64_PC32 | R_X86_64_PLT32 => {
                     let relative = (value as i64 - field as i64) as i32;
                     placed_section.bytes[at..at + 4].copy_from_slice(&relative.to_le_bytes());
+                }
+                R_AARCH64_CALL26 if machine != Machine::AArch64 => {
+                    return Err(Diagnostic::new(
+                        Phase::Assemble,
+                        RELOCATION_TYPE,
+                        format!(
+                            "an object for {} carries a call relocation at {field:#x}, and that \
+                             relocation is AArch64's",
+                            machine.name()
+                        ),
+                        Span { start: 0, end: 1 },
+                    ));
+                }
+                R_AARCH64_CALL26 => {
+                    // The field is a word offset counted from the instruction, so the distance has
+                    // to be a multiple of four, and it has to fit a signed 26-bit word count. A
+                    // truncated offset is a jump to the wrong place that links cleanly, so both
+                    // are refusals rather than masks.
+                    let distance = value as i64 - field as i64;
+                    if distance % 4 != 0 {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!(
+                                "the call at {field:#x} reaches a name {distance} bytes away, \
+                                 and a branch is counted in words"
+                            ),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let words = distance / 4;
+                    if !(-(1 << 25)..(1 << 25)).contains(&words) {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!(
+                                "the call at {field:#x} reaches {words} words, and a `BL` reaches \
+                                 -33554432 to 33554431 words"
+                            ),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let word = u32::from_le_bytes([
+                        placed_section.bytes[at],
+                        placed_section.bytes[at + 1],
+                        placed_section.bytes[at + 2],
+                        placed_section.bytes[at + 3],
+                    ]);
+                    let word = (word & 0xFC00_0000) | ((words as u32) & 0x03FF_FFFF);
+                    placed_section.bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 other => unreachable!("relocation {other} is refused by resolution"),
             }

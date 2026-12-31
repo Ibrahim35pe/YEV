@@ -1043,10 +1043,16 @@ impl Builder {
                         relocation.addend,
                     ),
                 };
-            let kind = match relocation.kind {
-                FixupKind::Absolute64 => R_X86_64_64,
-                FixupKind::PcRelative32 => R_X86_64_PC32,
-                FixupKind::Plt32 => R_X86_64_PLT32,
+            let kind = match (self.machine, relocation.kind) {
+                (_, FixupKind::Absolute64) => R_X86_64_64,
+                (_, FixupKind::PcRelative32) => R_X86_64_PC32,
+                (_, FixupKind::Plt32) => R_X86_64_PLT32,
+                (Machine::AArch64, FixupKind::Call26) => 283, // R_AARCH64_CALL26
+                (Machine::X86_64, FixupKind::Call26) => {
+                    // The x86-64 assembler has no form that emits this kind, so an object that
+                    // reaches here was not written by it.
+                    unreachable!("a call relocation on an x86-64 object")
+                }
             };
             relocations.push((relocation.section, relocation.offset, symbol, kind, addend));
         }

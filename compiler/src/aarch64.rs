@@ -176,20 +176,28 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
                     ));
                 }
                 Ok(Operand::Immediate(value))
+            } else if let Some(register) = register(operand) {
+                Ok(Operand::Register(register))
+            } else if operand
+                .chars()
+                .next()
+                .is_some_and(|first| first.is_alphabetic() || first == '_')
+            {
+                Ok(Operand::Symbol(operand.to_string()))
             } else {
-                register(operand).map(Operand::Register).ok_or_else(|| {
-                    fault(
-                        format!("`{operand}` is not a register"),
-                        at,
-                        at + body.len(),
-                    )
-                })
+                Err(fault(
+                    format!("`{operand}` is neither a register nor a name"),
+                    at,
+                    at + body.len(),
+                ))
             }
         })
         .collect::<Result<_, _>>()?;
     let mnemonic: &'static str = match mnemonic {
         "mov" => "mov",
         "svc" => "svc",
+        "bl" => "bl",
+        "ret" => "ret",
         other => {
             return Err(fault(
                 format!("`{other}` is not an instruction this assembler has yet"),
@@ -217,6 +225,18 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
             movz_x(register.index, *immediate as u16)
         }
         ("svc", [Operand::Immediate(immediate)]) => svc(*immediate as u16),
+        ("ret", []) => 0xD65F_03C0, // RET X30: the link register
+        ("bl", [Operand::Symbol(name)]) => {
+            return Ok(Encoding {
+                bytes: 0x9400_0000u32.to_le_bytes().to_vec(),
+                fixups: vec![crate::yma::Fixup {
+                    offset: 0,
+                    kind: crate::yma::FixupKind::Call26,
+                    symbol: name.clone(),
+                    addend: 0,
+                }],
+            })
+        }
         (mnemonic, operands) => {
             return Err(fault(
                 format!(
