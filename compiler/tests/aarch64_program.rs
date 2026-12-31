@@ -258,6 +258,28 @@ fn scratch() -> std::path::PathBuf {
 ///
 /// One site, so the suite's guard has one line to read: the program this starts is the one the
 /// test built, and the runner is only how the machine gets to it.
+/// Assemble, link and run a program written by a test, answering its status and its output.
+fn run_assembly(text: &str, name: &str) -> (Option<i32>, String) {
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = scratch();
+    let path = directory.join(format!("program-{name}"));
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    (status, written)
+}
+
 fn start(program: &std::path::Path) -> (Option<i32>, String) {
     let output = Command::new(runner()) // guard: a program a variable names
         .arg(program)
@@ -603,6 +625,183 @@ fn a_function_named_like_a_generated_label_links() {
         status,
         Some(0),
         "and the program exits with the status it asked for"
+    );
+}
+
+/// The allocator hands out two regions that do not overlap, each with its own count in the eight
+/// bytes before it, and a store through the second leaves the first alone.
+///
+/// The program is written here rather than emitted, because no language construct allocates on this
+/// target yet: this is the routine the reader will call, held to what the run does with it. The
+/// status is 7 when every check held and 1 when one did not, so a fall-through cannot pass.
+#[test]
+fn the_allocator_hands_out_two_regions_that_do_not_overlap() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::routines());
+    text.push_str(&yev::native_arm64::allocator());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   mov x0, #16\n\
+         \x20   bl yev_alloc\n\
+         \x20   mov x19, x0\n\
+         \x20   mov x0, #16\n\
+         \x20   bl yev_alloc\n\
+         \x20   sub x2, x0, x19\n\
+         \x20   sub x3, x2, #24\n\
+         \x20   cbnz x3, yev_check_failed\n\
+         \x20   mov x3, #5\n\
+         \x20   str x3, [x0]\n\
+         \x20   ldr x4, [x19]\n\
+         \x20   cbnz x4, yev_check_failed\n\
+         \x20   sub x6, x19, #8\n\
+         \x20   ldr x5, [x6]\n\
+         \x20   sub x5, x5, #16\n\
+         \x20   cbnz x5, yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+    );
+    // The strings and then the heap, both after the code: a string's bytes are not instructions, and
+    // nine bytes of them between two instructions put the next one off its four-byte boundary - the
+    // first run of this test was refused with a call reaching -245 bytes, which is not a word count.
+    // A section directive switches the section every instruction after it belongs to, so a `.bss`
+    // written before `_start` would put the entry in a section with no bytes at all.
+    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::heap());
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = scratch();
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "the allocator's regions overlapped, its count word was wrong, or a store through one \
+         region reached the other: {written}"
+    );
+}
+
+/// The largest block the allocator can answer stays inside the region: its last byte is below
+/// `yev_heap_end`, so the count word that follows the region is not the program's to write.
+///
+/// The size is `MAX_ALLOCATION`, which is the region less the count word. Asking for the region's
+/// own size puts the block's bytes over `yev_heap_next`, and the allocator then reads the program's
+/// data as its bump pointer - silent, and at exactly the size the region suggests it can hold.
+#[test]
+fn the_largest_block_stays_inside_the_region() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&format!(
+        ".globl _start\n_start:\n\
+         \x20   mov x0, #{}\n\
+         \x20   bl yev_alloc\n\
+         \x20   add x2, x0, #{}\n\
+         \x20   adr x1, yev_heap_end\n\
+         \x20   cmp x2, x1\n\
+         \x20   b.hi yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+        yev::native_arm64::MAX_ALLOCATION,
+        yev::native_arm64::MAX_ALLOCATION
+    ));
+    text.push_str(&yev::native_arm64::heap());
+    let (status, written) = run_assembly(&text, "largest");
+    assert_eq!(
+        status,
+        Some(7),
+        "the largest block reached past the region, or the region is smaller than its constant: \
+         {written}"
+    );
+}
+
+/// A size that is not a multiple of eight does not misalign the next block: the advance is rounded
+/// up to eight, so every pointer the allocator answers is aligned.
+///
+/// Measured before the rounding: sizes 3, 8 and 8 answered 0x403008, 0x403013 and 0x403023, and every
+/// allocation after the first inherited the three bytes.
+#[test]
+fn a_size_that_is_not_a_multiple_of_eight_does_not_misalign_the_next() {
+    let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::allocator());
+    text.push_str(
+        ".globl _start\n_start:\n\
+         \x20   mov x0, #3\n\
+         \x20   bl yev_alloc\n\
+         \x20   mov x0, #8\n\
+         \x20   bl yev_alloc\n\
+         \x20   mov x4, #8\n\
+         \x20   udiv x3, x0, x4\n\
+         \x20   mul x3, x3, x4\n\
+         \x20   cmp x3, x0\n\
+         \x20   b.ne yev_check_failed\n\
+         \x20   mov x0, #7\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n\
+         yev_check_failed:\n\
+         \x20   mov x0, #1\n\
+         \x20   mov x8, #93\n\
+         \x20   svc #0\n",
+    );
+    text.push_str(&yev::native_arm64::heap());
+    let (status, written) = run_assembly(&text, "alignment");
+    assert_eq!(
+        status,
+        Some(7),
+        "a three-byte allocation misaligned the next block: {written}"
+    );
+}
+
+/// Code in `.text` reaches a name in `.bss` with `adr`, and the store it makes there is still
+/// there when it reads it back: the region a program writes into is addressed the way it addresses
+/// its own strings, and it is writable at run time.
+///
+/// The status is the value the program stored and loaded, and it is not 0, so a run that fell
+/// through to the exit without storing cannot pass.
+#[test]
+fn code_reaches_a_bss_region_with_adr_and_the_store_survives() {
+    let text = ".globl _start\n_start:\n    adr x0, yev_heap\n    mov x1, #7\n    str x1, [x0]\n    ldr x2, [x0]\n    mov x0, x2\n    mov x8, #93\n    svc #0\n.bss\nyev_heap:\n    .space 16\n";
+    let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = scratch();
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "the value stored into .bss was not the value read back: {written}"
     );
 }
 

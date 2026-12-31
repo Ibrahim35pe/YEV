@@ -40,6 +40,73 @@ pub fn runtime() -> String {
 ///
 /// They are a function of their own because a test needs to call them with its own values, and
 /// because `_start` is the entry: it comes last, after everything it calls.
+/// `yev_alloc`: the count in `x0`, answered in `x0` as a pointer to that many bytes, with the count
+/// written into the eight bytes before them.
+///
+/// The shape is the one a text already has in this language: a pointer whose length sits in the
+/// eight bytes before it, which is what the x86-64 runtime allocates and what every reader of a
+/// text expects. The region is `.bss` and the bump pointer is a word beside it, so nothing has to be
+/// carried in a register across a call, and no instruction here depends on the heap's address being
+/// known before the linker places it: `adr` names both, and the first thing that happens is the
+/// store through it.
+///
+/// What it does not do: it never reuses a byte and it does not fail. A program that allocates past
+/// the region writes into whatever follows it, which is why the region is one page and why the
+/// reader that follows bounds its own count rather than trusting it.
+pub fn allocator() -> String {
+    let mut text = String::new();
+    text.push_str("yev_alloc:\n");
+    text.push_str("    adr x9, yev_heap_next\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    cbnz x10, yev_alloc_has_room\n");
+    text.push_str("    adr x10, yev_heap\n");
+    text.push_str("yev_alloc_has_room:\n");
+    // The advance is rounded up to eight, so every pointer this answers is aligned whatever size was
+    // asked for: without the rounding a three-byte allocation put the next block eleven bytes on and
+    // every pointer after it inherited the misalignment. Measured before the fix: sizes 3, 8 and 8
+    // answered 0x403008, 0x403013 and 0x403023.
+    text.push_str("    add x12, x0, #7\n");
+    text.push_str("    mov x13, #8\n");
+    text.push_str("    udiv x12, x12, x13\n");
+    text.push_str("    mul x12, x12, x13\n");
+    text.push_str("    add x11, x10, #8\n");
+    text.push_str("    add x11, x11, x12\n");
+    text.push_str("    str x11, [x9]\n");
+    text.push_str("    str x0, [x10]\n");
+    text.push_str("    add x0, x10, #8\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// The region the allocator hands out of, and the word that says how far it has got.
+///
+/// `.bss` rather than `.text`, because the region is written: a section with no file bytes is mapped
+/// writable, and a store into the text would fault. `yev_heap_next` starts at zero, which is what
+/// tells the allocator it has not started yet - the linker places the region, so no address is known
+/// before the program is linked and none can be written into the file.
+pub fn heap() -> String {
+    let mut text = String::new();
+    text.push_str(".bss\n");
+    text.push_str("yev_heap:\n");
+    text.push_str(&format!("    .space {HEAP_BYTES}\n"));
+    text.push_str("yev_heap_end:\n");
+    text.push_str("yev_heap_next:\n");
+    text.push_str("    .space 8\n");
+    text
+}
+
+/// The region the allocator hands out of: one page, which is the smallest mapping the linker makes
+/// already rounds to, so the region costs nothing that was not already mapped.
+pub const HEAP_BYTES: usize = 4096;
+
+/// The largest block one allocation can be: the region less the count word in front of it, 4088.
+///
+/// Not the region's size. A block of 4096 would put its own bytes over `yev_heap_next`, which sits
+/// immediately after the region - the allocator would then read the program's data as the bump
+/// pointer and hand out addresses derived from it, silently and at exactly the size the region's own
+/// size suggests it can hold.
+pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
+
 pub fn routines() -> String {
     let mut text = String::new();
     // `yev_write`: the write call, with the descriptor, the buffer and the length already in `x0`,
@@ -152,6 +219,11 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     for function in &module.functions {
         text.push_str(&body(function, &mut strings)?);
     }
+    // The allocator and the heap it hands out of, together: `routines()` is the printing runtime
+    // alone, because a caller that writes its own program supplies its own sections and would
+    // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
+    // that, and the first run of this change refused to link it).
+    text.push_str(&allocator());
     text.push_str(".globl _start\n_start:\n");
     // The program's entry, then the exit call. The x86 `_start` drains the tasks a program never
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
@@ -174,6 +246,10 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
         ));
     }
     text.push_str(&runtime_strings());
+    // The heap last and in its own section: a section's bytes are placed as one, and a writable
+    // region in the middle of the code would put the instructions after it off their four-byte
+    // boundary and take the reach of every `adr` that crosses it with them.
+    text.push_str(&heap());
     Ok(text)
 }
 
