@@ -347,3 +347,108 @@ fn the_runtime_writes_the_bytes_it_is_given() {
     );
     assert_eq!(status, Some(0), "and the program exited normally");
 }
+
+/// Two parameters: the second argument register, and the slot arithmetic that carries both.
+///
+/// The one-parameter case cannot catch a second slot landing on the first, a frame that is not a
+/// multiple of sixteen at the call, or a slot offset the access size does not divide. This test
+/// reads the emitted frame as well as running it, so the numbers are asserted rather than assumed.
+#[test]
+fn two_parameters_take_two_registers_and_two_slots() {
+    let source = "fn show(a: Int64, b: Int64) { print(a); print(b); }\nshow(1, 2);\n";
+    let source = yev::Source::new("two.yev", source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+
+    // The frame is read from the function's own label rather than from the first `sub sp, sp, #`
+    // in the file, which is the runtime's: a test that took the first one would be measuring
+    // `yev_print_i64`'s frame and calling it this function's.
+    let body = text
+        .split("yev_show:")
+        .nth(1)
+        .expect("the emitted text has the callee");
+    // The callee's own lines, up to the next function's label: a store in another function is a
+    // different function's slot and says nothing about this frame.
+    let mut callee = String::new();
+    for line in body.lines() {
+        if line.starts_with("yev_") && line.ends_with(':') {
+            break;
+        }
+        callee.push_str(line);
+        callee.push('\n');
+    }
+    let body = callee;
+    let frame_bytes: u64 = body
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("sub sp, sp, #"))
+        .expect("the callee opens a frame")
+        .parse()
+        .expect("the frame is a number");
+    assert_eq!(
+        frame_bytes % 16,
+        0,
+        "the frame keeps the stack sixteen-byte aligned: {frame_bytes}"
+    );
+    // Every slot the callee's own stores write, taken from the text rather than from literals in
+    // this test: distinct, a multiple of the access size, and inside the frame it just opened.
+    let mut slots: Vec<u64> = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        // The parameter stores are the ones that write the registers the caller passed, x0 and x1.
+        // The constants the arms print are stored too, and they are a different question.
+        if !line.starts_with("str x0,") && !line.starts_with("str x1,") {
+            continue;
+        }
+        let Some(at) = line.find("[sp, #") else {
+            continue;
+        };
+        let offset: u64 = line[at + 6..]
+            .trim_end_matches(']')
+            .parse()
+            .expect("the store's offset is a number");
+        slots.push(offset);
+    }
+    assert_eq!(
+        slots.len(),
+        2,
+        "the two parameters are two stores: {slots:?}"
+    );
+    assert_ne!(slots[0], slots[1], "the two slots are different slots");
+    for offset in &slots {
+        assert_eq!(
+            offset % 8,
+            0,
+            "a slot offset is a multiple of the access size: {offset}"
+        );
+        assert!(
+            offset + 8 <= frame_bytes,
+            "the slot at {offset} is inside a frame of {frame_bytes}"
+        );
+    }
+
+    let assembly = yev::aarch64::parse(&text).expect("the assembler reads what it wrote");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = std::env::temp_dir().join(format!("yev-aarch64-two-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let (status, written) = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(written, "12", "both parameters are printed, in order");
+    assert_eq!(
+        status,
+        Some(0),
+        "and the program exits with the status it asked for"
+    );
+}

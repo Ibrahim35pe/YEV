@@ -181,7 +181,10 @@ pub fn unsupported_target(asked: &str) -> crate::diagnostic::Diagnostic {
     crate::diagnostic::Diagnostic::new(
         crate::diagnostic::Phase::Lower,
         "YEV6027",
-        format!("this compiler builds for `{TARGET}`, and `{asked}` is not it"),
+        format!(
+            "this compiler builds for `{TARGET}` and for `{}`, and `{asked}` is neither",
+            crate::native_arm64::TARGET
+        ),
         crate::span::Span { start: 0, end: 0 },
     )
 }

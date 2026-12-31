@@ -1140,8 +1140,12 @@ fn a_build_asked_for_another_target_is_refused_by_name() {
         "the refusal carries its own code: {stderr}"
     );
     assert!(
+        stderr.contains("aarch64-apple-darwin"),
+        "the refusal names the target that was asked for: {stderr}"
+    );
+    assert!(
         stderr.contains("x86_64-unknown-linux-gnu") && stderr.contains("aarch64-unknown-linux-gnu"),
-        "the refusal names what was asked for and what this compiler builds: {stderr}"
+        "the refusal names what this compiler builds: {stderr}"
     );
 }
 
@@ -1165,7 +1169,12 @@ fn a_build_asked_for_the_target_it_produces_builds() {
         "the target it produces is accepted: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(binary.exists(), "the build wrote its program");
+    let bytes = std::fs::read(&binary).expect("the build wrote its program");
+    assert_eq!(
+        u16::from_le_bytes([bytes[18], bytes[19]]),
+        62,
+        "the program says it is for x86-64, which is the target it was asked for"
+    );
 }
 
 #[test]

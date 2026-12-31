@@ -289,15 +289,22 @@ fn an_address_offset_counts_transfers_and_a_32_bit_name_is_refused() {
             section.data[at + 3],
         ])
     };
+    // The expected words are built here from the manual's field layout - C6.2.299 for the store and
+    // C6.2.156 for the load: `size` at 31:30, `111001` at 29:24, `opc` at 23:22, `imm12` at 21:10,
+    // `Rn` at 9:5, `Rt` at 4:0 - rather than from a constant the encoder also uses. A shared base
+    // would let a wrong one hide behind agreement.
+    let immediate = |size: u32, opc: u32, imm12: u32, rn: u32, rt: u32| -> u32 {
+        (size << 30) | (0b111001 << 24) | (opc << 22) | (imm12 << 10) | (rn << 5) | rt
+    };
     assert_eq!(
         word(0),
-        0xF900_0000 | (1 << 10) | (31 << 5) | 9,
-        "eight bytes is one transfer, not eight"
+        immediate(0b11, 0b00, 1, 31, 9),
+        "a store of eight bytes is one transfer, not eight"
     );
     assert_eq!(
         word(4),
-        0xF940_0000 | (2 << 10) | (31 << 5),
-        "sixteen bytes is two transfers"
+        immediate(0b11, 0b01, 2, 31, 0),
+        "a load of sixteen bytes is two transfers"
     );
     // A displacement the scale does not divide has no encoding at all.
     let refused = yev::aarch64::parse(".text\n_start:\n    str x9, [sp, #7]\n")
