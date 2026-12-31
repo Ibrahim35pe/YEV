@@ -42,12 +42,40 @@ fn variants(module: &yev::yir::Module) -> std::collections::BTreeSet<String> {
     names
 }
 
-/// The construct a refusal names: the identifier the sentence quotes, or the code when it quotes none.
+/// The construct a refusal names.
+///
+/// Three of these come from the sentence rather than from the module, because the emitter refuses three
+/// things an instruction census cannot see: an operator the arm does not write (`the operation Rem`), a
+/// list whose element takes more than one slot, and a loop that cannot leave, which is refused before a
+/// line is written. Those three are a second rule beside the variant walk, and they can drift from the
+/// emitter: the walk asks the module what it holds, and this asks the sentence what it said. What keeps
+/// them aligned is that both are the emitter's own output - the variant names in the sentence are the
+/// IR's `Debug`, and the operator and shape sentences come from the same match that refuses them - but a
+/// new refusal that names neither an instruction nor an operation will land in its code's row.
 fn kind_of(code: &str, message: &str) -> String {
     // Only a sentence that opens by quoting an instruction names one. A refusal that opens with its
     // own words ("a loop that cannot leave ...") is grouped by its code, because the name it quotes
     // later is the function it stopped in, not the construct it could not write.
+    // An operator is not an instruction: the arm refuses `Rem` by naming the operation, and a
+    // classifier that reads instruction variants has no kind for it at all.
+    if let Some(rest) = message.split("the operation ").nth(1) {
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            return name;
+        }
+    }
     if !message.starts_with('`') {
+        // A refusal that names no instruction and no operation: the unending loop is the one that
+        // happens before a line is written, and its code is the only thing that identifies it.
+        if code == "YEV5028" {
+            return "loop".to_string();
+        }
+        if message.starts_with("a list of") {
+            return "list-element-size".to_string();
+        }
         return code.to_string();
     }
     let after_tick = message.split('`').nth(1).unwrap_or("");
@@ -136,7 +164,14 @@ fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
                     .find(|(row, _, _)| row == name)
                     .map(|(_, _, message)| kind_of(&code, message))
                     .unwrap_or_else(|| "unknown".to_string());
-                *shape_refusals.entry(kind).or_default() += 1;
+                *shape_refusals.entry(kind.clone()).or_default() += 1;
+                // Nothing in the module is missing, so the shape is the only reason the arm gave:
+                // writing that shape closes the case. The exception is the refusal that is not a
+                // build target at all - a loop that never ends is meant to be refused, so "writing
+                // that kind" is the wrong question for it.
+                if kind != "loop" {
+                    *single.entry(kind).or_default() += 1;
+                }
             }
             1 => {
                 for kind in missing {
