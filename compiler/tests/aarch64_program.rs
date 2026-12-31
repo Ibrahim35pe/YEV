@@ -187,7 +187,7 @@ fn a_call_reaches_the_routine_it_names() {
 /// the call returning.
 #[test]
 fn the_runtime_writes_the_bytes_it_is_given() {
-    let text = ".text\n.globl _start\n_start:\n    mov x0, #1\n    adr x1, message\n    mov x2, #2\n    bl yev_write\n    mov x0, #0\n    mov x8, #93\n    svc #0\nyev_write:\n    mov x8, #64\n    svc #0\n    ret\nmessage:\n    .ascii \"hi\"\n";
+    let text = ".text\n.globl _start\n_start:\n    mov x0, #1\n    adr x1, message\n    mov x2, #3\n    bl yev_write\n    mov x0, #0\n    mov x8, #93\n    svc #0\nyev_write:\n    mov x8, #64\n    svc #0\n    ret\nmessage:\n    .ascii \"hi\\n\"\n";
     let assembly = yev::aarch64::parse(text).expect("the assembler reads the program");
     let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
     let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
@@ -207,7 +207,7 @@ fn the_runtime_writes_the_bytes_it_is_given() {
     let (status, out) = start(&path);
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(
-        out, "hi",
+        out, "hi\n",
         "the bytes the program handed the write call arrived"
     );
     assert_eq!(status, Some(0), "and the program exited normally");

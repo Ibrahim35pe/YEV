@@ -457,6 +457,44 @@ fn argument(part: &str, at: usize) -> Result<Argument, Diagnostic> {
     ))
 }
 
+/// What an escape stands for, or `None` when it stands for nothing this assembler knows.
+///
+/// One table, two readers: `unescape` keeps an escape it does not know as the two characters it was
+/// written with, which is what the x86-64 text has always done, and `unescape_checked` refuses it,
+/// which is what the AArch64 parser does - a `\n` that arrived as a backslash and an `n` is a
+/// silent wrong, and silence is the one thing a parser may not be.
+fn escape_of(character: char) -> Option<char> {
+    match character {
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        'r' => Some('\r'),
+        '\\' => Some('\\'),
+        '"' => Some('"'),
+        '0' => Some('\0'),
+        _ => None,
+    }
+}
+
+/// The text an escape-written string stands for, refusing an escape it does not know.
+pub(crate) fn unescape_checked(text: &str) -> Result<String, char> {
+    let mut out = String::with_capacity(text.len());
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            out.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some(other) => match escape_of(other) {
+                Some(replacement) => out.push(replacement),
+                None => return Err(other),
+            },
+            None => return Err('\\'),
+        }
+    }
+    Ok(out)
+}
+
 fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut characters = text.chars();
@@ -466,16 +504,13 @@ fn unescape(text: &str) -> String {
             continue;
         }
         match characters.next() {
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some('"') => out.push('"'),
-            Some('0') => out.push('\0'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
+            Some(other) => match escape_of(other) {
+                Some(replacement) => out.push(replacement),
+                None => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            },
             None => out.push('\\'),
         }
     }

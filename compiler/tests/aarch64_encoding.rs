@@ -45,3 +45,63 @@ fn an_immediate_that_does_not_fit_the_field_is_refused_at_the_site() {
     // The control: the largest value that does fit is accepted.
     yev::aarch64::parse(".text\n_start:\n    mov x0, #65535\n").expect("65535 fits");
 }
+
+#[test]
+fn a_quoted_string_keeps_its_spaces_and_reads_its_escapes() {
+    use yev::yma::{Argument, Item};
+    let assembly = yev::aarch64::parse(".text\n.ascii \"hello world\"\n").expect("it parses");
+    let Item::Directive(directive) = &assembly.items[1] else {
+        panic!("the second item is the directive");
+    };
+    assert_eq!(
+        directive.arguments,
+        vec![Argument::Text("hello world".to_string())],
+        "the space is inside the string, not a second argument"
+    );
+    // An escape is one byte, not two characters.
+    let assembly = yev::aarch64::parse(".text\n.ascii \"hi\\n\"\n").expect("it parses");
+    let Item::Directive(directive) = &assembly.items[1] else {
+        panic!("the second item is the directive");
+    };
+    assert_eq!(
+        directive.arguments,
+        vec![Argument::Text("hi\n".to_string())],
+        "the newline is a newline"
+    );
+}
+
+#[test]
+fn an_escape_this_assembler_does_not_read_is_refused() {
+    let refused = yev::aarch64::parse(".text\n.ascii \"a\\qb\"\n").expect_err("q is not an escape");
+    let sentence = format!("{refused:?}");
+    assert!(
+        sentence.contains('q') && sentence.contains("escape"),
+        "the refusal names the character: {sentence}"
+    );
+    // A string that opens and does not close is refused too, rather than taking the rest of the
+    // line as its body.
+    let refused =
+        yev::aarch64::parse(".text\n.ascii \"unterminated\n").expect_err("no closing quote");
+    assert!(format!("{refused:?}").contains("does not close"));
+}
+
+#[test]
+fn a_comment_does_not_start_inside_a_quoted_string() {
+    use yev::yma::{Argument, Item};
+    let assembly =
+        yev::aarch64::parse(".text\n.ascii \"see http://example.com/x\"\n").expect("it parses");
+    let Item::Directive(directive) = &assembly.items[1] else {
+        panic!("the second item is the directive, not a label that swallowed the line");
+    };
+    assert_eq!(
+        directive.arguments,
+        vec![Argument::Text("see http://example.com/x".to_string())],
+        "a URL inside a string survives the comment cut"
+    );
+    // And a comment after an instruction is still a comment.
+    let assembly = yev::aarch64::parse(".text\n    mov x0, #0 // the status\n").expect("it parses");
+    let Item::Instruction(instruction) = &assembly.items[1] else {
+        panic!("the second item is the instruction");
+    };
+    assert_eq!(instruction.mnemonic, "mov", "the instruction survives");
+}

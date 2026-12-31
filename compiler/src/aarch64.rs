@@ -98,7 +98,7 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
         let start = offset;
         offset += raw.len();
         let line = raw.trim_end_matches('\n').trim_end_matches('\r');
-        let body = match line.find("//") {
+        let body = match comment_at(line) {
             Some(at) => &line[..at],
             None => line,
         }
@@ -115,19 +115,36 @@ pub fn parse(text: &str) -> Result<Assembly, Diagnostic> {
             continue;
         }
         if let Some(directive) = body.strip_prefix('.') {
-            let mut parts = directive.split_whitespace();
-            let name = parts.next().unwrap_or("");
-            let rest: Vec<&str> = parts.collect();
+            let parts = arguments_of(directive);
+            let name = parts.first().copied().unwrap_or("");
+            let rest: Vec<&str> = parts.iter().skip(1).copied().collect();
             let arguments: Vec<Argument> = rest
                 .iter()
                 .map(|argument| {
-                    if argument.starts_with('"') {
-                        Argument::Text(argument.trim_matches('"').to_string())
+                    if let Some(inner) = argument.strip_prefix('"') {
+                        let Some(inner) = inner.strip_suffix('"') else {
+                            return Err(fault(
+                                format!("`{argument}` opens a quoted string and does not close it"),
+                                at,
+                                at + body.len(),
+                            ));
+                        };
+                        match crate::yma::unescape_checked(inner) {
+                            Ok(text) => Ok(Argument::Text(text)),
+                            Err(character) => Err(fault(
+                                format!(
+                                    "the escape `{character}` is not one this assembler reads: it \
+                                     takes n, t, r, a backslash, a quote and 0"
+                                ),
+                                at,
+                                at + body.len(),
+                            )),
+                        }
                     } else {
-                        Argument::Symbol(argument.trim_matches('"').to_string())
+                        Ok(Argument::Symbol(argument.to_string()))
                     }
                 })
-                .collect();
+                .collect::<Result<_, _>>()?;
             let name: &'static str = match name {
                 "text" => ".text",
                 "globl" => ".globl",
@@ -277,4 +294,68 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
         bytes: word.to_le_bytes().to_vec(),
         fixups: Vec::new(),
     })
+}
+
+/// Where a comment starts, counting only a `//` that is outside a quoted string.
+///
+/// `yma`'s `strip_comment` does the same job for the x86-64 text and is not shared here: it decides
+/// whether a quote opens or closes by looking at the character before it, so a string that ends in a
+/// backslash leaves it believing the quote is still open. This walk skips an escaped character
+/// instead, which is the rule the operand scanner below uses.
+///
+/// The cut this replaces ran before any of that, so `.ascii "see http://example.com"` lost
+/// everything from the `//` on, the remainder ended in `:` and the label branch took it - the
+/// directive disappeared and the object built.
+fn comment_at(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    let mut quoted = false;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' if quoted => at += 1,
+            b'"' => quoted = !quoted,
+            b'/' if !quoted && bytes.get(at + 1) == Some(&b'/') => return Some(at),
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// A directive's arguments, with a quoted string kept whole.
+///
+/// `split_whitespace` would cut `.ascii "hello world"` into two arguments and the second would be
+/// refused, which is right and useless: the first message any program prints has a space in it.
+/// A quote opens an argument and the next quote closes it; anything else is a run of non-space.
+fn arguments_of(text: &str) -> Vec<&str> {
+    let mut arguments = Vec::new();
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if at >= bytes.len() {
+            break;
+        }
+        let start = at;
+        if bytes[at] == b'"' {
+            at += 1;
+            while at < bytes.len() && bytes[at] != b'"' {
+                if bytes[at] == b'\\' {
+                    at += 1;
+                }
+                at += 1;
+            }
+            if at < bytes.len() {
+                at += 1;
+            }
+        } else {
+            while at < bytes.len() && !bytes[at].is_ascii_whitespace() {
+                at += 1;
+            }
+        }
+        arguments.push(&text[start..at.min(text.len())]);
+    }
+    arguments
 }
