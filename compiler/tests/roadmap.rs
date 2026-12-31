@@ -155,7 +155,7 @@ fn the_front_page_says_where_the_build_is() {
     for claim in [
         "Phases 0 to 12 and phase 14 are done",
         "phase 13 is partly built",
-        "the checker in YEV answers seven of the",
+        "the checker in YEV answers sixteen of the",
         "- phase 14, the debugger and the developer tools, is done",
     ] {
         assert!(
@@ -167,6 +167,8 @@ fn the_front_page_says_where_the_build_is() {
         "phase 14 is in",
         "the debugger itself and the other tools",
         "the checker itself, the lowering, the fixed point",
+        "the checker in YEV answers seven of the",
+        "the lowering, the back end, the fixed point and the clean rebuild are not",
     ] {
         assert!(
             !readme.contains(stale),

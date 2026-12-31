@@ -10,8 +10,8 @@ engines are designed for YEV, not borrowed from another language.
 
 ## Status
 
-Phases 0 to 12 and phase 14 are done and phase 13B is closed; phase 13 is partly built, and phase 15
-has not started. The one place that says where each phase stands is [`ROADMAP.md`](ROADMAP.md), with the
+Phases 0 to 12 and phase 14 are done and phase 13B is closed; phase 13 is partly built, and phase 15 is in progress with its acceptance
+unmet. The one place that says where each phase stands is [`ROADMAP.md`](ROADMAP.md), with the
 specification parts each implements and the tests that prove it. Why the first compiler is written
 in Rust rather than in YEV is a build step and not a definition of the language: that argument is in
 [`docs/bootstrap.md`](docs/bootstrap.md).
@@ -39,14 +39,17 @@ in Rust rather than in YEV is a build step and not a definition of the language:
 - phase 12, the assembler, the object file and the linker, is done: YMA's text, its parser and its
   length table over the distinct instruction lines the back end emits, an ELF64 relocatable object
   with `.eh_frame` that the host's `ld` links, and YEV's own linker, which reads an object, resolves
-  names across objects and places the sections by permission. What the close names as not in it:
-  `yev build` still shells out to the host's `as` and then `ld`, so the linker is reached from the
-  library and the acceptance test rather than from the command a user runs;
+  names across objects and places the sections by permission. What the close names as not in it: the
+  ABI document and the disassembler. `yev build` no longer shells out to the host's `as` and then
+  `ld`: since `f93a4f4` it writes the object with `elf::object_keeping_locals` and links with
+  `linker::link`, and runs no host tool;
 - phase 13, the reproducible bootstrap, is partly built: the subset the compiler source may use and
   the lexer, the parser, the resolver and the checker written in YEV are in `bootstrap/`, each
-  answering what Stage 0 answers over the corpus, and the checker in YEV answers seven of the
-  twenty-two codes the forty refusals it claims first name; the lowering, the back end, the fixed
-  point and the clean rebuild are not;
+  answering what Stage 0 answers over the corpus, and the checker in YEV answers sixteen of the
+  twenty-two codes over the forty-three cases `compiler/tests/bootstrap_checker.rs` names; the fixed
+  point and the clean rebuild are not, and the lowering and the back end in YEV are built - the walk
+  lowering the compiler's own source writes the same lines `yev lower` writes, 62 of 62, 0 diff
+  lines;
 - phase 13B, the Unicode tables the bootstrap lexer needs, is closed at `aa2dcf3` / tree `b408261d`;
 - phase 14, the debugger and the developer tools, is done: a debug build writes YDI and `yev ydi`
   reads it, carrying the line of every instruction, the scopes and the names they bind, where a
