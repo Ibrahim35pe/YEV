@@ -75,6 +75,46 @@ fn delivered() -> BTreeMap<String, (String, String)> {
     out
 }
 
+/// The delivered components in the order the catalogue file writes them.
+///
+/// The map `delivered` is sorted by name, so it cannot say what order the file is in, and the order
+/// is the whole of the assertion below: a row that names another row's function keeps every name in
+/// the file and changes which node answers for which component.
+fn delivered_in_order() -> Vec<String> {
+    let text = fs::read_to_string(root().join("docs/bootstrap/ui-catalog.txt"))
+        .expect("the catalogue file is readable");
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("helper ") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() == 3 && parts[1] == "delivered" {
+            out.push(parts[0].to_string());
+        }
+    }
+    out
+}
+
+/// The function each delivered component is provided by, in the order the file writes them.
+fn delivered_functions_in_order() -> Vec<String> {
+    let text = fs::read_to_string(root().join("docs/bootstrap/ui-catalog.txt"))
+        .expect("the catalogue file is readable");
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("helper ") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() == 3 && parts[1] == "delivered" {
+            out.push(parts[2].to_string());
+        }
+    }
+    out
+}
+
 /// The helper lines of the catalogue: functions the library has that are not components.
 fn helpers() -> Vec<String> {
     let text = fs::read_to_string(root().join("docs/bootstrap/ui-catalog.txt"))
@@ -199,16 +239,18 @@ fn a_delivered_component_has_its_function() {
     );
 }
 
-/// Every delivered component is a node the library builds and the render names.
+/// Every delivered component is the node the render names at its own position.
 ///
-/// This is the assertion the count cannot make. A delivered row asks only that a function with the
-/// catalogue's name exists somewhere in the library, so swapping one row's function for another
-/// existing function would pass both the existence check and the count. Tying each row to a line of
-/// the render closes it: `bootstrap/ui/element.yev` holds one node of every delivered component in
-/// `delivered`, and the run prints `render_text` of each, so a component whose row names the wrong
-/// function is a component the render never names.
+/// This is the assertion the count cannot make, and the second version of it, because the first was
+/// a floor: it asked whether each delivered row's function was named somewhere in the render, and a
+/// swap of two rows' functions kept every name in it and passed. A swap preserves the set; it
+/// changes which node answers for which component. So the comparison is by position - the render
+/// prints one line per node of `delivered`, the list is written in the catalogue's order, and the
+/// k-th line must begin with the k-th delivered component's own name. The names come from the file
+/// rather than from a constant here, so a row that moves or changes is a failure rather than a
+/// silent agreement with a copy of itself.
 #[test]
-fn every_delivered_component_is_a_node_the_render_names() {
+fn every_delivered_component_is_the_node_the_render_names_at_its_own_position() {
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("run")
         .arg(root().join("bootstrap/ui/element.yev"))
@@ -220,21 +262,65 @@ fn every_delivered_component_is_a_node_the_render_names() {
         String::from_utf8_lossy(&run.stderr)
     );
     let rendered = String::from_utf8_lossy(&run.stdout).to_string();
-    let lines: Vec<&str> = rendered.lines().collect();
-    let mut unnamed: Vec<String> = Vec::new();
-    for (name, (status, _)) in delivered() {
-        if status != "delivered" {
-            continue;
-        }
-        let named = lines
-            .iter()
-            .any(|line| *line == name || line.starts_with(&format!("{name}(")));
-        if !named {
-            unnamed.push(name.clone());
-        }
-    }
-    assert!(
-        unnamed.is_empty(),
-        "these components are named as delivered and no node of them is in the render: {unnamed:?}"
+    // The sample tree's three lines come first, and the delivered list follows it.
+    let lines: Vec<&str> = rendered.lines().skip(3).collect();
+    let names = delivered_in_order();
+    assert_eq!(
+        lines.len(),
+        names.len(),
+        "the render prints one line per delivered component: {} lines for {} rows",
+        lines.len(),
+        names.len()
     );
+    for (position, (line, name)) in lines.iter().zip(names.iter()).enumerate() {
+        // A node with no children renders as its own name, and a node with children as `Name(...)`.
+        let expected = format!("{name}(");
+        assert!(
+            *line == name.as_str() || line.starts_with(&expected),
+            "line {} of the render is `{line}`, and the catalogue's delivered component {} is \
+             `{name}`: a delivered row answers for its own node, not another's",
+            position + 4,
+            position + 1
+        );
+    }
+    // The render alone cannot say which function built a node, so the list that produces it is read
+    // as source: the k-th entry of `delivered` must call the function the catalogue names for the
+    // k-th component, or that function's own helper - `stack_tag` is reached through `stack`, and
+    // every container row is of that shape. A row that names another row's function fails here,
+    // which is the swap the membership test could not see.
+    let library = fs::read_to_string(root().join("bootstrap/ui/element.yev"))
+        .expect("the library file is readable");
+    let list_start = library
+        .find("let delivered: List<Element> = [")
+        .expect("the delivered list is in the library");
+    let list_end = library[list_start..]
+        .find("];")
+        .expect("the delivered list ends")
+        + list_start;
+    let block = &library[list_start..list_end];
+    let body = &block[block.find('[').expect("the list opens") + 1..];
+    let entries: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    assert_eq!(
+        entries.len(),
+        names.len(),
+        "one entry per delivered component"
+    );
+    let functions = delivered_functions_in_order();
+    for (position, (entry, (name, function))) in entries
+        .iter()
+        .zip(names.iter().zip(functions.iter()))
+        .enumerate()
+    {
+        let helper = function.strip_suffix("_tag").unwrap_or(function);
+        assert!(
+            entry.contains(&format!("{function}(")) || entry.contains(&format!("{helper}(")),
+            "entry {} of `delivered` is `{entry}`, and the catalogue says `{name}` is provided by \
+             `{function}`: a delivered row names the function that builds its own node",
+            position + 1
+        );
+    }
 }
