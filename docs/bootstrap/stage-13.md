@@ -1,4 +1,4 @@
-# Phase 13, the close
+# Phase 13, item (4)'s close: the lowering and the back end in YEV
 
 **The chain's last commit that changes code is `0dcd332`, tree `68d0a7d`. On that tree the walk
 lowering its own source is identical 62 of 62, 0 diff lines.** The commits after it change only
@@ -174,3 +174,8 @@ worse than a correction on top. This section is the correction.
 - `ROADMAP.md` row 13 still says the lowering and back end in YEV are not built. That
   sentence is behind the tree. It is owed as one edit citing this phase's verdict, and it
   is deliberately not made before the verdict.
+- Paid: that edit is made. Row 13 and the Phase 13 section of `ROADMAP.md` now say the
+  lowering and the back end in YEV are built, and name `docs/reviews/phase-13.md` and this
+  document for the number. What this document does not close is the phase: items (5) to (7)
+  are unbuilt above, which is why the title of this file now says which item closed rather
+  than reading as the phase's own close.
