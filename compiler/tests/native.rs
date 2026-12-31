@@ -1620,3 +1620,100 @@ print(s.c + s.d);
         );
     }
 }
+
+#[test]
+fn a_loop_carries_every_slot_of_a_value_wider_than_one() {
+    // A value that crosses a block edge arrives whole. The edge is not an instruction - the block
+    // that enters writes the value into the phi's slot before it goes - and it wrote one slot for
+    // every value until these two cases: a struct of two `Int64`s answered `0` five times on the
+    // module path where the interpreter answers `2, 3, 5, 8, 13`, and a struct carrying a `String`
+    // read the slot the edge left behind and stopped on a fault. The first is the worse of the two,
+    // because nothing about the answer says it is wrong.
+    //
+    // Neither case is about the calling convention: the smaller shape inlines, and the fault
+    // survives the inlining, which is what pointed at the edge rather than at the return. Both are
+    // held to the interpreter's answer, so a fix that moves the second slot but not the third fails
+    // here the moment a case is three slots wide.
+    //
+    // These are programs the test writes rather than corpus cases, and that is a decision: adding
+    // a case to `tests/conformance/cases` moves a count in ten bootstrap test files, `format.rs`,
+    // `doc.rs`, two floor files and three sentences, and this patch is about a one-slot edge, not
+    // about a census. The corpus therefore holds no case for a value of more than one slot carried
+    // across a block edge, and these two programs are the only guard on it - so a change that
+    // makes them pass by weakening them leaves the language with nothing here.
+    //
+    // Both were built and run on `32da0dd` before the fix, one to `0, 0, 0, 0, 0` and one to exit
+    // 139, and both answer the interpreter after it.
+    let cases: [(&str, &str, &str); 2] = [
+        (
+            "loop-carries-both-fields",
+            r#"
+struct Pair {
+    a: Int64,
+    b: Int64,
+}
+
+fn tick(p: Pair) -> Pair {
+    return Pair(p.b, p.a + p.b);
+}
+
+var p: Pair = Pair(1, 2);
+var i: Int64 = 0;
+while (i < 5) {
+    p = tick(p);
+    print(p.a);
+    i = i + 1;
+}
+"#,
+            "2\n3\n5\n8\n13\n",
+        ),
+        (
+            "loop-carries-its-text",
+            r#"
+struct Record {
+    key: String,
+}
+
+fn same(before: Record) -> Record {
+    return Record(before.key);
+}
+
+var log: Record = Record("none");
+var i: Int64 = 0;
+while (i < 3) {
+    log = same(log);
+    print(log.key);
+    i = i + 1;
+}
+"#,
+            "none\nnone\nnone\n",
+        ),
+    ];
+    for (name, program, expected) in cases {
+        let source = Source::new("case.yev", program);
+        let interpreted = interpreted(&source, name);
+        assert_eq!(
+            (interpreted.status, interpreted.output.as_str()),
+            (0, expected),
+            "the interpreter answers {name}"
+        );
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("it lowers");
+        let assembly = yev::native::assembly(&module).expect("the emitter writes a module");
+        match built(name, &assembly).expect("the host builds it") {
+            Built::Ran(answer) => {
+                assert_eq!(
+                    (
+                        answer.status,
+                        answer.output.as_str(),
+                        answer.stopped.as_str()
+                    ),
+                    (0, expected, ""),
+                    "the module path answers {name} what the interpreter answers: a value carried \
+                     across a block edge arrives whole, every slot of it"
+                );
+            }
+            Built::Refused(words) => panic!("the host refused the module: {words}"),
+        }
+    }
+}

@@ -1535,11 +1535,25 @@ fn emit_function(
                         if *from != block.id.0 {
                             continue;
                         }
-                        out.push_str(&format!(
-                            "    mov {}, %rax\n    mov %rax, {}\n",
-                            layout.slot(*value),
-                            layout.slot(*phi)
-                        ));
+                        // A phi edge carries the value whole, so every slot moves and not only
+                        // the first. One slot was written for every edge until a struct of two
+                        // `Int64`s carried through a loop answered `0` five times on the module
+                        // path and `2, 3, 5, 8, 13` in the interpreter: the second slot was never
+                        // moved, so the field read the slot the phi left behind.
+                        let carried = slots_of(module, &types[value.0 as usize]);
+                        for carried_slot in 0..carried {
+                            let from = if carried_slot == 0 {
+                                layout.slot(*value)
+                            } else {
+                                layout.field(*value, carried_slot - 1)
+                            };
+                            let to = if carried_slot == 0 {
+                                layout.slot(*phi)
+                            } else {
+                                layout.field(*phi, carried_slot - 1)
+                            };
+                            out.push_str(&format!("    mov {from}, %rax\n    mov %rax, {to}\n"));
+                        }
                         // A phi write is a store no instruction claims, so the check has to be written
                         // here too: a loop's variable is carried to the next pass by this store.
                         let place = layout.offsets.get(phi.0 as usize).copied();
