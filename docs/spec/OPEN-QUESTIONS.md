@@ -559,6 +559,28 @@ shape is what a reader would produce.
 then `read_text` as the next: the first is a fact about the object format, and the second is a
 capability that depends on it.
 
+## Q-23 - The size of the region a native program can address
+
+**The question.** Part 16 §600 puts a limit on the bytes one read holds: a file larger than it stops
+the run with YEV5034, and a file of exactly that many bytes is read. The interpreter and the x86-64
+back end both hold a mebibyte. The AArch64 back end holds thirty-two kilobytes, and that is this
+target's number rather than the language's.
+
+**Why it is smaller, measured.** This code names memory with `adr`, which reaches one mebibyte from
+the instruction, and the region a program reads into has to be addressable from `.text`. A mebibyte
+of scratch plus a mebibyte of heap puts the region past that reach and the linker refuses the
+program: YEV6033, "the `adr` at 0x401124 reaches 2170589 bytes, and an `ADR` reaches -1048576 to
+1048575". This assembler has no `adrp` and no low-twelve relocation, so there is no instruction here
+that reaches further.
+
+**The proposal.** Add `adrp` and the `:lo12:` form to the assembler and the linker - a page-relative
+high half and a low twelve bits - and the region can be as large as the language says. Until then the
+limit is declared, documented and refused visibly: a file larger than thirty-two kilobytes stops the
+run naming the limit, and a file of exactly thirty-two kilobytes is read.
+
+**What is not a question.** The limit is not the region's size and not the heap's: it is a stated
+number the refusal names, so a program can tell a file it could not read from a file it did not try.
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

@@ -71,10 +71,29 @@ pub fn allocator() -> String {
     text.push_str("    mul x12, x12, x13\n");
     text.push_str("    add x11, x10, #8\n");
     text.push_str("    add x11, x11, x12\n");
+    // The bound is checked before the count word is written, in the quantity the next block will
+    // start from: a block whose count word is stored and whose end is past the region has already
+    // written over `yev_heap_next`, so a check after the store could refuse nothing. The block's
+    // bytes are `[x10 + 8, x11)`, so `x11` equal to `yev_heap_end` is the largest that fits.
+    text.push_str("    adr x13, yev_heap_end\n");
+    text.push_str("    cmp x11, x13\n");
+    text.push_str("    b.hi yev_alloc_full\n");
     text.push_str("    str x11, [x9]\n");
     text.push_str("    str x0, [x10]\n");
     text.push_str("    add x0, x10, #8\n");
     text.push_str("    ret\n");
+    // Nothing is freed, so a program that allocates enough reaches this: the refusal writes the
+    // sentence and stops with a status that is not 0, rather than answering a block past the region
+    // that the scratch run happens to make readable. The link register is not saved because this
+    // path never returns - it exits.
+    text.push_str("yev_alloc_full:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_heap_full\n");
+    text.push_str(&format!("    mov x2, #{}\n", HEAP_FULL.len()));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
     text
 }
 
@@ -166,8 +185,7 @@ pub fn opener() -> String {
     // sentence. No frame of its own: the caller's is live, and the path's buffer and length are in
     // it. The errno is kept in `x9`, which `yev_write` does not touch.
     text.push_str("yev_open_failed:\n");
-    text.push_str("    mov x9, x0\n");
-    text.push_str("    neg x9, x9\n");
+    text.push_str("    str x0, [sp, #40]\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_cannot_open\n");
     text.push_str("    mov x2, #13\n");
@@ -177,9 +195,11 @@ pub fn opener() -> String {
     text.push_str("    ldr x2, [sp, #8]\n");
     text.push_str("    bl yev_write\n");
     text.push_str("    mov x0, #2\n");
-    text.push_str("    adr x1, yev_open_cause\n");
+    text.push_str("    adr x1, yev_open_colon\n");
     text.push_str("    mov x2, #3\n");
     text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x0, [sp, #40]\n");
+    text.push_str("    neg x0, x0\n");
     text.push_str("    bl yev_write_errno\n");
     text.push_str("    mov x0, #1\n");
     text.push_str("    mov x8, #93\n");
@@ -200,7 +220,7 @@ pub fn opener() -> String {
     text.push_str("    ldr x2, [sp, #8]\n");
     text.push_str("    bl yev_write\n");
     text.push_str("    mov x0, #2\n");
-    text.push_str("    adr x1, yev_open_cause\n");
+    text.push_str("    adr x1, yev_open_colon\n");
     text.push_str("    mov x2, #3\n");
     text.push_str("    bl yev_write\n");
     text.push_str("    mov x0, #2\n");
@@ -217,7 +237,122 @@ pub fn opener() -> String {
     text
 }
 
-/// `yev_write_errno`: the positive errno in `x9`, written to the standard error as the interpreter
+/// `yev_read_text`: the descriptor in `x0`, answered as a text - a pointer to the bytes with the
+/// count that was read in the eight bytes before them.
+///
+/// The buffer is `READ_SCRATCH`, one byte more than a read answers: that extra byte is what tells a
+/// file of exactly `READ_LIMIT` bytes from one that goes on past it, so the limit is a limit and not
+/// a guess. A file that fills the scratch is refused rather than truncated, and the refusal names the
+/// file's size and the limit - a program cannot tell a text of exactly the limit from one cut at that
+/// length, so the run stops instead of answering a text that may be shorter than the file. That is
+/// the one place this back end refuses a read it could have half-answered.
+pub fn reader() -> String {
+    let mut text = String::new();
+    // The limit is the language's, not the region's: `READ_LIMIT` bytes are read and the one byte
+    // after them is what tells a file of exactly the limit from one that goes on past it. The bytes
+    // go into a fixed scratch run, and only what was read is allocated, so a second read costs the
+    // file's size rather than the whole region.
+    text.push_str("yev_read_text:\n");
+    text.push_str("    sub sp, sp, #64\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    str x0, [sp, #16]\n");
+    text.push_str("yev_read_loop:\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
+    text.push_str("    adr x1, yev_read_scratch\n");
+    text.push_str("    ldr x3, [sp, #16]\n");
+    text.push_str("    add x1, x1, x3\n");
+    // The count is `READ_SCRATCH` less what is already there: the largest immediate a `mov` takes is
+    // sixteen bits, so the constant is built from two halves rather than written as one number.
+    text.push_str(&format!("    {}\n", mov_wide("x2", READ_SCRATCH)));
+    text.push_str("    sub x2, x2, x3\n");
+    text.push_str("    mov x8, #63\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.mi yev_read_failed\n");
+    text.push_str("    b.eq yev_read_done\n");
+    text.push_str("    ldr x3, [sp, #16]\n");
+    text.push_str("    add x3, x3, x0\n");
+    text.push_str("    str x3, [sp, #16]\n");
+    text.push_str(&format!("    {}\n", mov_wide("x4", READ_SCRATCH)));
+    text.push_str("    cmp x3, x4\n");
+    text.push_str("    b.hs yev_read_too_large\n");
+    text.push_str("    b yev_read_loop\n");
+    text.push_str("yev_read_done:\n");
+    // Only what was read is allocated, with its count word, and the bytes are copied out of the
+    // scratch run: the text a program holds is exactly as long as the file it read.
+    text.push_str("    ldr x0, [sp, #16]\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    str x0, [sp, #24]\n");
+    text.push_str("    ldr x5, [sp, #16]\n");
+    text.push_str("    adr x6, yev_read_scratch\n");
+    text.push_str("    mov x7, #0\n");
+    text.push_str("yev_read_copy:\n");
+    text.push_str("    cmp x7, x5\n");
+    text.push_str("    b.hs yev_read_copied\n");
+    text.push_str("    ldrb w8, [x6, #0]\n");
+    text.push_str("    strb w8, [x0, #0]\n");
+    text.push_str("    add x6, x6, #1\n");
+    text.push_str("    add x0, x0, #1\n");
+    text.push_str("    add x7, x7, #1\n");
+    text.push_str("    b yev_read_copy\n");
+    text.push_str("yev_read_copied:\n");
+    text.push_str("    ldr x5, [sp, #16]\n");
+    text.push_str("    ldr x0, [sp, #24]\n");
+    text.push_str("    sub x4, x0, #8\n");
+    text.push_str("    str x5, [x4]\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #64\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_read_failed:\n");
+    text.push_str("    str x0, [sp, #40]\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_cannot_read\n");
+    text.push_str("    mov x2, #13\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x0, [sp, #40]\n");
+    text.push_str("    neg x0, x0\n");
+    text.push_str("    bl yev_write_errno\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    // The stop is YEV5034's, in the sentence the other two back ends print and with this target's
+    // limit as its number: the sentence ends with a colon and a space, so the number follows it and
+    // a newline closes the line. The length written is the sentence's own, not a second constant
+    // that can drift from it.
+    text.push_str("yev_read_too_large:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_read_limit_sentence\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::FILE_SIZE.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str(&format!("    {}\n", mov_wide("x0", READ_LIMIT)));
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_line_end\n");
+    text.push_str("    mov x2, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    text
+}
+
+/// The instructions that put `value` in `register`: a `mov` for what fits in sixteen bits and a
+/// `movz`/`movk` pair for what does not, because the immediate a `mov` takes is the narrow one.
+fn mov_wide(register: &str, value: usize) -> String {
+    if value <= 0xFFFF {
+        return format!("mov {register}, #{value}");
+    }
+    let low = value & 0xFFFF;
+    let high = (value >> 16) & 0xFFFF;
+    format!("movz {register}, #{low}\n    movk {register}, #{high}, lsl #16")
+}
+
+/// `yev_write_errno`: the positive errno in `x0`, written to the standard error as the interpreter
 /// writes it - the word for the number from `crate::native::ERRNO_CAUSES`, then " (os error N)" and
 /// a newline - and the caller decides what to do next.
 ///
@@ -231,7 +366,10 @@ pub fn errno_writer() -> String {
     text.push_str("    str x30, [sp]\n");
     // The number is kept in the frame because the digits routine uses `x9` for its own buffer: the
     // first version printed the number twice and the second print was the digits routine's leftovers.
-    text.push_str("    str x9, [sp, #8]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    // The dispatch and the stubs work in `x9`; the argument register is copied here, so a caller puts
+    // the number in `x0` and nothing it holds afterwards depends on this routine.
+    text.push_str("    mov x9, x0\n");
     for (number, _) in crate::native::ERRNO_CAUSES {
         text.push_str(&format!(
             "    cmp x9, #{number}\n    b.eq yev_errno_{number}\n"
@@ -254,16 +392,14 @@ pub fn errno_writer() -> String {
     text.push_str("    adr x1, yev_cause_unknown\n");
     text.push_str("    mov x2, #14\n");
     text.push_str("    bl yev_write\n");
-    text.push_str("    ldr x9, [sp, #8]\n");
-    text.push_str("    mov x0, x9\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
     text.push_str("    bl yev_print_i64_err\n");
     text.push_str("yev_errno_number:\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_errno_open\n");
     text.push_str("    mov x2, #11\n");
     text.push_str("    bl yev_write\n");
-    text.push_str("    ldr x9, [sp, #8]\n");
-    text.push_str("    mov x0, x9\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
     text.push_str("    bl yev_print_i64_err\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_errno_close\n");
@@ -280,15 +416,27 @@ pub fn errno_writer() -> String {
 pub fn opener_strings() -> String {
     let mut text = String::new();
     text.push_str("yev_cannot_open:\n    .ascii \"cannot open `\"\n");
-    text.push_str("yev_open_cause:\n    .ascii \"`: os error \"\n");
-    text.push_str(&format!(
-        "yev_newline:\n    .ascii {}\n",
-        crate::yma::ascii_literal("\n")
-    ));
+    text.push_str("yev_open_colon:\n    .ascii \"`: \"\n");
     text.push_str(&format!(
         "yev_path_too_long:\n    .ascii {}\n",
         crate::yma::ascii_literal("the path is longer than the heap has left\n")
     ));
+    text.push_str(&format!(
+        "yev_cannot_read:\n    .ascii {}\n",
+        crate::yma::ascii_literal("cannot read: ")
+    ));
+    // The sentence the other two back ends print for YEV5034, from the same constant they print it
+    // from: a run that reads too large a file says the same words on every target, and the number
+    // after it is this target's limit.
+    text.push_str(&format!(
+        "yev_read_limit_sentence:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::FILE_SIZE)
+    ));
+    text.push_str(&format!(
+        "yev_heap_full:\n    .ascii {}\n",
+        crate::yma::ascii_literal(HEAP_FULL)
+    ));
+    text.push_str("yev_line_end:\n    .ascii \"\\n\"\n");
     text.push_str(&format!(
         "yev_errno_open:\n    .ascii {}\n",
         crate::yma::ascii_literal(" (os error ")
@@ -321,23 +469,59 @@ pub fn heap() -> String {
     text.push_str(".bss\n");
     text.push_str("yev_heap:\n");
     text.push_str(&format!("    .space {HEAP_BYTES}\n"));
+    // The end of the region comes before the scratch: the allocator's bound is the heap, and a
+    // scratch run placed inside it would be handed out to a program as if it were free.
     text.push_str("yev_heap_end:\n");
+    text.push_str("yev_read_scratch:\n");
+    text.push_str(&format!("    .space {READ_SCRATCH}\n"));
+    // The scratch is `READ_LIMIT + 1` bytes, one past an eight-byte boundary, and the bump pointer
+    // after it is loaded and stored with eight-byte accesses: the padding is derived from the
+    // scratch's length rather than written as a number, and the scratch itself is not padded,
+    // because its extra byte is what tells a file of exactly the limit from one past it.
+    text.push_str(&format!("    .space {}\n", (8 - READ_SCRATCH % 8) % 8));
     text.push_str("yev_heap_next:\n");
     text.push_str("    .space 8\n");
     text
 }
 
-/// The region the allocator hands out of: one page, which is the smallest mapping the linker makes
-/// already rounds to, so the region costs nothing that was not already mapped.
-pub const HEAP_BYTES: usize = 4096;
-
-/// The largest block one allocation can be: the region less the count word in front of it, 4088.
+/// The region the allocator hands out of: the bytes one read may hold, plus thirty-two kilobytes for
+/// the paths and the smaller texts a program allocates around it.
 ///
-/// Not the region's size. A block of 4096 would put its own bytes over `yev_heap_next`, which sits
-/// immediately after the region - the allocator would then read the program's data as the bump
+/// It is not one page any more, and it is not the language's mebibyte either: it is this target's
+/// `READ_LIMIT` plus thirty-two kilobytes, for the reason that constant gives - `adr` reaches one
+/// mebibyte, so a region of a mebibyte cannot be named from `.text` by this assembler. The region is
+/// mapped but never written unless a program allocates, so the cost is address space, not memory.
+pub const HEAP_BYTES: usize = READ_LIMIT + 32 * 1024;
+
+/// The most bytes one `read_text` answers on this target: thirty-two kilobytes, where the
+/// interpreter and the x86-64 back end hold a mebibyte.
+///
+/// The limit is this target's rather than the language's because of how this code names memory:
+/// `adr` reaches one mebibyte from the instruction, the region has to be addressable from `.text`,
+/// and this assembler has no `adrp` to reach further. A mebibyte of scratch and a mebibyte of heap
+/// put the region past that reach and the linker refuses the program (YEV6033, measured: the `adr`
+/// reached 2170589 bytes). The proposal is Q-23 in `docs/spec/OPEN-QUESTIONS.md`: add `adrp` and
+/// the low-twelve relocation, and the limit becomes the language's.
+pub const READ_LIMIT: usize = 32 * 1024;
+
+/// The bytes a read fills before the allocation it answers: one more than a call answers, so a file
+/// of exactly the limit is told apart from a file that goes on past it.
+pub const READ_SCRATCH: usize = READ_LIMIT + 1;
+
+/// The largest block one allocation can be: the region less the eight-byte count word in front of a
+/// block. At the region's present size that is 65528.
+///
+/// Not the region's size. A block of `HEAP_BYTES` would put its own bytes over `yev_heap_next`, which
+/// sits immediately after the region - the allocator would then read the program's data as the bump
 /// pointer and hand out addresses derived from it, silently and at exactly the size the region's own
-/// size suggests it can hold.
+/// size suggests it can hold. The number is written down once, here, and the test that pins the
+/// boundary builds its constant from this one rather than repeating it.
 pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
+
+/// What a run says when an allocation does not fit in the region. Nothing is freed, so this is
+/// reached by a program that allocates enough, and the sentence names the reason a program can act
+/// on rather than the number of bytes it wanted.
+pub const HEAP_FULL: &str = "the heap is full\n";
 
 pub fn routines() -> String {
     let mut text = String::new();
@@ -467,6 +651,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&allocator());
     text.push_str(&opener());
     text.push_str(&errno_writer());
+    text.push_str(&reader());
     text.push_str(".globl _start\n_start:\n");
     // The program's entry, then the exit call. The x86 `_start` drains the tasks a program never
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
@@ -525,7 +710,13 @@ fn entry(name: &str) -> String {
 enum Kind {
     Int,
     Bool,
-    Str { label: String, length: usize },
+    Str {
+        label: String,
+        length: usize,
+    },
+    /// A text the program produced at run time: the pointer is in the slot and the count that was
+    /// read is in the eight bytes before the bytes.
+    Text,
 }
 
 /// One function's assembly.
@@ -640,6 +831,20 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                             function.name
                         )));
                     };
+                    // A text the program read at run time is a pointer in its slot: adding it or
+                    // comparing it as one answers a number that is not what the program asked for,
+                    // and a valid encoding of a different program is the class this back end refuses
+                    // rather than emits. The interpreter concatenates and compares by value; this
+                    // back end does neither yet, and says so by name.
+                    if matches!(kinds.get(lhs), Some(Kind::Text))
+                        || matches!(kinds.get(rhs), Some(Kind::Text))
+                    {
+                        return Err(refusal(format!(
+                            "`{op:?}` on a text this program read at run time, in `{}`: this back end \
+                             has no concatenation and no comparison by value for one yet",
+                            function.name
+                        )));
+                    }
                     // A comparison answers a boolean, and it is written the long way: compare,
                     // take zero, and set one only on the arm the condition names. The condition
                     // codes are the manual's (C1.2.4): LT 11, LE 13, GT 12, GE 10, EQ 0, NE 1.
@@ -712,6 +917,24 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                         kinds.insert(*dst, Kind::Int);
                     }
                 }
+                Inst::ReadText { dst, file } => {
+                    let Some(slot) = slots.get(file) else {
+                        return Err(refusal(format!(
+                            "a read of a handle `{}` never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                    text.push_str("    bl yev_read_text\n");
+                    let Some(dst_slot) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a text in `{}` that no slot was given to",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*dst_slot)));
+                    kinds.insert(*dst, Kind::Text);
+                }
                 Inst::Open { dst, path, create } => {
                     let Some(Kind::Str { label, length }) = kinds.get(path).cloned() else {
                         return Err(refusal(format!(
@@ -723,12 +946,30 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                     text.push_str(&format!("    mov x1, #{length}\n"));
                     text.push_str(&format!("    mov x2, #{}\n", if *create { 577 } else { 0 }));
                     text.push_str("    bl yev_open\n");
-                    if let Some(slot) = slots.get(dst) {
-                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
-                    }
+                    // A handle with nowhere to live would be dropped without a word, and the write
+                    // that used it would be refused later as something else entirely.
+                    let Some(slot) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a handle in `{}` that no slot was given to",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
                     kinds.insert(*dst, Kind::Int);
                 }
                 Inst::WriteText { file, text: value } => {
+                    // A text the program read at run time is written the way it is printed: the
+                    // pointer is in the slot and the count is in the eight bytes before the bytes.
+                    if let (Some(file_slot), Some(Kind::Text)) = (slots.get(file), kinds.get(value))
+                    {
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
+                        let value_slot = slots[value];
+                        text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(value_slot)));
+                        text.push_str("    sub x3, x1, #8\n");
+                        text.push_str("    ldr x2, [x3]\n");
+                        text.push_str("    bl yev_write\n");
+                        continue;
+                    }
                     let (Some(file_slot), Some(Kind::Str { label, length })) =
                         (slots.get(file), kinds.get(value).cloned())
                     else {
@@ -769,6 +1010,13 @@ fn body(function: &Function, strings: &mut Vec<(String, String)>) -> Result<Stri
                         Some(Kind::Int) => {
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
                             text.push_str("    bl yev_print_i64\n");
+                        }
+                        Some(Kind::Text) => {
+                            text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*slot)));
+                            text.push_str("    sub x3, x1, #8\n");
+                            text.push_str("    ldr x2, [x3]\n");
+                            text.push_str("    mov x0, #1\n");
+                            text.push_str("    bl yev_write\n");
                         }
                         Some(Kind::Bool) => {
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));

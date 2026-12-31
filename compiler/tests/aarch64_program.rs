@@ -325,6 +325,19 @@ fn run_assembly_fully(
     start_fully(&path)
 }
 
+/// Compile a program, emit it, link it and run it, answering both streams.
+fn run_source(
+    source: &str,
+    directory: &std::path::Path,
+    name: &str,
+) -> (Option<i32>, String, String) {
+    let source = yev::Source::new(format!("{name}.yev"), source);
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("the emitter answers");
+    run_assembly_fully(&text, name, directory)
+}
+
 fn start(program: &std::path::Path) -> (Option<i32>, String) {
     let output = run_runner(program);
     (
@@ -713,6 +726,7 @@ fn the_allocator_hands_out_two_regions_that_do_not_overlap() {
     // A section directive switches the section every instruction after it belongs to, so a `.bss`
     // written before `_start` would put the entry in a section with no bytes at all.
     text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let assembly = yev::aarch64::parse(&text).expect("the assembler reads the program");
     let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
@@ -769,8 +783,8 @@ fn a_path_longer_than_the_heap_has_left_is_refused() {
     // copy buffer instead of the caller's path would print nothing here - which is how this read
     // green before the operand was fixed.
     assert!(
-        said.contains(&"a".repeat(32)),
-        "the refusal does not name the path it could not take: {said:?}"
+        said.contains(&long),
+        "the refusal does not name the whole path it could not take: {said:?}"
     );
 }
 
@@ -783,10 +797,15 @@ fn a_path_longer_than_the_heap_has_left_is_refused() {
 /// more than the region can pay for, and the run must stop with the refusal rather than finish.
 #[test]
 fn many_small_opens_run_the_heap_out_and_the_run_stops() {
-    // The accept side first: 170 opens of a nine-byte path are what the region can pay for, since
-    // each costs the count word plus ten bytes rounded up - twenty-four - and 170 of those is 4080
-    // of 4096. A check that refused early would fail here rather than pass quietly.
-    for (opens, expected) in [(170u32, Some(0)), (171u32, Some(1))] {
+    // The accept side first: the region's own capacity in opens of a nine-byte path. A check that
+    // refused early would fail here rather than pass quietly. Each descriptor is closed again, because
+    // the process runs out of open files long before the region runs out of bytes - measured: 2730
+    // leaked descriptors stopped the loop with "Too many open files (os error 24)" instead.
+    // What the region pays for: each open of a nine-byte path costs the count word plus ten bytes
+    // rounded up - twenty-four - so the region divided by twenty-four is how many fit, and the next
+    // one must refuse. The numbers come from the constant rather than from a count measured once.
+    let fits = (yev::native_arm64::HEAP_BYTES / 24) as u32;
+    for (opens, expected) in [(fits, Some(0)), (fits + 1, Some(1))] {
         let mut text = String::from(".text\n");
         text.push_str(&yev::native_arm64::routines());
         text.push_str(&yev::native_arm64::allocator());
@@ -800,6 +819,7 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
              \x20   mov x1, #9\n\
              \x20   mov x2, #0\n\
              \x20   bl yev_open\n\
+             \x20   bl yev_close\n\
              \x20   sub x19, x19, #1\n\
              \x20   cbnz x19, yev_open_loop\n\
              \x20   mov x0, #0\n\
@@ -816,7 +836,7 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
             status, expected,
             "{opens} opens of a nine-byte path answered {status:?}: {written} / {said}"
         );
-        if opens == 171 {
+        if opens == fits + 1 {
             assert!(
                 said.contains("the path is longer than the heap has left"),
                 "the run stopped without saying the heap was out: {said:?}"
@@ -843,7 +863,7 @@ fn an_errno_the_table_does_not_name_is_written_with_its_number() {
     text.push_str(&yev::native_arm64::errno_writer());
     text.push_str(
         ".globl _start\n_start:\n\
-         \x20   mov x9, #999\n\
+         \x20   mov x0, #999\n\
          \x20   bl yev_write_errno\n\
          \x20   mov x0, #0\n\
          \x20   mov x8, #93\n\
@@ -863,6 +883,178 @@ fn an_errno_the_table_does_not_name_is_written_with_its_number() {
         said, "Unknown error 999 (os error 999)\n",
         "an errno the table does not name is not the sentence the x86 runtime writes: {said:?}"
     );
+}
+
+/// A program reads a file and prints what it read: `open`, `read_text` through the handle, and the
+/// text the reader answers printed as the bytes the file holds.
+///
+/// The file is the test's own, so what is compared is the file's contents and not a constant the test
+/// also wrote into the program.
+#[test]
+fn a_program_reads_a_file_and_prints_what_it_read() {
+    let directory = scratch();
+    let path = directory.join("read-me.txt");
+    std::fs::write(&path, "hello from the file").expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nprint(t);\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "read");
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "hello from the file",
+        "the program did not print what the file holds: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// A file of exactly the limit is read: the limit is what a read holds, not one byte less, and the
+/// scratch is one byte longer than the limit so the two cases are told apart.
+#[test]
+fn a_file_of_exactly_the_limit_is_read() {
+    let directory = scratch();
+    let path = directory.join("exactly-the-limit.txt");
+    let size = yev::native_arm64::READ_LIMIT;
+    std::fs::write(&path, "y".repeat(size)).expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nprint(t);\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "exact");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "a file of exactly the limit was refused: {said}"
+    );
+    assert_eq!(
+        written.len(),
+        size,
+        "the text is not the file's length: {} bytes",
+        written.len()
+    );
+}
+
+/// A second read that does not fit stops the run: nothing is freed, so two files of the limit cost
+/// more than the region and the allocator's bound is what refuses the second, rather than a count
+/// word written over the bump pointer and a text past the end of the region.
+#[test]
+fn a_second_read_that_does_not_fit_stops_the_run() {
+    let directory = scratch();
+    let path = directory.join("the-limit.txt");
+    std::fs::write(&path, "z".repeat(yev::native_arm64::READ_LIMIT)).expect("the file is written");
+    let source = format!(
+        "let a = open(\"{}\");\nlet first = read_text(a);\nlet b = open(\"{}\");\n\
+         let second = read_text(b);\nprint(second);\n",
+        path.display(),
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "second-read");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(1),
+        "a second read past the region did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        yev::native_arm64::HEAP_FULL,
+        "the stop is not the heap-full sentence: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed a text it could not have read whole: {written:?}"
+    );
+}
+
+/// The program this whole capability exists for: read one file, write it to another. `write_text`
+/// takes a text the program read at run time - the pointer in its slot, the count in the eight bytes
+/// before the bytes - so the copy is the language's own builtins end to end.
+#[test]
+fn a_program_copies_one_file_to_another() {
+    let directory = scratch();
+    let from = directory.join("copy-from.txt");
+    let to = directory.join("copy-to.txt");
+    std::fs::write(&from, "copied by the program").expect("the source is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nlet g = create(\"{}\");\nwrite_text(g, t);\n",
+        from.display(),
+        to.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "copy");
+    let copied = std::fs::read_to_string(&to).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        copied, "copied by the program",
+        "the second file does not hold what the first held: {copied:?}"
+    );
+}
+
+/// A text the program read at run time is a pointer, so adding it or comparing it as one would answer
+/// a number that is not what the program asked for: the emitter refuses by name rather than emitting
+/// an encoding of a different program.
+#[test]
+fn an_operation_on_a_read_text_is_refused_by_name() {
+    for source in [
+        "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t + \"x\");\n",
+        "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t == \"x\");\n",
+    ] {
+        let source = yev::Source::new("refused.yev", source);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let module = yev::lower_optimised(&compiled).expect("the module lowers");
+        let refused = yev::native_arm64::assembly(&module).expect_err("the emitter refuses it");
+        assert!(
+            refused.message.contains("read at run time"),
+            "the refusal does not say what it refused: {}",
+            refused.message
+        );
+    }
+}
+
+/// A file larger than the buffer stops the run instead of answering a text that is shorter than the
+/// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
+#[test]
+fn a_file_larger_than_the_buffer_is_refused() {
+    let directory = scratch();
+    let path = directory.join("too-big.txt");
+    let size = yev::native_arm64::READ_LIMIT + 1;
+    std::fs::write(&path, "x".repeat(size)).expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nprint(t);\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "too-big");
+    assert_eq!(
+        status,
+        Some(1),
+        "a file larger than the buffer did not stop the run: {written} / {said}"
+    );
+    // The whole line, because a prefix of it is what a length taken from the wrong constant still
+    // satisfies: the first version of this test passed while the routine wrote eighty-eight bytes
+    // of a thirty-five-byte sentence and the errno table spilled into it.
+    assert_eq!(
+        said,
+        format!(
+            "{}{}\n",
+            yev::native::FILE_SIZE,
+            yev::native_arm64::READ_LIMIT
+        ),
+        "the refusal is not YEV5034's sentence with this target's limit after it: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed part of a file it could not read whole: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 /// A program creates a file, writes a text through the handle, and the file the host reads back
@@ -976,12 +1168,15 @@ fn a_program_that_opens_a_missing_file_stops_naming_it() {
 #[test]
 fn the_largest_block_stays_inside_the_region() {
     let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
     text.push_str(&format!(
         ".globl _start\n_start:\n\
          \x20   mov x0, #{}\n\
          \x20   bl yev_alloc\n\
-         \x20   add x2, x0, #{}\n\
+         \x20   movz x2, #{}\n\
+         \x20   movk x2, #{}, lsl #16\n\
+         \x20   add x2, x0, x2\n\
          \x20   adr x1, yev_heap_end\n\
          \x20   cmp x2, x1\n\
          \x20   b.hi yev_check_failed\n\
@@ -993,8 +1188,14 @@ fn the_largest_block_stays_inside_the_region() {
          \x20   mov x8, #93\n\
          \x20   svc #0\n",
         yev::native_arm64::MAX_ALLOCATION,
-        yev::native_arm64::MAX_ALLOCATION
+        yev::native_arm64::MAX_ALLOCATION & 0xFFFF,
+        yev::native_arm64::MAX_ALLOCATION >> 16
     ));
+    // The runtime's strings last: a string's bytes are not instructions, and text placed between
+    // two instructions puts the next one off its four-byte boundary - the linker's own words, from
+    // a first version of this that put them in the middle.
+    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let (status, written) = run_assembly(&text, "largest");
     assert_eq!(
@@ -1013,6 +1214,7 @@ fn the_largest_block_stays_inside_the_region() {
 #[test]
 fn a_size_that_is_not_a_multiple_of_eight_does_not_misalign_the_next() {
     let mut text = String::from(".text\n");
+    text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
     text.push_str(
         ".globl _start\n_start:\n\
@@ -1033,6 +1235,8 @@ fn a_size_that_is_not_a_multiple_of_eight_does_not_misalign_the_next() {
          \x20   mov x8, #93\n\
          \x20   svc #0\n",
     );
+    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let (status, written) = run_assembly(&text, "alignment");
     assert_eq!(
