@@ -987,6 +987,43 @@ fn the_corpus_cases_that_pass_the_call_depth_stop_the_run() {
     }
 }
 
+/// A `panic` stops the run and writes the report: the interpreter's head, then the sentence the
+/// lowering built.
+///
+/// The expected text is taken from the interpreter's own report rather than typed: its first line is
+/// the head, the message and the location, and the location is the one part this arm cannot write -
+/// it names the line of the CALL in progress, which needs a line table, and the same fact is why a
+/// debug build is refused here. So the test cuts the interpreter's line at the location and holds
+/// the arm to what is left, which is a correspondence rather than a transcription.
+#[test]
+fn a_panic_stops_the_run_with_the_interpreter_report() {
+    let source = "fn check(n: Int64) -> Int64 {\n    if (n < 0) {\n        \
+                  panic(\"a negative number\");\n    }\n    return n;\n}\nprint(check(-1));\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("panic.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4043");
+    let reported = raised.message.clone();
+    let head = reported
+        .split_once(" (at ")
+        .map(|(before, _)| before)
+        .expect("the interpreter's report names where it was raised");
+    let expected = format!("error[{}]: {head}\n", raised.code);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "panic");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the panic's report is not the interpreter's head and sentence: {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what

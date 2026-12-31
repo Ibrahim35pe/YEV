@@ -292,7 +292,7 @@ fn key_kind(ty: &Type) -> Option<usize> {
 /// What a run says before the report a `panic` or an `assert` carries. The numbers are the
 /// interpreter's, so a stop reads the same on either path, and the report itself is the sentence the
 /// lowering built (part 12 §12.8).
-fn panic_head(assertion: bool) -> String {
+pub(crate) fn panic_head(assertion: bool) -> String {
     format!(
         "error[{}]: ",
         if assertion {

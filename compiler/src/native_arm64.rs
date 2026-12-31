@@ -1666,6 +1666,13 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     for function in &module.functions {
         text.push_str(&body(function, &mut strings, &results)?);
     }
+    // The two heads a `panic` or an `assert` report begins with: the interpreter's numbers, so a stop
+    // reads the same on either path.
+    for (label, assertion) in [("yev_panic_head", false), ("yev_panic_head_assert", true)] {
+        strings.push((label.to_string(), crate::native::panic_head(assertion)));
+    }
+    // A report ends its line, whether or not the sentence the lowering built carries one.
+    strings.push(("yev_panic_end".to_string(), "\n".to_string()));
     // The depth sentence of every function, after the program's own literals so a reader looking for
     // the first literal of a program finds it first.
     for function in &module.functions {
@@ -2539,6 +2546,55 @@ fn body(
                 Inst::Jump { target } => {
                     phi_stores(&mut text, &phis, &slots, block.id, *target, &offset_of);
                     text.push_str(&format!("    b {}.b{}\n", entry(&function.name), target.0));
+                }
+                Inst::Panic {
+                    message, assertion, ..
+                } => {
+                    // The report is the head and then the sentence the lowering built, which is a
+                    // text: a pointer with its length in front of it. The interpreter writes the
+                    // calls in progress after it; this arm carries no line table, which is the same
+                    // fact that makes a debug build refused here, so the frames are not written and
+                    // the commit says so.
+                    let Some(slot) = slots.get(message) else {
+                        return Err(refusal(format!(
+                            "a panic in `{}` of a message `{}` never computed",
+                            function.name, message.0
+                        )));
+                    };
+                    let head = if *assertion {
+                        "yev_panic_head_assert"
+                    } else {
+                        "yev_panic_head"
+                    };
+                    text.push_str("    mov x0, #2\n");
+                    text.push_str(&format!("    adr x1, {head}\n"));
+                    text.push_str("    add x1, x1, #8\n");
+                    text.push_str(&format!(
+                        "    mov x2, #{}\n",
+                        crate::native::panic_head(*assertion).len()
+                    ));
+                    text.push_str("    bl yev_write\n");
+                    text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*slot)));
+                    text.push_str("    sub x9, x1, #8\n");
+                    text.push_str("    ldr x2, [x9]\n");
+                    text.push_str("    mov x0, #2\n");
+                    text.push_str("    bl yev_write\n");
+                    text.push_str("    mov x0, #2\n");
+                    text.push_str("    adr x1, yev_panic_end\n");
+                    text.push_str("    add x1, x1, #8\n");
+                    text.push_str("    mov x2, #1\n");
+                    text.push_str("    bl yev_write\n");
+                    // The interpreter and the x86-64 runtime write the location and the calls in
+                    // progress after this sentence - " (at `check`, line 7)", the line of the CALL,
+                    // not of the `panic` - and this arm writes neither: both need a line table,
+                    // which is the same fact that makes a debug build refused here. Measured while
+                    // writing this: the panic's own line is 3 in the program below and the
+                    // reference says 7, so writing the line this arm has would be a wrong number
+                    // rather than a missing one, and a missing sentence is the honest one until the
+                    // table exists.
+                    text.push_str("    mov x0, #1\n");
+                    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+                    text.push_str("    svc #0\n");
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {
