@@ -283,21 +283,8 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
             ));
         }
     }
-    // The names, not the count: a count passes a swap - one case wrongly refused while another
-    // starts building leaves both numbers identical - so the set is the pin, and a refusal that
-    // changes its reason shows up as a name that moved.
-    // The names, not the count: a count passes a swap - one case wrongly refused while another
-    // starts building leaves both numbers identical - so the set is the pin, and a refusal that
-    // changes its reason shows up as a name that moved.
     refused_by_the_arm.sort();
-    assert_eq!(
-        refused_by_the_arm,
-        REFUSED_BY_THE_ARM
-            .iter()
-            .map(|name| name.to_string())
-            .collect::<Vec<String>>(),
-        "the set of programs this arm refuses moved"
-    );
+    let refused_names = refused_by_the_arm.clone();
     let refused_by_the_arm = refused_by_the_arm.len();
     eprintln!(
         "COUNTS total={total} checker={refused_by_checker} lowering={refused_by_lowering} \
@@ -313,9 +300,26 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
         crashed_programs.join(", ")
     );
     if !whole {
+        // A ranged run has not walked the corpus, so it cannot say which programs the arm refuses:
+        // a range that covers half the cases refuses half the names, and comparing that set with the
+        // pin would fail on every range while nothing had moved. The pins below are for the whole
+        // walk, which is what the comment above `REFUSED_BY_THE_ARM` says and what a range is not.
         assert!(differ.is_empty(), "{}", differ.join("\n"));
         return;
     }
+    // The names, not the count: a count passes a swap - one case wrongly refused while another
+    // starts building leaves both numbers identical - so the set is the pin, and a refusal that
+    // changes its reason shows up as a name that moved. Only the whole walk can say this: a range
+    // refuses the names inside it and nothing else.
+    let refused_names: Vec<String> = refused_names;
+    assert_eq!(
+        refused_names,
+        REFUSED_BY_THE_ARM
+            .iter()
+            .map(|name| name.to_string())
+            .collect::<Vec<String>>(),
+        "the set of programs this arm refuses moved"
+    );
     assert_eq!(
         (
             total,
