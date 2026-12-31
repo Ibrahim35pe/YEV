@@ -345,3 +345,40 @@ fn a_refused_capability_does_not_stop_the_program() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+/// The totality of `answer_for` is a fact about its text, not about the compiler.
+///
+/// Adding a state to the enum is refused by YEV3039 at both matches, which is real - but a
+/// `when _` arm compiles, and an arm that answers a default is a state absorbed without anyone
+/// naming it: the same shape as a capability that leaves the seam and the broker together. So the
+/// function is read here, the way `capabilities()` reads the seam: one arm per state the enum
+/// declares, in the order it declares them, and no wildcard.
+#[test]
+fn answer_for_has_one_arm_per_state_and_no_wildcard() {
+    let source = std::fs::read_to_string(root().join("bootstrap/mobile/permission.yev"))
+        .expect("the broker is readable");
+    let start = source
+        .find("fn answer_for(perm: Permission) -> Answer {")
+        .expect("the broker has one function that answers");
+    let end = source[start..].find("\n}\n").expect("the function ends") + start;
+    let mut arms: Vec<String> = Vec::new();
+    for line in source[start..end].lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("when ") {
+            let pattern = rest.split([' ', '{']).next().unwrap_or("").to_string();
+            arms.push(pattern);
+        }
+    }
+    assert!(
+        !arms.iter().any(|pattern| pattern == "_"),
+        "`answer_for` has no `when _` arm: a wildcard compiles, and it answers a state nobody \
+         named - the arms are {arms:?}"
+    );
+    assert_eq!(
+        arms,
+        states(),
+        "`answer_for` has one arm per state the enum declares, in the same order: an arm missing \
+         is a state that falls through to nothing, and an arm that is not a state is a state that \
+         was removed and left behind"
+    );
+}

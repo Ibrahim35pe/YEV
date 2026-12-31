@@ -136,3 +136,56 @@ fn the_seam_reports_one_line_per_capability_and_each_answers_its_own_code() {
         }
     }
 }
+
+/// The twelve capability names, written down.
+///
+/// The seam and the broker are checked against §32.1's count - twelve - and against each other.
+/// A count is not a set: losing one capability from the seam, the broker's list and the table
+/// together would leave eleven everywhere and pass every count in the tree, which is the defect
+/// this file's own comment calls the floor where the claim is a set. So the names are pinned here,
+/// and a capability that leaves or arrives has to come and say so in this line.
+const NAMES: [&str; 12] = [
+    "camera",
+    "media",
+    "audio",
+    "video",
+    "location",
+    "maps",
+    "sensors",
+    "nearby",
+    "biometric",
+    "contacts",
+    "files",
+    "haptics",
+];
+
+#[test]
+fn the_twelve_capability_names_are_the_ones_the_seam_and_the_broker_carry() {
+    let pinned: Vec<String> = NAMES.iter().map(|name| name.to_string()).collect();
+    assert_eq!(
+        fields(),
+        pinned,
+        "the seam's fields are the twelve names, in this order: a capability that leaves the seam \
+         and the broker together would otherwise pass every count in the tree"
+    );
+
+    // The broker's own list, read from the file rather than taken on trust: it walks the
+    // capabilities as strings, and a name lost there is a capability nobody asks about.
+    let broker = std::fs::read_to_string(root().join("bootstrap/mobile/permission.yev"))
+        .expect("the broker is readable");
+    let start = broker
+        .find("let capabilities: List<String> = [")
+        .expect("the broker names the capabilities");
+    let end = broker[start..].find(']').expect("the list ends") + start;
+    let carried: Vec<String> = broker[start..end]
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(
+        carried, pinned,
+        "the broker walks the same twelve capabilities the seam declares: a capability the seam \
+         offers and the broker does not ask about is a permission nobody can be refused"
+    );
+}
