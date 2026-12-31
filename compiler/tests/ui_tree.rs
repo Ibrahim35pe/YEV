@@ -146,43 +146,71 @@ fn the_natural_shape_in_the_library_renders_what_the_flat_form_renders() {
     let natural =
         build_file("bootstrap/ui/element.yev", &dir, &[]).expect("the natural form builds");
     let natural_run = common::output(&natural, None).expect("the natural binary runs");
+    // The sample tree's three lines come first and are the comparison with the flat form, byte for
+    // byte: the natural shape answers what the flat one answers for the same tree. The lines after
+    // them are the delivered components, one node each, held separately below.
+    let natural_text = String::from_utf8_lossy(&natural_run.stdout).to_string();
+    let first: String = natural_text
+        .lines()
+        .take(3)
+        .map(|line| format!("{line}\n"))
+        .collect();
     assert_eq!(
-        String::from_utf8_lossy(&natural_run.stdout),
+        first,
         String::from_utf8_lossy(&flat_run.stdout),
-        "the two shapes answer the same bytes"
+        "the two shapes answer the same bytes for the sample tree"
     );
     assert_eq!(
-        String::from_utf8_lossy(&natural_run.stdout),
+        first,
         "Column(Text,Row(Button,Label),Text)\nrecords complete\n24\n"
+    );
+    let delivered: Vec<&str> = natural_text.lines().skip(3).collect();
+    assert_eq!(
+        delivered.len(),
+        36,
+        "one node for each of the 36 components the catalogue names as delivered"
     );
 
     let counted = build_file("bootstrap/ui/element.yev", &dir, &["--count-pushes"])
         .expect("the counted build");
     let counted_run = common::output(&counted, None).expect("the counted binary runs");
     let text = String::from_utf8_lossy(&counted_run.stdout);
-    let counters: Vec<&str> = text.lines().skip(3).collect();
+    // The counters come after every rendered line, and the delivered list is 36 of them, so they
+    // are the last five rather than the five after the sample tree.
+    let lines: Vec<&str> = text.lines().collect();
+    let counters: Vec<&str> = lines[lines.len().saturating_sub(5)..].to_vec();
     assert_eq!(
         counters,
-        vec!["0", "0", "0", "12", "0"],
-        "the same twelve text copies as the flat form: {text}"
+        vec!["0", "0", "0", "81", "0"],
+        "eighty-one text copies for the whole program: the sample tree's twelve, which the flat form \
+         pins on its own, and the sixty-nine the 36 delivered nodes cost - {text}"
     );
 
-    let fits = build_file("bootstrap/ui/element.yev", &dir, &["--arena-bytes", "1792"])
-        .expect("the build at 1792");
+    let fits = build_file(
+        "bootstrap/ui/element.yev",
+        &dir,
+        &["--arena-bytes", "16384"],
+    )
+    .expect("the build at 1792");
     let runs = common::output(&fits, None).expect("the binary runs");
     assert_eq!(
         runs.status.code(),
         Some(0),
-        "the natural form runs inside 1,752 bytes: {}",
+        "the natural form runs inside 16,384 bytes: {}",
         String::from_utf8_lossy(&runs.stderr)
     );
-    let small = build_file("bootstrap/ui/element.yev", &dir, &["--arena-bytes", "1728"])
-        .expect("the build at 1728");
+    let small = build_file(
+        "bootstrap/ui/element.yev",
+        &dir,
+        &["--arena-bytes", "16320"],
+    )
+    .expect("the build at 1728");
     let refused = common::output(&small, None).expect("the binary runs");
     assert_ne!(
         refused.status.code(),
         Some(0),
-        "1,744 bytes is not enough for the natural form, where the flat form fits 888"
+        "16,320 bytes is not enough for the natural form with 36 delivered nodes, where the flat form \
+         fits 888"
     );
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("YEV5029"),

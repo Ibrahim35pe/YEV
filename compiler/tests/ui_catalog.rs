@@ -194,7 +194,47 @@ fn a_delivered_component_has_its_function() {
         }
     }
     assert_eq!(
-        delivered_count, 5,
-        "five of the 79 are delivered, and the count moves when the library does"
+        delivered_count, 36,
+        "36 of the 79 are delivered, and the count moves when the library does"
+    );
+}
+
+/// Every delivered component is a node the library builds and the render names.
+///
+/// This is the assertion the count cannot make. A delivered row asks only that a function with the
+/// catalogue's name exists somewhere in the library, so swapping one row's function for another
+/// existing function would pass both the existence check and the count. Tying each row to a line of
+/// the render closes it: `bootstrap/ui/element.yev` holds one node of every delivered component in
+/// `delivered`, and the run prints `render_text` of each, so a component whose row names the wrong
+/// function is a component the render never names.
+#[test]
+fn every_delivered_component_is_a_node_the_render_names() {
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("run")
+        .arg(root().join("bootstrap/ui/element.yev"))
+        .output()
+        .expect("the yev binary should run");
+    assert!(
+        run.status.success(),
+        "the library runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let rendered = String::from_utf8_lossy(&run.stdout).to_string();
+    let lines: Vec<&str> = rendered.lines().collect();
+    let mut unnamed: Vec<String> = Vec::new();
+    for (name, (status, _)) in delivered() {
+        if status != "delivered" {
+            continue;
+        }
+        let named = lines
+            .iter()
+            .any(|line| *line == name || line.starts_with(&format!("{name}(")));
+        if !named {
+            unnamed.push(name.clone());
+        }
+    }
+    assert!(
+        unnamed.is_empty(),
+        "these components are named as delivered and no node of them is in the render: {unnamed:?}"
     );
 }

@@ -119,3 +119,299 @@ if (record_complete(tree)) {
     print("records incomplete");
 }
 print(int_text(records(tree)));
+fn stack_tag() -> String {
+    return "Stack";
+}
+
+fn stack(children: List<Element>) -> Element {
+    return element(stack_tag(), "stack", "group", "children", "idle", children);
+}
+
+fn grid_tag() -> String {
+    return "Grid";
+}
+
+fn grid(children: List<Element>) -> Element {
+    return element(grid_tag(), "grid", "group", "children", "idle", children);
+}
+
+fn flow_tag() -> String {
+    return "Flow";
+}
+
+fn flow(children: List<Element>) -> Element {
+    return element(flow_tag(), "flow", "group", "children", "idle", children);
+}
+
+fn wrap_tag() -> String {
+    return "Wrap";
+}
+
+fn wrap(children: List<Element>) -> Element {
+    return element(wrap_tag(), "wrap", "group", "children", "idle", children);
+}
+
+fn scroll_view_tag() -> String {
+    return "ScrollView";
+}
+
+fn scroll_view(children: List<Element>) -> Element {
+    return element(scroll_view_tag(), "scrollview", "group", "children", "idle", children);
+}
+
+fn scroll_tag() -> String {
+    return "Scroll";
+}
+
+fn scroll(children: List<Element>) -> Element {
+    return element(scroll_tag(), "scroll", "group", "children", "idle", children);
+}
+
+fn overlay_tag() -> String {
+    return "Overlay";
+}
+
+fn overlay(children: List<Element>) -> Element {
+    return element(overlay_tag(), "overlay", "group", "children", "idle", children);
+}
+
+fn safe_area_tag() -> String {
+    return "SafeArea";
+}
+
+fn safe_area(children: List<Element>) -> Element {
+    return element(safe_area_tag(), "safearea", "group", "children", "idle", children);
+}
+
+fn spacer_tag() -> String {
+    return "Spacer";
+}
+
+fn spacer() -> Element {
+    return leaf(spacer_tag(), "spacer", "space", "Spacer", "idle");
+}
+
+fn divider_tag() -> String {
+    return "Divider";
+}
+
+fn divider() -> Element {
+    return leaf(divider_tag(), "divider", "space", "Divider", "idle");
+}
+
+fn rich_text_tag() -> String {
+    return "RichText";
+}
+
+fn rich_text(text: String) -> Element {
+    return leaf(rich_text_tag(), "richtext", "text", text, "idle");
+}
+
+fn badge_tag() -> String {
+    return "Badge";
+}
+
+fn badge(text: String) -> Element {
+    return leaf(badge_tag(), "badge", "text", text, "idle");
+}
+
+fn icon_tag() -> String {
+    return "Icon";
+}
+
+fn icon(text: String) -> Element {
+    return leaf(icon_tag(), "icon", "text", text, "idle");
+}
+
+fn form_tag() -> String {
+    return "Form";
+}
+
+fn form(children: List<Element>) -> Element {
+    return element(form_tag(), "form", "group", "children", "idle", children);
+}
+
+fn validation_message_tag() -> String {
+    return "ValidationMessage";
+}
+
+fn validation_message(message: String) -> Element {
+    return leaf(validation_message_tag(), "validationmessage", "message", message, "idle");
+}
+
+fn progress_tag() -> String {
+    return "Progress";
+}
+
+fn progress(text: String) -> Element {
+    return leaf(progress_tag(), "progress", "text", text, "idle");
+}
+
+fn avatar_tag() -> String {
+    return "Avatar";
+}
+
+fn avatar(text: String) -> Element {
+    return leaf(avatar_tag(), "avatar", "text", text, "idle");
+}
+
+fn empty_state_tag() -> String {
+    return "EmptyState";
+}
+
+fn empty_state(message: String) -> Element {
+    return leaf(empty_state_tag(), "emptystate", "message", message, "idle");
+}
+
+fn loading_state_tag() -> String {
+    return "LoadingState";
+}
+
+fn loading_state(message: String) -> Element {
+    return leaf(loading_state_tag(), "loadingstate", "message", message, "idle");
+}
+
+fn navigation_stack_tag() -> String {
+    return "NavigationStack";
+}
+
+fn navigation_stack(children: List<Element>) -> Element {
+    return element(navigation_stack_tag(), "navigationstack", "group", "children", "idle", children);
+}
+
+fn tab_bar_tag() -> String {
+    return "TabBar";
+}
+
+fn tab_bar(children: List<Element>) -> Element {
+    return element(tab_bar_tag(), "tabbar", "group", "children", "idle", children);
+}
+
+fn tab_view_tag() -> String {
+    return "TabView";
+}
+
+fn tab_view(children: List<Element>) -> Element {
+    return element(tab_view_tag(), "tabview", "group", "children", "idle", children);
+}
+
+fn navigation_bar_tag() -> String {
+    return "NavigationBar";
+}
+
+fn navigation_bar(children: List<Element>) -> Element {
+    return element(navigation_bar_tag(), "navigationbar", "group", "children", "idle", children);
+}
+
+fn app_bar_tag() -> String {
+    return "AppBar";
+}
+
+fn app_bar(children: List<Element>) -> Element {
+    return element(app_bar_tag(), "appbar", "group", "children", "idle", children);
+}
+
+fn drawer_tag() -> String {
+    return "Drawer";
+}
+
+fn drawer(children: List<Element>) -> Element {
+    return element(drawer_tag(), "drawer", "group", "children", "idle", children);
+}
+
+fn card_tag() -> String {
+    return "Card";
+}
+
+fn card(children: List<Element>) -> Element {
+    return element(card_tag(), "card", "group", "children", "idle", children);
+}
+
+fn panel_tag() -> String {
+    return "Panel";
+}
+
+fn panel(children: List<Element>) -> Element {
+    return element(panel_tag(), "panel", "group", "children", "idle", children);
+}
+
+fn list_tag() -> String {
+    return "List";
+}
+
+fn list(children: List<Element>) -> Element {
+    return element(list_tag(), "list", "group", "children", "idle", children);
+}
+
+fn lazy_list_tag() -> String {
+    return "LazyList";
+}
+
+fn lazy_list(children: List<Element>) -> Element {
+    return element(lazy_list_tag(), "lazylist", "group", "children", "idle", children);
+}
+
+fn table_tag() -> String {
+    return "Table";
+}
+
+fn table(children: List<Element>) -> Element {
+    return element(table_tag(), "table", "group", "children", "idle", children);
+}
+
+fn collection_tag() -> String {
+    return "Collection";
+}
+
+fn collection(children: List<Element>) -> Element {
+    return element(collection_tag(), "collection", "group", "children", "idle", children);
+}
+
+
+// One node of every component the catalogue names as delivered, so the render shows each one.
+// A delivered row is tied to this list: `compiler/tests/ui_catalog.rs` holds the render to the
+// catalogue, so a row whose function is somebody else's fails rather than passing on the name.
+let delivered: List<Element> = [
+    element(column_tag(), "column", "group", "children", "idle", [leaf("Text", "in column", "text", "x", "idle")]),
+    element(row_tag(), "row", "group", "children", "idle", [leaf("Text", "in row", "text", "x", "idle")]),
+    leaf(text_tag(), "text", "text", "text", "idle"),
+    leaf(label_tag(), "label", "text", "label", "idle"),
+    leaf(button_tag(), "button", "button", "Go", "enabled"),
+    stack([leaf("Text", "in stack", "text", "x", "idle")]),
+    grid([leaf("Text", "in grid", "text", "x", "idle")]),
+    flow([leaf("Text", "in flow", "text", "x", "idle")]),
+    wrap([leaf("Text", "in wrap", "text", "x", "idle")]),
+    scroll_view([leaf("Text", "in scrollview", "text", "x", "idle")]),
+    scroll([leaf("Text", "in scroll", "text", "x", "idle")]),
+    overlay([leaf("Text", "in overlay", "text", "x", "idle")]),
+    safe_area([leaf("Text", "in safearea", "text", "x", "idle")]),
+    spacer(),
+    divider(),
+    rich_text("richtext text"),
+    badge("badge text"),
+    icon("icon text"),
+    form([leaf("Text", "in form", "text", "x", "idle")]),
+    validation_message("validationmessage message"),
+    progress("progress text"),
+    avatar("avatar text"),
+    empty_state("emptystate message"),
+    loading_state("loadingstate message"),
+    navigation_stack([leaf("Text", "in navigationstack", "text", "x", "idle")]),
+    tab_bar([leaf("Text", "in tabbar", "text", "x", "idle")]),
+    tab_view([leaf("Text", "in tabview", "text", "x", "idle")]),
+    navigation_bar([leaf("Text", "in navigationbar", "text", "x", "idle")]),
+    app_bar([leaf("Text", "in appbar", "text", "x", "idle")]),
+    drawer([leaf("Text", "in drawer", "text", "x", "idle")]),
+    card([leaf("Text", "in card", "text", "x", "idle")]),
+    panel([leaf("Text", "in panel", "text", "x", "idle")]),
+    list([leaf("Text", "in list", "text", "x", "idle")]),
+    lazy_list([leaf("Text", "in lazylist", "text", "x", "idle")]),
+    table([leaf("Text", "in table", "text", "x", "idle")]),
+    collection([leaf("Text", "in collection", "text", "x", "idle")])
+];
+
+var which: Int64 = 0;
+while (which < len(delivered)) {
+    print(render_text(delivered[which]));
+    which = which + 1;
+}
