@@ -30,6 +30,109 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// system and the ABI, because an architecture alone does not say how a call is made.
 pub const TARGET: &str = "x86_64-unknown-linux-gnu";
 
+/// What the runtime asks the kernel to do, named by the operation rather than by the number.
+///
+/// The seam is three parts per call: **what the call is** (this enum), **how the target makes it**
+/// ([`Makes`]), and **how failure is reported** ([`Failure`]). A table of five numbers is not enough
+/// to describe a second target: on Android arm64 there is no `open` syscall at all - it is `openat`
+/// with a leading `AT_FDCWD` - and failure arrives as -1 with `errno` set rather than as -errno in
+/// the result register. The portable operation is therefore "open this path", not "make this call
+/// with these arguments", which is why the description is per call and not per number.
+///
+/// One implementation exists: [`X86_64_LINUX`]. The symbol arm is representable so that the next
+/// target is a second value rather than a second seam, and it is unimplemented until a target needs
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Call {
+    Read,
+    Write,
+    Open,
+    Close,
+    Exit,
+}
+
+/// How a target makes a call: a syscall number, or a symbol the program calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Makes {
+    /// The number goes in the target's syscall register and the instruction is the target's own.
+    Syscall(u64),
+    /// A branch to a name the target's library provides. Represented, not implemented: no target
+    /// this compiler builds for uses it yet.
+    Symbol(&'static str),
+}
+
+/// How a target reports that a call failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// A negative answer in the result register, the kernel's convention on x86-64.
+    NegativeResult,
+    /// -1 in the result register with the cause in `errno`: a library's convention, and the one the
+    /// two mobile targets report.
+    MinusOneWithErrno,
+    /// The call does not come back, so there is nothing to check.
+    NeverReturns,
+}
+
+/// One call as a target makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallSpec {
+    pub makes: Makes,
+    pub failure: Failure,
+}
+
+/// The five calls a target has to describe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Calls {
+    pub read: CallSpec,
+    pub write: CallSpec,
+    pub open: CallSpec,
+    pub close: CallSpec,
+    pub exit: CallSpec,
+}
+
+/// The one target this compiler builds for.
+pub const X86_64_LINUX: Calls = Calls {
+    read: CallSpec {
+        makes: Makes::Syscall(0),
+        failure: Failure::NegativeResult,
+    },
+    write: CallSpec {
+        makes: Makes::Syscall(1),
+        failure: Failure::NegativeResult,
+    },
+    open: CallSpec {
+        makes: Makes::Syscall(2),
+        failure: Failure::NegativeResult,
+    },
+    close: CallSpec {
+        makes: Makes::Syscall(3),
+        failure: Failure::NegativeResult,
+    },
+    exit: CallSpec {
+        makes: Makes::Syscall(60),
+        failure: Failure::NeverReturns,
+    },
+};
+
+impl Calls {
+    /// The number a call is made with, for the target that makes its calls by number.
+    pub fn number(&self, call: Call) -> u64 {
+        let spec = match call {
+            Call::Read => self.read,
+            Call::Write => self.write,
+            Call::Open => self.open,
+            Call::Close => self.close,
+            Call::Exit => self.exit,
+        };
+        match spec.makes {
+            Makes::Syscall(number) => number,
+            Makes::Symbol(name) => {
+                panic!("`{name}` is a symbol call and this target makes calls by number")
+            }
+        }
+    }
+}
+
 /// The code a program is refused with when this back end cannot emit it yet.
 pub use crate::lower::NOT_COMPILED;
 
@@ -1754,6 +1857,11 @@ fn emit_inst(
     inst: &Inst,
     done: &str,
 ) -> Result<(), crate::diagnostic::Diagnostic> {
+    // The one call this function makes reads its number from the target's description like the
+    // runtime's own. The name is not `close`: this function binds the `Release` form's own `close`
+    // flag, and a format string's implicit capture would take that one and write `$true` where the
+    // number belongs - which is what happened once, and what the byte-for-byte diff caught.
+    let close_number = X86_64_LINUX.number(Call::Close);
     let name = label(&function.name);
     match inst {
         Inst::Const { dst, value } => match value {
@@ -2860,7 +2968,7 @@ fn emit_inst(
             if *close {
                 let done = format!("release_{}_{}", label(&function.name), file.0);
                 out.push_str(&format!(
-                    "    mov {slot}, %rdi\n    test %rdi, %rdi\n    js {done}\n    mov $3, %rax\n    syscall\n    movq $-1, {slot}\n{done}:\n",
+                    "    mov {slot}, %rdi\n    test %rdi, %rdi\n    js {done}\n    mov ${close_number}, %rax\n    syscall\n    movq $-1, {slot}\n{done}:\n",
                     slot = layout.slot(*file),
                     done = done
                 ));
@@ -3861,6 +3969,13 @@ fn runtime(
     watches: &str,
     watch_words: &str,
 ) -> String {
+    // Every call the runtime makes reads its number from the target's description rather than from
+    // a literal, so a target that makes a call another way has one place to say so.
+    let read = X86_64_LINUX.number(Call::Read);
+    let write = X86_64_LINUX.number(Call::Write);
+    let open = X86_64_LINUX.number(Call::Open);
+    let close = X86_64_LINUX.number(Call::Close);
+    let exit = X86_64_LINUX.number(Call::Exit);
     // The cause of a failed open is chosen by the number the kernel answered with: one comparison
     // and one jump per entry of the table, and each entry's own stub writes its word.
     let mut open_cause_dispatch = String::new();
@@ -4081,13 +4196,13 @@ _start:
 {counts}    # The tasks a program never joined run before it ends (part 13 §13.4).
     xor %rdi, %rdi
     call yev_drain
-    mov $60, %rax
+    mov ${exit}, %rax
     xor %rdi, %rdi
     syscall
 
 # write: %rdi is the stream, %rsi the bytes, %rdx how many.
 yev_write:
-    mov $1, %rax
+    mov ${write}, %rax
     syscall
     ret
 @@WATCH_HOOKS@@
@@ -4197,7 +4312,7 @@ yev_open_path:
     jmp yev_open_path
 yev_open_terminated:
     movb $0, (%rax,%rdx)
-    mov $2, %rax
+    mov ${open}, %rax
     mov -32(%rbp), %rdi
     mov $0, %rsi
     mov -24(%rbp), %rcx
@@ -4268,7 +4383,7 @@ yev_open_errno_number:
     mov $1, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -4285,7 +4400,7 @@ yev_read_handle:
 yev_read_handle_loop:
     cmp ${read_limit}, %r9
     jae yev_read_handle_full
-    mov $0, %rax
+    mov ${read}, %rax
     mov -8(%rbp), %rdi
     lea yev_read_scratch(%rip), %rsi
     add %r9, %rsi
@@ -4297,7 +4412,7 @@ yev_read_handle_loop:
     add %rax, %r9
     jmp yev_read_handle_loop
 yev_read_handle_full:
-    mov $0, %rax
+    mov ${read}, %rax
     mov -8(%rbp), %rdi
     lea yev_read_scratch(%rip), %rsi
     add ${read_limit}, %rsi
@@ -4315,7 +4430,7 @@ yev_read_handle_full:
     mov $1, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 yev_read_handle_done:
@@ -4358,7 +4473,7 @@ yev_write_handle_loop:
     mov -24(%rbp), %rdx
     test %rdx, %rdx
     jz yev_write_handle_done
-    mov $1, %rax
+    mov ${write}, %rax
     mov -8(%rbp), %rdi
     mov -16(%rbp), %rsi
     syscall
@@ -4425,7 +4540,7 @@ yev_read_file_path:
     jmp yev_read_file_path
 yev_read_file_terminated:
     movb $0, (%rax,%rdx)
-    mov $2, %rax
+    mov ${open}, %rax
     mov -48(%rbp), %rdi
     mov $0, %rsi
     mov $0, %rdx
@@ -4439,7 +4554,7 @@ yev_read_file_terminated:
 yev_read_file_loop:
     cmp ${read_limit}, %r9
     jae yev_read_file_full
-    mov $0, %rax
+    mov ${read}, %rax
     mov -24(%rbp), %rdi
     mov -32(%rbp), %rsi
     add %r9, %rsi
@@ -4454,7 +4569,7 @@ yev_read_file_full:
     # The run is full, and a full run is not a file that is too large: one more byte decides it. A
     # file of exactly the bytes a call holds answers all of them, and only a byte that is there
     # past the end makes the file larger than the bytes a run holds for one.
-    mov $0, %rax
+    mov ${read}, %rax
     mov -24(%rbp), %rdi
     lea yev_read_scratch(%rip), %rsi
     add ${read_limit}, %rsi
@@ -4463,7 +4578,7 @@ yev_read_file_full:
     test %rax, %rax
     jle yev_read_file_done
     mov -24(%rbp), %rdi
-    mov $3, %rax
+    mov ${close}, %rax
     syscall
     lea yev_file_size(%rip), %rsi
     mov ${file_size}, %rdx
@@ -4475,12 +4590,12 @@ yev_read_file_full:
     mov $1, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 yev_read_file_done:
     mov -24(%rbp), %rdi
-    mov $3, %rax
+    mov ${close}, %rax
     syscall
     # The answer is a list with one slot of eight bytes for each byte of the file, and the bytes
     # themselves are in the arena too - the read put them there one byte a byte before this. A run
@@ -4529,7 +4644,7 @@ yev_read_file_no_room:
     mov $1, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 yev_read_file_none:
@@ -5245,7 +5360,7 @@ yev_fault_float_range:
     mov ${float_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5464,7 +5579,7 @@ yev_panic:
     mov $1, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5499,7 +5614,7 @@ yev_fault_subsequence:
     mov ${subsequence_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5527,7 +5642,7 @@ yev_fault_at:
     mov ${at_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5555,7 +5670,7 @@ yev_fault_text_byte:
     mov ${text_byte_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5590,7 +5705,7 @@ yev_fault_text_slice_range:
     mov ${text_slice_not_one}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5618,7 +5733,7 @@ yev_fault_text_slice_cut:
     mov ${text_slice_cut_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -5822,7 +5937,7 @@ yev_fault_overflow:
 yev_fault:
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 
@@ -6204,7 +6319,7 @@ yev_fault_convert:
     mov ${convert_tail}, %rdx
     mov $2, %rdi
     call yev_write
-    mov $60, %rax
+    mov ${exit}, %rax
     mov $1, %rdi
     syscall
 

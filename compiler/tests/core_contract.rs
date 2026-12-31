@@ -217,3 +217,126 @@ fn a_call_records_its_callee_the_length_of_its_name_and_the_line_it_is_written_o
         "the record holds the source line the call is written on - line 8 in this case"
     );
 }
+
+#[test]
+fn every_syscall_reads_its_number_from_the_target_description() {
+    // The seam is only a seam while every call reads its number from it. A literal that comes back
+    // compiles, passes every behavioural test - the number is the same number - and quietly makes
+    // the target description a comment. So the check is on the emitter's own text: find every
+    // `syscall` the emitter writes, take the nearest `mov $..., %rax` before it, and require that
+    // it names a description rather than a number.
+    //
+    // "Every" is the whole point, and it is why this tracks string state across the file rather
+    // than looking at one line at a time. The emitter writes its runtime as one long literal, so
+    // most calls sit alone on a line with no quote on it, and one - the `Release` close - is
+    // written in the middle of a literal with its number and its branch around it. A check that
+    // looked for lines *ending* in `syscall` saw 24 of the 25 and passed, and the site it could
+    // not see was the one that needed a renamed binding to stop emitting `mov $true, %rax`.
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/native.rs"))
+        .expect("the emitter's source is readable");
+    let bytes = source.as_bytes();
+    // Which bytes are inside a string literal: a quote opens one, a backslash escapes what follows,
+    // and `//` outside a literal starts a comment that runs to the end of the line.
+    let mut inside = vec![false; bytes.len()];
+    let mut string = false;
+    let mut comment = false;
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if comment {
+            if byte == b'\n' {
+                comment = false;
+            }
+        } else if string {
+            if byte == b'\\' {
+                at += 2;
+                continue;
+            } else if byte == b'"' {
+                string = false;
+            } else {
+                inside[at] = true;
+            }
+        } else if byte == b'/' && at + 1 < bytes.len() && bytes[at + 1] == b'/' {
+            comment = true;
+        } else if byte == b'"' {
+            string = true;
+        }
+        at += 1;
+    }
+    // The number of `syscall` instructions the emitter writes. A number rather than a floor, so
+    // that a twenty-sixth call has to be looked at instead of absorbed by the check.
+    const CALLS: usize = 25;
+    let line_of = |position: usize| source[..position].matches('\n').count() + 1;
+    let mut described = 0;
+    let mut literals: Vec<(usize, String)> = Vec::new();
+    let mut orphan: Vec<usize> = Vec::new();
+    let mut found_any = 0;
+    for (position, _) in source.match_indices("syscall") {
+        if !inside[position] {
+            continue;
+        }
+        let start = source[..position]
+            .rfind('\n')
+            .map(|end| end + 1)
+            .unwrap_or(0);
+        let end = source[position..]
+            .find('\n')
+            .map(|offset| position + offset)
+            .unwrap_or(bytes.len());
+        let prefix = &source[start..position];
+        // A `syscall` inside the emitted text's own comment is prose the program carries, not an
+        // instruction the machine runs.
+        if prefix.trim_start().starts_with('#') {
+            continue;
+        }
+        found_any += 1;
+        // The number is looked for first on the call's own line, because a call written inside a
+        // longer literal carries its `mov` in that literal; then backwards, sixteen lines rather
+        // than two, because `open` sets its number, reads the path's length and its flags, and two
+        // branches reach the call through a label.
+        let mut found = None;
+        if let Some(before) = prefix.rfind("mov $") {
+            let rest = &prefix[before + "mov $".len()..];
+            if let Some(stop) = rest.find(", %rax") {
+                found = Some(rest[..stop].to_string());
+            }
+        }
+        if found.is_none() {
+            let line = line_of(position);
+            for back in (line.saturating_sub(17)..line.saturating_sub(1)).rev() {
+                let text = source.lines().nth(back).unwrap_or("").trim();
+                if let Some(rest) = text.strip_prefix("mov $") {
+                    if let Some(number) = rest.strip_suffix(", %rax") {
+                        found = Some(number.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = end;
+        match found {
+            Some(number) if number.starts_with('{') => described += 1,
+            Some(number) => literals.push((line_of(position), number)),
+            None => orphan.push(line_of(position)),
+        }
+    }
+    assert!(
+        orphan.is_empty(),
+        "every `syscall` has the number it is made with written before it: these lines do not - \
+         {orphan:?}"
+    );
+    assert!(
+        literals.is_empty(),
+        "a syscall number is written as a literal again instead of read from `X86_64_LINUX`: \
+         {literals:?}"
+    );
+    assert_eq!(
+        found_any, CALLS,
+        "the emitter writes {CALLS} `syscall` instructions; this found {found_any}. A call added \
+         or removed is a change to this count, not something the check absorbs."
+    );
+    assert_eq!(
+        described, CALLS,
+        "every one of the {CALLS} calls reads its number from the description: {described} do"
+    );
+}

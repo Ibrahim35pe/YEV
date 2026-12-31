@@ -416,6 +416,44 @@ table arrives, and until then (a) stands with the corpus and the watch profile a
 
 ---
 
+## Q-18 — How a target that is not Linux makes the runtime's calls
+
+**What is open.** The runtime makes five calls itself: read, write, open, close and exit, written
+into the emitted text as a number in `%rax` and a `syscall`. What a second target does with them is
+not in the specification. Part 31 §31.2 makes the processor's manual the reference for what an
+instruction means and says nothing about how a call is made; part 25 §25.1 names the platforms and
+not their interfaces.
+
+**What the sources say, for Android.** An Android application process runs under a seccomp filter
+installed in zygote that allows the syscalls bionic exposes and kills the process on any other -
+`SIGSYS`, "seccomp prevented call to disallowed system call" (Android Developers Blog, "Seccomp
+filter in Android O", 20 July 2017,
+https://android-developers.googleblog.com/2017/07/seccomp-filter-in-android-o.html). And **arm64 has
+no `open` syscall**: the kernel's `asm-generic/unistd.h` has `__NR_openat 56`, `__NR_close 57`,
+`__NR_read 63`, `__NR_write 64`, `__NR_exit 93`, and no `__NR_open`
+(https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/asm-generic/unistd.h). So on
+Android, `open` is not a different number for the same call - it is a different call with an extra
+argument, and failure is reported the way a library reports it: -1 with `errno` set, not -errno in
+the result register.
+
+**The options.** (a) Keep a table of five numbers per target, which cannot express Android's `open`
+at all. (b) A per-call description with three parts - what the call is, how the target makes it (a
+syscall number, or a symbol to call), and how failure is reported (a negative result, or -1 with
+`errno`) - with Linux supplying numbers and Android and iOS supplying symbols. (c) Two separate
+emitters, one per shape.
+
+**Recommendation, and why it is a recommendation.** (b). It is the only one of the three that
+expresses Android's `open`, and it makes the two mobile targets one shape rather than two: iOS
+forbids direct syscalls outright, so it and Android are the same case and Linux is the special one.
+(c) duplicates the runtime text. Cost of (b): the runtime's call sites become descriptions rather
+than constants, and the one target that works today has to produce byte-identical text through the
+new shape - which is the gate that decides whether the seam is too wide.
+
+**Where it appears.** `compiler/src/native.rs`, the runtime text; part 25 §25.1 and part 31 §31.2
+are the parts it would touch if it were decided.
+
+---
+
 ## How a question is closed
 
 A question is closed when the decision is written into the part it belongs to, the

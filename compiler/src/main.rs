@@ -1060,10 +1060,17 @@ fn emit(
     };
     let assembly_path = binary.with_extension("s");
     let object_path = binary.with_extension("o");
-    if let Err(error) = std::fs::write(&assembly_path, &assembly_text) {
+    // Both side files are written under a temporary name and renamed once the build has produced
+    // them both. A failure between the two writes would otherwise leave a new `.s` beside the
+    // previous build's `.o`, and that pair is exactly what a person opens when a build fails - two
+    // files that disagree about the program they describe. Nothing reads them, which is why the
+    // disagreement would never be noticed.
+    let assembly_temporary = binary.with_extension("s.new");
+    let object_temporary = binary.with_extension("o.new");
+    if let Err(error) = std::fs::write(&assembly_temporary, &assembly_text) {
         eprintln!(
             "error: could not write {}: {error}",
-            assembly_path.display()
+            assembly_temporary.display()
         );
         return ExitCode::from(EXIT_ERROR);
     }
@@ -1081,9 +1088,22 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     };
-    if let Err(error) = std::fs::write(&object_path, &object) {
-        eprintln!("error: could not write {}: {error}", object_path.display());
+    if let Err(error) = std::fs::write(&object_temporary, &object) {
+        eprintln!(
+            "error: could not write {}: {error}",
+            object_temporary.display()
+        );
         return ExitCode::from(EXIT_ERROR);
+    }
+    // Both are complete, so both take their real names together.
+    for (temporary, final_path) in [
+        (&assembly_temporary, &assembly_path),
+        (&object_temporary, &object_path),
+    ] {
+        if let Err(error) = std::fs::rename(temporary, final_path) {
+            eprintln!("error: could not name {}: {error}", final_path.display());
+            return ExitCode::from(EXIT_ERROR);
+        }
     }
     // Where every slot's bytes begin, read back from the object: the file describes the object a
     // debugger opens, so its offsets are the object's and not a count taken from the text.
@@ -1141,6 +1161,10 @@ fn emit(
             return ExitCode::from(EXIT_ERROR);
         }
     }
+    // A build that fails leaves the previous program at `-o` in place. Every compiler does that,
+    // the exit code says the build failed, and deleting a working program because this run could
+    // not produce a better one would surprise more people than it helps - so it is left alone
+    // deliberately rather than by omission.
     // The object stays beside the program: the compiler produces object files, and a build that
     // threw its own away would leave nothing to link by hand (part 31 §31.2).
     println!("{}", binary.display());
