@@ -158,10 +158,24 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         .iter()
         .map(|operand| {
             if let Some(immediate) = operand.strip_prefix('#') {
-                immediate
-                    .parse::<i64>()
-                    .map(Operand::Immediate)
-                    .map_err(|_| fault(format!("`{operand}` is not a number"), at, at + body.len()))
+                let value = immediate.parse::<i64>().map_err(|_| {
+                    fault(format!("`{operand}` is not a number"), at, at + body.len())
+                })?;
+                // Every immediate this assembler has goes in a 16-bit field. A value that does not
+                // fit is refused here, where the site is known, rather than truncated where the
+                // field is written: `mov x0, #65536` would otherwise encode MOVZ #0, which is a
+                // different number that compiles and runs.
+                if !(0..=0xFFFF).contains(&value) {
+                    return Err(fault(
+                        format!(
+                            "`{operand}` does not fit the 16-bit field an immediate is written in: \
+                             it takes 0 to 65535"
+                        ),
+                        at,
+                        at + body.len(),
+                    ));
+                }
+                Ok(Operand::Immediate(value))
             } else {
                 register(operand).map(Operand::Register).ok_or_else(|| {
                     fault(
@@ -196,6 +210,9 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
 /// The bytes one parsed instruction encodes to.
 pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
     let word = match (instruction.mnemonic, instruction.operands.as_slice()) {
+        // The cast is safe because `parse` refuses an immediate outside 0..=0xFFFF before an
+        // `Instruction` exists: the field is 16 bits and a value that did not fit would be written
+        // as a different number.
         ("mov", [Operand::Register(register), Operand::Immediate(immediate)]) => {
             movz_x(register.index, *immediate as u16)
         }

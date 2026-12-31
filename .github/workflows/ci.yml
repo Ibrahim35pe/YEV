@@ -35,8 +35,11 @@ jobs:
       - name: Install the AArch64 runner
         # The AArch64 smoke test runs the program it assembles, and this is the only machine that
         # can: there is no aarch64 assembler in the image, and the test fails rather than skipping
-        # when it has nothing to run the program with.
-        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
+        # when it has nothing to run the program with. `qemu-user` is the package that ships
+        # /usr/bin/qemu-aarch64, which is the test's first candidate; `qemu-user-static` is a
+        # virtual package on this image, so naming it fails the install instead of installing a
+        # runner under another name.
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
 
       - name: Test
         run: cargo test

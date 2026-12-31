@@ -27,3 +27,21 @@ fn the_exit_program_is_three_words_in_the_order_the_kernel_expects() {
     assert_eq!(&text[4..8], &[0xA8, 0x0B, 0x80, 0xD2]); // mov x8, #93
     assert_eq!(&text[8..12], &[0x01, 0x00, 0x00, 0xD4]); // svc #0
 }
+
+#[test]
+fn an_immediate_that_does_not_fit_the_field_is_refused_at_the_site() {
+    let text = ".text\n_start:\n    mov x0, #65536\n";
+    let refused = yev::aarch64::parse(text).expect_err("65536 does not fit a 16-bit field");
+    let sentence = format!("{refused:?}");
+    assert!(
+        sentence.contains("65536") && sentence.contains("65535"),
+        "the refusal names the value and the range: {sentence}"
+    );
+    // The span is the operand's place in the text, not the file's first byte.
+    assert!(
+        sentence.contains("start: 18"),
+        "the span points at the instruction: {sentence}"
+    );
+    // The control: the largest value that does fit is accepted.
+    yev::aarch64::parse(".text\n_start:\n    mov x0, #65535\n").expect("65535 fits");
+}

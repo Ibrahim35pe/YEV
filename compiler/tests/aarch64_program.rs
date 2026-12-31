@@ -115,3 +115,35 @@ fn start(program: &std::path::Path) -> Option<i32> {
         .expect("the runner starts");
     status.code()
 }
+
+/// A status that is not 0, so a program that does nothing cannot pass: the run reads what the
+/// program asked for rather than the absence of a complaint.
+#[test]
+fn the_status_the_program_asks_for_is_the_status_it_exits_with() {
+    let assembly = yev::aarch64::parse(
+        ".text\n.globl _start\n_start:\n    mov x0, #7\n    mov x8, #93\n    svc #0\n",
+    )
+    .expect("the assembler reads the program");
+    let object = yev::elf::object_for(Machine::AArch64, &assembly).expect("it assembles");
+    let read = yev::linker::open_for(Machine::AArch64, &object, "the object")
+        .expect("the linker reads it back");
+    let binary = yev::linker::link_for(Machine::AArch64, &[read], &["the object".to_string()])
+        .expect("the linker links it");
+    let directory = std::env::temp_dir().join(format!("yev-aarch64-status-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory to run in");
+    let path = directory.join("program");
+    std::fs::write(&path, &binary).expect("the program is written");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("the program is marked runnable");
+    }
+    let status = start(&path);
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(7),
+        "the program exits with the status it asked for"
+    );
+}
