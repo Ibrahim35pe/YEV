@@ -1128,6 +1128,77 @@ fn a_division_that_leaves_the_range_stops_the_run() {
     );
 }
 
+/// A list is the values it was built from: its length is the first word of the run, and a position
+/// inside it reads the value at that place. The expectation is the interpreter's own output, so the
+/// layout is held to the language rather than to the emitter's idea of it.
+#[test]
+fn a_list_is_the_values_it_was_built_from() {
+    let source =
+        "let xs = [7, 8, 9];\nprint(xs[0]);\nprint(xs[2]);\nprint(xs[0] + xs[1] + xs[2]);\n";
+    let expected = interpreted_text(source);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "list-values");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(0), expected.as_str(), ""),
+        "the list does not hold the values it was built from"
+    );
+}
+
+/// A position past the end stops the run, with the interpreter's sentence and both of its numbers:
+/// the length the list has and the position that was asked for. The expectation is taken from the
+/// interpreter running the same program, so the two numbers are the ones the language writes rather
+/// than ones this test typed.
+#[test]
+fn a_position_past_the_end_stops_the_run() {
+    let source = "let xs = [1, 2, 3];\nprint(xs[9]);\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("position.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4026");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "position");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "the position past the end did not stop the run with the interpreter's sentence: {said:?}"
+    );
+}
+
+/// A negative position is not below the length read unsigned, so it stops the run like any other
+/// position the list does not have - the check the x86-64 emitter makes and this one has to make
+/// the same way.
+#[test]
+fn a_negative_position_stops_the_run() {
+    let source = "let xs = [1, 2, 3];\nprint(xs[0 - 1]);\n";
+    let directory = scratch();
+    let raised = yev::run_in(
+        &yev::Source::new("negative-position.yev", source),
+        &directory,
+        &mut Vec::new(),
+    )
+    .expect_err("the interpreter stops on this program");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(raised.code, "YEV4026");
+    let expected = format!("error[{}]: {}\n", raised.code, raised.message);
+    let directory = scratch();
+    let (status, written, said) = run_source(source, &directory, "negative-position");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        (status, written.as_str(), said.as_str()),
+        (Some(1), "", expected.as_str()),
+        "a negative position did not stop the run: {said:?}"
+    );
+}
+
 /// Run a program that prints every value and compare each line to the host's text for it. The
 /// inventory and the program shape come from `common`, which is the same inventory the native back
 /// end's `float_native` uses: one list of values, so the two back ends cannot drift apart about what

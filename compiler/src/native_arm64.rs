@@ -1684,6 +1684,15 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     }
     // A report ends its line, whether or not the sentence the lowering built carries one.
     strings.push(("yev_panic_end".to_string(), "\n".to_string()));
+    // The pieces of the out-of-range sentence for a list position: two run-time numbers go between
+    // them, so the sentence is written in three parts around two prints (part 16 §16.5).
+    for (label, piece) in [
+        ("yev_at_head", crate::native::AT_HEAD),
+        ("yev_at_middle", crate::native::AT_MIDDLE),
+        ("yev_at_tail", crate::native::AT_TAIL),
+    ] {
+        strings.push((label.to_string(), piece.to_string()));
+    }
     // The depth sentence of every function, after the program's own literals so a reader looking for
     // the first literal of a program finds it first.
     for function in &module.functions {
@@ -1799,6 +1808,9 @@ enum Kind {
     /// A text the program produced at run time: the pointer is in the slot and the count that was
     /// read is in the eight bytes before the bytes.
     Text,
+    /// A list: the pointer is in the slot, the length is the first word it points at, and the
+    /// values follow.
+    List,
 }
 
 /// One function's assembly.
@@ -1830,6 +1842,9 @@ fn body(
             | Inst::Open { dst, .. }
             | Inst::ReadText { dst, .. }
             | Inst::Copy { dst, .. }
+            | Inst::List { dst, .. }
+            | Inst::Length { dst, .. }
+            | Inst::At { dst, .. }
             | Inst::Phi { dst, .. } = instruction
             {
                 let slot = slots.len() + 1;
@@ -2489,6 +2504,17 @@ fn body(
                                 text.push_str("    mov x0, #1\n");
                                 text.push_str("    bl yev_write\n");
                             }
+                            // The checker refuses a print of a list (`YEV3023`), so a program this
+                            // arm is handed cannot reach here: the arm exists so the match is
+                            // exhaustive, and it refuses rather than writing a list as if it had a
+                            // text form.
+                            Some(Kind::List) => {
+                                return Err(refusal(format!(
+                                    "a print of a list in `{}`, which the checker refuses before \
+                                     this back end sees the program",
+                                    function.name
+                                )))
+                            }
                             Some(Kind::Float) => {
                                 text.push_str(&format!(
                                     "    ldr x0, [sp, #{}]\n",
@@ -2623,6 +2649,125 @@ fn body(
                     text.push_str("    mov x0, #1\n");
                     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
                     text.push_str("    svc #0\n");
+                }
+                Inst::List { dst, ty, values } => {
+                    // A list is one handle to a run of slots this program owns: the length at the
+                    // handle and the values after it, with two words in front reserved so the text
+                    // length word at `-8` stays a text's alone (part 16 §16.5). Only single-slot
+                    // elements are written here; a list of a wider element type is refused by name
+                    // rather than laid out wrongly.
+                    let Type::List(element) = ty else {
+                        return Err(refusal(format!(
+                            "a list in `{}` whose type is not a list",
+                            function.name
+                        )));
+                    };
+                    if !matches!(**element, Type::I64 | Type::F64 | Type::Bool | Type::String) {
+                        return Err(refusal(format!(
+                            "a list of `{element:?}` in `{}`: this back end lays out a list of \
+                             values that take one slot, and this element takes more",
+                            function.name
+                        )));
+                    }
+                    let size = 16 + 8 * values.len();
+                    text.push_str(&format!("    {}\n", mov_wide("x0", size)));
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str("    add x0, x0, #16\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x1", values.len())));
+                    text.push_str("    str x1, [x0]\n");
+                    for (index, value) in values.iter().enumerate() {
+                        let Some(slot) = slots.get(value) else {
+                            return Err(refusal(format!(
+                                "a list in `{}` of a value `{}` never computed",
+                                function.name, value.0
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*slot)));
+                        text.push_str(&format!("    str x2, [x0, #{}]\n", 8 * (index + 1)));
+                    }
+                    let Some(slot) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a list in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
+                    kinds.insert(*dst, Kind::List);
+                }
+                Inst::Length { dst, value } => {
+                    let Some(slot) = slots.get(value) else {
+                        return Err(refusal(format!(
+                            "the length of a value `{}` never computed",
+                            value.0
+                        )));
+                    };
+                    let Some(target) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a length in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*slot)));
+                    text.push_str("    ldr x9, [x9]\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
+                    kinds.insert(*dst, Kind::Int);
+                }
+                Inst::At { dst, value, index } => {
+                    // The length is the first slot, so a position is inside the list when it is
+                    // below it read unsigned: a negative position is below nothing. A position
+                    // outside stops the run with the interpreter's sentence and its two numbers.
+                    let (Some(list), Some(position)) = (slots.get(value), slots.get(index)) else {
+                        return Err(refusal(format!(
+                            "a position in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let Some(target) = slots.get(dst) else {
+                        return Err(refusal(format!(
+                            "a position in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    let outside = format!("{}.at{}", entry(&function.name), slots[dst]);
+                    let inside = format!("{}.at_ok{}", entry(&function.name), slots[dst]);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*list)));
+                    text.push_str("    ldr x11, [x9]\n");
+                    text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(*position)));
+                    text.push_str("    cmp x10, x11\n");
+                    text.push_str(&format!("    b.lo {inside}\n"));
+                    text.push_str(&format!("{outside}:\n"));
+                    for (label, length) in [
+                        ("yev_at_head", crate::native::AT_HEAD.len()),
+                        ("yev_at_middle", crate::native::AT_MIDDLE.len()),
+                        ("yev_at_tail", crate::native::AT_TAIL.len()),
+                    ] {
+                        text.push_str("    mov x0, #2\n");
+                        text.push_str(&format!("    adr x1, {label}\n"));
+                        text.push_str("    add x1, x1, #8\n");
+                        text.push_str(&format!("    mov x2, #{length}\n"));
+                        text.push_str("    bl yev_write\n");
+                        if label == "yev_at_head" {
+                            text.push_str("    mov x0, x11\n");
+                            text.push_str("    bl yev_print_i64_err\n");
+                        } else if label == "yev_at_middle" {
+                            text.push_str(&format!(
+                                "    ldr x0, [sp, #{}]\n",
+                                offset_of(*position)
+                            ));
+                            text.push_str("    bl yev_print_i64_err\n");
+                        }
+                    }
+                    text.push_str("    mov x0, #1\n");
+                    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+                    text.push_str("    svc #0\n");
+                    text.push_str(&format!("{inside}:\n"));
+                    text.push_str("    mov x12, #8\n");
+                    text.push_str("    mul x13, x10, x12\n");
+                    text.push_str("    add x13, x13, #8\n");
+                    text.push_str("    add x13, x13, x9\n");
+                    text.push_str("    ldr x14, [x13]\n");
+                    text.push_str(&format!("    str x14, [sp, #{}]\n", offset_of(*target)));
+                    kinds.insert(*dst, Kind::Int);
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {
