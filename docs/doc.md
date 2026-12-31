@@ -85,8 +85,8 @@ error, and the command answers 1 at the end.
 
 ## What it covers, measured
 
-Over the repository at this tree: 561 `.yev` files, 521 of them described and 40 refused, plus one
-index page - so `yev doc . --out <dir>` writes 522 files and answers 1, because 40 files were refused.
+Over the repository at this tree: 580 `.yev` files, 540 of them described and 40 refused, plus one
+index page - so `yev doc . --out <dir>` writes 541 files and answers 1, because 40 files were refused.
 The refusals are the fixtures the parser does not accept, which are written to be parse errors; a file
 the parser rejects has no declarations to describe. The test runs the command twice over the whole
 repository into two directories, compares every file it wrote byte for byte, and asserts all three

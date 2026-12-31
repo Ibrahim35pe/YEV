@@ -77,17 +77,17 @@ loss.
 
 ## The repository it is held over
 
-Measured on the tree this increment landed in, and pinned in `compiler/tests/format.rs`:
+Measured on this tree, and pinned in `compiler/tests/format.rs`:
 
 | count | what it counts |
 | --- | --- |
-| 561 | `.yev` files in the repository, every one formatted in the test |
-| 519 | files that carry at least one comment |
-| 1355 | comments in those files |
+| 580 | `.yev` files in the repository, every one formatted in the test |
+| 535 | files that carry at least one comment |
+| 2950 | comments in those files |
 | 23 | files the lexer refuses, all of them conformance cases whose `.err` names the same code |
-| 538 | files that format |
+| 557 | files that format |
 
-The 23 refusals were measured across the whole repository rather than read off the corpus: 23 of 561
+The 23 refusals were measured across the whole repository rather than read off the corpus: 23 of 580
 refuse, all 23 are corpus cases, and each one has a `.err` sibling naming the code the lexer gave it —
 so every one is a fixture that refuses on purpose (a bad exponent, an unterminated string, a reserved
 word used as a name) and not a file this formatter cannot read. The set is pinned by name and code, so
@@ -95,7 +95,7 @@ a file that starts or stops refusing is a named failure rather than a skip.
 
 ## The four assertions, and what each is watched failing against
 
-1. **Every file is walked and the count is asserted** (561), with a refusal named by path and code
+1. **Every file is walked and the count is asserted** (580), with a refusal named by path and code
    rather than skipped. Watched by adding a `.yev` file, which moves the count and fails the test.
 2. **Every comment is kept**: the comment texts found in the input equal those found in the output, in
    order, by the test's own scanner, with the two scanners held to each other and the totals pinned.
