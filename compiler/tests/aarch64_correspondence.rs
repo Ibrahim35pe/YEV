@@ -77,11 +77,12 @@ fn run_emitted(
     // defect this test exists to find, and not the same thing as a run that never came back. The
     // two were one bucket until a run that segfaulted was reported as "did not finish", which sent
     // the reader looking for a hang in a program that had already died.
+    let crashed = common::ended_by_a_signal(&output.status);
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).to_string(),
         String::from_utf8_lossy(&output.stderr).to_string(),
-        output.status.code().is_none(),
+        crashed,
     )
 }
 

@@ -491,6 +491,16 @@ impl Scratch {
     }
 }
 
+/// Whether a process that has finished was killed by a signal rather than exiting on its own.
+///
+/// A run the suite bounded never reaches its caller when the deadline fires: [`output_within`] panics
+/// instead. So a returned process finished, and a finished process with no exit code was killed by a
+/// signal. That is a crash, and naming it as one is the difference between sending a reader to look
+/// for a hang and telling them the program died.
+pub fn ended_by_a_signal(status: &std::process::ExitStatus) -> bool {
+    status.code().is_none()
+}
+
 /// Every entry in the temporary directory this suite could have made, by name.
 ///
 /// The suite names everything it creates with the `yev-` prefix and its own process id - `scratch` and
