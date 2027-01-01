@@ -71,9 +71,14 @@ failure is back at build time, where the part 17 sentence says it is, and a refu
 binary (`tests/arena_ceiling.rs` holds both sides: refused there, built and run at 1.5 GiB).
 
 That check is the encoding's, not a number's: what has to fit is the distance from the instruction
-that names the arena to the arena's end, so the edge moves with the program. 1,610,612,736 bytes
-builds and runs for the walk's programs, which is why the measurement below stays inside it, and a
-program of one statement builds and runs past it. No bisection for "the ceiling" is worth running,
+that names the arena to the arena's end, so the edge moves with the program, and it moves by the
+size of everything the program puts in front of the arena. For the one-statement program above, the
+refused reference at `0x401016` reaches 2,148,658,646 bytes while the arena it asked for is
+2,147,483,647: the difference, 1,174,999 bytes, is the text, the data and the headers that sit
+between the reference and the arena's start, and that is how much of the 2 GiB this program cannot
+use. A program with more in front of it loses more. 1,610,612,736 bytes builds and runs for the
+walk's programs, which is why the measurement below stays inside it, and a program of one statement
+builds and runs past it. No bisection for "the ceiling" is worth running,
 because there is no single number to find; raising it means addressing the arena through a base
 register instead, which is a change to every line that names it.
 
