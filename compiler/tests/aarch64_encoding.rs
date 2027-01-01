@@ -592,6 +592,52 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
     );
 }
 
+/// The task queue's tables are the size the constant says, and the size is read out of the emitted
+/// section rather than written twice: a table that is one entry short is a spawn that writes past
+/// the table it indexes, and an identity indexes all three.
+#[test]
+fn the_task_tables_are_as_long_as_the_constant_says() {
+    let text = yev::native_arm64::heap();
+    let entries = yev::native::TASKS + 1;
+    let mut sizes: Vec<(&str, usize)> = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    for (at, line) in lines.iter().enumerate() {
+        let name = line.trim_end_matches(':');
+        if !["yev_task_site", "yev_task_done", "yev_task_parent"].contains(&name) {
+            continue;
+        }
+        let space = lines
+            .get(at + 1)
+            .unwrap_or_else(|| panic!("`{name}` has no size"));
+        let bytes: usize = space
+            .trim()
+            .strip_prefix(".space ")
+            .unwrap_or_else(|| panic!("`{name}` is not a `.space`: {space}"))
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("`{name}`'s size is not a number: {space}"));
+        sizes.push((name, bytes));
+    }
+    assert_eq!(
+        sizes.len(),
+        3,
+        "the queue's three per-task tables are not all in the emitted section: {sizes:?}"
+    );
+    for (name, bytes) in &sizes {
+        assert_eq!(
+            *bytes,
+            8 * entries,
+            "`{name}` is {bytes} bytes and an identity indexes {entries} entries of eight"
+        );
+    }
+    assert!(
+        text.contains("yev_task:\n")
+            && text.contains("yev_task_head:\n")
+            && text.contains("yev_task_tail:\n"),
+        "the current task and the queue's two ends are not in the emitted section"
+    );
+}
+
 /// The allocator's contract is one sentence - the path that returns writes `x0` and `x9` to `x13` -
 /// and every routine that calls it keeps what it needs in `x14` to `x17` because of it. A version
 /// that wrote one of those would corrupt a caller's text mid-copy rather than fail, so the sentence

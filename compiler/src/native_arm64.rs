@@ -1923,6 +1923,23 @@ pub fn heap() -> String {
     ));
     text.push_str("yev_heap_next:\n");
     text.push_str("    .space 8\n");
+    // The task queue's own storage, in the same section and for the same reason: `.space` in `.data`
+    // is bytes in the file, and these are tables a run fills rather than values it starts with.
+    //
+    // Five tables and a word. `yev_task` is the identity of the task the run is in, 0 being the
+    // program itself; `yev_task_head` and `yev_task_tail` are the queue's ends; and the three tables
+    // hold, per identity, which function to run, whether it has finished, and the task that spawned
+    // it. Each is `TASKS + 1` entries so that an identity is never 0 and one number indexes all
+    // three, and the sizes are written from `TASKS` rather than repeated.
+    text.push_str("yev_task:\n    .space 8\n");
+    text.push_str("yev_task_head:\n    .space 8\n");
+    text.push_str("yev_task_tail:\n    .space 8\n");
+    for table in ["yev_task_site", "yev_task_done", "yev_task_parent"] {
+        text.push_str(&format!(
+            "{table}:\n    .space {}\n",
+            8 * (crate::native::TASKS + 1)
+        ));
+    }
     text
 }
 
