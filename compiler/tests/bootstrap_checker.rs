@@ -127,6 +127,69 @@ fn form(path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The numbers the phase-13 cell states about this file are the numbers this file holds.
+///
+/// The cell said "43 of the 259 refusals ... the other 180 of the checker's 220 ... and the 39 the
+/// front end answers", which does not add up and mixes two sets: 43 + 180 = 223 against 220, and
+/// four of the 43 are parse-phase refusals (`YEV2048`, the attribute ones) that the parser refuses
+/// before a scope exists, so no walk of names, scopes, signatures and the item table could decide
+/// them. Measured here: 39 of the claimed cases are check-phase and 4 are parse-phase, and the
+/// corpus holds 220 cases the checker refuses, so 181 are unclaimed. Each count names its set.
+#[test]
+fn the_claimed_cases_are_the_two_sets_the_roadmap_names() {
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut check_phase = 0usize;
+    let mut parse_phase = 0usize;
+    for name in CLAIMED {
+        let err = directory.join(name.replace(".yev", ".err"));
+        let text = std::fs::read_to_string(&err)
+            .unwrap_or_else(|_| panic!("{} has no .err to read", err.display()));
+        let first = text.lines().next().unwrap_or("").trim().to_string();
+        let code = first
+            .strip_prefix("code: ")
+            .unwrap_or_else(|| panic!("{} does not open with a code: {first}", err.display()));
+        match code.chars().nth(3) {
+            Some('3') => check_phase += 1,
+            Some('2') => parse_phase += 1,
+            other => panic!(
+                "{} is refused with {code}, which is neither phase: {other:?}",
+                err.display()
+            ),
+        }
+    }
+    assert_eq!(
+        (check_phase, parse_phase),
+        (39, 4),
+        "the cell names 39 check-phase and 4 parse-phase cases"
+    );
+    let mut refused_by_the_checker = 0usize;
+    for entry in std::fs::read_dir(&directory).expect("the corpus is readable") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().and_then(|value| value.to_str()) != Some("err") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a case's refusal");
+        let first = text.lines().next().unwrap_or("").trim();
+        if first
+            .strip_prefix("code: ")
+            .and_then(|code| code.chars().nth(3))
+            == Some('3')
+        {
+            refused_by_the_checker += 1;
+        }
+    }
+    assert_eq!(
+        refused_by_the_checker, 220,
+        "the cell says the checker decides 220 refusals"
+    );
+    assert_eq!(
+        refused_by_the_checker - check_phase,
+        181,
+        "the cell says 181 of the checker's refusals are unclaimed"
+    );
+}
+
 #[test]
 fn the_checker_answers_the_cases_it_claims() {
     let directory = common::scratch();

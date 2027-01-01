@@ -38,7 +38,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "151 lines over the 102 of the 304 programs",
         "a named follow-on item and not a gap in that form",
         "no type line the form does not",
-        "the 43 of the 259 refusals",
+        "the 39 of the 220 refusals the checker decides",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
         "1036 scopes, 863 bindings and 3634 reads",

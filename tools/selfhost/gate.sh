@@ -50,6 +50,14 @@ yev=${YEV:-target/debug/yev}
 # own source: the walk stops with YEV5029 part way through the file. 1610612736 is 1.5 GiB, the value
 # every self-hosting measurement since 0273 has been taken with, and a measurement is only comparable
 # with another one taken at the same size.
+#
+# How much the walk needs, measured by bisecting this number over windows of the lowering's own
+# source: 8 functions fit in 96 MiB, 32 in about 300 MiB (384 passes, 192 fails), the whole 64 in
+# about 850 MiB (896 passes, 805 fails). The growth is superlinear - doubling the functions roughly
+# triples the arena - so this number is a ceiling on every line of YEV added to a self-hosted
+# program, not a comfortable margin: four times this source would want something like sixteen times
+# the arena. Raising it is not free either: at 2147483648 the walk segfaults. Before `module_name`
+# stopped splitting every line at every call site the whole file did not fit at 1.5 GiB at all.
 arena=${ARENA:-1610612736}
 
 [ -x "$yev" ] || die "no yev binary at $yev; build it with cargo build, or set YEV"
