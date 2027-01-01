@@ -183,7 +183,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
         Stmt::Let {
             name, value, span, ..
         } => {
-            walk_expression(value, names);
+            walk_expression(value, names, shape);
             // A `let` or a `var` binds a second name to a value that may already have one, so the
             // name it binds is written - and that write is not the growing shape. Without this a
             // program like `var b: String = a; b = b + "x"; print(a);` would prove `b` unique and
@@ -218,18 +218,18 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
         } => {
             let pushes_self = grows_itself(value, name, shape);
             if !pushes_self {
-                walk_expression(value, names);
+                walk_expression(value, names, shape);
             } else if shape == Shape::TextAppend {
                 // The left operand is this assignment's own read of the name; the right one is an
                 // ordinary read.
                 if let Expr::Binary { rhs, .. } = value {
-                    walk_expression(rhs, names);
+                    walk_expression(rhs, names, shape);
                 }
             } else if let Expr::Call { args, .. } = value {
                 // The list argument is this assignment's own read of the name; the other arguments
                 // are ordinary reads.
                 for argument in args.iter().skip(1) {
-                    walk_expression(&argument.value, names);
+                    walk_expression(&argument.value, names, shape);
                 }
             }
             // The span recorded is the `push` call's own, which is what the lowering knows at the
@@ -251,7 +251,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
             else_branch,
             ..
         } => {
-            walk_expression(cond, names);
+            walk_expression(cond, names, shape);
             for statement in then_branch {
                 walk_statement(statement, names, shape);
             }
@@ -266,18 +266,18 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
             }
         }
         Stmt::While { cond, body, .. } => {
-            walk_expression(cond, names);
+            walk_expression(cond, names, shape);
             for statement in body {
                 walk_statement(statement, names, shape);
             }
         }
         Stmt::Return { value, .. } => {
             if let Some(value) = value {
-                walk_returned_expression(value, names);
+                walk_returned_expression(value, names, shape);
             }
         }
         Stmt::For { iterable, body, .. } => {
-            walk_expression(iterable, names);
+            walk_expression(iterable, names, shape);
             for statement in body {
                 walk_statement(statement, names, shape);
             }
@@ -292,13 +292,13 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
             otherwise,
             ..
         } => {
-            walk_expression(condition, names);
+            walk_expression(condition, names, shape);
             for statement in otherwise {
                 walk_statement(statement, names, shape);
             }
         }
         Stmt::Match { value, arms, .. } => {
-            walk_expression(value, names);
+            walk_expression(value, names, shape);
             for MatchArm { body, .. } in arms {
                 for statement in body {
                     walk_statement(statement, names, shape);
@@ -311,7 +311,7 @@ fn walk_statement(statement: &Stmt, names: &mut Vec<(String, Name)>, shape: Shap
             }
         }
         Stmt::Break(_) | Stmt::Continue(_) => {}
-        Stmt::Expr { .. } => {}
+        Stmt::Expr(expression) => walk_expression(expression, names, shape),
     }
 }
 
@@ -344,7 +344,7 @@ fn grows_itself(value: &Expr, name: &str, shape: Shape) -> bool {
 /// Only the arguments of the returned call itself are tail reads. A call inside one of those
 /// arguments is not: its answer is still to be used, and the name it was given may be read again
 /// after it returns, which is the same reason a call before the append is declined.
-fn walk_returned_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
+fn walk_returned_expression(expression: &Expr, names: &mut Vec<(String, Name)>, shape: Shape) {
     if let Expr::Call { args, .. } = expression {
         for argument in args {
             match &argument.value {
@@ -352,15 +352,15 @@ fn walk_returned_expression(expression: &Expr, names: &mut Vec<(String, Name)>) 
                     span: *span,
                     tail: true,
                 }),
-                other => walk_expression(other, names),
+                other => walk_expression(other, names, shape),
             }
         }
     } else {
-        walk_expression(expression, names);
+        walk_expression(expression, names, shape);
     }
 }
 
-fn walk_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
+fn walk_expression(expression: &Expr, names: &mut Vec<(String, Name)>, shape: Shape) {
     match expression {
         Expr::Var { name, span } => entry(names, name).reads.push(Read {
             span: *span,
@@ -368,36 +368,47 @@ fn walk_expression(expression: &Expr, names: &mut Vec<(String, Name)>) {
         }),
         Expr::Call { args, .. } => {
             for argument in args {
-                walk_expression(&argument.value, names);
+                walk_expression(&argument.value, names, shape);
             }
         }
         Expr::Binary { lhs, rhs, .. } => {
-            walk_expression(lhs, names);
-            walk_expression(rhs, names);
+            walk_expression(lhs, names, shape);
+            walk_expression(rhs, names, shape);
         }
-        Expr::Unary { operand, .. } => walk_expression(operand, names),
-        Expr::Field { value, .. } => walk_expression(value, names),
+        Expr::Unary { operand, .. } => walk_expression(operand, names, shape),
+        Expr::Field { value, .. } => walk_expression(value, names, shape),
         Expr::Index { value, index, .. } => {
-            walk_expression(value, names);
-            walk_expression(index, names);
+            walk_expression(value, names, shape);
+            walk_expression(index, names, shape);
         }
         Expr::List(items, _) | Expr::Tuple(items, _) => {
             for item in items {
-                walk_expression(item, names);
+                walk_expression(item, names, shape);
             }
         }
         Expr::Map(entries, _) => {
             for (key, value) in entries {
-                walk_expression(key, names);
-                walk_expression(value, names);
+                walk_expression(key, names, shape);
+                walk_expression(value, names, shape);
             }
         }
         Expr::Cast { value, .. }
         | Expr::Borrow { value, .. }
         | Expr::Try { value, .. }
         | Expr::Element { value, .. }
-        | Expr::Fallback { value, .. } => walk_expression(value, names),
-
+        | Expr::Fallback { value, .. } => walk_expression(value, names, shape),
+        // An anonymous function runs later, and a name it reads from outside is captured as a copy
+        // taken where it is written (part 08 §8.5): that capture is a read like any other, and
+        // leaving the body unwalked let the rule prove a growth in place that a capture could see.
+        // Its body is a scope of its own, so a write inside it is to a name that scope binds unless
+        // the checker refused the program - a captured name cannot be assigned.
+        Expr::Lambda(lambda) => {
+            for statement in &lambda.body {
+                walk_statement(statement, names, shape);
+            }
+        }
+        // A literal has no name in it, and every other expression is above: what is left is the
+        // constants, which read nothing.
         _ => {}
     }
 }
@@ -563,5 +574,40 @@ mod tests {
             "fn take(xs: List<Int64>) -> Int64 {\n    return len(xs);\n}\n\nfn f() -> Int64 {\n    var xs: List<Int64> = [1];\n    xs = push(xs, 2);\n    let n: Int64 = take(xs);\n    xs = push(xs, 3);\n    return n + len(xs);\n}\n\nprint(f());\n",
         );
         assert_eq!(places, 0, "a read between two pushes hands the list out");
+    }
+
+    /// A capture is a read, taken where the lambda is written, so an append after it is not in
+    /// place: the capture holds the block the append would change.
+    ///
+    /// Measured on 79f563c before this test existed: both appends were answered in place, because
+    /// the walk ended at a lambda with `_ => {}` and the captured name was never recorded as read.
+    /// The wrong answer that would produce is latent rather than live, because both growth routines
+    /// only grow the arena's last allocation and a lambda's block is allocated after the value it
+    /// captures - so the day anything grows a block that is not the last one, it becomes a wrong
+    /// answer with no code change.
+    #[test]
+    fn a_capture_between_two_appends_is_not_in_place() {
+        let places = text_places(
+            "fn f() -> String {\n    var t = \"a\";\n    t = t + \"b\";\n    let g = fn () -> String { return t; };\n    t = t + \"c\";\n    return g();\n}\n\nprint(f());\n",
+        );
+        assert_eq!(
+            places, 0,
+            "the append after the capture would change the text the lambda holds"
+        );
+    }
+
+    /// A call statement is a read of the name it is given, so a push after it is not in place: the
+    /// callee was handed the list, and a growth of it would change what the callee was given.
+    ///
+    /// Measured on 79f563c before this test existed: `Stmt::Expr` was not walked at all, so
+    /// `print(len(xs));` between two pushes recorded nothing and both pushes were answered in
+    /// place. Latent for the same reason as the capture: the growth copies unless the block is the
+    /// arena's last allocation.
+    #[test]
+    fn a_call_statement_between_two_pushes_is_not_in_place() {
+        let places = places(
+            "fn f() -> Int64 {\n    var xs: List<Int64> = [1];\n    print(len(xs));\n    xs = push(xs, 2);\n    xs = push(xs, 3);\n    return len(xs);\n}\n\nprint(f());\n",
+        );
+        assert_eq!(places, 0, "the call read the list between the two pushes");
     }
 }
