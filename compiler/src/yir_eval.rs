@@ -298,9 +298,15 @@ pub const FAULTS: &[(&str, &str)] = &[
         "YEV5033",
         "`text_slice` cuts at {from} and {to}, and a cut inside a character is not a text",
     ),
-    ("YEV5034", "a run names a file it cannot open"),
-    ("YEV5035", "a run reads a file it cannot read"),
-    ("YEV5036", "a run writes a file it cannot write"),
+    // The three file faults carry this evaluator's own numbers, for the reason the three above do:
+    // a module is what it reports, and this module's codes are the 5xxx range. They shared numbers
+    // with the back ends' stops for a file larger than the bytes a run holds for one and for bytes
+    // that do not fit in memory as a list of values - two meanings under one number, which is what a
+    // code is not allowed to have. The indices do not move, so nothing that names a fault shifts,
+    // and no code in this table is one the interpreter or a back end raises.
+    ("YEV5041", "a run names a file it cannot open"),
+    ("YEV5042", "a run reads a file it cannot read"),
+    ("YEV5043", "a run writes a file it cannot write"),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -900,8 +906,9 @@ fn call(
                     };
                     let file = match opened {
                         Ok(file) => file,
-                        // The interpreter stops a run the same way and with the same code, so a
-                        // program that names a file it cannot open stops once on either path.
+                        // The interpreter stops a run the same way under its own code for it: one
+                        // condition, one code per layer, and this layer's codes are the 5xxx range
+                        // because a module is what it reports.
                         Err(error) => {
                             return Err(Fault {
                                 code: FAULTS[FILE_OPEN].0,

@@ -376,6 +376,33 @@ fn stops_both_ways(text: &str) -> (String, String) {
     )
 }
 
+/// The evaluator's file faults carry its own numbers, and no number the back ends use.
+///
+/// `YEV5041` is the evaluator's stop for a file a program cannot open. It was `YEV5034`, which is
+/// the back ends' stop for a file larger than the bytes a run holds for one - one number, two
+/// meanings. The interpreter raises `YEV4034` for the same condition and keeps it: a code's range
+/// is the layer that reports it, and the sentence is the same on both paths.
+#[test]
+fn a_file_a_program_cannot_open_stops_with_the_evaluators_own_code() {
+    let (interpreted, evaluated) = stops_both_ways(
+        "let handle = open(\"/nonexistent/file.txt\");\nprint(text_length(read_text(handle)));\n",
+    );
+    assert!(
+        interpreted.starts_with("YEV4034: "),
+        "the interpreter is the reference, and it stops with YEV4034: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5041: "),
+        "the evaluator's stop is YEV5041: {evaluated}"
+    );
+    let sentence = |line: &str| line.split_once(": ").map(|(_, rest)| rest.to_string());
+    assert_eq!(
+        sentence(&evaluated),
+        sentence(&interpreted),
+        "the two layers say the same thing about the same fault"
+    );
+}
+
 #[test]
 fn a_match_over_cases_that_carry_nothing_is_the_same_both_ways() {
     agree(
