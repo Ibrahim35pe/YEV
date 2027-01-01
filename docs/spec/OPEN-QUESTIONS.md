@@ -702,3 +702,28 @@ and this is a question for the specification rather than for a patch:
 
 The first is a rule a program can see and the second is an implementation detail,
 which is why it is worth deciding rather than assuming.
+
+## How a native back end knows what a value is
+
+A slot holds sixty-four bits and the bits do not say what they mean. Both native back
+ends answer that with a pass over the function that gives every value a type -
+`types_of` in `compiler/src/native.rs`, which the AArch64 back end now calls too - and
+each arm reads the type of the value it is holding: which declaration a field's index
+belongs to, which enum a case name belongs to, what a value prints as, how many slots
+it takes. Nothing in part 16 says a back end has to have such a pass, or what it must
+answer for a value whose type the lowering left unstated, and nothing says whether a
+value with no type is a refusal or a default.
+
+The arm refuses by name today - "a case test of a value whose type is `Unit`, which is
+not an enum" - because a default would make the map look complete exactly where it is
+not. Two shapes are possible and this is a question for the specification rather than
+for a patch:
+
+- a rule that every value an instruction answers carries a type, so a hole is a
+  compiler defect rather than a program's; or
+- a rule that a back end must refuse a value whose type it cannot name, with a
+  diagnostic code of its own, so the refusal is part of what the language promises.
+
+The first is a statement about the IR and the second about the back end's obligations,
+and the second is the one a program can be held to. Worth deciding before the next
+construct arrives that needs the map.

@@ -2307,12 +2307,12 @@ fn body(
     // order and takes one slot per field, which is what makes a field the slot at its index and a
     // copy of a struct a copy of every slot (part 16 §16.5, and the reference's `slots_of`).
     let mut next_slot = 1usize;
-    // Which struct each value holds, for the one thing a field's read needs and a slot cannot say:
-    // the declaration its index is an index into.
-    let mut structs: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
-    // Which enum each value holds, for the one thing a case test needs that a slot cannot say: the
-    // declaration whose case names it is a name to look up.
-    let mut enums: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
+    // What each value is. A slot holds bits and the bits do not say what they mean, so the type of
+    // every value is carried here, once, and read wherever an arm needs to know what it is holding:
+    // which declaration a field's index belongs to, which enum a case name belongs to, and what a
+    // value prints as. It is the reference's `types_of` (`native.rs`), the same pass over the same
+    // function, so the two back ends answer "what is this value" the same way.
+    let types = crate::native::types_of(module, function)?;
     // How many slots a value takes when that is more than one. Only the three instructions that can
     // produce a wide value record it: a struct is the only wide type this back end lays out, and a
     // value that is not here takes one slot.
@@ -2581,14 +2581,6 @@ fn body(
                         }
                         kinds.insert(*dst, Kind::Struct);
                         widths.insert(*dst, width);
-                        if let Some(Type::Struct(name)) = function.params.get(*index) {
-                            structs.insert(*dst, name.clone());
-                        }
-                        // An enum parameter is wide whenever a case carries a field, and the
-                        // declaration is what a case test of it needs.
-                        if let Some(Type::Enum(name)) = function.params.get(*index) {
-                            enums.insert(*dst, name.clone());
-                        }
                         continue;
                     }
                     text.push_str(&format!(
@@ -2619,12 +2611,6 @@ fn body(
                             kinds.insert(*dst, Kind::Float);
                         }
                         _ => {}
-                    }
-                    // An enum whose cases carry no fields takes one slot, so it arrives in a
-                    // register like a number and its declaration still has to be carried: a case
-                    // test of it needs the names its cases are.
-                    if let Some(Type::Enum(name)) = function.params.get(*index) {
-                        enums.insert(*dst, name.clone());
                     }
                 }
                 Inst::Const { dst, value } => {
@@ -3107,12 +3093,6 @@ fn body(
                     if wide_result > 1 {
                         kinds.insert(*dst, Kind::Struct);
                         widths.insert(*dst, wide_result);
-                        if let Some(Type::Struct(name)) = results.get(callee) {
-                            structs.insert(*dst, name.clone());
-                        }
-                        if let Some(Type::Enum(name)) = results.get(callee) {
-                            enums.insert(*dst, name.clone());
-                        }
                         continue;
                     }
                     if let Some(slot) = slots.get(dst) {
@@ -3137,11 +3117,6 @@ fn body(
                                 kinds.insert(*dst, Kind::Float);
                             }
                             _ => {}
-                        }
-                        // A scalar enum answers in a register like a number, and its declaration is
-                        // what a case test of it needs, so it is carried the same way.
-                        if let Some(Type::Enum(name)) = results.get(callee) {
-                            enums.insert(*dst, name.clone());
                         }
                     }
                 }
@@ -3199,12 +3174,6 @@ fn body(
                     }
                     if width > 1 {
                         widths.insert(*dst, width);
-                        if let Some(name) = structs.get(value).cloned() {
-                            structs.insert(*dst, name);
-                        }
-                    }
-                    if let Some(name) = enums.get(value).cloned() {
-                        enums.insert(*dst, name);
                     }
                     kinds.insert(*dst, kind);
                 }
@@ -3631,9 +3600,6 @@ fn body(
                         // `x0` is not the value.
                         kinds.insert(*dst, Kind::Struct);
                         widths.insert(*dst, wide_result);
-                        if let Type::Struct(name) = ty {
-                            structs.insert(*dst, name.clone());
-                        }
                         continue;
                     }
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(dst_slot)));
@@ -3771,7 +3737,6 @@ fn body(
                         ));
                     }
                     kinds.insert(*dst, Kind::Struct);
-                    structs.insert(*dst, name.clone());
                     widths.insert(
                         *dst,
                         crate::native::slots_of(module, &Type::Struct(name.clone())),
@@ -3966,19 +3931,21 @@ fn body(
                     }
                     text.push_str(&format!("    {}\n", mov_wide("x9", index)));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
-                    enums.insert(*dst, enumeration.clone());
                 }
                 Inst::IsCase { dst, value, case } => {
                     // The tag is the value's own slot, and the case's index is the position of its
                     // name in the declaration. The answer is a `Bool` in a slot of its own, written
                     // as one or zero rather than with a conditional set, because this assembler has
                     // no `cset`.
-                    let Some(name) = enums.get(value).cloned() else {
+                    // The declaration a case name belongs to is the value's type, and a value whose
+                    // type is not an enum is a hole in the map rather than something to guess at.
+                    let Type::Enum(name) = types[value.0 as usize].clone() else {
                         return Err(refusal(format!(
-                            "a case test of a value `{}` in `{}` whose enum this function does not \
-                             know: it arrived from somewhere the declaration was not carried \
-                             through",
-                            value.0, function.name
+                            "a case test in `{}` of a value `{}` whose type is `{}`, which is not an \
+                             enum",
+                            function.name,
+                            value.0,
+                            types[value.0 as usize].written()
                         )));
                     };
                     let Some(definition) = module.enums.iter().find(|other| other.name == name)
@@ -4022,11 +3989,13 @@ fn body(
                 } => {
                     // A field of a case is the slot after the tag, at the field's own position, and
                     // the declaration is what says whether the case has that many fields.
-                    let Some(name) = enums.get(value).cloned() else {
+                    let Type::Enum(name) = types[value.0 as usize].clone() else {
                         return Err(refusal(format!(
-                            "a field of a case in `{}` of a value `{}` whose enum this function \
-                             does not know",
-                            function.name, value.0
+                            "a field of a case in `{}` of a value `{}` whose type is `{}`, which is \
+                             not an enum",
+                            function.name,
+                            value.0,
+                            types[value.0 as usize].written()
                         )));
                     };
                     let declared = module
@@ -4102,7 +4071,7 @@ fn body(
                     text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(target)));
                     // The field's kind is the declaration's type for that index, so a field that is
                     // an `Int64` prints as a number and a field that is a text prints as one.
-                    if let Some(name) = structs.get(value) {
+                    if let Type::Struct(name) = &types[value.0 as usize] {
                         let field = module
                             .structs
                             .iter()

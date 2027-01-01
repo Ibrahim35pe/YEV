@@ -1173,7 +1173,7 @@ pub(crate) fn slots_of(module: &Module, ty: &Type) -> usize {
 }
 
 /// The type of every value a function defines, in the order the instructions define them.
-fn types_of(
+pub(crate) fn types_of(
     module: &Module,
     function: &Function,
 ) -> Result<Vec<Type>, crate::diagnostic::Diagnostic> {
