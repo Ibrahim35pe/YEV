@@ -4008,3 +4008,48 @@ print(9007199254740993.0);\n";
         "a float printed something other than the interpreter's text"
     );
 }
+
+/// The agreements the corpus does not hold, and the two places a copy of the reference can be wrong
+/// on this arm: a `Bool` key, whose slot has to compare as a word; the miss answer, which is -1 in a
+/// sixty-four-bit register and would be 0xFFFFFFFF in a thirty-two-bit one; and the entry stride,
+/// which only a map of several entries with values shows. The comparison is called both ways round,
+/// because `yev_map_equal` is symmetric and the corpus only ever calls it one way: the property was
+/// held by an argument and not by a run.
+#[test]
+fn a_set_of_bools_a_shared_prefix_and_a_comparison_both_ways_round() {
+    let directory = scratch();
+    let source = "let flags: Set<Bool> = [true, true, false];\n\
+print(len(flags));\n\
+print(has(flags, true));\n\
+print(has(flags, false));\n\
+let numbers: Set<Int64> = [1, 1, 2];\n\
+print(len(numbers));\n\
+print(has(numbers, 1));\n\
+print(has(numbers, 3));\n\
+let words: Set<String> = [\"abc\", \"abd\", \"aBc\"];\n\
+print(len(words));\n\
+print(has(words, \"abd\"));\n\
+print(has(words, \"abe\"));\n\
+let ages = [\"sam\": 31, \"ada\": 36];\n\
+let same = [\"ada\": 36, \"sam\": 31];\n\
+print(ages == same);\n\
+print(same == ages);\n\
+print(has(ages, \"ada\"));\n\
+print(has(ages, \"zoe\"));\n\
+let big = [\"a\": 1, \"b\": 2, \"c\": 3, \"d\": 4];\n\
+print(len(big));\n\
+print(get(big, \"c\") ?? 0);\n\
+print(get(big, \"zz\") ?? 9);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "map_agreements");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a set or a map answered something other than the interpreter's answer"
+    );
+}
