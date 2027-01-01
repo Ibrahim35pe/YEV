@@ -529,14 +529,14 @@ fn every_case_the_corpus_holds_is_accounted_for() {
     assert_eq!(accepted, 150, "142 cases build and run");
     assert_eq!(
         lowered + refused,
-        151,
-        "151 cases are refused by the back end: {lowered} at the lowering and {refused} by name"
+        154,
+        "154 cases are refused by the back end: {lowered} at the lowering and {refused} by name"
     );
     assert_eq!(
         lowered, 148,
         "148 of the 149 stop at the lowering with `YEV5016`"
     );
-    assert_eq!(refused, 3, "3 are refused by name with `YEV5028`");
+    assert_eq!(refused, 6, "6 are refused by name with `YEV5028`");
     assert_eq!(
         rejected + lowered + refused + accepted,
         corpus,

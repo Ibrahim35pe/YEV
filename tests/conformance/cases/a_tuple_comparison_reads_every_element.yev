@@ -1,0 +1,10 @@
+// part 07 §7.9
+// Equality is structural, and a tuple's parts are its elements in order: two tuples are equal when
+// every position agrees, and a difference in the last position is a difference. A comparison of one
+// slot would answer from the first element alone (YEV-TYPE-13).
+let a = (1, 2);
+let b = (1, 2);
+let c = (1, 3);
+print(a == b);
+print(a == c);
+print(a != c);

@@ -27,7 +27,7 @@ const SCAN: &str = include_str!("../../bootstrap/lexer/scan.yev");
 /// Stage 0 lexes except the ones with a number in them. A count would have to be reverse-engineered
 /// when it moves; the names say which case changed, and a case that gains a number, appears or
 /// disappears is named here rather than counted.
-const COVERED: [&str; 537] = [
+const COVERED: [&str; 540] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -222,6 +222,7 @@ const COVERED: [&str; 537] = [
     "a_trailing_attribute_is_refused_inside_a_block.yev",
     "a_trait_implemented_for_text.yev",
     "a_trait_with_two_type_parameters.yev",
+    "a_tuple_comparison_reads_every_element.yev",
     "a_type_carries_one_derive_for_each_comparison.yev",
     "a_type_is_reflected_once.yev",
     "a_type_parameter_cannot_be_a_type_the_language_has.yev",
@@ -259,6 +260,7 @@ const COVERED: [&str; 537] = [
     "an_empty_bracket_is_a_map_of_no_entries.yev",
     "an_empty_list_assigned_to_a_name_keeps_the_statement_range.yev",
     "an_empty_option_of_a_handle_holds_no_handle.yev",
+    "an_enum_comparison_reads_its_case.yev",
     "an_exclusive_borrow_beside_a_shared_one_of_another_handle.yev",
     "an_exclusive_borrow_is_not_taken_beside_another.yev",
     "an_exclusive_borrow_writes_through_the_handle.yev",
@@ -274,6 +276,7 @@ const COVERED: [&str; 537] = [
     "an_operation_whose_child_finishes_in_time_answers_its_result.yev",
     "an_operation_whose_child_finishes_in_time_keeps_what_it_wrote.yev",
     "an_operation_whose_child_outlasts_the_deadline_answers_none.yev",
+    "an_optional_comparison_reads_the_tag_and_the_value.yev",
     "an_optional_of_a_function_type.yev",
     "an_overflowing_division_stops.yev",
     "an_overload_set_is_told_apart_by_arity.yev",

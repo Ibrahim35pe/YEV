@@ -44,8 +44,8 @@ be a reader that could get it wrong.
 
 ## What the test holds
 
-Over the corpus `yev resolve` answers 462 of the 560 cases - the rest are the ones Stage 0 refuses
-before the pass runs. Over those it prints 1033 scopes, 853 bindings, 3594 uses and 347 items, and
+Over the corpus `yev resolve` answers 465 of the 563 cases - the rest are the ones Stage 0 refuses
+before the pass runs. Over those it prints 1036 scopes, 863 bindings, 3634 uses and 348 items, and
 those numbers are pinned: a form that stopped carrying one of them, or carried more than the pass
 found, moves them.
 
@@ -79,7 +79,7 @@ problem - and what it adds is a walk over the top-level tokens that prints the s
 `item` line for every function, struct, enum, trait and record.
 
 `compiler/tests/bootstrap_resolver.rs` holds it to the form over the corpus. The item lines are
-compared for every case `yev resolve` answers - 462 of the 560 - and they are 342 lines, the same 339
+compared for every case `yev resolve` answers - 465 of the 563 - and they are 342 lines, the same 339
 the form's own test pins. The scopes and the names they bind are compared for all 454 of those cases, named in the test, and they are 842 binding lines - the same number the form's own test pins.
 
 The scopes are held by a list of names rather than by a count, because a count moves with the work and

@@ -226,9 +226,9 @@ text and its arguments as expressions with no `Arg` line over them.
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
 lines for the same case, patterns and the item kinds it reads included. It covers every case Stage 0
-answers - 521 of the 560 - and each of them matches everything under its header, not only the header.
+answers - 524 of the 563 - and each of them matches everything under its header, not only the header.
 
-Thirty-nine of the 560 programs are not measured at all: Stage 0 refuses them, so there is no stream or
+Thirty-nine of the 563 programs are not measured at all: Stage 0 refuses them, so there is no stream or
 no tree to compare against, and the comparison has nothing to say about them. The other 511 are all
 covered - every one of them matches `yev ast` line for line.
 

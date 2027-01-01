@@ -22,26 +22,26 @@ fn phase_thirteen() -> String {
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();
     for claim in [
-        "521 of the corpus's 560 programs",
-        "462 of the 560 programs",
-        "1033 scopes",
-        "853 bindings",
-        "3594 uses",
-        "347 items",
-        "over all 462 cases the pass answers",
-        "347 item lines",
+        "524 of the corpus's 563 programs",
+        "465 of the 563 programs",
+        "1036 scopes",
+        "863 bindings",
+        "3634 uses",
+        "348 items",
+        "over all 465 cases the pass answers",
+        "348 item lines",
         "it read 838 for as long as the comparison covered 450 of them",
-        "853 binding lines",
-        "all 462 of those cases",
+        "863 binding lines",
+        "all 465 of those cases",
         "the checker's target is written down after it",
         "269 of them over the 259",
-        "151 lines over the 102 of the 301 programs",
+        "151 lines over the 102 of the 304 programs",
         "a named follow-on item and not a gap in that form",
         "no type line the form does not",
         "the 43 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
-        "1033 scopes, 853 bindings and 3594 reads",
+        "1036 scopes, 863 bindings and 3634 reads",
         "118 of the form's 151 lines",
         // The sentences below were the places the guard did not reach, and each of them went stale
         // while the list above stayed green: the resolver's case count said 454 and the form's said
@@ -49,11 +49,11 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         // read counts said 3544 and 3560. A cell that can be wrong in the sentences the list does
         // not quote is a guard with a hole in the shape of the thing it was built for, so every
         // number the cell states about this tree is now quoted here.
-        "over all 462, the same number the form writes over the same 462 cases",
-        "462 of those cases, 3594 reads",
-        "151 lines over the 102 of the 301 programs",
-        "over the 301 programs the compiler accepts",
-        "over the 462 cases the resolver answers, 1033 scopes, 853 bindings and 3594 reads",
+        "over all 465, the same number the form writes over the same 465 cases",
+        "465 of those cases, 3634 reads",
+        "151 lines over the 102 of the 304 programs",
+        "over the 304 programs the compiler accepts",
+        "over the 465 cases the resolver answers, 1036 scopes, 863 bindings and 3634 reads",
         "over all 102 cases that carry a table",
     ] {
         assert!(

@@ -1,0 +1,13 @@
+// part 07 §7.9
+// Two values of an enum are equal when they are the same case, and two different cases of one enum
+// are not equal: the case is the whole of the value (YEV-TYPE-13).
+enum Size {
+    Small,
+    Large,
+}
+let a: Size = Small;
+let b: Size = Small;
+let c: Size = Large;
+print(a == b);
+print(a == c);
+print(a != c);

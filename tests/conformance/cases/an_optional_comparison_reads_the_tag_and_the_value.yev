@@ -1,0 +1,12 @@
+// part 07 §7.9
+// An optional's parts are its tag and, when the tag says there is one, its value: two optionals are
+// equal when both hold nothing, or both hold a value and the values are equal, so a `some` and a
+// `none` are never equal. A comparison of the tag alone would answer `some(1) == some(2)` with
+// `true` (YEV-TYPE-13).
+let a: ?Int64 = some(1);
+let b: ?Int64 = some(1);
+let c: ?Int64 = some(2);
+let d: ?Int64 = none;
+print(a == b);
+print(a == c);
+print(a == d);
