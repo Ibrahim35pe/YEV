@@ -2221,6 +2221,11 @@ fn body(
     // Which struct each value holds, for the one thing a field's read needs and a slot cannot say:
     // the declaration its index is an index into.
     let mut structs: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
+    // How many slots a value takes when that is more than one. Only the three instructions that can
+    // produce a wide value record it: a struct is the only wide type this back end lays out, and a
+    // value that is not here takes one slot.
+    let mut widths: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
+
     let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
     // The element type of every list this function makes. `At` answers an element, and the kind of
     // that element is what a conversion of it has to see: without this, a float read out of a list is
@@ -2230,34 +2235,66 @@ fn body(
         std::collections::HashMap::new();
     for block in &function.blocks {
         for instruction in &block.insts {
-            if let Inst::Param { dst, .. }
-            | Inst::Const { dst, .. }
-            | Inst::Call { dst, .. }
-            | Inst::Bin { dst, .. }
-            | Inst::Open { dst, .. }
-            | Inst::ReadText { dst, .. }
-            | Inst::Copy { dst, .. }
-            | Inst::List { dst, .. }
-            | Inst::Length { dst, .. }
-            | Inst::At { dst, .. }
-            | Inst::TextSlice { dst, .. }
-            | Inst::Convert { dst, .. }
-            | Inst::Field { dst, .. }
-            | Inst::Phi { dst, .. } = instruction
-            {
-                let slot = next_slot;
-                slots.insert(*dst, slot);
-                next_slot += 1;
+            // How many slots a value takes. One, except for the three instructions that can answer a
+            // wide value: a struct is its fields in the declaration's order, and a parameter or a
+            // call that carries one carries every slot of it.
+            let width = match instruction {
+                Inst::Build { name, .. } => {
+                    crate::native::slots_of(module, &Type::Struct(name.clone()))
+                }
+                Inst::Call {
+                    function: callee, ..
+                } => results
+                    .get(callee)
+                    .map(|ty| crate::native::slots_of(module, ty))
+                    .unwrap_or(1),
+                Inst::Param { index, .. } => function
+                    .params
+                    .get(*index)
+                    .map(|ty| crate::native::slots_of(module, ty))
+                    .unwrap_or(1),
+                // A copy of a wide value is wide, and a phi is its declared type: without these two
+                // a copy of a struct took one slot and the rest of it landed on whatever the frame
+                // held next, which is the failure the struct layout test is built to catch.
+                Inst::Copy { value, .. } => widths.get(value).copied().unwrap_or(1),
+                Inst::Phi { ty, .. } => crate::native::slots_of(module, ty),
+                _ => 1,
+            };
+            let dst = match instruction {
+                Inst::Param { dst, .. }
+                | Inst::Const { dst, .. }
+                | Inst::Call { dst, .. }
+                | Inst::Bin { dst, .. }
+                | Inst::Open { dst, .. }
+                | Inst::ReadText { dst, .. }
+                | Inst::Copy { dst, .. }
+                | Inst::List { dst, .. }
+                | Inst::Length { dst, .. }
+                | Inst::At { dst, .. }
+                | Inst::TextSlice { dst, .. }
+                | Inst::Convert { dst, .. }
+                | Inst::Field { dst, .. }
+                | Inst::Build { dst, .. }
+                | Inst::Phi { dst, .. } => *dst,
+                _ => continue,
+            };
+            slots.insert(dst, next_slot);
+            if width > 1 {
+                widths.insert(dst, width);
             }
-            // A struct takes one slot per field, in the declaration's order: its first field is at
-            // the value's own slot, so a field is an offset and not a search.
-            if let Inst::Build { dst, name, .. } = instruction {
-                let width = crate::native::slots_of(module, &Type::Struct(name.clone()));
-                slots.insert(*dst, next_slot);
-                next_slot += width;
-            }
+            next_slot += width;
         }
     }
+    // A function whose result takes more than one slot receives a pointer to the caller's slots in
+    // `x0` and keeps it in a slot of its own for the whole body, because the registers are the body's
+    // to lose. The slot is taken after the pass so no value can have it.
+    let sret = if crate::native::slots_of(module, &function.result) > 1 {
+        let slot = next_slot;
+        next_slot += 1;
+        Some(slot)
+    } else {
+        None
+    };
     let frame = ((16 + 8 * next_slot) as u64).div_ceil(16) * 16;
     let offset_of = |slot: usize| -> u64 { 8 * slot as u64 };
 
@@ -2270,6 +2307,11 @@ fn body(
     // registers that form takes, which its own refusal says.
     text.push_str(&frame_adjust("sub", frame));
     text.push_str("    str x30, [sp]\n");
+    if let Some(slot) = sret {
+        // The caller's slots, kept for the whole body: the registers the body uses are its own to
+        // lose, and `Return` is the last thing it does.
+        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+    }
     // The call depth is the language's, not the machine's: a recursion the interpreter stops at two
     // hundred frames has to stop here at the same frame, or the program runs until the process's
     // stack gives out - which is not a stop the language promised and not the sentence it promised.
@@ -2324,7 +2366,10 @@ fn body(
                 Inst::Param { dst, index } => {
                     // The first eight integer arguments arrive in x0 to x7, in order, which is what
                     // the procedure call standard says and what the caller below relies on.
-                    if *index >= 8 {
+                    // A function whose result is wide took `x0` for the pointer to the caller's
+                    // slots, so every parameter arrives one register later than its position.
+                    let register = index + usize::from(sret.is_some());
+                    if register >= 8 {
                         return Err(refusal(format!(
                             "parameter {} of `{}`: this back end passes the first eight in \
                              registers, and the ones after that on the stack, which it does not \
@@ -2333,7 +2378,36 @@ fn body(
                         )));
                     }
                     let slot = slots[dst];
-                    text.push_str(&format!("    str x{}, [sp, #{}]\n", index, offset_of(slot)));
+                    let width = function
+                        .params
+                        .get(*index)
+                        .map(|ty| crate::native::slots_of(module, ty))
+                        .unwrap_or(1);
+                    if width > 1 {
+                        // A wide parameter arrives as a pointer to the caller's slots and is copied
+                        // into this frame's own, so the body sees the layout `Build` writes and
+                        // `Field` reads. It is a copy and not an alias because a struct is a value:
+                        // a callee that could write through the pointer would change its caller's
+                        // struct, which the language does not allow.
+                        for step in 0..width {
+                            text.push_str(&format!("    ldr x2, [x{register}, #{}]\n", 8 * step));
+                            text.push_str(&format!(
+                                "    str x2, [sp, #{}]\n",
+                                offset_of(slot + step)
+                            ));
+                        }
+                        kinds.insert(*dst, Kind::Struct);
+                        widths.insert(*dst, width);
+                        if let Some(Type::Struct(name)) = function.params.get(*index) {
+                            structs.insert(*dst, name.clone());
+                        }
+                        continue;
+                    }
+                    text.push_str(&format!(
+                        "    str x{}, [sp, #{}]\n",
+                        register,
+                        offset_of(slot)
+                    ));
                     // The kind is the parameter's type, not the register it arrived in: an argument
                     // is a value, and what a register holds says nothing about what the value is.
                     match function.params.get(*index) {
@@ -2783,16 +2857,63 @@ fn body(
                             args.len()
                         )));
                     }
-                    for (index, argument) in args.iter().enumerate() {
+                    // A wide result is written into the caller's own slots, and the pointer to
+                    // them is the first argument register: the callee's `Return` copies through it,
+                    // so what comes back is the value and not a handle to it.
+                    let wide_result = results
+                        .get(callee)
+                        .map(|ty| crate::native::slots_of(module, ty))
+                        .unwrap_or(1);
+                    let mut register = 0usize;
+                    if wide_result > 1 {
+                        let Some(slot) = slots.get(dst) else {
+                            return Err(refusal(format!(
+                                "a call in `{}` whose result has nowhere to live",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    add x0, sp, #{}\n", offset_of(*slot)));
+                        register = 1;
+                    }
+                    for argument in args.iter() {
                         let Some(slot) = slots.get(argument) else {
                             return Err(refusal(format!(
                                 "a call passing a value `{}` never computed",
                                 function.name
                             )));
                         };
-                        text.push_str(&format!("    ldr x{index}, [sp, #{}]\n", offset_of(*slot)));
+                        if register >= 8 {
+                            return Err(refusal(format!(
+                                "a call of `{callee}` in `{}` with more than eight argument \
+                                 registers used: the ninth argument is passed on the stack, which \
+                                 this back end does not write yet",
+                                function.name
+                            )));
+                        }
+                        if widths.get(argument).copied().unwrap_or(1) > 1 {
+                            // A wide argument is passed as the address of the value's slots, which
+                            // is what the callee's `Param` copies out of.
+                            text.push_str(&format!(
+                                "    add x{register}, sp, #{}\n",
+                                offset_of(*slot)
+                            ));
+                        } else {
+                            text.push_str(&format!(
+                                "    ldr x{register}, [sp, #{}]\n",
+                                offset_of(*slot)
+                            ));
+                        }
+                        register += 1;
                     }
                     text.push_str(&format!("    bl {}\n", entry(callee)));
+                    if wide_result > 1 {
+                        kinds.insert(*dst, Kind::Struct);
+                        widths.insert(*dst, wide_result);
+                        if let Some(Type::Struct(name)) = results.get(callee) {
+                            structs.insert(*dst, name.clone());
+                        }
+                        continue;
+                    }
                     if let Some(slot) = slots.get(dst) {
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
                         // The result's kind is the callee's result type. A text result is left
@@ -2859,8 +2980,23 @@ fn body(
                             function.name
                         )));
                     };
-                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*source)));
-                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*slot)));
+                    // A wide value is every one of its slots: copying one would leave the rest
+                    // holding whatever the next value wrote, which is the defect the struct layout
+                    // test exists to catch.
+                    let width = widths.get(value).copied().unwrap_or(1);
+                    for step in 0..width {
+                        text.push_str(&format!(
+                            "    ldr x9, [sp, #{}]\n",
+                            offset_of(*source + step)
+                        ));
+                        text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*slot + step)));
+                    }
+                    if width > 1 {
+                        widths.insert(*dst, width);
+                        if let Some(name) = structs.get(value).cloned() {
+                            structs.insert(*dst, name);
+                        }
+                    }
                     kinds.insert(*dst, kind);
                 }
                 Inst::ReadText { dst, file } => {
@@ -3206,10 +3342,20 @@ fn body(
                             )));
                         };
                         text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*slot)));
-                        text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(base + index)));
+                        // Field `i` is the slot at the value's own slot plus one, plus `i`: the
+                        // value's own slot is the first one and the fields follow it, which is the
+                        // reference's layout (`slots_of` counts the value's slot before the fields).
+                        text.push_str(&format!(
+                            "    str x2, [sp, #{}]\n",
+                            offset_of(base + 1 + index)
+                        ));
                     }
                     kinds.insert(*dst, Kind::Struct);
                     structs.insert(*dst, name.clone());
+                    widths.insert(
+                        *dst,
+                        crate::native::slots_of(module, &Type::Struct(name.clone())),
+                    );
                 }
                 Inst::Field { dst, value, index } => {
                     // A field is the slot at the value's own slot plus the field's index, which is
@@ -3226,7 +3372,10 @@ fn body(
                             function.name
                         )));
                     };
-                    text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(base + index)));
+                    text.push_str(&format!(
+                        "    ldr x2, [sp, #{}]\n",
+                        offset_of(base + 1 + index)
+                    ));
                     text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(target)));
                     // The field's kind is the declaration's type for that index, so a field that is
                     // an `Int64` prints as a number and a field that is a text prints as one.
@@ -3560,7 +3709,31 @@ fn body(
                                 function.name
                             )));
                         };
-                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                        match sret {
+                            Some(destination) => {
+                                // A wide result is copied into the slots the caller named, one slot
+                                // at a time, unrolled because the width is known here. Nothing is
+                                // returned in a register: the caller's slots are the value.
+                                text.push_str(&format!(
+                                    "    ldr x9, [sp, #{}]\n",
+                                    offset_of(destination)
+                                ));
+                                let width = crate::native::slots_of(module, &function.result);
+                                for step in 0..width {
+                                    text.push_str(&format!(
+                                        "    ldr x2, [sp, #{}]\n",
+                                        offset_of(slot + step)
+                                    ));
+                                    text.push_str(&format!("    str x2, [x9, #{}]\n", 8 * step));
+                                }
+                            }
+                            None => {
+                                text.push_str(&format!(
+                                    "    ldr x0, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                            }
+                        }
                     }
                     text.push_str("    ldr x30, [sp]\n");
                     text.push_str(&frame_adjust("add", frame));

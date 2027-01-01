@@ -2952,6 +2952,37 @@ fn a_struct_is_its_fields_in_the_declaration_order() {
     );
 }
 
+/// A struct crosses a call boundary in both directions, and neither side keeps a handle to the
+/// other's slots: a parameter is a pointer the callee copies out of, and a result is a destination
+/// pointer the caller passes and the callee copies into. A struct of twelve fields crosses the same
+/// way a struct of two does, which is the reason for pointers rather than registers: the seam this
+/// phase is building returns a twelve-field `Capabilities`.
+///
+/// Both functions loop, so neither is inlined and the boundary is really crossed - a call that the
+/// optimiser folds into its caller would test the layout and not the convention. The value computed
+/// after the call is printed last for the reason the layout test prints one: it is what a copy that
+/// wrote over the next slot would change.
+#[test]
+fn a_struct_crosses_a_call_in_both_directions() {
+    let directory = scratch();
+    let source = "struct P { x: Int64, y: Int64 }\n\
+fn add(p: P) -> Int64 {\n    var i: Int64 = 0;\n    while (i < 3) { i = i + 1; }\n    return p.x + p.y + i;\n}\n\
+fn make(n: Int64) -> P {\n    var i: Int64 = 0;\n    while (i < n) { i = i + 1; }\n    return P(i, n * 2);\n}\n\
+let p = P(30, 40);\nprint(add(p));\nprint(p.y);\n\
+let q = make(5);\nlet w = 6 * 7;\nprint(q.x);\nprint(q.y);\nprint(w);\nprint(q.y + 1);\n";
+    let (status, written, said) = run_source(source, &directory, "struct-call");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "73\n40\n5\n10\n42\n11\n",
+        "a struct did not cross the call as a copy of its slots: {written:?}"
+    );
+}
+
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the
 /// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
 #[test]
