@@ -229,3 +229,141 @@ fn the_front_page_says_where_the_build_is() {
         "the phase-14 row still reads in progress"
     );
 }
+
+/// The row of `ROADMAP.md` whose first column is this number.
+fn row(number: &str) -> String {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    let prefix = format!("| {number} |");
+    text.lines()
+        .find(|line| line.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("the roadmap has a row {number}"))
+        .to_string()
+}
+
+/// How a count is written when it is written as a word, which is how this cell writes the small ones.
+fn word(n: usize) -> String {
+    const WORDS: [&str; 21] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
+    ];
+    WORDS
+        .get(n)
+        .map(|word| (*word).to_string())
+        .unwrap_or_else(|| n.to_string())
+}
+
+/// How many lines a block holds: the ones between a line that opens it and its closing brace.
+fn fields(path: &std::path::Path, opens: &str) -> usize {
+    let text =
+        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("{} is there", path.display()));
+    let mut inside = false;
+    let mut count = 0;
+    for line in text.lines() {
+        if !inside {
+            if line.starts_with(opens) {
+                inside = true;
+            }
+            continue;
+        }
+        if line.trim() == "}" {
+            break;
+        }
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("//") {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// How many `#[test]` functions a file holds.
+fn tests_in(path: &std::path::Path) -> usize {
+    std::fs::read_to_string(path)
+        .unwrap_or_else(|_| panic!("{} is there", path.display()))
+        .lines()
+        .filter(|line| line.trim() == "#[test]")
+        .count()
+}
+
+/// The phase-17 row is the one describing work in flight, so its numbers are claims about this tree
+/// and every one of them that can be counted is counted here rather than quoted.
+///
+/// This is a test of its own rather than more assertions inside the phase-13 test: that test exists
+/// to hold that cell, and a test whose name says thirteen cannot hold seventeen without its name
+/// becoming a lie.
+#[test]
+fn the_phase_seventeen_cell_names_what_the_tree_measures() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let cell = row("17");
+    let mobile = root.join("bootstrap/mobile");
+    let files: Vec<std::path::PathBuf> = std::fs::read_dir(&mobile)
+        .expect("the mobile directory is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("yev"))
+        .collect();
+    let lines: usize = files
+        .iter()
+        .map(|path| {
+            std::fs::read_to_string(path)
+                .expect("a mobile file is readable")
+                .lines()
+                .count()
+        })
+        .sum();
+    let capabilities = fields(&mobile.join("capability.yev"), "struct Capabilities {");
+    let states = fields(&mobile.join("permission.yev"), "enum Permission {");
+    let mobile_tests: usize = [
+        "adapter",
+        "api",
+        "capabilities",
+        "data",
+        "lifecycle",
+        "permissions",
+    ]
+    .iter()
+    .map(|name| tests_in(&root.join(format!("compiler/tests/mobile_{name}.rs"))))
+    .sum();
+    let aarch64_tests: usize = ["encoding", "print", "program"]
+        .iter()
+        .map(|name| tests_in(&root.join(format!("compiler/tests/aarch64_{name}.rs"))))
+        .sum();
+    for claim in [
+        format!("{} capabilities", word(capabilities)),
+        format!("{} states", word(states)),
+        format!("{} cases", capabilities * states),
+        format!("{} files", word(files.len())),
+        format!("{lines} lines"),
+        format!("{} tests over", word(mobile_tests)),
+        format!("{aarch64_tests} tests over `compiler/tests/aarch64_"),
+    ] {
+        assert!(
+            cell.contains(&claim),
+            "the phase-17 cell does not say `{claim}`, which is what the tree measures"
+        );
+    }
+    // The sentences this guard cannot hold, named so the row can be read knowing which parts are
+    // checked: the eighteen interfaces of part 32 §32.7 and the paragraph of `docs/mobile/api.md`
+    // that says none is implemented, the list of what is not built, and Q-07 and Q-26, which are
+    // the specification's own questions and not numbers about this tree. They are prose, and a guard
+    // that quoted them would pass on a day when the thing they describe had changed.
+}
