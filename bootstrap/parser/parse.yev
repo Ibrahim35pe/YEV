@@ -2207,26 +2207,36 @@ fn bool_text(value: Bool) -> String {
     return "false";
 }
 
+// The tree of a token form, from its bytes: the tokens written back so a test can hold the
+// stream to Stage 0's, then the items parsed one after another. This is a function rather than
+// the tail of the program so that a driver holding the form in memory can call it - the entry
+// point below reads the file and calls it with what it read, which is what keeps this program's
+// own comparison to `yev ast` measuring what it always did.
+fn parse_bytes(alphabet: String, bytes: List<Int64>) -> Int64 {
+    if (len(bytes) == 0) {
+        panic("the token form is empty: there is no file where the parser looks for one");
+    }
+    let tokens: List<Token> = tokens_of(alphabet, bytes);
+    var index: Int64 = 0;
+    while (index < len(tokens)) {
+        print(written(tokens[index]));
+        index = index + 1;
+    }
+
+    // The stream above is the reader's own answer, and it is printed so that a test can hold it to the
+    // stream Stage 0 wrote: a tree parsed from a stream that was read wrongly would be a tree of the
+    // wrong program, and the separator is where one answer ends and the other begins.
+    print("-- tree --");
+
+    var cursor: Int64 = 0;
+    while (cursor < len(tokens) && kind_at(tokens, cursor) != "Eof") {
+        cursor = item_at(alphabet, tokens, cursor);
+    }
+    return cursor;
+}
+
 let path: String = "/yev/parser/tokens.txt";
 let read: ?List<Int64> = read_bytes(path);
 var empty: List<Int64> = [];
 let bytes: List<Int64> = read ?? empty;
-if (len(bytes) == 0) {
-    panic("the token form is empty: there is no file where the parser looks for one");
-}
-let tokens: List<Token> = tokens_of(ALPHABET, bytes);
-var index: Int64 = 0;
-while (index < len(tokens)) {
-    print(written(tokens[index]));
-    index = index + 1;
-}
-
-// The stream above is the reader's own answer, and it is printed so that a test can hold it to the
-// stream Stage 0 wrote: a tree parsed from a stream that was read wrongly would be a tree of the
-// wrong program, and the separator is where one answer ends and the other begins.
-print("-- tree --");
-
-var cursor: Int64 = 0;
-while (cursor < len(tokens) && kind_at(tokens, cursor) != "Eof") {
-    cursor = item_at(ALPHABET, tokens, cursor);
-}
+let parsed: Int64 = parse_bytes(ALPHABET, bytes);
