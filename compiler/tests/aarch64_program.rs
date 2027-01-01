@@ -2983,6 +2983,31 @@ let q = make(5);\nlet w = 6 * 7;\nprint(q.x);\nprint(q.y);\nprint(w);\nprint(q.y
     );
 }
 
+/// A function is a value: a block holding the address to call, the name a report prints and that
+/// name's length, and the call through it is a branch through the address in the block.
+///
+/// Two calls, one with no arguments and one with two, because the argument registers are the
+/// caller's to fill and the callee's prologue is the same either way - the first says the block and
+/// the branch work, the second says the arguments reach the callee through a call nobody could
+/// resolve at compile time.
+#[test]
+fn a_function_is_a_value_and_a_call_through_one_reaches_it() {
+    let directory = scratch();
+    let source = "fn seven() -> Int64 { return 7; }\nfn add(a: Int64, b: Int64) -> Int64 { return a + b; }\n\
+let g: () -> Int64 = seven;\nlet h: (Int64, Int64) -> Int64 = add;\nprint(g());\nprint(h(20, 22));\n";
+    let (status, written, said) = run_source(source, &directory, "function-value");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "7\n42\n",
+        "a call through a function value did not reach the function: {written:?}"
+    );
+}
+
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the
 /// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
 #[test]

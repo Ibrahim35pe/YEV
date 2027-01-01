@@ -2036,6 +2036,15 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     ] {
         strings.push((label.to_string(), piece.to_string()));
     }
+    // A function's written name, for the block a function value is: the value carries the address to
+    // call, the name a report prints and that name's length, which is what the reference's block
+    // holds (`native.rs`, the `Inst::Func` arm).
+    for function in &module.functions {
+        strings.push((
+            format!("yev_function_name_{}", entry(&function.name)),
+            crate::link::written_name(&function.name).to_string(),
+        ));
+    }
     // The depth sentence of every function, after the program's own literals so a reader looking for
     // the first literal of a program finds it first.
     for function in &module.functions {
@@ -2192,6 +2201,9 @@ enum Kind {
     /// A struct: the value is its fields in the declaration's order, one slot each, starting at the
     /// value's own slot. There is no block and no header - a struct on this target is its slots.
     Struct,
+    /// A function value: a handle to a block holding the address to call, the name a report prints
+    /// and that name's length.
+    Function,
 }
 
 /// One function's assembly.
@@ -2275,6 +2287,8 @@ fn body(
                 | Inst::Convert { dst, .. }
                 | Inst::Field { dst, .. }
                 | Inst::Build { dst, .. }
+                | Inst::Func { dst, .. }
+                | Inst::CallValue { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3151,6 +3165,13 @@ fn body(
                             // A struct has no text form: the checker refuses a print of one
                             // before this back end sees the program, and the arm refuses rather
                             // than writing its first field as if it were the value.
+                            Some(Kind::Function) => {
+                                return Err(refusal(format!(
+                                    "a print of a function value in `{}`, which the checker \
+                                     refuses before this back end sees the program",
+                                    function.name
+                                )))
+                            }
                             Some(Kind::Struct) => {
                                 return Err(refusal(format!(
                                     "a print of a struct in `{}`, which the checker refuses \
@@ -3292,6 +3313,93 @@ fn body(
                     text.push_str("    mov x0, #1\n");
                     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
                     text.push_str("    svc #0\n");
+                }
+                Inst::Func { dst, name, .. } => {
+                    // A function value is a block of its own, the same shape the reference builds:
+                    // the address to call at the first word, the name a report prints at the second,
+                    // that name's length at the third, and a zero where the captures go - none here,
+                    // because this is a function and not a closure. The address is `adr`, which
+                    // reaches a symbol in this object; the distance from the instruction to any
+                    // function is bounded by the object's size and not by the heap's, which is what
+                    // Q-23 is about.
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a function value in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    let label = format!("yev_function_name_{}", entry(name));
+                    let written = crate::link::written_name(name);
+                    text.push_str("    mov x0, #32\n");
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str(&format!("    adr x9, {}\n", entry(name)));
+                    text.push_str("    str x9, [x0]\n");
+                    text.push_str(&format!("    adr x9, {label}\n"));
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    str x9, [x0, #8]\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x9", written.len())));
+                    text.push_str("    str x9, [x0, #16]\n");
+                    text.push_str("    mov x9, #0\n");
+                    text.push_str("    str x9, [x0, #24]\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    kinds.insert(*dst, Kind::Function);
+                }
+                Inst::CallValue {
+                    dst,
+                    ty,
+                    callee,
+                    args,
+                    ..
+                } => {
+                    // A call through a value: the block's first word is the address, so the call is
+                    // a branch through a register. The callee's prologue counts the depth as any
+                    // function's does, and it returns to this `blr` because the address came from
+                    // `x30`'s own save. A closure carries captured slots after the count and this
+                    // back end does not push them yet, so a callee that has any is refused rather
+                    // than called with its captures missing.
+                    let Some(callee_slot) = slots.get(callee).copied() else {
+                        return Err(refusal(format!(
+                            "a call through a value `{}` never computed",
+                            callee.0
+                        )));
+                    };
+                    for (index, argument) in args.iter().enumerate() {
+                        if index >= 8 {
+                            return Err(refusal(format!(
+                                "a call through a value in `{}` with more than eight arguments: \
+                                 the ninth is passed on the stack, which this back end does not \
+                                 write yet",
+                                function.name
+                            )));
+                        }
+                        let Some(slot) = slots.get(argument) else {
+                            return Err(refusal(format!(
+                                "a call through a value in `{}` passing a value `{}` never computed",
+                                function.name, argument.0
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x{index}, [sp, #{}]\n", offset_of(*slot)));
+                    }
+                    text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(callee_slot)));
+                    text.push_str("    ldr x9, [x10]\n");
+                    text.push_str("    blr x9\n");
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a call through a value in `{}` with nowhere to put its answer",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    let kind = match ty {
+                        Type::I64 => Some(Kind::Int),
+                        Type::Bool => Some(Kind::Bool),
+                        Type::String => Some(Kind::Text),
+                        Type::F64 => Some(Kind::Float),
+                        _ => None,
+                    };
+                    if let Some(kind) = kind {
+                        kinds.insert(*dst, kind);
+                    }
                 }
                 Inst::Build { dst, name, fields } => {
                     // A struct is its fields in the declaration's order, one slot each, and the

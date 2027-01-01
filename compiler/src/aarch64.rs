@@ -429,6 +429,7 @@ fn instruction(body: &str, at: usize, line: usize) -> Result<Instruction, Diagno
         "movk" => "movk",
         "svc" => "svc",
         "bl" => "bl",
+        "blr" => "blr",
         "ret" => "ret",
         "adr" => "adr",
         "add" => "add",
@@ -832,6 +833,18 @@ pub fn encode(instruction: &Instruction) -> Result<Encoding, Diagnostic> {
             let opc = move_opc(instruction.mnemonic);
             (0x9280_0000 | opc | (halfword << 21) | ((*immediate as u32) << 5))
                 | u32::from(destination.index)
+        }
+        // A call through a register: the address is the function value's first word, and nothing
+        // here knows which function it is. `blr` writes the return address to `x30` exactly as `bl`
+        // does, so a routine that calls through a value saves `x30` for the same reason.
+        ("blr", [Operand::Register(target)]) => {
+            refuse_zero_register(&[Operand::Register(*target)])?;
+            return Ok(Encoding {
+                bytes: (0xD63F_0000u32 | (u32::from(target.index) << 5))
+                    .to_le_bytes()
+                    .to_vec(),
+                fixups: Vec::new(),
+            });
         }
         ("bl", [Operand::Symbol(name)]) => {
             return Ok(Encoding {
