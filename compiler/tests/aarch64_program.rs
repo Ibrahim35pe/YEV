@@ -3896,3 +3896,31 @@ print(flat.2);\n";
         "a tuple answered something other than the interpreter's answer"
     );
 }
+
+/// A list prints as the interpreter prints one: its values in order, between brackets, separated
+/// by a comma and a space. The empty list prints as two brackets, and a list printed beside another
+/// value keeps the space `print` writes between its arguments. The expected text is the
+/// interpreter's, so a list written any other way fails here.
+#[test]
+fn a_list_prints_as_its_values_between_brackets() {
+    let directory = scratch();
+    let source = "let numbers: List<Int64> = [3, 4, 5];\n\
+print(numbers);\n\
+let empty: List<Int64> = [];\n\
+print(empty);\n\
+let one: List<Int64> = [7];\n\
+print(one);\n\
+print(numbers, empty);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "list_print");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a list printed something other than the interpreter's text"
+    );
+}

@@ -1691,6 +1691,56 @@ pub fn routines() -> String {
     text.push_str("    ldr x30, [sp]\n");
     text.push_str("    add sp, sp, #16\n");
     text.push_str("    ret\n");
+    // `yev_print_list_i64`: a list of `Int64` written the way the interpreter writes one - the
+    // values in order between brackets, separated by `", "` (`value.rs`, `to_display_string`).
+    // The handle arrives in `x0`: the length at the handle, the values after it. The handle, the
+    // index and the length live in `x19` to `x21`, which the callers of this routine keep, because
+    // `yev_print_i64` and `yev_write` are free to use the registers below them.
+    text.push_str("yev_print_list_i64:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    // The index in `x19`, the length in `x20`, and a pointer that walks the values in `x21`, so no
+    // instruction here needs a shifted register: the assembler takes an address as a base and a
+    // displacement, and a scaled index is neither.
+    text.push_str("    mov x21, x0\n");
+    text.push_str("    ldr x20, [x0]\n");
+    text.push_str("    add x21, x21, #8\n");
+    text.push_str("    mov x19, #0\n");
+    text.push_str("    adr x1, yev_open_bracket\n");
+    text.push_str("    mov x2, #1\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("1:\n");
+    text.push_str("    cmp x19, x20\n");
+    text.push_str("    b.ge 3f\n");
+    // The separator goes before every value but the first, which is what `join(", ")` writes.
+    text.push_str("    cbz x19, 2f\n");
+    text.push_str("    adr x1, yev_comma_space\n");
+    text.push_str("    mov x2, #2\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("2:\n");
+    text.push_str("    ldr x0, [x21]\n");
+    text.push_str("    bl yev_print_i64\n");
+    text.push_str("    add x21, x21, #8\n");
+    text.push_str("    add x19, x19, #1\n");
+    text.push_str("    b 1b\n");
+    text.push_str("3:\n");
+    text.push_str("    adr x1, yev_close_bracket\n");
+    text.push_str("    mov x2, #1\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
 
     // The stop every guarded integer operation reaches, in the interpreter's own sentence.
     // A float that leaves the range stops with the interpreter's `YEV4017` sentence, written in
@@ -1976,6 +2026,11 @@ pub fn runtime_strings() -> String {
     let mut text = String::new();
     // One space, the separator `print` writes between two values.
     text.push_str("yev_space:\n    .ascii \" \"\n");
+    // The three pieces of a list's text form: the brackets around the values and the separator
+    // between them, which is what the interpreter's `join(", ")` writes.
+    text.push_str("yev_open_bracket:\n    .ascii \"[\"\n");
+    text.push_str("yev_comma_space:\n    .ascii \", \"\n");
+    text.push_str("yev_close_bracket:\n    .ascii \"]\"\n");
     // The pieces of the two sentences a `text_slice` that cannot be taken stops with. The numbers
     // between them are the run's own, so the words are the interpreter's character for character.
     for (label, sentence) in [
@@ -3347,16 +3402,31 @@ fn body(
                                 text.push_str("    mov x0, #1\n");
                                 text.push_str("    bl yev_write\n");
                             }
-                            // The checker refuses a print of a list (`YEV3023`), so a program this
-                            // arm is handed cannot reach here: the arm exists so the match is
-                            // exhaustive, and it refuses rather than writing a list as if it had a
-                            // text form.
+                            // A list prints as the interpreter prints one: the values in order,
+                            // between brackets, separated by `", "`. This back end writes that
+                            // form for a list of `Int64`, which is the element type the checker's
+                            // `YEV3023` allows a program to print, and refuses any other element
+                            // type by name rather than writing something that is not the form the
+                            // interpreter answers.
                             Some(Representation::List) => {
-                                return Err(refusal(format!(
-                                    "a print of a list in `{}`, which the checker refuses before \
-                                     this back end sees the program",
-                                    function.name
-                                )))
+                                let element = match &types[value.0 as usize] {
+                                    Type::List(element) => (**element).clone(),
+                                    other => other.clone(),
+                                };
+                                if element != Type::I64 {
+                                    return Err(refusal(format!(
+                                        "a print of a list of `{}` in `{}`: this back end writes \
+                                         the text form of a list of Int64 and of no other element \
+                                         type yet",
+                                        element.written(),
+                                        function.name
+                                    )));
+                                }
+                                text.push_str(&format!(
+                                    "    ldr x0, [sp, #{}]\n",
+                                    offset_of(*slot)
+                                ));
+                                text.push_str("    bl yev_print_list_i64\n");
                             }
                             // A struct has no text form: the checker refuses a print of one
                             // before this back end sees the program, and the arm refuses rather
@@ -4256,7 +4326,12 @@ fn body(
                             function.name
                         )));
                     }
-                    let size = 16 + 8 * values.len();
+                    // Two reserved words, the length word and one word per value: the handle is the
+                    // length word, so the values start eight bytes after it and the last one ends
+                    // at `16 + 8 + 8 * len`. Allocating `16 + 8 * len` wrote the last value eight
+                    // bytes past the block, and the next allocation's own count word landed on it -
+                    // a list printed correctly until a second list was built beside it.
+                    let size = 24 + 8 * values.len();
                     text.push_str(&format!("    {}\n", mov_wide("x0", size)));
                     text.push_str("    bl yev_alloc\n");
                     text.push_str("    add x0, x0, #16\n");
