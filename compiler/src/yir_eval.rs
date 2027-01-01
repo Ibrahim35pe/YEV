@@ -474,6 +474,7 @@ fn run_here(
         tasks: 0,
         base: base.to_path_buf(),
         files: Vec::new(),
+        file_names: Vec::new(),
         queue: Vec::new(),
         finished: std::collections::HashSet::new(),
     };
@@ -502,6 +503,11 @@ struct Context<'a> {
     /// The files the run has opened, by the handle the program holds: a handle is the position in
     /// this table, so a handle passed to a call names the same file in the callee (part 11 §11.5).
     files: Vec<Option<std::fs::File>>,
+    /// The name each handle was opened with, by the same position, so a read or a write that fails
+    /// can name the file the interpreter names: the interpreter says "cannot read `/tmp`: ..." and
+    /// this layer said "cannot read a file: ...", which is the same fault described twice with one
+    /// of the descriptions missing the one thing a person needs to find it.
+    file_names: Vec<String>,
     /// The tasks that have been spawned and have not finished, in the order they were spawned.
     queue: Vec<(u64, String)>,
     /// The tasks that have run to completion.
@@ -918,6 +924,7 @@ fn call(
                         }
                     };
                     context.files.push(Some(file));
+                    context.file_names.push(named.clone());
                     let handle = (context.files.len() - 1) as u64;
                     define(&mut values, *dst, Value::File(handle));
                 }
@@ -934,9 +941,10 @@ fn call(
                         use std::io::Read as _;
                         // A `&File` reads as readily as a `File` does, which is what lets a borrow
                         // read without the caller giving the handle up.
+                        let named = &context.file_names[handle as usize];
                         (&*open).read_to_end(&mut bytes).map_err(|error| Fault {
                             code: FAULTS[FILE_READ].0,
-                            message: format!("cannot read a file: {error}"),
+                            message: format!("cannot read `{named}`: {error}"),
                             frames: Vec::new(),
                         })?;
                     }
@@ -959,9 +967,10 @@ fn call(
                         .and_then(|slot| slot.as_mut())
                     {
                         use std::io::Write as _;
+                        let named = &context.file_names[handle as usize];
                         (&*open).write_all(text.as_bytes()).map_err(|error| Fault {
                             code: FAULTS[FILE_WRITE].0,
-                            message: format!("cannot write a file: {error}"),
+                            message: format!("cannot write to `{named}`: {error}"),
                             frames: Vec::new(),
                         })?;
                     }

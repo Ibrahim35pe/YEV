@@ -403,6 +403,58 @@ fn a_file_a_program_cannot_open_stops_with_the_evaluators_own_code() {
     );
 }
 
+/// A read that fails names the file, the way the interpreter names it.
+///
+/// The evaluator said "cannot read a file: ..." where the interpreter said "cannot read `/tmp`:
+/// ...": the same fault, described twice, and one of the descriptions left out the only thing a
+/// person needs to find it. A directory is a file that opens and cannot be read, which is how a read
+/// fault is reached from a program without a fault injected under it.
+#[test]
+fn a_read_that_fails_names_the_file_both_ways() {
+    let (interpreted, evaluated) = stops_both_ways(
+        "let handle = open(\"/tmp\");\nlet text = read_text(handle);\nprint(text_length(text));\n",
+    );
+    assert!(
+        interpreted.starts_with("YEV4037: cannot read `/tmp`: "),
+        "the interpreter is the reference, and it names the file: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5042: cannot read `/tmp`: "),
+        "the evaluator names the file under its own code: {evaluated}"
+    );
+    let sentence = |line: &str| line.split_once(": ").map(|(_, rest)| rest.to_string());
+    assert_eq!(
+        sentence(&evaluated),
+        sentence(&interpreted),
+        "the two layers say the same thing about the same fault"
+    );
+}
+
+/// A write that fails names the file too, and says "cannot write to" as the interpreter does.
+///
+/// `/dev/full` is a device that accepts a create and refuses the bytes, which is how a write fault is
+/// reached from a program without a fault injected under it.
+#[test]
+fn a_write_that_fails_names_the_file_both_ways() {
+    let (interpreted, evaluated) = stops_both_ways(
+        "let handle = create(\"/dev/full\");\nwrite_text(handle, \"hello\");\nprint(1);\n",
+    );
+    assert!(
+        interpreted.starts_with("YEV4035: cannot write to `/dev/full`: "),
+        "the interpreter is the reference, and it names the file: {interpreted}"
+    );
+    assert!(
+        evaluated.starts_with("YEV5043: cannot write to `/dev/full`: "),
+        "the evaluator names the file under its own code: {evaluated}"
+    );
+    let sentence = |line: &str| line.split_once(": ").map(|(_, rest)| rest.to_string());
+    assert_eq!(
+        sentence(&evaluated),
+        sentence(&interpreted),
+        "the two layers say the same thing about the same fault"
+    );
+}
+
 #[test]
 fn a_match_over_cases_that_carry_nothing_is_the_same_both_ways() {
     agree(
