@@ -727,3 +727,23 @@ for a patch:
 The first is a statement about the IR and the second about the back end's obligations,
 and the second is the one a program can be held to. Worth deciding before the next
 construct arrives that needs the map.
+
+## What order a map's keys and values come back in
+
+`MapKeys` and `MapValues` answer a list from a map. The interpreter answers them in the order
+the keys were written (`compiler/src/interp.rs`, which walks a map "in the order they were
+written", part 10 §10.3), and a native back end that lays a map out as a run of key/value
+slots would answer the same order only if its layout keeps that order. Nothing in part 16 says
+whether a map's layout is the specification's or the back end's, and the two answers are not
+the same promise:
+
+- the spec fixes the order, so both back ends must answer the same list for the same map, and a
+  corpus program comparing them holds every back end to it; or
+- the order is a back-end choice, so `MapKeys` answers some order and no program may depend on
+  which, and the corpus cannot compare a map's keys across back ends at all.
+
+The first makes a wrong order a wrong answer, which is what the corpus can catch. The second
+makes it a permitted difference, which means the corpus has to say so where it compares one.
+Until this is decided the AArch64 back end refuses `MapKeys` and `MapValues` by name rather
+than answering an order nobody has agreed to; the other six map and set instructions have no
+layout here yet, which is a gap rather than a question.

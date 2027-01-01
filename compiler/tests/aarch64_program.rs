@@ -3924,3 +3924,39 @@ print(numbers, empty);\n";
         "a list printed something other than the interpreter's text"
     );
 }
+
+/// Every block the runtime allocates is written with exactly the bytes it asked for. The list arm
+/// was not: it allocated `16 + 8 * len` and wrote `24 + 8 * len`, so the next allocation's count
+/// word landed on the last value. This keeps two blocks of each kind alive at once - two joined
+/// texts, two lists, and a text built after the lists - and prints all of them, so a block that
+/// overruns its own bytes shows as a corrupted neighbour rather than as a number nobody checks.
+#[test]
+fn two_blocks_of_each_kind_alive_at_once_keep_their_values() {
+    let directory = scratch();
+    // The joined texts are built in a loop, so the join happens at run time: a `var` initialised
+    // from two literals is folded by the optimiser and never reaches the runtime routine that
+    // allocates the joined block.
+    let source = "var built = \"\";\n\
+var turn = 0;\n\
+while (turn < 20) {\n\
+    built = built + \"ab\";\n\
+    turn = turn + 1;\n\
+}\n\
+let one: List<Int64> = [1, 2, 3];\n\
+let two: List<Int64> = [4, 5, 6];\n\
+var after = built + \"!\";\n\
+print(built, after);\n\
+print(one, two);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "blocks");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a block written past its own bytes corrupted the block built beside it"
+    );
+}

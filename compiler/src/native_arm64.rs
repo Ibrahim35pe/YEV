@@ -4706,6 +4706,68 @@ fn body(
                     text.push_str("    str x10, [x9]\n");
                     text.push_str("    ret\n");
                 }
+                // The map and set instructions, each refused in words that name it and say
+                // what is missing. They are here rather than in the catch-all below because a
+                // debug form of an instruction is not a sentence a reader can act on, and
+                // because each of these is a piece of work with a shape, not an unknown.
+                Inst::Set { .. } => {
+                    return Err(refusal(format!(
+                        "a set in `{}`: this back end has no layout for a set yet, so no \
+                         instruction here builds one",
+                        function.name
+                    )))
+                }
+                Inst::SetValues { .. } => {
+                    return Err(refusal(format!(
+                        "a set's values in `{}`: no set can be built here yet, so there are no \
+                         values to answer",
+                        function.name
+                    )))
+                }
+                Inst::SetHas { .. } => {
+                    return Err(refusal(format!(
+                        "a set lookup in `{}`: no set can be built here yet, so there is nothing \
+                         to look in",
+                        function.name
+                    )))
+                }
+                Inst::Map { .. } => {
+                    return Err(refusal(format!(
+                        "a map in `{}`: this back end has no layout for a map yet, so no \
+                         instruction here builds one",
+                        function.name
+                    )))
+                }
+                Inst::MapGet { .. } => {
+                    return Err(refusal(format!(
+                        "a map lookup in `{}`: no map can be built here yet, so there is nothing \
+                         to look in",
+                        function.name
+                    )))
+                }
+                Inst::MapHas { .. } => {
+                    return Err(refusal(format!(
+                        "a key test in `{}`: no map can be built here yet, so there is nothing to \
+                         test against",
+                        function.name
+                    )))
+                }
+                Inst::MapKeys { .. } => {
+                    return Err(refusal(format!(
+                        "a map's keys in `{}`: this back end has no map layout yet, and the order \
+                         those keys come back in is an open question in \
+                         `docs/spec/OPEN-QUESTIONS.md`",
+                        function.name
+                    )))
+                }
+                Inst::MapValues { .. } => {
+                    return Err(refusal(format!(
+                        "a map's values in `{}`: this back end has no map layout yet, and the \
+                         order those values come back in is an open question in \
+                         `docs/spec/OPEN-QUESTIONS.md`",
+                        function.name
+                    )))
+                }
                 other => {
                     return Err(refusal(format!(
                         "`{other:?}` is not an instruction this back end has yet, in `{}`",
