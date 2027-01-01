@@ -106,14 +106,13 @@ fn headline_parts(headline: &str) -> Option<(&str, &str)> {
 /// The programs this arm refuses, by name, in the corpus's order. A set and not a count: a count
 /// passes a swap, where one case starts being refused for a new reason while another starts being
 /// built, and the pair leaves the number identical. Measured on the tree this list was written on.
-const REFUSED_BY_THE_ARM: [&str; 41] = [
+const REFUSED_BY_THE_ARM: [&str; 35] = [
     "a_file_that_is_not_there_is_none",
     "a_key_written_twice_keeps_its_place",
     "a_lambda_written_in_a_loop_captures_that_turn",
     "a_loop_that_never_ends_is_stopped",
     "a_map_and_a_set_are_compared_by_what_they_hold",
     "a_map_is_walked_over_its_keys",
-    "a_panicking_arm_leaves_the_function",
     "a_range_a_loop_was_given_does_not_change",
     "a_range_is_a_value",
     "a_return_before_an_await_ends_the_body",
@@ -126,15 +125,10 @@ const REFUSED_BY_THE_ARM: [&str; 41] = [
     "an_optional_of_a_function_type",
     "call_through_a_position",
     "destructuring_a_case_field",
-    "enum_case_without_fields",
     "for_over_range",
     "list_is_a_value",
     "loop_break_continue",
     "map_literal_and_lookup",
-    "match_binding_and_wildcard",
-    "match_duplicate_pattern",
-    "match_guard",
-    "match_last_arm_guarded",
     "optional_fallback",
     "push_answers_a_new_list",
     "pushing_a_struct_keeps_every_slot",
@@ -370,7 +364,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (109, 41),
+        (115, 35),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }

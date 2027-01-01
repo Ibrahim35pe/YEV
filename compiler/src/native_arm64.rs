@@ -2605,6 +2605,12 @@ fn body(
                         }
                         _ => {}
                     }
+                    // An enum whose cases carry no fields takes one slot, so it arrives in a
+                    // register like a number and its declaration still has to be carried: a case
+                    // test of it needs the names its cases are.
+                    if let Some(Type::Enum(name)) = function.params.get(*index) {
+                        enums.insert(*dst, name.clone());
+                    }
                 }
                 Inst::Const { dst, value } => {
                     let slot = slots[dst];
@@ -3116,6 +3122,11 @@ fn body(
                                 kinds.insert(*dst, Kind::Float);
                             }
                             _ => {}
+                        }
+                        // A scalar enum answers in a register like a number, and its declaration is
+                        // what a case test of it needs, so it is carried the same way.
+                        if let Some(Type::Enum(name)) = results.get(callee) {
+                            enums.insert(*dst, name.clone());
                         }
                     }
                 }
