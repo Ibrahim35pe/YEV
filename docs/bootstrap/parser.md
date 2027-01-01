@@ -7,7 +7,7 @@ describes, so the chain is tokens then tree with each link held on its own.
 
 ## The reader
 
-`bootstrap/parser/tokens.yev` is the first piece and only the first piece: it reads the token form and
+`bootstrap/src/parser.yev` began as the reader and only the reader: it reads the token form and
 writes it back, token for token. That is not the parser, and the file says so rather than leaving a
 reader to wonder. What it proves is the thing every later piece would rest on and nothing would
 check: that a program in the subset can read the form and keep every field of every line - the kind,
