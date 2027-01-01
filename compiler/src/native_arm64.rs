@@ -222,6 +222,166 @@ pub fn map_routines() -> String {
     // two maps whose values take no slots, so the same routine answers both. The comparison is by
     // content and not by order: every key of the first is looked for in the second, and the value
     // that sits with it is compared slot by slot (part 07 §7.9).
+    // `yev_read_file`: the path's bytes in `x0`, its length in `x1`, answered as a run holding the
+    // file's count at the run and its bytes after it, or 0 when the file cannot be opened. The
+    // reference answers 0 for the same case and for the same reason: whether a file is there is not
+    // known before the run, and a program that asks is handed `none` rather than stopped.
+    text.push_str("yev_read_file:\n");
+    text.push_str("    sub sp, sp, #64\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    // The path with its terminator, because `openat` wants one and a text is not one.
+    text.push_str("    add x0, x20, #1\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    mov x21, x0\n");
+    text.push_str("    mov x22, #0\n");
+    text.push_str("yev_read_file_path:\n");
+    text.push_str("    cmp x22, x20\n");
+    text.push_str("    b.hs yev_read_file_path_done\n");
+    text.push_str("    add x9, x19, x22\n");
+    text.push_str("    ldrb w10, [x9]\n");
+    text.push_str("    add x9, x21, x22\n");
+    text.push_str("    strb w10, [x9]\n");
+    text.push_str("    add x22, x22, #1\n");
+    text.push_str("    b yev_read_file_path\n");
+    text.push_str("yev_read_file_path_done:\n");
+    text.push_str("    mov x10, #0\n");
+    text.push_str("    add x9, x21, x20\n");
+    text.push_str("    strb w10, [x9]\n");
+    // `openat` with the current directory, read-only: `AT_FDCWD` is -100 and `__NR_openat` is 56.
+    text.push_str("    mov x0, #100\n");
+    text.push_str("    neg x0, x0\n");
+    text.push_str("    mov x1, x21\n");
+    text.push_str("    mov x2, #0\n");
+    text.push_str("    mov x3, #0\n");
+    text.push_str("    mov x8, #56\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.mi yev_read_file_none\n");
+    text.push_str("    mov x21, x0\n");
+    text.push_str("    mov x22, #0\n");
+    text.push_str("yev_read_file_loop:\n");
+    text.push_str("    mov x0, x21\n");
+    text.push_str("    adr x1, yev_read_scratch\n");
+    text.push_str("    add x1, x1, x22\n");
+    text.push_str("    mov x2, #32768\n");
+    text.push_str("    sub x2, x2, x22\n");
+    text.push_str("    mov x8, #63\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.le yev_read_file_read_done\n");
+    text.push_str("    add x22, x22, x0\n");
+    text.push_str(&format!("    {}\n", mov_wide("x9", 32768)));
+    text.push_str("    cmp x22, x9\n");
+    text.push_str("    b.hs yev_read_file_full\n");
+    text.push_str("    b yev_read_file_loop\n");
+    // A full run is not a file that is too large: one more byte decides it, and only a byte that is
+    // there past the end makes the file larger than a run holds. The stop is the reference's, with
+    // the sentence and the limit it names.
+    text.push_str("yev_read_file_full:\n");
+    text.push_str("    mov x0, x21\n");
+    text.push_str("    adr x1, yev_read_scratch\n");
+    text.push_str(&format!("    {}\n", mov_wide("x2", 32768)));
+    text.push_str("    add x1, x1, x2\n");
+    text.push_str("    mov x2, #1\n");
+    text.push_str("    mov x8, #63\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    cmp x0, #0\n");
+    text.push_str("    b.le yev_read_file_read_done\n");
+    text.push_str("    mov x0, x21\n");
+    text.push_str("    mov x8, #57\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_file_size\n");
+    text.push_str(&format!("    mov x2, #{}\n", crate::native::NO_ROOM.len()));
+    text.push_str("    bl yev_write\n");
+    text.push_str(&format!("    {}\n", mov_wide("x0", 32768)));
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_line_end\n");
+    text.push_str("    mov x2, #1\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
+    text.push_str("yev_read_file_read_done:\n");
+    text.push_str("    mov x0, x21\n");
+    text.push_str("    mov x8, #57\n");
+    text.push_str("    svc #0\n");
+    text.push_str("    add x0, x22, #8\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    str x22, [x0]\n");
+    text.push_str("    mov x9, #0\n");
+    text.push_str("    adr x10, yev_read_scratch\n");
+    text.push_str("yev_read_file_copy:\n");
+    text.push_str("    cmp x9, x22\n");
+    text.push_str("    b.hs yev_read_file_done\n");
+    text.push_str("    add x11, x10, x9\n");
+    text.push_str("    ldrb w12, [x11]\n");
+    text.push_str("    add x11, x0, #8\n");
+    text.push_str("    add x11, x11, x9\n");
+    text.push_str("    strb w12, [x11]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    b yev_read_file_copy\n");
+    text.push_str("yev_read_file_done:\n");
+    text.push_str("    b yev_read_file_leave\n");
+    text.push_str("yev_read_file_none:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("yev_read_file_leave:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    add sp, sp, #64\n");
+    text.push_str("    ret\n");
+    // `yev_bytes_to_list`: a run of bytes in `x0`, answered as a list of one slot per byte, laid out
+    // the way a list is: the length at the handle and the values after it.
+    text.push_str("yev_bytes_to_list:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    ldr x20, [x19]\n");
+    text.push_str("    mov x21, #8\n");
+    text.push_str("    mul x0, x20, x21\n");
+    text.push_str("    add x0, x0, #24\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    mov x21, x0\n");
+    text.push_str("    add x0, x0, #16\n");
+    text.push_str("    str x20, [x0]\n");
+    text.push_str("    add x9, x19, #8\n");
+    text.push_str("    add x10, x0, #8\n");
+    text.push_str("    mov x11, #0\n");
+    text.push_str("yev_bytes_to_list_copy:\n");
+    text.push_str("    cmp x11, x20\n");
+    text.push_str("    b.hs yev_bytes_to_list_done\n");
+    text.push_str("    ldrb w12, [x9]\n");
+    text.push_str("    str x12, [x10]\n");
+    text.push_str("    add x9, x9, #1\n");
+    text.push_str("    add x10, x10, #8\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    b yev_bytes_to_list_copy\n");
+    text.push_str("yev_bytes_to_list_done:\n");
+    text.push_str("    mov x12, #8\n");
+    text.push_str("    mul x12, x20, x12\n");
+    text.push_str("    add x12, x12, #24\n");
+    text.push_str("    add x13, x21, x12\n");
+    text.push_str("    sub x14, x0, #16\n");
+    text.push_str("    str x13, [x14]\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
     text.push_str("yev_map_equal:\n");
     text.push_str("    sub sp, sp, #96\n");
     text.push_str("    str x30, [sp]\n");
@@ -2355,6 +2515,7 @@ pub fn runtime_strings() -> String {
         ("yev_text_byte_head", crate::native::TEXT_BYTE_HEAD),
         ("yev_text_byte_middle", crate::native::TEXT_BYTE_MIDDLE),
         ("yev_text_byte_tail", crate::native::TEXT_BYTE_TAIL),
+        ("yev_file_size", crate::native::NO_ROOM),
         ("yev_subsequence_head", crate::native::SUBSEQUENCE_HEAD),
         ("yev_subsequence_middle", crate::native::SUBSEQUENCE_MIDDLE),
         (
@@ -2762,6 +2923,7 @@ fn body(
                 | Inst::TextByte { dst, .. }
                 | Inst::Subsequence { dst, .. }
                 | Inst::Append { dst, .. }
+                | Inst::ReadBytes { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -2804,6 +2966,7 @@ fn body(
                 | Inst::TextByte { dst, .. }
                 | Inst::Subsequence { dst, .. }
                 | Inst::Append { dst, .. }
+                | Inst::ReadBytes { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -4910,7 +5073,10 @@ fn body(
                     let grow = format!("{}.append{}_cap", entry(&function.name), dst.0);
                     let placed = format!("{}.append{}_placed", entry(&function.name), dst.0);
                     // The capacity doubles, and never falls below four: a list built one push at a
-                    // time allocates a run that can take the next push as well.
+                    // time allocates a run that can take the next push as well. Nothing reads that
+                    // word yet - this back end takes the copying path every time and grows no block
+                    // where it is - so it is reserved for the in-place path and not a claim that
+                    // one exists.
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
                     text.push_str("    ldr x13, [x9]\n");
                     text.push_str("    add x14, x13, #1\n");
@@ -5058,6 +5224,35 @@ fn body(
                     text.push_str("    bl yev_subsequence_fault\n");
                     text.push_str(&format!("{done}:\n"));
                     representations.insert(*dst, Representation::List);
+                }
+                Inst::ReadBytes { dst, path } => {
+                    // The file's bytes as a list, or `none` when it cannot be opened: the answer is
+                    // a tag and a handle, and the tag says which (part 20 §20.5).
+                    let (Some(from), Some(target)) =
+                        (slots.get(path).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a read of a file in `{}` of a path never computed",
+                            function.name
+                        )));
+                    };
+                    let none = format!("{}.read{}_none", entry(&function.name), dst.0);
+                    let done = format!("{}.read{}_done", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(from)));
+                    text.push_str("    sub x9, x0, #8\n");
+                    text.push_str("    ldr x1, [x9]\n");
+                    text.push_str("    bl yev_read_file\n");
+                    text.push_str(&format!("    cbz x0, {none}\n"));
+                    text.push_str("    bl yev_bytes_to_list\n");
+                    text.push_str("    mov x9, #1\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target + 1)));
+                    text.push_str(&format!("    b {done}\n"));
+                    text.push_str(&format!("{none}:\n"));
+                    text.push_str("    mov x9, #0\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target + 1)));
+                    text.push_str(&format!("{done}:\n"));
                 }
                 Inst::Length { dst, value } => {
                     let Some(slot) = slots.get(value) else {
