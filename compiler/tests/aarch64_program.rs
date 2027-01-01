@@ -3577,3 +3577,88 @@ fn seven_parameters_arrive_and_the_eighth_is_refused_by_name() {
         "the refusal does not name the parameter it refused: {refusal:?}"
     );
 }
+
+/// A wide result through a value, paired with the same function called by name, printing both
+/// fields both ways: the destination pointer takes the second register on both paths, and the
+/// direct calls say whether both formulas are right or only one of them is. This is the only shape
+/// where the direct caller's register arithmetic and the through-a-value caller's are held to the
+/// same callee with the destination pointer set and arguments present - the seam test has the
+/// destination pointer with no arguments, and the struct-answering closure has arguments with a
+/// lifted callee and a capture. If the two paths disagree by one register only when the destination
+/// pointer is set, nothing else in this file would see it.
+#[test]
+fn a_wide_result_answers_the_same_through_a_value_as_by_name() {
+    let directory = scratch();
+    let source = "struct Pair { left: Int64, right: Int64 }\n\
+fn make(a: Int64, b: Int64) -> Pair { return Pair(a, b); }\n\
+let p = make(3, 4);\n\
+print(p.left);\n\
+print(p.right);\n\
+let f = make;\n\
+let q = f(5, 6);\n\
+print(q.left);\n\
+print(q.right);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "wide-through-value");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a wide result answered something other than the interpreter's answer"
+    );
+}
+
+/// `int_text` writes the decimal digits of a whole number, held to the interpreter over the values
+/// whose digits are the shapes that go wrong: zero, one digit, a run of them, a negative, and the
+/// largest one there is. The last line joins the answer to two texts, because a text this back end
+/// builds has to be a text like any other - its length in the eight bytes in front of its bytes.
+#[test]
+fn int_text_writes_the_digits_the_interpreter_writes() {
+    let directory = scratch();
+    let source = "print(int_text(0));\n\
+print(int_text(7));\n\
+print(int_text(1234));\n\
+print(int_text(0 - 56));\n\
+print(int_text(9223372036854775807));\n\
+print(\"x\" + int_text(42) + \"y\");\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "int-text");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "`int_text` wrote something other than the interpreter's digits"
+    );
+}
+
+/// The bootstrap's own capability seam, emitted and run: `bootstrap/mobile/capability.yev` asks the
+/// device for its capabilities, calls every field through the value it got back and prints one line
+/// per capability. This is the file, not a copy of it, so the difference it records is the one
+/// between the interface working and the file compiling - both of which it now does.
+#[test]
+fn the_bootstrap_capability_file_answers_its_report_on_the_arm() {
+    let directory = scratch();
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/mobile/capability.yev");
+    let source = std::fs::read_to_string(&path).expect("the capability seam is readable");
+    let expected = interpreted_text(&source);
+    let (status, written, said) = run_source(&source, &directory, "capability-file");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the capability seam did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "the capability seam's report is not the interpreter's"
+    );
+}

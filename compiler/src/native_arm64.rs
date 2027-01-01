@@ -1443,6 +1443,71 @@ fn piece(text: &mut String, label: &str, length: usize) {
     ));
 }
 
+/// `yev_int_text`: the integer in `x0`, answered as a text of its decimal digits, whose length sits
+/// in the eight bytes in front of its bytes (part 16 §16.5). The digits are built backwards on the
+/// stack - the remainder of a division by ten is the last one - and then copied into a block of the
+/// allocator's, because a text is a value and its bytes have to outlive this frame.
+///
+/// The allocator writes `x0` and `x9` to `x13`, so the digit pointer and the length are kept on the
+/// stack across the call rather than in registers: the contract above `allocator` says which
+/// registers survive, and this is the third routine to rely on it.
+pub fn int_text() -> String {
+    let mut text = String::new();
+    text.push_str("yev_int_text:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    mov x9, x0\n");
+    text.push_str("    mov x10, #0\n");
+    text.push_str("    cmp x9, #0\n");
+    text.push_str("    b.ge yev_int_text_digits\n");
+    text.push_str("    mov x10, #1\n");
+    text.push_str("    neg x9, x9\n");
+    text.push_str("yev_int_text_digits:\n");
+    // One past the last byte of the buffer, which is the top of this frame's digits: a sixty-four
+    // bit integer is at most nineteen digits and a sign, and the buffer is twenty-four bytes.
+    text.push_str("    add x11, sp, #47\n");
+    text.push_str("    mov x12, x9\n");
+    text.push_str("    mov x13, #10\n");
+    text.push_str("yev_int_text_loop:\n");
+    text.push_str("    udiv x14, x12, x13\n");
+    text.push_str("    msub x15, x14, x13, x12\n");
+    text.push_str("    add x15, x15, #48\n");
+    text.push_str("    sub x11, x11, #1\n");
+    text.push_str("    strb w15, [x11]\n");
+    text.push_str("    mov x12, x14\n");
+    text.push_str("    cbnz x12, yev_int_text_loop\n");
+    text.push_str("    cbz x10, yev_int_text_built\n");
+    text.push_str("    sub x11, x11, #1\n");
+    text.push_str("    mov x15, #45\n");
+    text.push_str("    strb w15, [x11]\n");
+    text.push_str("yev_int_text_built:\n");
+    text.push_str("    add x14, sp, #47\n");
+    text.push_str("    sub x14, x14, x11\n");
+    text.push_str("    str x11, [sp, #8]\n");
+    text.push_str("    str x14, [sp, #16]\n");
+    text.push_str("    mov x0, x14\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    ldr x14, [sp, #16]\n");
+    text.push_str("    str x14, [x9]\n");
+    text.push_str("    ldr x11, [sp, #8]\n");
+    text.push_str("    mov x12, #0\n");
+    text.push_str("yev_int_text_copy:\n");
+    text.push_str("    cmp x12, x14\n");
+    text.push_str("    b.hs yev_int_text_copied\n");
+    text.push_str("    add x13, x11, x12\n");
+    text.push_str("    ldrb w15, [x13]\n");
+    text.push_str("    add x13, x0, x12\n");
+    text.push_str("    strb w15, [x13]\n");
+    text.push_str("    add x12, x12, #1\n");
+    text.push_str("    b yev_int_text_copy\n");
+    text.push_str("yev_int_text_copied:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text
+}
+
 pub fn routines() -> String {
     let mut text = String::new();
     // `yev_write`: the write call, with the descriptor, the buffer and the length already in `x0`,
@@ -2060,6 +2125,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&allocator());
     text.push_str(&text_concat());
     text.push_str(&text_append());
+    text.push_str(&int_text());
     text.push_str(&opener());
     text.push_str(&errno_writer());
     text.push_str(&reader());
@@ -2294,6 +2360,7 @@ fn body(
                 | Inst::Func { dst, .. }
                 | Inst::Closure { dst, .. }
                 | Inst::CallValue { dst, .. }
+                | Inst::IntText { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3873,6 +3940,22 @@ fn body(
                             kinds.insert(*dst, Kind::Int);
                         }
                     }
+                }
+                Inst::IntText { dst, value } => {
+                    // The digits are the runtime's: it writes them into a block in the arena and
+                    // answers the text, whose length sits in the eight bytes in front of its bytes
+                    // (part 16 §16.5). The block is the allocator's, so the text outlives this frame
+                    // and can be stored, joined or printed like any other.
+                    let (Some(slot), Some(source)) = (slots.get(dst), slots.get(value)) else {
+                        return Err(refusal(format!(
+                            "`int_text` in `{}` whose value or answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
+                    text.push_str("    bl yev_int_text\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
+                    kinds.insert(*dst, Kind::Text);
                 }
                 Inst::TextSlice {
                     dst,
