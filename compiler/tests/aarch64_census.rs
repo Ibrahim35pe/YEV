@@ -73,8 +73,25 @@ fn kind_of(code: &str, message: &str) -> String {
         if code == "YEV5028" {
             return "loop".to_string();
         }
-        if message.starts_with("a list of") {
-            return "list-element-size".to_string();
+        // A sentence that opens with its own words still names a construct, and the classifier
+        // reads the opening rather than falling to the code: a construct that is refused in plain
+        // words is not less identifiable than one refused by quoting its IR. Longest opening
+        // first, because "a map's keys in" also begins "a map".
+        for (opening, kind) in [
+            ("a map's keys in", "MapKeys"),
+            ("a map's values in", "MapValues"),
+            ("a map lookup in", "MapGet"),
+            ("a map in", "Map"),
+            ("a key test in", "MapHas"),
+            ("a set's values in", "SetValues"),
+            ("a set lookup in", "SetHas"),
+            ("a set in", "Set"),
+            ("a print of a list of", "list-element-size"),
+            ("a list of", "list-element-size"),
+        ] {
+            if message.starts_with(opening) {
+                return kind.to_string();
+            }
         }
         return code.to_string();
     }
@@ -196,6 +213,25 @@ fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
             shape_refusals.get(kind).copied().unwrap_or(0)
         );
     }
+    // `distinct_kinds` is `by_refusal.len()`: the number of construct kinds the arm refused,
+    // where a kind comes from `kind_of` above - the instruction a sentence quotes, the operation it
+    // names, the opening words it uses, or, failing all three, its diagnostic code. It is not a
+    // count of sentences and not a count of cases.
+    //
+    // It has already moved for a reason that was not a construct arriving. When the map and set
+    // instructions still fell to the catch-all, their sentences quoted the instruction, and
+    // `kind_of` read `Map` from `Map { dst: ValueId(4), ... }` and `Set` from `Set { ... }`: five
+    // cases and one case, however many ValueIds they carried, because the classifier stops at the
+    // first identifier inside the ticks. Measured on f6d2ea5: `Map` 5, `Set` 1, `YEV6005` 2. When
+    // those instructions got sentences of their own, the sentences stopped quoting an instruction
+    // and the classifier stopped being able to name them: measured on 7424e4a before the openings
+    // below were added, there was no `Map` row and no `Set` row, and `YEV6005` held 8. Two kinds
+    // became one because the census lost the ability to say which construct it was looking at.
+    //
+    // The openings below are what puts that back: the classifier reads the words a refusal opens
+    // with, so an honest sentence costs nothing and the count still names the construct. A new
+    // refusal in plain words needs its opening added here, or it lands in its code's row and this
+    // number falls for a reason that has nothing to do with the arm.
     println!(
         "CENSUS-TOTAL reached_the_arm={} built={} refused={} distinct_kinds={}",
         rows.len() + built,
