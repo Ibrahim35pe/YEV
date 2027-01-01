@@ -2761,6 +2761,7 @@ fn body(
                 | Inst::TextLength { dst, .. }
                 | Inst::TextByte { dst, .. }
                 | Inst::Subsequence { dst, .. }
+                | Inst::Append { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -2802,6 +2803,7 @@ fn body(
                 | Inst::TextLength { dst, .. }
                 | Inst::TextByte { dst, .. }
                 | Inst::Subsequence { dst, .. }
+                | Inst::Append { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -4866,6 +4868,100 @@ fn body(
                     text.push_str("    bl yev_text_byte_fault\n");
                     text.push_str(&format!("{done}:\n"));
                     representations.insert(*dst, Representation::Int);
+                }
+                Inst::Append {
+                    dst,
+                    value,
+                    element,
+                    in_place,
+                } => {
+                    // `push` answers a new list rather than writing into the one it was given,
+                    // because a list is a value: the values are copied into a run one element
+                    // longer and the operand is untouched (part 16 §16.5). The copy is what the
+                    // reference does when the list cannot be grown where it is, and it is always
+                    // correct, so `in_place` is answered by copying too - slower and never wrong.
+                    let Type::List(item) = types[value.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a push in `{}` of a value whose type is not a list",
+                            function.name
+                        )));
+                    };
+                    let size = crate::native::slots_of(module, &item);
+                    if size != 1 {
+                        return Err(refusal(format!(
+                            "a push in `{}` of a list of `{}`: this back end copies one slot per \
+                             element and this element takes {}",
+                            item.written(),
+                            function.name,
+                            size
+                        )));
+                    }
+                    let (Some(source), Some(added), Some(target)) = (
+                        slots.get(value).copied(),
+                        slots.get(element).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a push in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let copy = format!("{}.append{}_copy", entry(&function.name), dst.0);
+                    let grow = format!("{}.append{}_cap", entry(&function.name), dst.0);
+                    let placed = format!("{}.append{}_placed", entry(&function.name), dst.0);
+                    // The capacity doubles, and never falls below four: a list built one push at a
+                    // time allocates a run that can take the next push as well.
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    add x14, x13, #1\n");
+                    text.push_str("    add x14, x14, x14\n");
+                    text.push_str("    mov x15, #4\n");
+                    text.push_str("    cmp x14, x15\n");
+                    text.push_str(&format!("    b.hs {grow}\n"));
+                    text.push_str("    mov x14, x15\n");
+                    text.push_str(&format!("{grow}:\n"));
+                    text.push_str("    mov x15, #8\n");
+                    text.push_str("    mul x0, x14, x15\n");
+                    text.push_str("    add x0, x0, #24\n");
+                    text.push_str("    bl yev_alloc\n");
+                    // The length and the capacity are read again: the allocation is a call.
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    add x10, x0, #16\n");
+                    text.push_str("    add x14, x13, #1\n");
+                    text.push_str("    str x14, [x10]\n");
+                    text.push_str("    add x14, x14, x14\n");
+                    text.push_str("    mov x15, #4\n");
+                    text.push_str("    cmp x14, x15\n");
+                    text.push_str(&format!("    b.hs {placed}\n"));
+                    text.push_str("    mov x14, x15\n");
+                    text.push_str(&format!("{placed}:\n"));
+                    text.push_str("    mov x15, #8\n");
+                    text.push_str("    mul x15, x14, x15\n");
+                    text.push_str("    add x16, x0, #24\n");
+                    text.push_str("    add x16, x16, x15\n");
+                    text.push_str("    sub x17, x10, #16\n");
+                    text.push_str("    str x16, [x17]\n");
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x13, x14\n");
+                    text.push_str("    add x11, x10, #8\n");
+                    text.push_str("    mov x14, #0\n");
+                    text.push_str(&format!("{copy}:\n"));
+                    text.push_str("    cmp x14, x15\n");
+                    text.push_str(&format!("    b.hs {copy}_done\n"));
+                    text.push_str("    ldr x16, [x9]\n");
+                    text.push_str("    str x16, [x11]\n");
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    add x11, x11, #8\n");
+                    text.push_str("    add x14, x14, #8\n");
+                    text.push_str(&format!("    b {copy}\n"));
+                    text.push_str(&format!("{copy}_done:\n"));
+                    text.push_str(&format!("    ldr x16, [sp, #{}]\n", offset_of(added)));
+                    text.push_str("    str x16, [x11]\n");
+                    representations.insert(*dst, Representation::List);
+                    let _ = in_place;
                 }
                 Inst::Subsequence {
                     dst,

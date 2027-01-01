@@ -553,8 +553,8 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         at = after;
     }
     assert!(!arms.is_empty(), "the emitter's arms were not read at all");
-    // Forty, because `Subsequence` answers a value now: this guard refused the patch until the
-    // number moved, which is what it exists for - the seventeenth time it has caught an arm added
+    // Forty-one, because `Append` answers a value now: this guard refused the patch until the
+    // number moved, which is what it exists for - the eighteenth time it has caught an arm added
     // without its slot. Earlier arms:
     // refused the patch until the number moved, which is what it exists for - the twelfth time it
     // has caught an arm added without its slot. `Case`, `IsCase`, `CaseField`, `IntText`, `Closure`,
@@ -562,7 +562,7 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
     // the arms that take more than one slot.
     assert_eq!(
         arms.len(),
-        40,
+        41,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source

@@ -1459,18 +1459,28 @@ fn a_constant_wider_than_the_immediate_is_materialised() {
 /// refused rather than the test being removed. A refusal that nothing reaches is a refusal nobody
 /// would notice going wrong.
 #[test]
-fn an_append_is_refused_by_name() {
-    let source = yev::Source::new(
-        "append.yev",
-        "fn f(x: Int64) -> List<Int64> { return push([x], x); }\nprint(len(f(7)));\n",
+fn an_append_answers_a_new_list_and_leaves_the_one_it_was_given() {
+    // The positive side of the refusal that used to stand here. A push answers a new list rather
+    // than writing into the one it was given, because a list is a value: the program prints both,
+    // so a push that wrote into its operand would print `[1, 2, 3]` twice.
+    let directory = scratch();
+    let source = "let xs: List<Int64> = [1, 2];\n\
+let ys = push(xs, 3);\n\
+print(xs);\n\
+print(ys);\n\
+print(len(ys));\n\
+print(push(push(push(xs, 4), 5), 6));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "append");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
     );
-    let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
-    assert!(
-        refused.message.contains("Append"),
-        "the refusal does not name the operation: {}",
-        refused.message
+    assert_eq!(
+        written, expected,
+        "a push answered something other than the interpreter's answer"
     );
 }
 
