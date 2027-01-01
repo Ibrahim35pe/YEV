@@ -3393,3 +3393,187 @@ fn every_scratch_directory_comes_from_a_helper_that_names_it() {
         offenders.join("\n")
     );
 }
+
+/// A closure that captures two values: the copy is unrolled over the count, and a count of two is
+/// the first case where the loop's second step can land in the wrong slot without the first
+/// showing it.
+#[test]
+fn a_closure_that_captures_two_values_prints_both() {
+    let directory = scratch();
+    let source = "let a: Int64 = 7;\n\
+let b: Int64 = 9;\n\
+let f = fn (x: Int64) -> Int64 { print(a); print(b); print(x); return x; };\n\
+print(f(5));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "two-captures");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a closure that captures two values printed something other than the interpreter's answer"
+    );
+}
+
+/// A closure whose body answers a struct: the block register takes the first one and the caller's
+/// slots take the second, which is the one combination where the two compete for a register.
+#[test]
+fn a_closure_that_answers_a_struct_writes_every_slot() {
+    let directory = scratch();
+    let source = "struct Pair { left: Int64, right: Int64 }\n\
+let n: Int64 = 3;\n\
+let make = fn (x: Int64) -> Pair { return Pair(n, x); };\n\
+let p = make(4);\n\
+print(p.left);\n\
+print(p.right);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "struct-answer");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a closure answering a struct wrote something other than the interpreter's answer"
+    );
+}
+
+/// The device capability seam of part 32 §32.1, as `docs/mobile/api.md` names it:
+/// `fn capabilities() -> Capabilities` answers a struct whose twelve fields are function values, a
+/// program calls three of them through the value it got back, and the codes are the ones the stub
+/// adapter answers. It needs the struct return, the function values in the fields and the call
+/// through a field at once, which is why it is the interface rather than a shape.
+#[test]
+fn the_device_answers_its_capabilities_through_the_seam() {
+    let directory = scratch();
+    let source = "struct Capabilities {\n\
+    camera: () -> Int64,\n\
+    media: () -> Int64,\n\
+    audio: () -> Int64,\n\
+    video: () -> Int64,\n\
+    location: () -> Int64,\n\
+    maps: () -> Int64,\n\
+    sensors: () -> Int64,\n\
+    nearby: () -> Int64,\n\
+    biometric: () -> Int64,\n\
+    contacts: () -> Int64,\n\
+    files: () -> Int64,\n\
+    haptics: () -> Int64,\n\
+}\n\
+fn stub_camera() -> Int64 { return 0 - 101; }\n\
+fn stub_media() -> Int64 { return 0 - 102; }\n\
+fn stub_audio() -> Int64 { return 0 - 103; }\n\
+fn stub_video() -> Int64 { return 0 - 104; }\n\
+fn stub_location() -> Int64 { return 0 - 105; }\n\
+fn stub_maps() -> Int64 { return 0 - 106; }\n\
+fn stub_sensors() -> Int64 { return 0 - 107; }\n\
+fn stub_nearby() -> Int64 { return 0 - 108; }\n\
+fn stub_biometric() -> Int64 { return 0 - 109; }\n\
+fn stub_contacts() -> Int64 { return 0 - 110; }\n\
+fn stub_files() -> Int64 { return 0 - 111; }\n\
+fn stub_haptics() -> Int64 { return 0 - 112; }\n\
+fn stub_adapter() -> Capabilities {\n\
+    return Capabilities(stub_camera, stub_media, stub_audio, stub_video, stub_location, \
+stub_maps, stub_sensors, stub_nearby, stub_biometric, stub_contacts, stub_files, stub_haptics);\n\
+}\n\
+fn capabilities() -> Capabilities { return stub_adapter(); }\n\
+let c = capabilities();\n\
+print(c.camera());\n\
+print(c.media());\n\
+print(c.files());\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "capabilities");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "the seam answered something other than the interpreter's answer"
+    );
+}
+
+/// The same named function called both directly and through a value. The block register is written
+/// on both paths, so both calls put the argument in the same register; with the shift written on
+/// only one of them the second line answers a number plus a heap pointer and the first still answers
+/// what it should, which is why one line is not enough.
+#[test]
+fn the_same_function_answers_whether_it_is_named_or_reached_through_a_value() {
+    let directory = scratch();
+    let source = "fn inc(x: Int64) -> Int64 { return x + 1; }\n\
+print(inc(1));\n\
+let f = inc;\n\
+print(f(1));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "both-paths");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a named function answered differently through a value than when named"
+    );
+}
+
+/// The parameter ceiling the block register costs: seven parameters arrive, and the eighth is
+/// refused and the refusal names it. Nine is already refused elsewhere in this file; that test holds
+/// "far past the ceiling", and this one holds the ceiling itself, because a second hidden register
+/// is cheap to add and nothing else counts them.
+#[test]
+fn seven_parameters_arrive_and_the_eighth_is_refused_by_name() {
+    let directory = scratch();
+    let mut params = Vec::new();
+    let mut arguments = Vec::new();
+    for index in 0..7 {
+        params.push(format!("p{index}: Int64"));
+        arguments.push(format!("{}", index + 1));
+    }
+    let source = format!(
+        "fn seven({}) -> Int64 {{ return p6; }}\nprint(seven({}));\n",
+        params.join(", "),
+        arguments.join(", ")
+    );
+    let expected = interpreted_text(&source);
+    let (status, written, said) = run_source(&source, &directory, "seven-parameters");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "seven parameters did not run: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "seven parameters did not answer the seventh argument"
+    );
+    let mut params = Vec::new();
+    let mut arguments = Vec::new();
+    for index in 0..8 {
+        params.push(format!("p{index}: Int64"));
+        arguments.push(format!("{}", index + 1));
+    }
+    let source = yev::Source::new(
+        "eight-parameters.yev",
+        format!(
+            "fn eight({}) -> Int64 {{ return p7; }}\nprint(eight({}));\n",
+            params.join(", "),
+            arguments.join(", ")
+        ),
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let refusal = yev::native_arm64::assembly(&module).expect_err("the eighth is refused");
+    assert!(
+        refusal.message.contains("parameter 7"),
+        "the refusal does not name the parameter it refused: {refusal:?}"
+    );
+}

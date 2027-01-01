@@ -2269,6 +2269,10 @@ fn body(
                 // a copy of a struct took one slot and the rest of it landed on whatever the frame
                 // held next, which is the failure the struct layout test is built to catch.
                 Inst::Copy { value, .. } => widths.get(value).copied().unwrap_or(1),
+                // A call through a value answers what the value's type says, which for a struct is
+                // its slots: without this the value took one slot and the rest of the struct landed
+                // on whatever the frame held next.
+                Inst::CallValue { ty, .. } => crate::native::slots_of(module, ty),
                 Inst::Phi { ty, .. } => crate::native::slots_of(module, ty),
                 _ => 1,
             };
@@ -3434,13 +3438,29 @@ fn body(
                     // for both is what lets a value that arrived as a parameter be called at all,
                     // since the caller of a higher-order function cannot see which of the two it
                     // will be handed.
+                    // A wide result is written into the caller's own slots, so the pointer to them
+                    // is the second register: the block took the first. The callee's `Return` copies
+                    // through it, which is the same shape a named call has.
+                    let wide_result = crate::native::slots_of(module, ty);
+                    let Some(dst_slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a call through a value in `{}` with nowhere to put its answer",
+                            function.name
+                        )));
+                    };
+                    let mut base = 1usize;
+                    if wide_result > 1 {
+                        text.push_str(&format!("    add x1, sp, #{}\n", offset_of(dst_slot)));
+                        base = 2;
+                    }
                     for (index, argument) in args.iter().enumerate() {
-                        if index + 1 >= 8 {
+                        if index + base >= 8 {
                             return Err(refusal(format!(
-                                "a call through a value in `{}` with more than seven arguments: \
-                                 the eighth register is the block's, and the rest go on the stack, \
-                                 which this back end does not write yet",
-                                function.name
+                                "a call through a value in `{}` with more than {} arguments: the \
+                                 next is passed on the stack, which this back end does not write \
+                                 yet",
+                                function.name,
+                                8 - base
                             )));
                         }
                         let Some(slot) = slots.get(argument) else {
@@ -3451,7 +3471,7 @@ fn body(
                         };
                         text.push_str(&format!(
                             "    ldr x{}, [sp, #{}]\n",
-                            index + 1,
+                            index + base,
                             offset_of(*slot)
                         ));
                     }
@@ -3462,13 +3482,17 @@ fn body(
                     text.push_str("    mov x0, x10\n");
                     text.push_str("    ldr x9, [x10]\n");
                     text.push_str("    blr x9\n");
-                    let Some(slot) = slots.get(dst).copied() else {
-                        return Err(refusal(format!(
-                            "a call through a value in `{}` with nowhere to put its answer",
-                            function.name
-                        )));
-                    };
-                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    if wide_result > 1 {
+                        // The callee wrote through the pointer it was given; what comes back in
+                        // `x0` is not the value.
+                        kinds.insert(*dst, Kind::Struct);
+                        widths.insert(*dst, wide_result);
+                        if let Type::Struct(name) = ty {
+                            structs.insert(*dst, name.clone());
+                        }
+                        continue;
+                    }
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(dst_slot)));
                     let kind = match ty {
                         Type::I64 => Some(Kind::Int),
                         Type::Bool => Some(Kind::Bool),

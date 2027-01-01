@@ -59,6 +59,13 @@ fn stub_adapter() -> Capabilities {
     );
 }
 
+// The seam's entry point, as the API document names it: the capabilities this device answers
+// with. An adapter supplies them, so the application reaches a device or a stub through this
+// function without knowing which one it is holding.
+fn capabilities() -> Capabilities {
+    return stub_adapter();
+}
+
 // One line per capability, in the order the table writes them: the name, and what the
 // adapter answered for it. The render is what the walk reads.
 fn report(adapter: Capabilities) -> Unit {
