@@ -3697,6 +3697,14 @@ impl<'a> Body<'a> {
                 if callee == crate::checker::READ_BYTES {
                     return Some(Type::Optional(Box::new(Type::List(Box::new(Type::I64)))));
                 }
+                // `float_parse` answers an optional float: a text that is not a number has no
+                // value, which is the optional. Without this a `??` on one is refused for a type
+                // the source does not write, and the refusal is a property of the expression's
+                // position rather than of the program - `let v: Float64 = float_parse(t) ?? 0.0;`
+                // ran under `yev run` and did not build.
+                if callee == crate::checker::FLOAT_PARSE {
+                    return Some(Type::Optional(Box::new(Type::F64)));
+                }
                 if callee == crate::checker::INT_TEXT
                     || callee == crate::checker::FLOAT_TEXT
                     || callee == crate::checker::TEXT_SLICE

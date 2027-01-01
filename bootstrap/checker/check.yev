@@ -2063,6 +2063,29 @@ while (i < len(tokens)) {
             }
         }
     }
+    if (kind == "FloatTyped") {
+        // A float literal that names its type has to fit it, the way an integer one does. The
+        // magnitude is decimal text - `65505.0`, `1e39` - so it is read as a float and held to the
+        // type's largest, which is the same check on either side of zero: the sign is a separate
+        // token and does not change whether the magnitude fits.
+        let fw: List<String> = words(payload_at(tokens, i));
+        if (len(fw) > 1) {
+            var fbound: String = "";
+            if (fw[1] == "Float16") {
+                fbound = "65504.0";
+            }
+            if (fw[1] == "Float32") {
+                fbound = "3.4028234663852886e38";
+            }
+            if (fbound != "") {
+                let magnitude: Float64 = float_parse(fw[0]) ?? 0.0;
+                let limit: Float64 = float_parse(fbound) ?? 0.0;
+                if (magnitude > limit) {
+                    errors = push(errors, "error " + hex("YEV3015") + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
+                }
+            }
+        }
+    }
     if (kind == "At") {
         // An attribute applies to the declaration written under it, and an attribute written where
         // nothing reads it is refused where it is written: before a statement, a field, an `import`

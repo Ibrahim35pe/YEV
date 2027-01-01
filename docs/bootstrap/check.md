@@ -53,18 +53,23 @@ nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `In
 ## What the checker in YEV claims first, and what it does not
 
 The checker in YEV is held to the refusals a walk with names, scopes, signatures and the item table
-can decide: 50 cases, named one by one in the test, 46 of them check-phase. The checker's own set is
-220 refusals, so 174 are unclaimed, and the front end's refusals are separate again - 24 the lexer
+can decide: 56 cases, named one by one in the test, 52 of them check-phase. The checker's own set is
+220 refusals, so 168 are unclaimed, and the front end's refusals are separate again - 24 the lexer
 and 16 the parser, which the lexer and the parser in YEV already answer.
 
 The 174 are not a queue of one-line gaps, and reading them as one is how a week disappears. Grouped
 by what blocks each:
 
-- **The back end, 6.** The float literal bounds - `Float16` and `Float32`, upper and negative,
-  `float_suffix_does_not_fit`, `exponent_does_not_fit` - need a magnitude compared against the type's
-  largest, and the walk cannot compare floats: `float_parse` answers an optional, and the comparison
-  itself is refused with `error[YEV5016]: `>` on a value whose type the lowering does not know is not
-  lowered to YIR yet`. That is a language row, not a checker row.
+- **The back end, 6 - and this group was wrong for an hour, which is worth keeping.** The float
+  literal bounds - `Float16` and `Float32`, upper and negative, `float_suffix_does_not_fit`,
+  `exponent_does_not_fit` - are claimed now, and they were never blocked by the back end: `>` and
+  `<` on two `Float64` values were lowered and emitted all along. What refused them was `??` on
+  `float_parse`, whose type the source does not write, and that refusal was not a property of the
+  program: the same expression ran under `yev run` and did not build. The lowering types
+  `float_parse` now, the way it already typed `read_bytes`, and the six cases followed. The mistake
+  was reading a refusal's words as a statement about the language when they were a statement about
+  one expression - the second time in a day, after the arithmetic rule that refused every pair of
+  differing known types.
 - **Inference, 11.** The rest of `YEV3016` - a list's element type, a construction's field types, a
   method's receiver, a function type, a tuple - needs the type of a value rather than the type of a
   name.
@@ -85,7 +90,7 @@ does not narrow, and `integer_too_large` is the same mistake in the other direct
 already in the tree can catch a change it was not written for: the no-false-positive test found that
 rule, not the person writing it.
 
-The numbers are held by the test - 50 claimed, 46 check-phase, 174 unclaimed of 220 - so that the 50
+The numbers are held by the test - 56 claimed, 52 check-phase, 168 unclaimed of 220 - so that the 56
 cannot later be read as the checker being done.
 
 ## The checker in YEV, as far as it goes

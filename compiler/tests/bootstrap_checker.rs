@@ -17,7 +17,7 @@ const CASES: usize = 563;
 /// The cases the checker in YEV answers, by name: the ones where it writes the same diagnostics as
 /// the form, code for code, span for span, in the same order. A case joins when that has been
 /// watched, and a case that is not on the list is not claimed.
-const CLAIMED: [&str; 50] = [
+const CLAIMED: [&str; 56] = [
     "a_file_on_its_own_cannot_import.yev",
     "a_macro_call_names_a_macro_the_program_declares.yev",
     "a_macro_is_declared_once.yev",
@@ -55,6 +55,12 @@ const CLAIMED: [&str; 50] = [
     "uint32_lower_bound.yev",
     "uint64_lower_bound.yev",
     "uint128_lower_bound.yev",
+    "float16_upper_bound.yev",
+    "float16_negative_upper_bound.yev",
+    "float32_upper_bound.yev",
+    "float32_negative_upper_bound.yev",
+    "float_suffix_does_not_fit.yev",
+    "exponent_does_not_fit.yev",
     "int16_lower_bound.yev",
     "int32_lower_bound.yev",
     "int64_below_minimum.yev",
@@ -140,8 +146,8 @@ fn form(path: &Path) -> Vec<String> {
 /// front end answers", which does not add up and mixes two sets: 43 + 180 = 223 against 220, and
 /// four of the 43 are parse-phase refusals (`YEV2048`, the attribute ones) that the parser refuses
 /// before a scope exists, so no walk of names, scopes, signatures and the item table could decide
-/// them. Measured here: 46 of the claimed cases are check-phase and 4 are parse-phase, and the
-/// corpus holds 220 cases the checker refuses, so 174 are unclaimed. Each count names its set.
+/// them. Measured here: 52 of the claimed cases are check-phase and 4 are parse-phase, and the
+/// corpus holds 220 cases the checker refuses, so 168 are unclaimed. Each count names its set.
 /// The corpus's ledger of refusals is the numbers the phase-13 cell states.
 ///
 /// The cell names 328 refusals and splits them 24 lexer, 16 parser, 220 checker, 68 run time, read
@@ -208,8 +214,8 @@ fn the_claimed_cases_are_the_two_sets_the_roadmap_names() {
     }
     assert_eq!(
         (check_phase, parse_phase),
-        (46, 4),
-        "the cell names 46 check-phase and 4 parse-phase cases"
+        (52, 4),
+        "the cell names 52 check-phase and 4 parse-phase cases"
     );
     let mut refused_by_the_checker = 0usize;
     for entry in std::fs::read_dir(&directory).expect("the corpus is readable") {
@@ -233,8 +239,8 @@ fn the_claimed_cases_are_the_two_sets_the_roadmap_names() {
     );
     assert_eq!(
         refused_by_the_checker - check_phase,
-        174,
-        "the cell says 174 of the checker's refusals are unclaimed"
+        168,
+        "the cell says 168 of the checker's refusals are unclaimed"
     );
 }
 
