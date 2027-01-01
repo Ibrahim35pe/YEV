@@ -14,11 +14,11 @@ use std::path::PathBuf;
 use yev::source::Source;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 554;
+const CASES: usize = 556;
 
 /// The cases the checker accepts, pinned: the table is only written for a program that compiled, so
 /// a case that starts or stops compiling moves how much of the corpus the guard below covers.
-const CHECKED: usize = 295;
+const CHECKED: usize = 297;
 
 /// The cases where one range is recorded twice, and how many ranges in each.
 ///

@@ -489,7 +489,7 @@ fn linked_by_yev(assembly: &str) -> Result<Answer, String> {
 /// This is the number the acceptance sentence is held to. When the corpus grows and more cases reach
 /// the back end, raise it: the point of pinning it is that a case which stops being emitted, or
 /// starts being refused, is a named failure rather than a smaller run that still passes.
-const EMITTED: usize = 146;
+const EMITTED: usize = 148;
 
 /// The phase's acceptance sentence: every case the back end emits, assembled by this assembler,
 /// linked by this linker, and run, answering what the interpreter answers.

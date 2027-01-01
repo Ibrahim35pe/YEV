@@ -22,17 +22,17 @@ fn phase_thirteen() -> String {
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();
     for claim in [
-        "515 of the corpus's 554 programs",
-        "456 of the 554 programs",
-        "1027 scopes",
+        "517 of the corpus's 556 programs",
+        "458 of the 556 programs",
+        "1029 scopes",
         "848 bindings",
-        "3565 uses",
+        "3569 uses",
         "344 items",
-        "over all 456 cases the pass answers",
+        "over all 458 cases the pass answers",
         "344 item lines",
         "it read 838 for as long as the comparison covered 450 of them",
         "848 binding lines",
-        "all 456 of those cases",
+        "all 458 of those cases",
         "the checker's target is written down after it",
         "269 of them over the 259",
         "151 lines over the 102 of the 295 programs",
@@ -41,7 +41,7 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "the 43 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
-        "1027 scopes, 848 bindings and 3560 reads",
+        "1029 scopes, 848 bindings and 3560 reads",
         "118 of the form's 151 lines",
     ] {
         assert!(

@@ -14,16 +14,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 554;
+const CASES: usize = 556;
 
 /// The cases `yev resolve` answers, pinned.
-const ANSWERED: usize = 456;
+const ANSWERED: usize = 458;
 
 /// The scopes, bindings, uses and items the form carries over every case answered, pinned: a form
 /// that stops carrying one of them, or carries more than the pass found, moves these.
-const SCOPES: usize = 1027;
+const SCOPES: usize = 1029;
 const BINDINGS: usize = 848;
-const USES: usize = 3565;
+const USES: usize = 3569;
 const ITEMS: usize = 344;
 
 fn cases() -> Vec<PathBuf> {

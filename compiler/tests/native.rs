@@ -526,7 +526,7 @@ fn every_case_the_corpus_holds_is_accounted_for() {
         rejected, 260,
         "260 of the 551 cases are refused by the reader or the checker, and each holds a `.err` file"
     );
-    assert_eq!(accepted, 146, "142 cases build and run");
+    assert_eq!(accepted, 148, "142 cases build and run");
     assert_eq!(
         lowered + refused,
         149,
