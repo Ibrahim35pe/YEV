@@ -187,10 +187,12 @@
 3	mov %r15, %rcx
 3	mov %r15, %rdx
 3	mov %r15, (%rax)
+3	mov %r8, %rax
 3	mov %r8, %rbx
 3	mov %r8, %rcx
 3	mov %r8, %rdi
 3	mov %r8, %rdx
+3	mov %r8, (%r9)
 3	mov %r8d, %eax
 3	mov %r8d, %ecx
 3	mov %r9, %rbx
@@ -225,6 +227,7 @@
 3	mov %rdi, %r12
 3	mov %rdi, %rax
 3	mov %rdi, %rbx
+3	mov %rdi, 0(%rcx)
 3	mov %rdx, %r11
 3	mov %rdx, %r14
 3	mov %rdx, %r8
@@ -243,6 +246,7 @@
 3	mov (%r10), %al
 3	mov (%r9), %al
 3	mov (%r9), %r10
+3	mov (%r9), %r8
 3	mov (%rax), %rax
 3	mov (%rcx), %r8
 3	mov (%rcx), %rdx
@@ -452,7 +456,9 @@
 4	lea 16(%rax), %rdi
 4	lea 16(%rax), %rdx
 4	lea 24(%rax), %rdi
+4	lea 24(%rcx), %rsi
 4	lea 24(%rdx), %rdi
+4	lea 8(%rcx), %rsi
 4	mov %al, (%r10,%r11)
 4	mov %al, (%r11,%r8)
 4	mov %al, (%rdi,%r15)
@@ -481,11 +487,13 @@
 4	mov %r8, -24(%rbp)
 4	mov %r8, -56(%rbp)
 4	mov %r8, -8(%rbp)
+4	mov %r9, -112(%rbp)
 4	mov %r9, -16(%rbp)
 4	mov %r9, -24(%rbp)
 4	mov %r9, -32(%rbp)
 4	mov %r9, -40(%rbp)
 4	mov %r9, -56(%rbp)
+4	mov %r9, -64(%rbp)
 4	mov %r9d, -92(%rbp)
 4	mov %rax, -104(%rbp)
 4	mov %rax, -112(%rbp)
@@ -530,6 +538,8 @@
 4	mov %rcx, 8(%rax)
 4	mov %rdi, -8(%rbp)
 4	mov %rdi, 0(%rax,%rdx)
+4	mov %rdi, 16(%rcx)
+4	mov %rdi, 8(%rcx)
 4	mov %rdx, (%rcx,%r13,8)
 4	mov %rdx, (%rcx,%rax,8)
 4	mov %rdx, (%rdi,%rcx,8)
@@ -568,7 +578,9 @@
 4	mov -128(%rbp), %rcx
 4	mov -128(%rbp), %rdi
 4	mov -128(%rbp), %rsi
+4	mov -16(%r9), %rdx
 4	mov -16(%rbp), %r10
+4	mov -16(%rbp), %r9
 4	mov -16(%rbp), %rax
 4	mov -16(%rbp), %rcx
 4	mov -16(%rbp), %rdi
@@ -607,6 +619,7 @@
 4	mov -56(%rbp), %rdi
 4	mov -56(%rbp), %rdx
 4	mov -56(%rbp), %rsi
+4	mov -64(%rbp), %r9
 4	mov -64(%rbp), %rax
 4	mov -64(%rbp), %rcx
 4	mov -64(%rbp), %rdi
@@ -753,6 +766,7 @@
 5	call yev_step
 5	call yev_sum_is
 5	call yev_text_equal
+5	call yev_text_grow
 5	call yev_text_join
 5	call yev_total
 5	call yev_twice
@@ -783,6 +797,7 @@
 5	jmp 4b
 5	jmp 4f
 5	jmp 7f
+5	jmp 8f
 5	jmp read_copy_yev_main_1
 5	jmp read_done_yev_main_1
 5	jmp slice_copy_yev_main_11
@@ -985,6 +1000,7 @@
 5	lea 8(%r12,%rax,8), %rsi
 5	lea 8(%r12,%rdx,8), %rdi
 5	lea 8(%r13,%rax,8), %rcx
+5	lea 8(%r9,%rax), %rcx
 5	lea 8(%rcx,%rax), %rax
 5	mov $-1074, %ecx
 5	mov $-1074, %esi
@@ -1044,6 +1060,7 @@
 5	subsd -24(%rbp), %xmm0
 6	cmp $4096, %rax
 6	ja 1f
+6	ja 7f
 6	ja yev_fault_memory
 6	ja yev_fp_after_int
 6	ja yev_fp_cmp_less
@@ -1792,6 +1809,7 @@
 7	mov %r11d, yev_ft_low_point(%rip)
 7	mov %r12, yev_task(%rip)
 7	mov %r13, yev_task(%rip)
+7	mov %r9, -200(%rbp)
 7	mov %rax, -136(%rbp)
 7	mov %rax, -144(%rbp)
 7	mov %rax, -152(%rbp)
@@ -1853,6 +1871,7 @@
 7	mov %rcx, yev_depth(%rip)
 7	mov %rcx, yev_heap(%rip)
 7	mov %rcx, yev_text_grows(%rip)
+7	mov -136(%rbp), %r9
 7	mov -136(%rbp), %rax
 7	mov -136(%rbp), %rcx
 7	mov -136(%rbp), %rdi

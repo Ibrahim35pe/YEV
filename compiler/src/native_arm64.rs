@@ -1819,10 +1819,9 @@ pub fn text_concat() -> String {
 /// the copying join answers the rest. Growing is worth a routine of its own because a program that
 /// builds a text a piece at a time copies what it has built once per piece otherwise, which makes
 /// the heap cost of `n` appends about `n` squared: measured on the tree before this routine existed,
-/// a two-byte piece in a loop ran 246 turns and stopped, and the same program inside a function - the
-/// shape the analysis clears - runs 32,764 turns now, while the same program at the top level of a
-/// file still copies every turn, because the file's own statements are lowered by `lower_main` and
-/// it does not compute the in-place lists at all.
+/// a two-byte piece in a loop ran 250 turns and stopped, and the same program runs 32,764 turns now,
+/// at the top level of a file or inside a function: the analysis reaches both, and the append the
+/// analysis does not clear still copies.
 ///
 /// Three questions, in this order, and every one of them has to be answered yes before anything is
 /// written:

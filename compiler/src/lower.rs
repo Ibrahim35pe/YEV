@@ -3861,6 +3861,18 @@ fn lower_main(
     lift: Lift,
 ) -> Result<Function, Diagnostic> {
     let mut body = Body::new(source, signatures, structs, enums, Type::Unit, lift);
+    // The file's own statements are a body like a function's, so the analysis that clears a name to
+    // grow where it is runs over them here too. Without this a program that builds a text or a list
+    // in a loop at the top level of the file copies on every turn, which is where most programs and
+    // most of the corpus keep that loop.
+    body.in_place_pushes = crate::unique::in_place_pushes_of(statements)
+        .into_iter()
+        .map(|span| span.start)
+        .collect();
+    body.in_place_text_appends = crate::unique::in_place_text_appends_of(statements)
+        .into_iter()
+        .map(|span| span.start)
+        .collect();
     for statement in statements {
         body.lower_statement(statement)?;
     }

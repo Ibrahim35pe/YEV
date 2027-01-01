@@ -58,7 +58,7 @@ struct Name {
 ///
 /// The spans are the assignments' own, so a caller can match them against the statements it walks.
 pub fn in_place_pushes(function: &FnDecl) -> Vec<Span> {
-    in_place_writes(function, Shape::Push)
+    in_place_writes(function.body.iter(), Shape::Push)
 }
 
 /// The spans of the assignments whose `+` may append to its text in place.
@@ -69,12 +69,25 @@ pub fn in_place_pushes(function: &FnDecl) -> Vec<Span> {
 /// differs. Nothing acts on these spans yet, so this is the rule proven before anything depends on
 /// it, the way the list's was.
 pub fn in_place_text_appends(function: &FnDecl) -> Vec<Span> {
-    in_place_writes(function, Shape::TextAppend)
+    in_place_writes(function.body.iter(), Shape::TextAppend)
 }
 
-fn in_place_writes(function: &FnDecl, shape: Shape) -> Vec<Span> {
+/// The same two rules for a file's own statements, which are not a `FnDecl`: the statements at the
+/// top level of a program are lowered by `lower_main`, and they are as much a body as a function's
+/// are. Without this a program that builds a text or a list in a loop at the top level of the file
+/// copies on every turn, while the same program inside a function does not - the optimization
+/// reaching everything except the shape the corpus writes its cases in.
+pub fn in_place_pushes_of(statements: &[&Stmt]) -> Vec<Span> {
+    in_place_writes(statements.iter().copied(), Shape::Push)
+}
+
+pub fn in_place_text_appends_of(statements: &[&Stmt]) -> Vec<Span> {
+    in_place_writes(statements.iter().copied(), Shape::TextAppend)
+}
+
+fn in_place_writes<'a>(statements: impl Iterator<Item = &'a Stmt>, shape: Shape) -> Vec<Span> {
     let mut names: Vec<(String, Name)> = Vec::new();
-    for statement in &function.body {
+    for statement in statements {
         walk_statement(statement, &mut names, shape);
     }
     let mut out: Vec<Span> = Vec::new();

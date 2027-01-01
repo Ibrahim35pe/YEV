@@ -2655,24 +2655,19 @@ fn a_read_text_compares_by_value() {
     );
 }
 
-/// A text built in a loop at the top level of a file stops on this target at a turn count that is
-/// this target's heap, not the language's, and the count is the copying join's: `n` turns of a
-/// two-byte piece reserve `round8(2t)` each, so the heap runs out when their sum reaches it.
+/// A text built in a loop at the top level of a file grows in place, so the turns it gets out of the
+/// heap are the heap's and not the copying join's: `n` turns of a two-byte piece reserve
+/// `round8(2t)` on the turn that copies and nothing after it, and the last turn whose `round8(2t)`
+/// fits in the region is the boundary.
 ///
-/// Measured on tree `6acf385`: 250 turns run and print 500 bytes, 251 turns stop with `HEAP_FULL`
-/// and exit 1. It was 246 and 247 while the join asked the allocator for eight bytes more than its
-/// length; the two size changes that made a block's end computable from the length - the join's
-/// request and the slice's - also gave the region those eight bytes back per allocation. The heap here is
-/// `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes, 65,536 bytes, against x86-64's 8 MiB
-/// `ARENA` - and it cannot be named further because `adr` reaches one mebibyte and this assembler
-/// has no `adrp` (Q-23 in `docs/spec/OPEN-QUESTIONS.md`).
-///
-/// This number did not move when the join learned to grow, and the reason is not the join: the
-/// statements of a file are lowered by `lower_main`, which does not compute the in-place lists at
-/// all, so no append written at the top level of a file is ever cleared to grow - the same hole
-/// applies to the list push on both back ends. The growth is measured where the analysis does run,
-/// in `a_text_built_in_a_function_grows_until_the_heap_ends`, and this pin is what says the
-/// top-level shape still copies every turn.
+/// Measured on tree `a41ea6ab`, before the file's own statements were analysed: 250 turns run and
+/// 251 stop, which is the copying join's number - every turn allocated a fresh block and copied
+/// everything built so far. Measured on this tree, where `lower_main` computes the in-place lists:
+/// 32,764 turns run and print 65,528 bytes, 32,765 turns stop with `HEAP_FULL` and exit 1. The same
+/// program inside a function reaches the same boundary, which is what says the two shapes are one
+/// shape now. The heap is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes, 65,536 bytes,
+/// against x86-64's 8 MiB `ARENA` - and it cannot be named further because `adr` reaches one
+/// mebibyte and this assembler has no `adrp` (Q-23 in `docs/spec/OPEN-QUESTIONS.md`).
 #[test]
 fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
     let directory = scratch();
@@ -2681,22 +2676,22 @@ fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
             "var built = \"\";\nvar turn = 0;\nwhile (turn < {turns}) {{\n    built = built + \"ab\";\n    turn = turn + 1;\n}}\nprint(built);\n"
         )
     };
-    let (status, written, said) = run_source(&source(250), &directory, "heap-250");
+    let (status, written, said) = run_source(&source(32_764), &directory, "heap-32764");
     assert_eq!(
         status,
         Some(0),
-        "250 turns did not finish: {written} / {said}"
+        "32,764 turns did not finish: {written} / {said}"
     );
     assert_eq!(
         written,
-        format!("{}\n", "ab".repeat(250)),
-        "250 turns did not print the text they built"
+        format!("{}\n", "ab".repeat(32_764)),
+        "32,764 turns did not print the text they built"
     );
-    let (status, written, said) = run_source(&source(251), &directory, "heap-251");
+    let (status, written, said) = run_source(&source(32_765), &directory, "heap-32765");
     assert_eq!(
         status,
         Some(1),
-        "251 turns did not stop the run: {written} / {said}"
+        "32,765 turns did not stop the run: {written} / {said}"
     );
     assert_eq!(
         said,

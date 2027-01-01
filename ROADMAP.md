@@ -1200,17 +1200,19 @@ block end eight bytes past what its length said and a slice's the same; the refe
 for `16 + (to - from)` because an x86-64 text carries a capacity word and a length word, and a port
 that kept that sixteen would put this target's block end sixteen bytes past its length.
 
-What it does not cover, and these are the gaps that remain: an append written at the top level of a
-file never grows, because the file's own statements are lowered by `lower_main` and it does not
-compute the in-place lists at all - the same hole hides the list's in-place push on both back ends;
-and an append to a text with anything allocated after it copies, which is every text but the arena's
-last.
+What it does not cover, and this is the gap that remains: an append to a text with anything
+allocated after it copies, which is every text but the arena's last. The analysis reaches a file's
+own statements as well as a function's - `lower_main` computes the in-place lists the way
+`lower_function` does, which it did not until this change, and the list's in-place push had the same
+hole on both back ends.
 
-The numbers, on the same 65,536-byte heap. A text built a piece at a time inside a function
-runs 32,764 turns of a two-byte piece and stops at 32,765. The same program at the top level of a
-file runs 250 and stops at 251. The second is the copying join's number and it was 246 before the
-sizing change gave the region eight bytes back per allocation; the first is the heap's, 65,536 less
-the first block's eight bytes, and the last turn whose `round8(2t)` fits in that. The tests are
+The numbers, on the same 65,536-byte heap: a text built a piece at a time runs 32,764 turns of a
+two-byte piece and stops at 32,765, at the top level of a file or inside a function - both shapes are
+one shape now. It is the heap's number, 65,536 less the first block's eight bytes, and the last turn
+whose `round8(2t)` fits in that. Before the analysis reached a file's own statements the top-level
+shape ran 250 turns and stopped at 251, which is the copying join's number, and 246 before the sizing
+change gave the region eight bytes back per allocation; both are history and neither is a number
+about the heap. The tests are
 `a_text_built_in_a_function_grows_until_the_heap_ends` and
 `a_text_built_in_a_loop_stops_where_this_targets_heap_ends` in `compiler/tests/aarch64_program.rs`,
 and `a_grown_text_leaves_the_arena_where_an_allocation_would_have` pins the same arithmetic for a
