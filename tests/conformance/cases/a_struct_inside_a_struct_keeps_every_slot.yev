@@ -1,0 +1,17 @@
+// part 16
+// A field takes the slots its type needs, so a struct inside a struct is laid out after the fields
+// before it and read whole: a layout that gave every field one slot would read the second field of
+// the first struct as the first field of the second (part 16 §16.5, §16.6).
+struct Point {
+    x: Int64,
+    y: Int64,
+}
+
+struct Segment {
+    start: Point,
+    finish: Point,
+}
+
+let s = Segment(Point(1, 2), Point(3, 4));
+print(s.start.x, s.start.y);
+print(s.finish.x, s.finish.y);

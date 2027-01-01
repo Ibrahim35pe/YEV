@@ -678,6 +678,20 @@ pub fn task_report() -> String {
 /// turn. That is why this routine takes the module while the rest of the runtime does not - it is
 /// the one piece of the runtime whose text depends on the program - and why every caller that builds
 /// a runtime has to hand it the module it is building for rather than a runtime of its own.
+/// Where a field starts inside a value's slots.
+///
+/// The value's own slot is slot 0 and the fields follow it, each taking the slots its type needs
+/// (`slots_of`), so a field's offset is the sum of the widths before it and not its index. A field
+/// of a struct whose type is a struct is at its own offset inside that struct's slots, which is the
+/// same rule one level down.
+fn field_offset(module: &Module, fields: &[Type], index: usize) -> usize {
+    1 + fields
+        .iter()
+        .take(index)
+        .map(|ty| crate::native::slots_of(module, ty))
+        .sum::<usize>()
+}
+
 pub fn drain(module: &Module) -> String {
     let sites = crate::native::spawnable(module);
     let mut text = String::new();
@@ -4967,19 +4981,10 @@ fn body(
                             function.name
                         )));
                     };
-                    // Only fields that take one slot are laid out here. A struct inside a struct, or
-                    // an enum, would take more, and writing the first of its slots would leave the
-                    // rest holding whatever the next value wrote - the defect this whole change is
-                    // about - so it is refused by name instead.
-                    for (field, ty) in &definition.fields {
-                        if crate::native::slots_of(module, ty) != 1 {
-                            return Err(refusal(format!(
-                                "a struct `{name}` in `{}` with a field `{field}` of a type that                                  takes more than one slot: this back end lays out a struct of \
-                                 values that take one slot, and this field takes more",
-                                function.name
-                            )));
-                        }
-                    }
+                    // Every field takes the slots its type needs, so the layout is a running sum
+                    // of widths and a struct inside a struct is laid out the way a struct of
+                    // integers is: the defect this replaces wrote the first slot of a wide field and
+                    // left the rest holding whatever the next value wrote.
                     if fields.len() != definition.fields.len() {
                         return Err(refusal(format!(
                             "a struct `{name}` in `{}` built with {} values where its declaration \
@@ -4995,21 +5000,27 @@ fn body(
                             function.name
                         )));
                     };
+                    let declared: Vec<Type> =
+                        definition.fields.iter().map(|(_, ty)| ty.clone()).collect();
                     for (index, value) in fields.iter().enumerate() {
-                        let Some(slot) = slots.get(value) else {
+                        let Some(slot) = slots.get(value).copied() else {
                             return Err(refusal(format!(
                                 "a struct in `{}` built from a value `{}` never computed",
                                 function.name, value.0
                             )));
                         };
-                        text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*slot)));
-                        // Field `i` is the slot at the value's own slot plus one, plus `i`: the
-                        // value's own slot is the first one and the fields follow it, which is the
-                        // reference's layout (`slots_of` counts the value's slot before the fields).
-                        text.push_str(&format!(
-                            "    str x2, [sp, #{}]\n",
-                            offset_of(base + 1 + index)
-                        ));
+                        let at = field_offset(module, &declared, index);
+                        let width = crate::native::slots_of(module, &declared[index]);
+                        for step in 0..width {
+                            text.push_str(&format!(
+                                "    ldr x2, [sp, #{}]\n",
+                                offset_of(slot + step)
+                            ));
+                            text.push_str(&format!(
+                                "    str x2, [sp, #{}]\n",
+                                offset_of(base + at + step)
+                            ));
+                        }
                     }
                     representations.insert(*dst, Representation::Struct);
                 }
@@ -5284,25 +5295,29 @@ fn body(
                             fields.len()
                         )));
                     }
-                    for (position, field) in fields.iter().enumerate() {
-                        if crate::native::slots_of(module, &types[field.0 as usize]) > 1 {
-                            return Err(refusal(format!(
-                                "a case `{case}` in `{}` with a field that takes more than one \
-                                 slot: this back end lays out a case of values that take one slot",
-                                function.name
-                            )));
-                        }
+                    // A case's fields take the slots their types need, laid out from the tag in
+                    // the order the declaration names them, which is the layout `slots_of` gives the
+                    // enum: one slot for the tag and the widest case's fields after it.
+                    let mut at = 1;
+                    for field in fields.iter() {
+                        let width = crate::native::slots_of(module, &types[field.0 as usize]);
                         let Some(source) = slots.get(field).copied() else {
                             return Err(refusal(format!(
                                 "a case in `{}` built from a value `{}` never computed",
                                 function.name, field.0
                             )));
                         };
-                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
-                        text.push_str(&format!(
-                            "    str x9, [sp, #{}]\n",
-                            offset_of(base + 1 + position)
-                        ));
+                        for step in 0..width {
+                            text.push_str(&format!(
+                                "    ldr x9, [sp, #{}]\n",
+                                offset_of(source + step)
+                            ));
+                            text.push_str(&format!(
+                                "    str x9, [sp, #{}]\n",
+                                offset_of(base + at + step)
+                            ));
+                        }
+                        at += width;
                     }
                     text.push_str(&format!("    {}\n", mov_wide("x9", index)));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
@@ -5393,13 +5408,6 @@ fn body(
                             declared.len()
                         )));
                     };
-                    if crate::native::slots_of(module, field) != 1 {
-                        return Err(refusal(format!(
-                            "field {} of a case `{case}` in `{}` takes more than one slot, and \
-                             this back end lays out a case of values that take one slot",
-                            index, function.name
-                        )));
-                    }
                     let (Some(base), Some(target)) =
                         (slots.get(value).copied(), slots.get(dst).copied())
                     else {
@@ -5408,11 +5416,20 @@ fn body(
                             function.name
                         )));
                     };
-                    text.push_str(&format!(
-                        "    ldr x9, [sp, #{}]\n",
-                        offset_of(base + 1 + index)
-                    ));
-                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    // The field starts after the tag and after every field before it, and it is
+                    // every one of its slots: a field of a struct inside a case is read whole.
+                    let at = field_offset(module, &declared, *index);
+                    let width = crate::native::slots_of(module, field);
+                    for step in 0..width {
+                        text.push_str(&format!(
+                            "    ldr x9, [sp, #{}]\n",
+                            offset_of(base + at + step)
+                        ));
+                        text.push_str(&format!(
+                            "    str x9, [sp, #{}]\n",
+                            offset_of(target + step)
+                        ));
+                    }
                     let kind = match field {
                         Type::I64 => Some(Representation::Int),
                         Type::Bool => Some(Representation::Bool),
@@ -5439,11 +5456,39 @@ fn body(
                             function.name
                         )));
                     };
-                    text.push_str(&format!(
-                        "    ldr x2, [sp, #{}]\n",
-                        offset_of(base + 1 + index)
-                    ));
-                    text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(target)));
+                    let declared: Option<Vec<Type>> = match &types[value.0 as usize] {
+                        Type::Struct(name) => module
+                            .structs
+                            .iter()
+                            .find(|other| &other.name == name)
+                            .map(|other| other.fields.iter().map(|(_, ty)| ty.clone()).collect()),
+                        _ => None,
+                    };
+                    let at = match &declared {
+                        Some(fields) => field_offset(module, fields, *index),
+                        // A value whose type the map does not name a struct for has no declared
+                        // layout: one slot per field is what this back end wrote before widths, and
+                        // an unknown type reaching here is a hole in the map rather than a shape to
+                        // guess at, so the read stays where the index says.
+                        None => 1 + index,
+                    };
+                    let width = match &declared {
+                        Some(fields) => fields
+                            .get(*index)
+                            .map(|ty| crate::native::slots_of(module, ty))
+                            .unwrap_or(1),
+                        None => 1,
+                    };
+                    for step in 0..width {
+                        text.push_str(&format!(
+                            "    ldr x2, [sp, #{}]\n",
+                            offset_of(base + at + step)
+                        ));
+                        text.push_str(&format!(
+                            "    str x2, [sp, #{}]\n",
+                            offset_of(target + step)
+                        ));
+                    }
                     // The field's kind is the declaration's type for that index, so a field that is
                     // an `Int64` prints as a number and a field that is a text prints as one.
                     if let Type::Struct(name) = &types[value.0 as usize] {

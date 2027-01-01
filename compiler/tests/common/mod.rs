@@ -645,7 +645,7 @@ pub fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")
 }
 
-/// The corpus: every case the suite runs, 560 of them - 559 programs and one that is not text.
+/// The corpus: every case the suite runs, 561 of them - 560 programs and one that is not text.
 ///
 /// This is the survey's denominator and the census's. A test that walks programs rather than cases
 /// asks [`programs`] and says why, because a test that walks the smaller set while pinning a count
@@ -661,7 +661,7 @@ pub fn corpus() -> Vec<PathBuf> {
     paths
 }
 
-/// The corpus's programs: the 559 `.yev` files, which are the ones with source text in them.
+/// The corpus's programs: the 560 `.yev` files, which are the ones with source text in them.
 pub fn programs() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(corpus_dir())
         .expect("the corpus is readable")

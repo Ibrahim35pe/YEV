@@ -24,7 +24,7 @@ const HINT: &str =
      of its two same-shaped printers and matched both";
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 559;
+const CASES: usize = 560;
 
 /// The cases the compiler refuses, pinned.
 const REFUSED: usize = 259;
@@ -170,7 +170,7 @@ fn every_line_of_the_form_is_a_code_and_a_span_the_source_has() {
 }
 
 /// The cases the compiler accepts, pinned.
-const ACCEPTED: usize = 300;
+const ACCEPTED: usize = 301;
 
 /// The cases that carry a type line, and the lines they carry, pinned: a form that stopped writing
 /// the type of an expression, or wrote one the checker did not answer, moves these.

@@ -59,6 +59,7 @@ case a_scope_releases_the_file_it_opened.yev exit=0 out="written inside the scop
 case a_spawned_task_runs_before_the_run_ends.yev exit=0 out="main\ntask\n" err=""
 case a_statement_after_a_match_that_ends_never_runs.yev exit=1 out="" err="error[YEV4043]: panic: stop\n"
 case a_statement_after_a_return_never_runs.yev exit=0 out="1\n" err=""
+case a_struct_inside_a_struct_keeps_every_slot.yev exit=0 out="1 2\n3 4\n" err=""
 case a_subsequence_of_structs_copies_every_slot.yev exit=0 out="2\n3 4\n5 6\n3\n" err=""
 case a_sum_that_propagation_makes_overflow.yev exit=1 out="" err="error[YEV4078]: a run computes an integer outside the range Int64 has\n"
 case a_task_opens_its_own_file.yev exit=0 out="hello\n" err=""

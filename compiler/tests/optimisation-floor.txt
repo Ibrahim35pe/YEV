@@ -61,6 +61,7 @@ case a_spawned_task_runs_before_the_run_ends.yev
 case a_statement_after_a_match_that_ends_never_runs.yev
 case a_statement_after_a_return_never_runs.yev
 case a_struct_built_positionally_compares_every_field.yev
+case a_struct_inside_a_struct_keeps_every_slot.yev
 case a_subsequence_of_structs_copies_every_slot.yev
 case a_sum_that_propagation_makes_overflow.yev
 case a_task_opens_its_own_file.yev
