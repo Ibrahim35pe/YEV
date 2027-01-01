@@ -1,0 +1,8 @@
+// part 16
+// A remainder by zero is a fault at run time, and it is the remainder's own: the run stops naming
+// the remainder rather than the division. The divisor is a parameter so that the checker cannot
+// answer it and the stop is the run's (part 16 §16.2).
+fn remainder(d: Int64) -> Int64 {
+    return 7 % d;
+}
+print(remainder(0));

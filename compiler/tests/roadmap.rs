@@ -22,27 +22,27 @@ fn phase_thirteen() -> String {
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();
     for claim in [
-        "511 of the corpus's 550 programs",
-        "452 of the 550 programs",
-        "1019 scopes",
-        "844 bindings",
-        "3544 uses",
-        "342 items",
-        "over all 452 cases the pass answers",
-        "342 item lines",
+        "513 of the corpus's 552 programs",
+        "454 of the 552 programs",
+        "1022 scopes",
+        "845 bindings",
+        "3551 uses",
+        "343 items",
+        "over all 454 cases the pass answers",
+        "343 item lines",
         "it read 838 for as long as the comparison covered 450 of them",
-        "844 binding lines",
-        "all 452 of those cases",
+        "845 binding lines",
+        "all 454 of those cases",
         "the checker's target is written down after it",
         "269 of them over the 259",
-        "144 lines over the 98 of the 291 programs",
+        "147 lines over the 100 of the 293 programs",
         "a named follow-on item and not a gap in that form",
         "no type line the form does not",
         "the 43 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
-        "1019 scopes, 844 bindings and 3544 reads",
-        "118 of the form's 144 lines",
+        "1022 scopes, 845 bindings and 3551 reads",
+        "118 of the form's 147 lines",
     ] {
         assert!(
             cell.contains(claim),
@@ -90,8 +90,8 @@ fn the_bootstrap_documents_count_the_same_corpus() {
     // the cell above.
     for name in ["docs/bootstrap/parser.md", "docs/bootstrap/tokens.md"] {
         assert!(
-            document(name).contains("527 of the 550"),
-            "{name} does not say `527 of the 550`, which is what Stage 0 lexes"
+            document(name).contains("529 of the 552"),
+            "{name} does not say `529 of the 552`, which is what Stage 0 lexes"
         );
         assert!(
             !document(name).contains("522 of the 545"),

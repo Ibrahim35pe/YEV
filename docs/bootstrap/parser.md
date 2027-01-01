@@ -14,7 +14,7 @@ check: that a program in the subset can read the form and keep every field of ev
 the payload where there is one, and the two numbers of the span.
 
 `compiler/tests/bootstrap_parser.rs` holds it to Stage 0 over the corpus: for every case `yev tokens`
-answers a stream for - 527 of the 550 programs - the stream is written where the reader reads, the reader runs,
+answers a stream for - 529 of the 552 programs - the stream is written where the reader reads, the reader runs,
 and its output is compared with the stream byte for byte. A case that reads one field differently
 fails with the line number and both versions of the line.
 
@@ -226,9 +226,9 @@ text and its arguments as expressions with no `Arg` line over them.
 `compiler/tests/bootstrap_parser.rs` holds both halves over the corpus: the stream the parser read
 against the stream it was given, and the header, statement and expression lines against `yev ast`'s
 lines for the same case, patterns and the item kinds it reads included. It covers every case Stage 0
-answers - 511 of the 548 - and each of them matches everything under its header, not only the header.
+answers - 513 of the 548 - and each of them matches everything under its header, not only the header.
 
-Thirty-nine of the 550 programs are not measured at all: Stage 0 refuses them, so there is no stream or
+Thirty-nine of the 552 programs are not measured at all: Stage 0 refuses them, so there is no stream or
 no tree to compare against, and the comparison has nothing to say about them. The other 511 are all
 covered - every one of them matches `yev ast` line for line.
 

@@ -678,3 +678,27 @@ requirement it affects is updated there, and this file records the decision and 
 date. A closed question stays in this file, marked closed, with the decision quoted:
 the record of what was open and why it was decided is part of the specification, not a
 draft artifact.
+
+## A program's label and the runtime's labels share one namespace
+
+`compiler/src/native.rs` gives a program function the label `yev_{name}`, and the
+runtime's own routines are labelled `yev_*` by hand: `yev_alloc`, `yev_write`,
+`yev_division`, `yev_overflow`, and now `yev_remainder_by_zero`. A program that
+declares `fn remainder` gets `yev_remainder`, and nothing in the language or the
+compiler stops it from landing on a runtime name. It was found the plain way: the
+first version of the remainder stop labelled its string `yev_remainder`, a corpus
+case declared `fn remainder`, and the build refused with "the object has no slot
+labels for `yev_remainder`" - the debug-information reader was looking at the
+program function and finding the runtime's string at the same name.
+
+The back end was renamed rather than the rule being written down, which fixes this
+instance and leaves the next one to be found the same way. Two shapes are possible
+and this is a question for the specification rather than for a patch:
+
+- a reserved prefix: a program name that would produce a label starting `yev_` is
+  refused, and the runtime keeps the namespace to itself; or
+- a distinct prefix for one side: the runtime's labels move to something a program
+  name cannot spell, and program labels stay as they are.
+
+The first is a rule a program can see and the second is an implementation detail,
+which is why it is worth deciding rather than assuming.

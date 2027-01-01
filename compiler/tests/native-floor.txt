@@ -49,6 +49,8 @@ case a_recursion_at_the_depth_the_language_allows_answers.yev exit=0 out="0\n" e
 case a_recursive_panic_names_every_frame_it_passed.yev exit=1 out="" err="error[YEV4043]: panic: bottom (at `down`, line 9) (at `down`, line 9) (at `down`, line 9) (at `down`, line 11)\n"
 case a_relative_path_is_written_in_the_directory_the_run_was_given.yev exit=0 out="kept\n" err=""
 case a_remainder_at_the_edge_of_the_range.yev exit=0 out="0\n" err=""
+case a_remainder_by_zero_stops.yev exit=1 out="" err="error[YEV4011]: remainder by zero\n"
+case a_remainder_takes_the_dividend_sign.yev exit=0 out="-1\n1\n" err=""
 case a_resource_is_reassigned_in_its_own_scope.yev exit=0 out="the second handle wrote this\n" err=""
 case a_return_before_an_await_ends_the_body.yev exit=0 out="start\nother\n" err=""
 case a_return_ends_a_task_body.yev exit=0 out="early start\nother\n" err=""

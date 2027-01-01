@@ -745,6 +745,7 @@
 5	call yev_read_file
 5	call yev_read_handle
 5	call yev_read_through
+5	call yev_remainder
 5	call yev_same
 5	call yev_second
 5	call yev_show
@@ -937,6 +938,7 @@
 5	jmp yev_read_handle_copy
 5	jmp yev_read_handle_loop
 5	jmp yev_read_through_done
+5	jmp yev_remainder_done
 5	jmp yev_same_b2
 5	jmp yev_same_done
 5	jmp yev_second_done
@@ -1099,6 +1101,7 @@
 6	jae yev_depth_yev_product_is
 6	jae yev_depth_yev_quotient_is
 6	jae yev_depth_yev_read_through
+6	jae yev_depth_yev_remainder
 6	jae yev_depth_yev_same
 6	jae yev_depth_yev_second
 6	jae yev_depth_yev_show
@@ -1183,6 +1186,7 @@
 6	je slice_to_yev_main_7
 6	je yev_fault_division
 6	je yev_fault_overflow
+6	je yev_fault_remainder
 6	je yev_fp_exp_plus
 6	je yev_fp_exp_sign
 6	je yev_fp_parse_yes
@@ -1470,6 +1474,7 @@
 7	lea yev_depth_message_yev_product_is(%rip), %rsi
 7	lea yev_depth_message_yev_quotient_is(%rip), %rsi
 7	lea yev_depth_message_yev_read_through(%rip), %rsi
+7	lea yev_depth_message_yev_remainder(%rip), %rsi
 7	lea yev_depth_message_yev_same(%rip), %rsi
 7	lea yev_depth_message_yev_second(%rip), %rsi
 7	lea yev_depth_message_yev_show(%rip), %rsi
@@ -1554,6 +1559,7 @@
 7	lea yev_function_name_yev_product_is(%rip), %rax
 7	lea yev_function_name_yev_quotient_is(%rip), %rax
 7	lea yev_function_name_yev_read_through(%rip), %rax
+7	lea yev_function_name_yev_remainder(%rip), %rax
 7	lea yev_function_name_yev_same(%rip), %rax
 7	lea yev_function_name_yev_show(%rip), %rax
 7	lea yev_function_name_yev_spin(%rip), %rax
@@ -1583,6 +1589,7 @@
 7	lea yev_panic_head(%rip), %rsi
 7	lea yev_read_scratch(%rip), %rax
 7	lea yev_read_scratch(%rip), %rsi
+7	lea yev_remainder_by_zero(%rip), %rsi
 7	lea yev_subsequence_between(%rip), %rsi
 7	lea yev_subsequence_head(%rip), %rsi
 7	lea yev_subsequence_middle(%rip), %rsi
@@ -1737,6 +1744,7 @@
 7	mov $32, %rax
 7	mov $32, %rdi
 7	mov $33, %rdx
+7	mov $34, %rdx
 7	mov $36, %rax
 7	mov $37, %rdx
 7	mov $4, %r11

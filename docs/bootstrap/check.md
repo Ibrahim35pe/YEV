@@ -27,7 +27,7 @@ diagnostic and exits 1, and the exit code is the one `yev check` answers with.
 
 ## What the corpus holds
 
-Over the 550 programs of the corpus the compiler refuses 259 and accepts 291, and it raises 269
+Over the 552 programs of the corpus the compiler refuses 259 and accepts 293, and it raises 269
 diagnostics over the 259: ten of the cases carry more than one. Those four numbers are pinned in the
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.
@@ -46,7 +46,7 @@ The map the checker keeps has no order of its own, so the order here is the sour
 the span, and then by its end, because two expressions can begin at the same offset. A form that wrote
 the map's order would write a different file for the same program on a different day.
 
-Over the corpus: 289 cases are accepted, 98 of them carry a type line, and the lines number 144 over
+Over the corpus: 289 cases are accepted, 100 of them carry a type line, and the lines number 147 over
 nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `Int32` 4, `Int16` 2,
 `Int128`, `Float16` and `Float32` once each. Those five numbers are pinned in the test.
 
@@ -80,7 +80,7 @@ on exactly those: the same codes, the same spans, the same order.
 
 Two guards come with the list. A case that is not on it is not claimed, so the seventeen other cases
 the list of forty names and the checker does not answer are outside this comparison and counted
-elsewhere. And the checker raises nothing over the 291 cases the compiler accepts: a checker that
+elsewhere. And the checker raises nothing over the 293 cases the compiler accepts: a checker that
 refuses a program the compiler takes is the one defect a list of refusals cannot show, so it is held
 from the other side.
 

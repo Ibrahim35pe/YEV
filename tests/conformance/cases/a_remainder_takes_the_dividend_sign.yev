@@ -1,0 +1,5 @@
+// part 07
+// A remainder takes the sign of the dividend, not of the divisor: the language's remainder is
+// truncated toward zero, so -7 % 3 is -1 and 7 % -3 is 1 (part 07 §7.1).
+print(-7 % 3);
+print(7 % -3);

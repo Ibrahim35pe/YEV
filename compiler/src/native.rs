@@ -140,6 +140,11 @@ pub use crate::lower::NOT_COMPILED;
 /// What a run says when it divides by zero, in the interpreter's words and under its code.
 pub const DIVISION: &str = "error[YEV4016]: division by zero\n";
 
+/// What a run says when it takes a remainder by zero: the interpreter's own sentence under its own
+/// code (part 16 §16.2), which is not the division's. A remainder by zero is not a division by zero,
+/// and this back end said the division's words for it until a corpus case asked it at run time.
+pub const REMAINDER_BY_ZERO: &str = "error[YEV4011]: remainder by zero\n";
+
 /// What a run says when an `Int64` leaves its range, in the interpreter's words and under its code.
 pub const OVERFLOW: &str =
     "error[YEV4078]: a run computes an integer outside the range Int64 has\n";
@@ -3560,7 +3565,7 @@ fn emit_bin(
                     // does not, and the machine traps inside the division itself, so a remainder by
                     // -1 answers 0 without dividing at all (part 07 §7.1).
                     out.push_str(&format!(
-                        "    mov {}, %rcx\n    test %rcx, %rcx\n    je yev_fault_division\n    \
+                        "    mov {}, %rcx\n    test %rcx, %rcx\n    je yev_fault_remainder\n    \
                          cmp $-1, %rcx\n    je 2f\n    mov {}, %rax\n    cqto\n    idiv %rcx\n    \
                          mov %rdx, %rax\n    jmp 3f\n2:\n    xor %eax, %eax\n3:\n    mov %rax, {}\n",
                         layout.read(rhs),
@@ -4247,6 +4252,10 @@ yev_list_close:
     out.push_str(&format!(
         "yev_division:\n    .ascii {}\n",
         ascii_literal(DIVISION)
+    ));
+    out.push_str(&format!(
+        "yev_remainder_by_zero:\n    .ascii {}\n",
+        ascii_literal(REMAINDER_BY_ZERO)
     ));
     out.push_str(&format!(
         "yev_overflow:\n    .ascii {}\n",
@@ -6004,6 +6013,10 @@ yev_fault_division:
     lea yev_division(%rip), %rsi
     mov ${division}, %rdx
     jmp yev_fault
+yev_fault_remainder:
+    lea yev_remainder_by_zero(%rip), %rsi
+    mov ${remainder}, %rdx
+    jmp yev_fault
 yev_fault_overflow:
     lea yev_overflow(%rip), %rsi
     mov ${overflow}, %rdx
@@ -6803,6 +6816,7 @@ yev_pf_done:
 
 "#,
         division = DIVISION.len(),
+        remainder = REMAINDER_BY_ZERO.len(),
         overflow = OVERFLOW.len(),
         arena = arena_bytes(),
         memory = MEMORY.len(),

@@ -17,11 +17,11 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 550;
+const CASES: usize = 552;
 
 /// The cases `yev lower` lowers at all, pinned: a case that starts or stops lowering without this
 /// number moving is a change to what the lowering in YEV is measured against.
-const LOWERING: usize = 143;
+const LOWERING: usize = 145;
 
 /// The cases whose expected answer is a refusal, with the refusal's own words.
 ///
@@ -43,7 +43,7 @@ const REFUSED: [(&str, &str); 1] = [(
 )];
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 84] = [
+const CLAIMED: [&str; 86] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_divisor_that_propagation_makes_zero.yev",
     "a_float_division_by_zero_stops.yev",
@@ -65,6 +65,8 @@ const CLAIMED: [&str; 84] = [
     "a_recursion_at_the_depth_the_language_allows_answers.yev",
     "a_relative_path_is_written_in_the_directory_the_run_was_given.yev",
     "a_remainder_at_the_edge_of_the_range.yev",
+    "a_remainder_by_zero_stops.yev",
+    "a_remainder_takes_the_dividend_sign.yev",
     "a_scope_releases_the_file_it_opened.yev",
     "a_statement_after_a_return_never_runs.yev",
     "a_subsequence_of_structs_copies_every_slot.yev",
