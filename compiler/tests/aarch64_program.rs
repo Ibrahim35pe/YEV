@@ -4053,3 +4053,40 @@ print(get(big, \"zz\") ?? 9);\n";
         "a set or a map answered something other than the interpreter's answer"
     );
 }
+
+/// The key shapes the corpus still does not hold: a text key that differs only in length, a map
+/// keyed by a `Bool`, and two texts that share a suffix rather than a prefix. All three are answered
+/// by the same comparison - the length words, then the bytes - so this is the run that says the
+/// comparison is right on the shapes the corpus reaches with none.
+#[test]
+fn keys_that_differ_only_in_length_and_keys_that_are_bools() {
+    let directory = scratch();
+    let source = "let texts: Set<String> = [\"ab\", \"abc\", \"ab\"];\n\
+print(len(texts));\n\
+print(has(texts, \"ab\"));\n\
+print(has(texts, \"abc\"));\n\
+print(has(texts, \"abcd\"));\n\
+let suffixes: Set<String> = [\"xbc\", \"abc\", \"bbc\"];\n\
+print(len(suffixes));\n\
+print(has(suffixes, \"abc\"));\n\
+print(has(suffixes, \"zbc\"));\n\
+let flags = [true: 1, false: 2];\n\
+print(len(flags));\n\
+print(has(flags, true));\n\
+print(get(flags, true) ?? 0);\n\
+print(get(flags, false) ?? 0);\n\
+let other = [false: 2, true: 1];\n\
+print(flags == other);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "key_shapes");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a key shape answered something other than the interpreter's answer"
+    );
+}
