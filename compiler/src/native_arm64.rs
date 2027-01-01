@@ -2599,8 +2599,9 @@ enum Representation {
     /// A tuple: the elements in the slots after its own, in order, each taking the slots its type
     /// needs. There is no block and no header, the same as a struct.
     Tuple,
-    /// A set: a handle to a block holding the count at the handle, the end of the block in the
-    /// sixteen bytes before it, and the elements after the handle, in the order first written.
+    /// A set: a handle to a block holding the count at the handle, the end of the block at
+    /// `handle - 16`, one word of header beside it that nothing reads yet, and the elements after
+    /// the handle, in the order first written.
     Set,
     /// A map: the same block as a set, with a value's slots after each key.
     Map,
@@ -3072,10 +3073,15 @@ fn body(
                             )));
                         };
                         if !matches!(value_type, Type::Unit | Type::I64 | Type::Bool) {
+                            // Said as the gap it is: the interpreter compares a map's values
+                            // structurally and this back end compares the words in their slots, so a
+                            // program the interpreter runs does not build here. A sentence that
+                            // dressed that as a rule of the language would be the shape of the list
+                            // print refusal that claimed the checker refused it.
                             return Err(refusal(format!(
-                                "a comparison of two maps of `{}` in `{}`: this back end compares \
-                                 a value slot by slot, which is a comparison by content only for \
-                                 `Int64` and `Bool`",
+                                "a comparison of two maps of `{}` in `{}`: this back end compares a \
+                                 map's values word by word and has no structural comparison yet, so \
+                                 a program the interpreter runs does not build here",
                                 value_type.written(),
                                 function.name
                             )));
@@ -5064,8 +5070,9 @@ fn body(
                 // because each of these is a piece of work with a shape, not an unknown.
                 Inst::Set { dst, ty, values } => {
                     // A set is the reference's layout slot for slot: a handle to a block with the
-                    // count at the handle, the end of the block in the sixteen bytes before it, and
-                    // one entry per element after the handle, in the order first written. A value
+                    // count at the handle, the end of the block at `handle - 16`, a word beside it
+                    // nothing reads yet, and one entry per element after the handle, in the order
+                    // first written. A value
                     // written twice keeps the place it was first written in (part 10 §10.3).
                     let Type::Set(element) = ty else {
                         return Err(refusal(format!(
@@ -5240,8 +5247,9 @@ fn body(
                     values,
                 } => {
                     // The reference's layout, the one a set already uses with no value slots: a
-                    // handle to a block with the count at the handle, the end of the block in the
-                    // sixteen bytes before it, and one entry per pair after the handle, the key
+                    // handle to a block with the count at the handle, the end of the block at
+                    // `handle - 16`, a word beside it nothing reads yet, and one entry per pair
+                    // after the handle, the key
                     // first and the value after it, in the order the keys were first written. A key
                     // written twice keeps its place and takes the last value (part 10 §10.3).
                     let Type::Map(key, value) = ty else {
@@ -5413,8 +5421,16 @@ fn body(
                     text.push_str("    add x11, x11, #8\n");
                     text.push_str("    add x11, x11, x13\n");
                     text.push_str(&format!("    add x11, x11, #{}\n", 8 * key_slots));
-                    text.push_str("    ldr x14, [x11]\n");
-                    text.push_str(&format!("    str x14, [sp, #{}]\n", offset_of(target + 1)));
+                    // Every value slot, not one: the miss path zeroes `value_slots` of them, and a
+                    // hit path that copied one would answer half a wide value the day a map could
+                    // hold one. The two paths are written for the same world.
+                    for step in 0..value_slots {
+                        text.push_str(&format!("    ldr x14, [x11, #{}]\n", 8 * step));
+                        text.push_str(&format!(
+                            "    str x14, [sp, #{}]\n",
+                            offset_of(target + 1 + step)
+                        ));
+                    }
                     text.push_str("    b 2f\n");
                     text.push_str("1:\n");
                     text.push_str("    mov x10, #0\n");
