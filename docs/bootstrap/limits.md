@@ -92,6 +92,34 @@ sizes just below the limit are the other kind: whether one fits depends on how f
 sits from the arena's end, only the linker knows that, and it is the linker that refuses those,
 with `YEV6033`.
 
+The near edge costs the whole build, and that is a known cost with a known cause rather than
+something nobody noticed: a size under 2,147,483,647 that does not fit is refused by the linker,
+which means the compile, the lowering and the emission all run first. Measured on the walk on this
+machine, `--arena-bytes 2147483646` spends 1,687.1 ms before it answers `YEV6033`, and the same file
+at 1,610,612,736 - which builds - spends 1,673.8 ms. Moving that refusal earlier would mean the
+compiler predicting the addresses the linker assigns, which is a different design and not a smaller
+one.
+
+## One number in three places, and what holds them together
+
+The width is 32 bits, and it is written three times. `native::MAX_ARENA` states it. `main.rs`
+compares the flag against it and refuses a size above it before the source is read. The linker reads
+neither: it computes the distance from the reference to the field and refuses what does not fit
+(`YEV6033`), and it is the only one of the three that knows the truth for a given program, because
+that truth is a distance rather than a size.
+
+What drifts first is the constant against the linker. They agree today only because a distance is
+the size plus whatever sits in front of the arena; if the field ever widened, `MAX_ARENA` would be
+the line still refusing sizes the linker would accept, and nothing would fail - a limit narrower
+than the machine's is invisible to a test that passes on both sides of it. The flag check is the
+cheapest of the three to keep true, because it states the same number as the constant in the same
+sentence a reader checks.
+
+Deriving it in one place means the emitter writing the field's width into what it produces and the
+linker refusing from what it reads, with `MAX_ARENA` computed from that width instead of stated. That
+is a change to the object format as well as to two files, and it is not worth doing while the width
+is the ABI's and the ABI does not move.
+
 A binary built before this check existed is not affected by it: nothing re-checks a program already
 linked, and one built at a size past the field still dies on its first arena access. It has to be
 rebuilt, and the rebuild refuses it.
