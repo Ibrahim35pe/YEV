@@ -2319,8 +2319,6 @@ fn body(
     // that element is what a conversion of it has to see: without this, a float read out of a list is
     // an integer as far as the emitter knows, and `values[i] as Int64` is refused as a conversion of
     // a whole number. The type is the list's own, so this is the lowering's answer and not a guess.
-    let mut elements: std::collections::HashMap<ValueId, crate::yir::Type> =
-        std::collections::HashMap::new();
     for block in &function.blocks {
         for instruction in &block.insts {
             // How many slots a value takes is the type map's answer, not a second list: a struct is
@@ -4079,7 +4077,6 @@ fn body(
                             function.name
                         )));
                     };
-                    elements.insert(*dst, (**element).clone());
                     if !matches!(**element, Type::I64 | Type::F64 | Type::Bool | Type::String) {
                         return Err(refusal(format!(
                             "a list of `{element:?}` in `{}`: this back end lays out a list of \
@@ -4255,11 +4252,22 @@ fn body(
                     // this the element is an integer as far as the emitter knows, and a case that reads
                     // a fraction out of a list and truncates it is refused as a conversion of a whole
                     // number - which is what `convert_a_value_at_run_time_truncates` was doing.
-                    match elements.get(value) {
-                        Some(Type::F64) => {
+                    let element = match &types[value.0 as usize] {
+                        Type::List(element) => (**element).clone(),
+                        other => {
+                            return Err(refusal(format!(
+                                "a position in `{}` of a value whose type is `{}`, which is not a \
+                                 list",
+                                function.name,
+                                other.written()
+                            )));
+                        }
+                    };
+                    match &element {
+                        Type::F64 => {
                             kinds.insert(*dst, Kind::Float);
                         }
-                        Some(Type::Bool) => {
+                        Type::Bool => {
                             kinds.insert(*dst, Kind::Bool);
                         }
                         _ => {
