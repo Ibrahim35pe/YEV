@@ -14,7 +14,7 @@ use std::process::Command;
 
 /// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
 /// number moving is a change to what the bootstrap is held to, and it says so here.
-const CASES: usize = 556;
+const CASES: usize = 557;
 
 /// The cases whose text the lexer refuses, pinned for the same reason: these are the ones the YEV
 /// lexer has to refuse with the same code rather than tokenise.

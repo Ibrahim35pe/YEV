@@ -1,0 +1,4 @@
+// part 09
+// A slice that begins inside a character and ends where one does: the first cut is the one
+// that falls inside, and it stops the same way the second one does (part 09 §9.4).
+print(text_slice("€", 1, 3));

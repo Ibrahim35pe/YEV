@@ -249,7 +249,7 @@ fn the_runners_enumerate_the_corpus_through_common_and_not_on_their_own() {
     // A runner with its own filter is a second definition of the corpus, and the second definition
     // is what let one case stay missing: every count agreed with every other count, and none of
     // them counted the corpus. So the two runners are held to the shared enumeration by name, and
-    // the two numbers are stated: 557 cases, 556 of them programs.
+    // the two numbers are stated: 558 cases, 557 of them programs.
     for runner in ["conformance.rs", "native.rs"] {
         let path = Path::new(TEST_DIR).join(runner);
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{runner}: {e}"));
@@ -263,6 +263,6 @@ fn the_runners_enumerate_the_corpus_through_common_and_not_on_their_own() {
         common::programs().len() + 1,
         "the corpus is its programs plus the one case that is not text"
     );
-    assert_eq!(common::corpus().len(), 557, "the corpus is 555 cases");
-    assert_eq!(common::programs().len(), 556, "556 of them are programs");
+    assert_eq!(common::corpus().len(), 558, "the corpus is 555 cases");
+    assert_eq!(common::programs().len(), 557, "557 of them are programs");
 }

@@ -364,7 +364,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
                 + compared
                 + not_a_program
         ),
-        (557, 557),
+        (558, 558),
         "every case in the corpus is counted once: refused by the checker, refused by the \
          lowering, refused by the arm, compared, or not a program at all"
     );
@@ -384,7 +384,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (94, 55),
+        (95, 55),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }
