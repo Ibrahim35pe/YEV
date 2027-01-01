@@ -3715,3 +3715,30 @@ print(area(Dot));\n";
         "an enum and its `match` answered something other than the interpreter's answer"
     );
 }
+
+/// An optional is the tag and then the value's slots: `some` writes one and the value after it,
+/// `none` writes zero, and the fallback reads the tag before it reads the value. The program prints
+/// a present value and an absent one, so a tag read from the wrong slot or a value copied from the
+/// tag's own slot shows in the answer.
+#[test]
+fn an_optional_is_its_tag_and_the_value_after_it() {
+    let directory = scratch();
+    let source = "let present: ?Int64 = some(41);\n\
+let absent: ?Int64 = none;\n\
+print(present ?? 0);\n\
+print(absent ?? 0);\n\
+let seven: ?Int64 = some(7);\n\
+print((seven ?? 0) * 2);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "optional");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "an optional answered something other than the interpreter's answer"
+    );
+}

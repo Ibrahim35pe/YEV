@@ -2356,6 +2356,11 @@ fn body(
                 // A case is its enum's slots - the tag and the widest case's fields - and a case's
                 // field is one slot, because a field that took more would be refused by name rather
                 // than written as its first slot.
+                // An optional is the tag and then the value's own slots, which is the reference's
+                // layout: `Some` writes one at the value's slot and the value after it.
+                Inst::Some { value, .. } => 1 + widths.get(value).copied().unwrap_or(1),
+                Inst::None { ty, .. } => crate::native::slots_of(module, ty),
+                Inst::Unwrap { value, .. } => widths.get(value).copied().unwrap_or(2) - 1,
                 Inst::Case { enumeration, .. } => {
                     crate::native::slots_of(module, &Type::Enum(enumeration.clone()))
                 }
@@ -2384,6 +2389,10 @@ fn body(
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
+                | Inst::Some { dst, .. }
+                | Inst::None { dst, .. }
+                | Inst::IsSome { dst, .. }
+                | Inst::Unwrap { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3761,6 +3770,84 @@ fn body(
                         *dst,
                         crate::native::slots_of(module, &Type::Struct(name.clone())),
                     );
+                }
+                Inst::Some { dst, value } => {
+                    // One at the value's own slot, which is the tag, and the value's slots after it.
+                    // A value that takes more than one slot is copied whole, so an optional of a
+                    // struct is laid out the way the reference lays it out.
+                    let (Some(base), Some(source)) =
+                        (slots.get(dst).copied(), slots.get(value).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "`Some` in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str("    mov x9, #1\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
+                    let size = widths.get(value).copied().unwrap_or(1);
+                    for step in 0..size {
+                        text.push_str(&format!(
+                            "    ldr x9, [sp, #{}]\n",
+                            offset_of(source + step)
+                        ));
+                        text.push_str(&format!(
+                            "    str x9, [sp, #{}]\n",
+                            offset_of(base + 1 + step)
+                        ));
+                    }
+                }
+                Inst::None { dst, .. } => {
+                    let Some(base) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "`None` in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    text.push_str("    mov x9, #0\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
+                }
+                Inst::IsSome { dst, value } => {
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "`is_some` in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    let done = format!("{}.some{}_done", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base)));
+                    text.push_str("    mov x11, #0\n");
+                    text.push_str("    cbz x9, ");
+                    text.push_str(&format!("{done}\n"));
+                    text.push_str("    mov x11, #1\n");
+                    text.push_str(&format!("{done}:\n"));
+                    text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(target)));
+                    kinds.insert(*dst, Kind::Bool);
+                }
+                Inst::Unwrap { dst, value } => {
+                    // The value's slots, which start after the tag. The reference copies them
+                    // without reading the tag, and the checker is what says the optional is `Some`.
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "`unwrap` in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    let size = widths.get(value).copied().unwrap_or(2) - 1;
+                    for step in 0..size {
+                        text.push_str(&format!(
+                            "    ldr x9, [sp, #{}]\n",
+                            offset_of(base + 1 + step)
+                        ));
+                        text.push_str(&format!(
+                            "    str x9, [sp, #{}]\n",
+                            offset_of(target + step)
+                        ));
+                    }
                 }
                 Inst::Case {
                     dst,
