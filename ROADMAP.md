@@ -1184,9 +1184,8 @@ appended bytes. `yev_text_append` and `yev_text_concat` in `compiler/src/native_
 two routines, and the lowering chooses between them from the field, as the reference back end does
 from the same field in its `Op::Add` arm.
 
-Inside the growing routine the arena is asked three questions, in this order, and every one of them
-has to be answered yes before a byte is written: whether the first text's block ends at
-`yev_heap_next`; whether the count word in front of the text's bytes is the text's own length; and
+Inside the growing routine the arena is asked two questions, in this order, and both have to be
+answered yes before a byte is written: whether the first text's block ends at `yev_heap_next`, and
 whether the grown block's end fits inside the region. A grow that does not fit is not a stop - it
 falls through to the copying join, whose own allocation is what stops a run with no room, because
 the stop belongs to the allocator and to nothing else.

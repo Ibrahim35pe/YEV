@@ -1823,24 +1823,24 @@ pub fn text_concat() -> String {
 /// at the top level of a file or inside a function: the analysis reaches both, and the append the
 /// analysis does not clear still copies.
 ///
-/// Three questions, in this order, and every one of them has to be answered yes before anything is
-/// written:
+/// Two questions, in this order, and both have to be answered yes before anything is written:
 ///
 /// - Does the first text's block end where the arena's next block begins? A block ends `round8(length)`
 ///   past the text's first byte, because that is what every producer asks the allocator for, so this
 ///   is a comparison of two numbers and not a search. A literal's block is in `.rodata`, and a text
 ///   with anything allocated after it has the bump pointer past its end, so neither answers yes.
-/// - Is the count word in front of the text's bytes the text's own length? It is for every text the
-///   allocator made, and it is not for a text whose bytes lie inside another text's block - which is
-///   how a block that ends at the bump pointer could still be somebody else's.
 /// - Does the grown block fit in the region? The quantity is the same one the allocator checks before
 ///   it writes a count word, so a grow is taken exactly when an allocation of the same size would
 ///   have been. A grow that does not fit is not a stop: it falls through to the copying join, whose
 ///   own allocation is what stops a run that has no room, because the stop belongs to the allocator.
 ///
 /// The bump pointer is left at the grown block's end rounded up to eight - where the allocator would
-/// have left it, so every block it hands out afterwards is still aligned - and never below where it
-/// already was.
+/// have left it, so every block it hands out afterwards is still aligned.
+///
+/// There is no third check on the count word in front of the text's bytes. It holds the text's own
+/// length for every text the allocator made, and the first question already establishes that the
+/// block ends where nothing else begins, so a comparison of that word with the length the routine
+/// read from it would compare a value with itself: it would read as a check and could not fail.
 pub fn text_append() -> String {
     let mut text = String::new();
     text.push_str("yev_text_append:\n");
@@ -1862,11 +1862,6 @@ pub fn text_append() -> String {
     text.push_str("    add x10, x16, x10\n");
     text.push_str("    cmp x10, x9\n");
     text.push_str("    b.ne yev_text_append_copy\n");
-    // Second question: the count word is this text's length.
-    text.push_str("    sub x11, x16, #8\n");
-    text.push_str("    ldr x11, [x11]\n");
-    text.push_str("    cmp x11, x14\n");
-    text.push_str("    b.ne yev_text_append_copy\n");
     // Third question: the grown block fits in the region.
     text.push_str("    add x11, x14, x15\n");
     text.push_str("    add x10, x11, #7\n");
@@ -1876,11 +1871,9 @@ pub fn text_append() -> String {
     text.push_str("    adr x13, yev_heap_end\n");
     text.push_str("    cmp x10, x13\n");
     text.push_str("    b.hi yev_text_append_copy\n");
-    // The bump pointer is the larger of where it was and the grown block's end.
-    text.push_str("    cmp x10, x9\n");
-    text.push_str("    b.hs yev_text_append_room_known\n");
-    text.push_str("    mov x10, x9\n");
-    text.push_str("yev_text_append_room_known:\n");
+    // The bump pointer becomes the grown block's end, and it cannot move backwards: the first
+    // condition established that it was the old block's end, `round8(len1)` past the text, and
+    // `round8` only grows, so the new end is at or above where the pointer already was.
     text.push_str("    adr x13, yev_heap_next\n");
     text.push_str("    str x10, [x13]\n");
     text.push_str("    sub x9, x16, #8\n");

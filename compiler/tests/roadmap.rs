@@ -445,17 +445,30 @@ fn the_named_gap_describes_the_join_that_exists() {
             "the section on the arm's text join still says `{stale}`, which the growth made untrue"
         );
     }
-    // The corpus case appends one literal inside its loop, and the piece is that literal.
+    // The corpus case appends one literal inside its loop, and the piece is that literal. What this
+    // assumes, named so that a red here is read before the case is changed: the case's loop body
+    // holds exactly one line that appends a quoted literal, that literal is the piece, and the piece
+    // divides the room between the first block's bytes and the end of the region. A case that
+    // appends two literals, appends a value, or appends a piece that does not divide the room is not
+    // a case this derivation holds - it is not a wrong number in the roadmap, and the fix is to
+    // re-derive the boundary from the case's own shape rather than to adjust the number here.
     let case = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../tests/conformance/cases/a_text_built_a_piece_at_a_time_in_a_loop.yev"),
     )
     .expect("the corpus case is there");
-    let piece = case
-        .lines()
-        .find(|line| line.contains("= ") && line.contains("+ \""))
-        .and_then(|line| line.split('"').nth(1))
-        .expect("the case appends a literal inside its loop")
+    let appends: Vec<&str> = case.lines().filter(|line| line.contains("+ \"")).collect();
+    assert_eq!(
+        appends.len(),
+        1,
+        "the case appends {} quoted literals, and this derivation assumes exactly one: {:?}",
+        appends.len(),
+        appends
+    );
+    let piece = appends[0]
+        .split('"')
+        .nth(1)
+        .expect("the appended literal is quoted")
         .len();
     assert!(piece > 0, "the case appends an empty piece");
     let room = yev::native_arm64::HEAP_BYTES - 8;
