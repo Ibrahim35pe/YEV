@@ -3672,10 +3672,29 @@ fn the_bootstrap_capability_file_answers_its_report_on_the_arm() {
         12,
         "the seam's report is twelve lines, one per capability: {written:?}"
     );
-    for (line, code) in lines.iter().zip(101..=112) {
-        assert!(
-            line.ends_with(&format!("-{code}")),
-            "a capability answered something other than -{code}: {line:?}"
+    // Each line whole, not only at its tail: a capability whose name changed while its code kept
+    // its place would leave the comparison above green, because the comparison is to the
+    // interpreter's answer and that answer moves with the stub. The names are the seam's own, in the
+    // table's order, so the pin holds a line and not half of one.
+    let names = [
+        "camera",
+        "media",
+        "audio",
+        "video",
+        "location",
+        "maps",
+        "sensors",
+        "nearby",
+        "biometric",
+        "contacts",
+        "files",
+        "haptics",
+    ];
+    for (line, (name, code)) in lines.iter().zip(names.iter().zip(101..=112)) {
+        assert_eq!(
+            *line,
+            format!("{name} -{code}"),
+            "a capability line is not the name and the code the table gives it: {line:?}"
         );
     }
 }
