@@ -594,6 +594,77 @@ pub fn task_room() -> String {
     text
 }
 
+/// `yev_task_report`: who failed, written after a report's own sentence.
+///
+/// A failure inside a task names the task and the one that spawned it, and a task the program
+/// itself started names the program (part 13 §13.4.6). The identity the run is in is `yev_task`,
+/// which the drain sets before it calls a task and restores afterwards, and the parent is the queue's
+/// own record of it. Identity 0 is the program, and the program writes nothing here.
+pub fn task_report() -> String {
+    let mut text = String::new();
+    text.push_str("yev_task_report:\n");
+    text.push_str("    adr x9, yev_task\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    cmp x10, #0\n");
+    text.push_str("    b.eq yev_task_report_done\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x10, [sp, #8]\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_failed_head\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_FAILED_HEAD.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("    ldr x10, [sp, #8]\n");
+    text.push_str("    mov x14, #8\n");
+    text.push_str("    mul x15, x10, x14\n");
+    text.push_str("    adr x12, yev_task_parent\n");
+    text.push_str("    add x12, x12, x15\n");
+    text.push_str("    ldr x11, [x12]\n");
+    text.push_str("    cmp x11, #0\n");
+    text.push_str("    b.eq yev_task_report_program\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_failed_parent\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_FAILED_PARENT.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x10, [sp, #8]\n");
+    text.push_str("    mov x14, #8\n");
+    text.push_str("    mul x15, x10, x14\n");
+    text.push_str("    adr x12, yev_task_parent\n");
+    text.push_str("    add x12, x12, x15\n");
+    text.push_str("    ldr x0, [x12]\n");
+    text.push_str("    bl yev_print_i64_err\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_failed_close\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_FAILED_CLOSE.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    b yev_task_report_out\n");
+    text.push_str("yev_task_report_program:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_failed_program\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_FAILED_PROGRAM.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("yev_task_report_out:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("yev_task_report_done:\n");
+    text.push_str("    ret\n");
+    text
+}
+
 /// `yev_drain`: run the queued tasks in the order they were spawned, until the task whose identity
 /// is in `x0` has finished. 0 means "until the queue is empty", which is what a run does before it
 /// ends.
@@ -2789,6 +2860,14 @@ pub fn text_append() -> String {
 /// The runtime's own strings, written last for the same reason a program's are: a string's bytes
 /// are not instructions, and four bytes of text between two instructions put the next one off its
 /// four-byte boundary.
+/// The assumption this text rests on: it is instructions and it is emitted where a program puts it,
+/// so the offset it starts at has to be a multiple of four. This assembler has no directive that
+/// aligns what follows - `.text`, `.bss`, `.data`, `.space`, `.quad` and `.ascii` are all it has -
+/// so a program that writes data between its instructions and this runtime puts every branch here
+/// off its word. Measured on tree 4413958: a hand-built program with a nine-byte path between its
+/// `_start` and this text could not be linked once a routine here grew a `bl`, and the linker's
+/// words were "the call at 0x401b85 reaches a name -2949 bytes away, and a branch is counted in
+/// words".
 pub fn runtime_strings(module: &Module) -> String {
     let mut text = String::new();
     // One space, the separator `print` writes between two values.
@@ -2884,8 +2963,31 @@ pub fn runtime_strings(module: &Module) -> String {
     }
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
+    // Each of the four is padded to a whole number of words, because these bytes are written in the
+    // code's own section: an instruction after a sentence whose length is not a multiple of four
+    // lands off its boundary, and the linker says so as a branch reaching a name a number of bytes
+    // that is not a word away. The padding is zero bytes and nothing reads them: the length each
+    // write is given is the sentence's own.
+    for (label, sentence) in [
+        ("yev_task_failed_head", crate::native::TASK_FAILED_HEAD),
+        ("yev_task_failed_parent", crate::native::TASK_FAILED_PARENT),
+        (
+            "yev_task_failed_program",
+            crate::native::TASK_FAILED_PROGRAM,
+        ),
+        ("yev_task_failed_close", crate::native::TASK_FAILED_CLOSE),
+    ] {
+        let pad = (4 - sentence.len() % 4) % 4;
+        let padded = format!("{}{}", sentence, "\0".repeat(pad));
+        text.push_str(&format!(
+            "{label}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(&padded)
+        ));
+    }
+
     // The drain last, because its text is the one part of the runtime that depends on the program:
     // it dispatches on the site numbers `spawnable` gives the module's functions.
+    text.push_str(&task_report());
     text.push_str(&drain(module));
     text
 }
@@ -4591,20 +4693,6 @@ fn body(
                 Inst::Panic {
                     message, assertion, ..
                 } => {
-                    // A report from inside a task names the task and the one that spawned it
-                    // (part 13 §13.4), and this arm writes neither: the queue knows both numbers and
-                    // the report does not read them yet. Refused by name rather than printed as the
-                    // program's own failure, which would be a wrong answer about who failed.
-                    if crate::native::spawnable(module)
-                        .iter()
-                        .any(|name| name == &function.name)
-                    {
-                        return Err(refusal(format!(
-                            "a panic in `{}`, which a task can run: this back end does not name the \
-                             task and the task that spawned it in a report yet",
-                            function.name
-                        )));
-                    }
                     // The report is the head and then the sentence the lowering built, which is a
                     // text: a pointer with its length in front of it. The interpreter writes the
                     // calls in progress after it; this arm carries no line table, which is the same
@@ -4634,6 +4722,10 @@ fn body(
                     text.push_str("    ldr x2, [x9]\n");
                     text.push_str("    mov x0, #2\n");
                     text.push_str("    bl yev_write\n");
+                    // A report from inside a task names the task and the one that spawned it
+                    // (part 13 §13.4.6). The program itself is identity 0 and writes nothing, so a
+                    // failure at the top level reads as it did before tasks existed.
+                    text.push_str("    bl yev_task_report\n");
                     text.push_str("    mov x0, #2\n");
                     text.push_str("    adr x1, yev_panic_end\n");
                     text.push_str("    add x1, x1, #8\n");

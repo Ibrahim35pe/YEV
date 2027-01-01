@@ -2550,12 +2550,15 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
              \x20   cbnz x19, yev_open_loop\n\
              \x20   mov x0, #0\n\
              \x20   mov x8, #93\n\
-             \x20   svc #0\n\
-             yev_one:\n\
-             \x20   .ascii \"/dev/null\"\n"
+             \x20   svc #0\n"
         ));
         text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
         text.push_str(&yev::native_arm64::opener_strings());
+        // The path last, after every instruction: nine bytes of text between two instructions put
+        // the next one off its four-byte boundary, and this assembler has no directive that aligns
+        // what follows. Measured before the move: the runtime's report could not be linked, because
+        // its `bl` reached a name -2949 bytes away and a branch is counted in words.
+        text.push_str("yev_one:\n    .ascii \"/dev/null\"\n");
         text.push_str(&yev::native_arm64::heap());
         let (status, written, said) = run_assembly_fully(&text, "heap-out", &scratch());
         assert_eq!(
