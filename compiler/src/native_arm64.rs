@@ -64,6 +64,162 @@ pub fn runtime() -> String {
 /// region. The region is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes - and the number of
 /// turns a program that builds a text in a loop gets out of it is pinned by
 /// `a_text_built_in_a_loop_stops_where_this_targets_heap_ends`.
+/// The routines a set and a map rest on, mirroring the x86-64 ones label for label: a text
+/// compared by its bytes, a key compared by the kind its type gives it, a scan for a key and an
+/// append that keeps the place a key was first written in.
+///
+/// The layout is the reference's: the handle points at the count, `[handle - 16]` holds the end of
+/// the block so a writer can tell a full one, and the entries start at `handle + 8`, each holding
+/// the key's slots and then the value's. A set is a map whose values take no slots, which is why
+/// there is one pair of routines and not two.
+pub fn map_routines() -> String {
+    let mut text = String::new();
+    // `yev_text_equal` is the runtime's own, defined with the text routines: a key of kind 2 is
+    // compared by it rather than by a second copy of the same loop.
+    // `yev_key_equal`: two pointers to keys in `x0` and `x1`, the kind in `x2`. Kind 0 is a whole
+    // number and kind 1 a `Bool`, both compared as the word they are; kind 2 is a text, compared by
+    // its bytes rather than by its handle.
+    text.push_str("yev_key_equal:\n");
+    text.push_str("    cmp x2, #2\n");
+    text.push_str("    b.hs yev_key_equal_text\n");
+    text.push_str("    ldr x9, [x0]\n");
+    text.push_str("    ldr x10, [x1]\n");
+    text.push_str("    cmp x9, x10\n");
+    text.push_str("    b.ne 1f\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    ret\n");
+    text.push_str("1:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_key_equal_text:\n");
+    text.push_str("    ldr x0, [x0]\n");
+    text.push_str("    ldr x1, [x1]\n");
+    text.push_str("    b yev_text_equal\n");
+    // `yev_map_find`: the map in `x0`, a pointer to the key in `x1`, the key's slots in `x2`, the
+    // value's slots in `x3`, the kind in `x4`. The answer is the entry's index in `x0`, or -1.
+    // The entries are scanned in the order they were written (part 10 §10.3).
+    text.push_str("yev_map_find:\n");
+    text.push_str("    sub sp, sp, #64\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    text.push_str("    str x23, [sp, #40]\n");
+    text.push_str("    str x24, [sp, #48]\n");
+    text.push_str("    str x25, [sp, #56]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    text.push_str("    mov x22, x4\n");
+    text.push_str("    add x21, x2, x3\n");
+    text.push_str("    mov x25, #8\n");
+    text.push_str("    mul x25, x21, x25\n");
+    text.push_str("    ldr x24, [x19]\n");
+    text.push_str("    mov x23, #0\n");
+    text.push_str("yev_map_find_loop:\n");
+    text.push_str("    cmp x23, x24\n");
+    text.push_str("    b.hs yev_map_find_none\n");
+    text.push_str("    mul x9, x23, x25\n");
+    text.push_str("    add x10, x19, #8\n");
+    text.push_str("    add x9, x10, x9\n");
+    text.push_str("    mov x0, x9\n");
+    text.push_str("    mov x1, x20\n");
+    text.push_str("    mov x2, x22\n");
+    text.push_str("    bl yev_key_equal\n");
+    text.push_str("    cbnz x0, yev_map_find_found\n");
+    text.push_str("    add x23, x23, #1\n");
+    text.push_str("    b yev_map_find_loop\n");
+    text.push_str("yev_map_find_found:\n");
+    text.push_str("    mov x0, x23\n");
+    text.push_str("    b yev_map_find_done\n");
+    text.push_str("yev_map_find_none:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    sub x0, x0, #1\n");
+    text.push_str("yev_map_find_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    ldr x23, [sp, #40]\n");
+    text.push_str("    ldr x24, [sp, #48]\n");
+    text.push_str("    ldr x25, [sp, #56]\n");
+    text.push_str("    add sp, sp, #64\n");
+    text.push_str("    ret\n");
+    // `yev_map_insert`: the map in `x0`, the key's pointer in `x1`, its slots in `x2`, the value's
+    // slots in `x3`, the kind in `x4` and the value's pointer in `x5`. A key already there keeps
+    // the place it was first written in and takes the new value; a new key is appended.
+    text.push_str("yev_map_insert:\n");
+    text.push_str("    sub sp, sp, #80\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    text.push_str("    str x23, [sp, #40]\n");
+    text.push_str("    str x24, [sp, #48]\n");
+    text.push_str("    str x25, [sp, #56]\n");
+    text.push_str("    str x26, [sp, #64]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    text.push_str("    mov x21, x2\n");
+    text.push_str("    mov x22, x3\n");
+    text.push_str("    mov x23, x4\n");
+    text.push_str("    mov x26, x5\n");
+    text.push_str("    bl yev_map_find\n");
+    text.push_str("    add x9, x0, #1\n");
+    text.push_str("    cbnz x9, yev_map_insert_place\n");
+    text.push_str("    ldr x0, [x19]\n");
+    text.push_str("    add x9, x0, #1\n");
+    text.push_str("    str x9, [x19]\n");
+    text.push_str("yev_map_insert_place:\n");
+    text.push_str("    add x10, x21, x22\n");
+    text.push_str("    mov x17, #8\n");
+    text.push_str("    mul x10, x10, x17\n");
+    text.push_str("    mul x11, x0, x10\n");
+    text.push_str("    add x12, x19, #8\n");
+    text.push_str("    add x12, x12, x11\n");
+    // Both copies walk a pointer: the assembler takes an address as a base and a displacement, and
+    // a scaled index register is neither.
+    text.push_str("    mov x13, #0\n");
+    text.push_str("    mov x15, x20\n");
+    text.push_str("    mov x16, x12\n");
+    text.push_str("yev_map_insert_key:\n");
+    text.push_str("    cmp x13, x21\n");
+    text.push_str("    b.hs yev_map_insert_value_start\n");
+    text.push_str("    ldr x14, [x15]\n");
+    text.push_str("    str x14, [x16]\n");
+    text.push_str("    add x15, x15, #8\n");
+    text.push_str("    add x16, x16, #8\n");
+    text.push_str("    add x13, x13, #1\n");
+    text.push_str("    b yev_map_insert_key\n");
+    text.push_str("yev_map_insert_value_start:\n");
+    text.push_str("    mov x13, #0\n");
+    text.push_str("    mov x15, x26\n");
+    text.push_str("yev_map_insert_value:\n");
+    text.push_str("    cmp x13, x22\n");
+    text.push_str("    b.hs yev_map_insert_done\n");
+    text.push_str("    ldr x14, [x15]\n");
+    text.push_str("    str x14, [x16]\n");
+    text.push_str("    add x15, x15, #8\n");
+    text.push_str("    add x16, x16, #8\n");
+    text.push_str("    add x13, x13, #1\n");
+    text.push_str("    b yev_map_insert_value\n");
+    text.push_str("yev_map_insert_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    ldr x23, [sp, #40]\n");
+    text.push_str("    ldr x24, [sp, #48]\n");
+    text.push_str("    ldr x25, [sp, #56]\n");
+    text.push_str("    ldr x26, [sp, #64]\n");
+    text.push_str("    add sp, sp, #80\n");
+    text.push_str("    ret\n");
+    text
+}
+
 pub fn allocator() -> String {
     let mut text = String::new();
     text.push_str("yev_alloc:\n");
@@ -2189,6 +2345,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
+    text.push_str(&map_routines());
     text.push_str(&text_concat());
     text.push_str(&text_append());
     text.push_str(&int_text());
@@ -2349,6 +2506,9 @@ enum Representation {
     /// A tuple: the elements in the slots after its own, in order, each taking the slots its type
     /// needs. There is no block and no header, the same as a struct.
     Tuple,
+    /// A set: a handle to a block holding the count at the handle, the end of the block in the
+    /// sixteen bytes before it, and the elements after the handle, in the order first written.
+    Set,
 }
 
 /// One function's assembly.
@@ -2424,6 +2584,9 @@ fn body(
                 | Inst::Range { dst, .. }
                 | Inst::RangeFrom { dst, .. }
                 | Inst::RangeTo { dst, .. }
+                | Inst::Set { dst, .. }
+                | Inst::SetHas { dst, .. }
+                | Inst::SetValues { dst, .. }
                 | Inst::Phi { dst, .. } => crate::native::slots_of(module, &types[dst.0 as usize]),
                 _ => 0,
             };
@@ -2458,6 +2621,9 @@ fn body(
                 | Inst::RangeTo { dst, .. }
                 | Inst::Tuple { dst, .. }
                 | Inst::Element { dst, .. }
+                | Inst::Set { dst, .. }
+                | Inst::SetHas { dst, .. }
+                | Inst::SetValues { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3452,6 +3618,15 @@ fn body(
                                 return Err(refusal(format!(
                                     "a print of a tuple in `{}`: this back end writes a tuple's \
                                      positions, and has no text form for the tuple itself",
+                                    function.name
+                                )))
+                            }
+                            // The interpreter writes a set between braces; this back end has no
+                            // text form for one yet, and says so rather than printing a handle.
+                            Some(Representation::Set) => {
+                                return Err(refusal(format!(
+                                    "a print of a set in `{}`: this back end has no text form for \
+                                     a set yet",
                                     function.name
                                 )))
                             }
@@ -4710,26 +4885,176 @@ fn body(
                 // what is missing. They are here rather than in the catch-all below because a
                 // debug form of an instruction is not a sentence a reader can act on, and
                 // because each of these is a piece of work with a shape, not an unknown.
-                Inst::Set { .. } => {
-                    return Err(refusal(format!(
-                        "a set in `{}`: this back end has no layout for a set yet, so no \
-                         instruction here builds one",
-                        function.name
-                    )))
+                Inst::Set { dst, ty, values } => {
+                    // A set is the reference's layout slot for slot: a handle to a block with the
+                    // count at the handle, the end of the block in the sixteen bytes before it, and
+                    // one entry per element after the handle, in the order first written. A value
+                    // written twice keeps the place it was first written in (part 10 §10.3).
+                    let Type::Set(element) = ty else {
+                        return Err(refusal(format!(
+                            "a set in `{}` whose type is not a set",
+                            function.name
+                        )));
+                    };
+                    let Some(kind) = crate::native::key_kind(element) else {
+                        return Err(refusal(format!(
+                            "a set of `{}` in `{}`: this back end compares keys of `Int64`, \
+                             `Bool` and `String`, and this element type has no comparison here",
+                            element.written(),
+                            function.name
+                        )));
+                    };
+                    let size = crate::native::slots_of(module, element);
+                    if size != 1 {
+                        return Err(refusal(format!(
+                            "a set of `{}` in `{}`: this back end lays out one slot per element \
+                             and this element takes {}",
+                            element.written(),
+                            function.name,
+                            size
+                        )));
+                    }
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a set in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    // Four words of header and one entry per element: the allocator writes its own
+                    // count word in the eight bytes before the block it answers, and the x86-64
+                    // allocator does not, so a set here takes one word more than the reference's
+                    // `3 + n` and the two layouts agree from the handle onward.
+                    let bytes = 8 * (4 + values.len() * size);
+                    text.push_str(&format!("    {}\n", mov_wide("x0", bytes)));
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x9", bytes)));
+                    text.push_str("    add x9, x0, x9\n");
+                    text.push_str("    add x0, x0, #16\n");
+                    text.push_str("    sub x10, x0, #16\n");
+                    text.push_str("    str x9, [x10]\n");
+                    text.push_str("    mov x9, #0\n");
+                    text.push_str("    str x9, [x0]\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    for value in values.iter() {
+                        let Some(source) = slots.get(value).copied() else {
+                            return Err(refusal(format!(
+                                "a set in `{}` of a value `{}` never computed",
+                                function.name, value.0
+                            )));
+                        };
+                        // A pointer to the slot, not the word in it: the runtime copies slots and
+                        // compares slots, and a value handed over as a number is an address it
+                        // would read through.
+                        text.push_str(&format!("    add x1, sp, #{}\n", offset_of(source)));
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(slot)));
+                        text.push_str(&format!("    mov x2, #{size}\n"));
+                        text.push_str("    mov x3, #0\n");
+                        text.push_str(&format!("    mov x4, #{kind}\n"));
+                        text.push_str("    mov x5, x1\n");
+                        text.push_str("    bl yev_map_insert\n");
+                    }
+                    representations.insert(*dst, Representation::Set);
                 }
-                Inst::SetValues { .. } => {
-                    return Err(refusal(format!(
-                        "a set's values in `{}`: no set can be built here yet, so there are no \
-                         values to answer",
-                        function.name
-                    )))
+                Inst::SetHas { dst, set, value } => {
+                    let Type::Set(element) = types[set.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a set lookup in `{}` of a value whose type is not a set",
+                            function.name
+                        )));
+                    };
+                    let Some(kind) = crate::native::key_kind(&element) else {
+                        return Err(refusal(format!(
+                            "a set lookup in `{}` of a `{}`, which this back end has no \
+                             comparison for",
+                            function.name,
+                            element.written()
+                        )));
+                    };
+                    let size = crate::native::slots_of(module, &element);
+                    let (Some(from), Some(source), Some(target)) = (
+                        slots.get(set).copied(),
+                        slots.get(value).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a set lookup in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(from)));
+                    text.push_str(&format!("    add x1, sp, #{}\n", offset_of(source)));
+                    text.push_str(&format!("    mov x2, #{size}\n"));
+                    text.push_str("    mov x3, #0\n");
+                    text.push_str(&format!("    mov x4, #{kind}\n"));
+                    text.push_str("    bl yev_map_find\n");
+                    text.push_str("    add x9, x0, #1\n");
+                    text.push_str("    mov x10, #0\n");
+                    text.push_str("    cbz x9, 1f\n");
+                    text.push_str("    mov x10, #1\n");
+                    text.push_str("1:\n");
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    representations.insert(*dst, Representation::Bool);
                 }
-                Inst::SetHas { .. } => {
-                    return Err(refusal(format!(
-                        "a set lookup in `{}`: no set can be built here yet, so there is nothing \
-                         to look in",
-                        function.name
-                    )))
+                Inst::SetValues { dst, set } => {
+                    // A set's values are the entries themselves, so the list is a copy of them in
+                    // the order they were first written (part 10 §10.3), laid out the way a list
+                    // is: the length at the handle and the values after it.
+                    let Type::Set(element) = types[set.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a set's values in `{}` of a value whose type is not a set",
+                            function.name
+                        )));
+                    };
+                    let size = crate::native::slots_of(module, &element);
+                    if size != 1 {
+                        return Err(refusal(format!(
+                            "a set's values in `{}` of a `{}`: this back end copies one slot per \
+                             element and this one takes {}",
+                            function.name,
+                            element.written(),
+                            size
+                        )));
+                    }
+                    let (Some(from), Some(target)) =
+                        (slots.get(set).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a set's values in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(from)));
+                    text.push_str("    ldr x9, [x9]\n");
+                    text.push_str("    mov x11, #8\n");
+                    text.push_str("    mul x0, x9, x11\n");
+                    text.push_str("    add x0, x0, #24\n");
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str("    add x9, x0, #24\n");
+                    text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(from)));
+                    text.push_str("    ldr x10, [x10]\n");
+                    text.push_str("    mov x11, #8\n");
+                    text.push_str("    mul x11, x10, x11\n");
+                    text.push_str("    add x9, x9, x11\n");
+                    text.push_str("    add x0, x0, #16\n");
+                    text.push_str("    sub x12, x0, #16\n");
+                    text.push_str("    str x9, [x12]\n");
+                    text.push_str("    str x10, [x0]\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
+                    text.push_str("    mov x12, #0\n");
+                    text.push_str(&format!("    ldr x13, [sp, #{}]\n", offset_of(from)));
+                    text.push_str("    add x13, x13, #8\n");
+                    text.push_str("    add x14, x0, #8\n");
+                    text.push_str("2:\n");
+                    text.push_str("    cmp x12, x10\n");
+                    text.push_str("    b.hs 3f\n");
+                    text.push_str("    ldr x15, [x13]\n");
+                    text.push_str("    str x15, [x14]\n");
+                    text.push_str("    add x13, x13, #8\n");
+                    text.push_str("    add x14, x14, #8\n");
+                    text.push_str("    add x12, x12, #1\n");
+                    text.push_str("    b 2b\n");
+                    text.push_str("3:\n");
+                    representations.insert(*dst, Representation::List);
                 }
                 Inst::Map { .. } => {
                     return Err(refusal(format!(

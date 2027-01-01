@@ -285,7 +285,7 @@ pub const NO_ROOM: &str =
 /// How a key of a map or a value of a set is compared: the kind the runtime's equality routine is
 /// given, or nothing when this stage has no equality for the type. A key is compared by what it
 /// holds, so two texts with the same bytes are one key even when they are two handles (part 10 §10.3).
-fn key_kind(ty: &Type) -> Option<usize> {
+pub(crate) fn key_kind(ty: &Type) -> Option<usize> {
     match ty {
         Type::I64 => Some(0),
         Type::Bool => Some(1),

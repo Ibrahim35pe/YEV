@@ -553,16 +553,16 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         at = after;
     }
     assert!(!arms.is_empty(), "the emitter's arms were not read at all");
-    // Thirty-one, because `Tuple` and `Element` answer a value now: this guard refused the patch
-    // until the number moved, which is what it exists for - the thirteenth time it has caught an
-    // arm added without its slot. Earlier arms:
+    // Thirty-four, because `Set`, `SetHas` and `SetValues` answer a value now: this guard refused the
+    // patch until the number moved, which is what it exists for - the fourteenth time it has caught
+    // an arm added without its slot, and this time it caught three at once. Earlier arms:
     // refused the patch until the number moved, which is what it exists for - the twelfth time it
     // has caught an arm added without its slot. `Case`, `IsCase`, `CaseField`, `IntText`, `Closure`,
     // `Func` and `CallValue` moved it before it, and `Build`, `Case`, `Some` and a wide `Param` are
     // the arms that take more than one slot.
     assert_eq!(
         arms.len(),
-        31,
+        34,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source
