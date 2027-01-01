@@ -466,6 +466,78 @@ fn every_code_carries_its_phase_prefix() {
     }
 }
 
+/// Every row says which modules raise its code, and the column is what the source says.
+///
+/// The column was added because a code's meaning and the module that raises it were only ever
+/// adjacent in prose: `YEV5034` was documented twice, once for a file larger than a run's bytes and
+/// once for a file a run cannot open, and the second meaning was a different module's sentence. A
+/// column that has to name the module makes that visible - one code, two rows, two modules - and
+/// this test is the check: the cell is exactly the set of `compiler/src` files whose text names the
+/// code, or `none` for a code that is retired and raised nowhere.
+///
+/// The scan is textual, the same `codes_in` the other guards use, so a file that names a code in a
+/// comment counts as naming it. That is the property this can check; which module *raises* a code
+/// through a constant is a question a text scan cannot answer, and the rows that matter for that
+/// are held by the tests beside the code.
+#[test]
+fn every_row_says_which_modules_raise_its_code() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources: Vec<(String, String)> = Vec::new();
+    for entry in std::fs::read_dir(&directory).expect("the compiler's source is readable") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().and_then(|value| value.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .expect("a file name")
+            .to_string();
+        sources.push((name, std::fs::read_to_string(&path).expect("a source file")));
+    }
+    sources.sort();
+    assert!(
+        sources.len() > 20,
+        "the compiler's source was not read: {sources:?}"
+    );
+    let mut wrong: Vec<String> = Vec::new();
+    for line in DOC.lines() {
+        let Some(rest) = line.strip_prefix("| <a id=\"yev") else {
+            continue;
+        };
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let code = format!("YEV{digits}");
+        let cells: Vec<&str> = line.split('|').collect();
+        // `| code | message | notes | raised by |` splits into a leading empty cell and a trailing
+        // one, so the column this test reads is the second from the end.
+        let Some(cell) = cells.iter().rev().nth(1) else {
+            wrong.push(format!("{code}: the row has no raised-by cell"));
+            continue;
+        };
+        let named: Vec<String> = cell
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut expected: Vec<String> = sources
+            .iter()
+            .filter(|(_, text)| codes_in(text).contains(&code))
+            .map(|(name, _)| name.clone())
+            .collect();
+        expected.sort();
+        if named != expected {
+            wrong.push(format!(
+                "{code}: the row says {named:?}, the source says {expected:?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "these rows name a different module than the one that names the code:\n  {}",
+        wrong.join("\n  ")
+    );
+}
+
 /// The code groups `docs/diagnostics.md` lists under its section on the code pairs:
 /// every code that reports one message, as one set.
 fn listed_groups() -> Vec<BTreeSet<String>> {
