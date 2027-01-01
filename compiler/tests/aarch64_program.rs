@@ -1484,6 +1484,55 @@ print(push(push(push(xs, 4), 5), 6));\n";
     );
 }
 
+/// The arena this target gives a run is 65,536 bytes, and the number is written here so that
+/// changing it is a decision someone makes rather than a number that drifts.
+///
+/// The program asks for more than that and stops on the language's sentence, through the shared
+/// fault entry: on the tree before this change the same program stopped with the allocator's own
+/// words, `the heap is full`, which is the wrong sentence for a run that ended, and with no code.
+#[test]
+fn the_arena_this_target_gives_a_run_is_sixty_four_kilobytes() {
+    assert_eq!(
+        yev::native_arm64::HEAP_BYTES,
+        65_536,
+        "the arena is not the size this test pins"
+    );
+    let directory = scratch();
+    // Every push grows the block where it lies, so this asks the arena for one block of
+    // `24 + 8 * capacity` bytes, and the capacity doubles: 4,000 pushes take a block of 4,096 slots,
+    // which is 32,792 bytes and fits, and the push after that asks for 8,192 slots, which is 65,560
+    // bytes and does not. The failure is the growth's, not the arena's, which is why the number is
+    // 4,096 and not 8,192.
+    let source = |turns: usize| {
+        format!(
+            "var xs: List<Int64> = [];\nvar turn = 0;\nwhile (turn < {turns}) {{\n    xs = push(xs, turn);\n    turn = turn + 1;\n}}\nprint(len(xs));\n"
+        )
+    };
+    let (status, written, said) = run_source(&source(4_000), &directory, "arena-4000");
+    assert_eq!(
+        status,
+        Some(0),
+        "4,000 pushes did not finish: {written} / {said}"
+    );
+    assert_eq!(written, "4000\n", "4,000 pushes printed something else");
+    let (status, written, said) = run_source(&source(4_100), &directory, "arena-4100");
+    assert_eq!(
+        status,
+        Some(1),
+        "4,100 pushes did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        yev::native::MEMORY,
+        "the run stopped with something other than the end of the arena's sentence: {said:?}"
+    );
+    assert!(
+        said.contains("error[YEV5029]"),
+        "the sentence does not carry the language's code: {said:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 /// The remainder is written now, and this is the positive side of the refusal that used to stand
 /// here: the emitted program divides for the quotient, takes the remainder with `msub`, and stops on
 /// a zero divisor with the remainder's own sentence rather than the division's.
@@ -2320,6 +2369,7 @@ fn the_allocator_hands_out_two_regions_that_do_not_overlap() {
     let mut text = String::from(".text\n");
     text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&yev::native_arm64::fault());
     text.push_str(
         ".globl _start\n_start:\n\
          \x20   mov x0, #16\n\
@@ -2435,6 +2485,7 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
         let mut text = String::from(".text\n");
         text.push_str(&yev::native_arm64::routines());
         text.push_str(&yev::native_arm64::allocator());
+        text.push_str(&yev::native_arm64::fault());
         text.push_str(&yev::native_arm64::opener());
         text.push_str(&yev::native_arm64::errno_writer());
         text.push_str(&format!(
@@ -2593,7 +2644,7 @@ fn a_second_read_that_does_not_fit_stops_the_run() {
     );
     assert_eq!(
         said,
-        yev::native_arm64::HEAP_FULL,
+        yev::native::MEMORY,
         "the stop is not the heap-full sentence: {said:?}"
     );
     assert_eq!(
@@ -2677,7 +2728,7 @@ fn a_read_text_compares_by_value() {
 /// Measured on tree `a41ea6ab`, before the file's own statements were analysed: 250 turns run and
 /// 251 stop, which is the copying join's number - every turn allocated a fresh block and copied
 /// everything built so far. Measured on this tree, where `lower_main` computes the in-place lists:
-/// 32,764 turns run and print 65,528 bytes, 32,765 turns stop with `HEAP_FULL` and exit 1. The same
+/// 32,764 turns run and print 65,528 bytes, 32,765 turns stop with the end of the arena's sentence and exit 1. The same
 /// program inside a function reaches the same boundary, which is what says the two shapes are one
 /// shape now. The heap is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes, 65,536 bytes,
 /// against x86-64's 8 MiB `ARENA` - and it cannot be named further because `adr` reaches one
@@ -2709,7 +2760,7 @@ fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
     );
     assert_eq!(
         said,
-        yev::native_arm64::HEAP_FULL,
+        yev::native::MEMORY,
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -2727,14 +2778,14 @@ fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
 /// bump pointer from the raw one: the last turn whose `round8(t)` fits in the 65,528 bytes between
 /// the first block's bytes and the end of the region is `t = 65,528`. Measured on tree `6acf385`
 /// with the growth in place: 65,528 turns run and print 65,528 bytes, 65,529 turns stop with
-/// `HEAP_FULL` and exit 1. It is written inside a function for the reason the pin above gives: at
+/// the end of the arena's sentence and exit 1. It is written inside a function for the reason the pin above gives: at
 /// the top level the analysis never runs, so nothing grows there and this would measure the copying
 /// join instead.
 ///
 /// The rounding is what this test holds, and it holds it by a measurement rather than by a shape:
 /// with the bump pointer left at the text's raw end, the next turn's block-end condition reads a
 /// pointer short of the block's end, so the next append copies, and the boundary falls to under a
-/// thousand turns - measured at 1,000 turns stopping with `HEAP_FULL` on the tree that dropped the
+/// thousand turns - measured at 1,000 turns stopping with the end of the arena's sentence on the tree that dropped the
 /// round-up.
 #[test]
 fn a_grown_text_leaves_the_arena_where_an_allocation_would_have() {
@@ -2763,7 +2814,7 @@ fn a_grown_text_leaves_the_arena_where_an_allocation_would_have() {
     );
     assert_eq!(
         said,
-        yev::native_arm64::HEAP_FULL,
+        yev::native::MEMORY,
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -2888,7 +2939,7 @@ fn a_join_after_an_empty_read_does_not_grow_into_it() {
 /// because the analysis clears the appends after the first: the name's first write is the one that
 /// may be another name's text, and the copy it makes is the name's own. Measured on tree `6acf385`
 /// with the growth in place: 32,764 turns run and print 65,528 bytes, 32,765 turns stop with
-/// `HEAP_FULL`. The same program written at the top level of the file runs 246 turns and stops at
+/// `native::MEMORY`. The same program written at the top level of the file runs 246 turns and stops at
 /// 247, which is the pin below and a hole in the lowering rather than in this routine: the file's
 /// own statements are lowered by `lower_main`, which does not compute the in-place lists at all.
 #[test]
@@ -2918,7 +2969,7 @@ fn a_text_built_in_a_function_grows_until_the_heap_ends() {
     );
     assert_eq!(
         said,
-        yev::native_arm64::HEAP_FULL,
+        yev::native::MEMORY,
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -3217,6 +3268,7 @@ fn the_largest_block_stays_inside_the_region() {
     let mut text = String::from(".text\n");
     text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&yev::native_arm64::fault());
     text.push_str(&format!(
         ".globl _start\n_start:\n\
          \x20   mov x0, #{}\n\
@@ -3262,6 +3314,7 @@ fn an_allocation_of_the_region_is_refused() {
     let mut text = String::from(".text\n");
     text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&yev::native_arm64::fault());
     text.push_str(&format!(
         ".globl _start\n_start:\n\
          \x20   movz x0, #{}\n\
@@ -3286,7 +3339,7 @@ fn an_allocation_of_the_region_is_refused() {
     );
     assert_eq!(
         said,
-        yev::native_arm64::HEAP_FULL,
+        yev::native::MEMORY,
         "the stop is not the heap-full sentence: {said:?}"
     );
     assert!(
@@ -3305,6 +3358,7 @@ fn a_size_that_is_not_a_multiple_of_eight_does_not_misalign_the_next() {
     let mut text = String::from(".text\n");
     text.push_str(&yev::native_arm64::routines());
     text.push_str(&yev::native_arm64::allocator());
+    text.push_str(&yev::native_arm64::fault());
     text.push_str(
         ".globl _start\n_start:\n\
          \x20   mov x0, #3\n\

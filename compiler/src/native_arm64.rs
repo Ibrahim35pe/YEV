@@ -60,9 +60,11 @@ pub fn runtime() -> String {
 ///
 /// What it does not do: it never reuses a byte. The advance is rounded up to eight so every pointer
 /// it answers is aligned, and the end of the region is checked before the count word is written, so
-/// a program that allocates enough stops with `HEAP_FULL` and status 1 rather than writing past the
-/// region. The region is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes - and the number of
-/// turns a program that builds a text in a loop gets out of it is pinned by
+/// a program that allocates enough stops with the language's own sentence for the end of the arena -
+/// `native::MEMORY`, YEV5029 - through `yev_fault`, with a status that is not 0, rather than writing
+/// past the region. The region is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes - and the
+/// size is pinned by `the_arena_this_target_gives_a_run_is_sixty_four_kilobytes`, with the number of
+/// turns a program that builds a text in a loop gets out of it pinned beside it by
 /// `a_text_built_in_a_loop_stops_where_this_targets_heap_ends`.
 /// The routines a set and a map rest on, mirroring the x86-64 ones label for label: a text
 /// compared by its bytes, a key compared by the kind its type gives it, a scan for a key and an
@@ -502,14 +504,30 @@ pub fn allocator() -> String {
     text.push_str("    str x0, [x10]\n");
     text.push_str("    add x0, x10, #8\n");
     text.push_str("    ret\n");
-    // Nothing is freed, so a program that allocates enough reaches this: the refusal writes the
-    // sentence and stops with a status that is not 0, rather than answering a block past the region
-    // that the scratch run happens to make readable. The link register is not saved because this
-    // path never returns - it exits.
+    // Nothing is freed, so a program that allocates enough reaches this. It is the language's
+    // outcome rather than the allocator's: the sentence is the x86-64 back end's own words for the
+    // end of the arena, with its code, and it reaches the same `yev_fault` every other fault on this
+    // target reaches. Answering a block past the region would be worse than either - the scratch run
+    // happens to make those bytes readable, so the program would carry on over its own heap.
     text.push_str("yev_alloc_full:\n");
+    text.push_str("    adr x1, yev_memory\n");
+    text.push_str(&format!("    mov x2, #{}\n", crate::native::MEMORY.len()));
+    text.push_str("    b yev_fault\n");
+    text
+}
+
+/// `yev_fault`: the run ends on the language's terms, naming what happened.
+///
+/// The sentence is in `x1` and its length in `x2`, and the routine does not return: it writes the
+/// bytes to the error stream and exits with a status that is not 0. Every fault on this target comes
+/// here, so a fault reads the same wherever it is raised - the x86-64 back end's `yev_fault` is the
+/// same routine in the same shape, and the sentences are the same words from `native.rs`.
+pub fn fault() -> String {
+    let mut text = String::new();
+    text.push_str("yev_fault:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
     text.push_str("    mov x0, #2\n");
-    text.push_str("    adr x1, yev_heap_full\n");
-    text.push_str(&format!("    mov x2, #{}\n", HEAP_FULL.len()));
     text.push_str("    bl yev_write\n");
     text.push_str("    mov x0, #1\n");
     text.push_str("    mov x8, #93\n");
@@ -1843,9 +1861,11 @@ pub fn opener_strings() -> String {
         "yev_read_limit_sentence:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::FILE_SIZE)
     ));
+    // The end of the arena, in the x86-64 back end's words and with its code: the two targets stop
+    // the same run with the same sentence, and this one says nothing of its own about a heap.
     text.push_str(&format!(
-        "yev_heap_full:\n    .ascii {}\n",
-        crate::yma::ascii_literal(HEAP_FULL)
+        "yev_memory:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::MEMORY)
     ));
     text.push_str("yev_line_end:\n    .ascii \"\\n\"\n");
     // The sentence the x86 back end writes when a descriptor cannot be written through, from the
@@ -1940,12 +1960,6 @@ pub const READ_SCRATCH: usize = READ_LIMIT + 1;
 /// their constants from this one: the largest block is accepted, and the region's own size is
 /// refused.
 pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
-
-/// What a run says when an allocation does not fit in the region. Nothing is freed, so this is
-/// reached by a program that allocates enough, and the sentence names the reason a program can act
-/// on rather than the number of bytes it wanted.
-pub const HEAP_FULL: &str = "the heap is full\n";
-
 /// What a run says when a write fails: the x86 back end's words for a descriptor that cannot be
 /// written through, which is what `write` answers on a handle opened for reading.
 pub const CANNOT_WRITE: &str = "cannot write through a file\n";
@@ -2795,6 +2809,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
+    text.push_str(&fault());
     text.push_str(&list_grow());
     text.push_str(&map_routines());
     text.push_str(&text_concat());
