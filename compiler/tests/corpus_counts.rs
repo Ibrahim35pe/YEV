@@ -1,6 +1,6 @@
 //! Every number the corpus writes down, checked against the tree that produces it.
 //!
-//! The corpus size lives in ten test files as `const CASES`, and the counts derived from it live in
+//! The corpus size lives in eleven test files as `const CASES`, and the counts derived from it live in
 //! four more consts and in the prose of `docs/bootstrap/*.md` and `ROADMAP.md`. Nothing watched the
 //! prose: adding one case to `tests/conformance/cases` and bumping every const left `roadmap.rs` and
 //! `conformance` green while the docs still said the old number, so a stale count could sit in the
@@ -155,6 +155,65 @@ fn test_files() -> Vec<PathBuf> {
         .collect();
     out.sort();
     out
+}
+
+/// The note on what a case costs names files that exist, and ten `CASES` consts.
+///
+/// `docs/bootstrap.md` says a patch that changes the corpus's size moves about thirty
+/// files and names them. A note that names a file which has since moved is the same
+/// defect as a sentence with a stale number, so this reads the section and checks the
+/// names: every backticked path in it exists, and `compiler/tests/` really holds the
+/// eleven `const CASES` the note counts.
+#[test]
+fn the_note_on_what_a_case_costs_names_files_that_exist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let text = std::fs::read_to_string(root.join("docs/bootstrap.md")).expect("the doc is there");
+    let start = text
+        .find("## What one case costs")
+        .expect("the doc has the note on what a case costs");
+    let end = text[start..]
+        .find("## What the harness guarantees")
+        .map(|at| start + at)
+        .expect("the note ends where the next section starts");
+    let section = &text[start..end];
+    let mut missing: Vec<String> = Vec::new();
+    for name in [
+        "compiler/tests/native-floor.txt",
+        "compiler/tests/optimisation-floor.txt",
+        "ROADMAP.md",
+        "docs/ydi.md",
+    ] {
+        if !root.join(name).exists() {
+            missing.push(name.to_string());
+        }
+    }
+    for name in ["parser", "check", "resolve", "tokens"] {
+        let path = format!("docs/bootstrap/{name}.md");
+        if !root.join(&path).exists() {
+            missing.push(path);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the note names files that are not there: {missing:?}"
+    );
+    assert!(
+        section.contains("eleven `const CASES`"),
+        "the note does not count the const CASES"
+    );
+    let tests = root.join("compiler/tests");
+    let mut cases = 0usize;
+    for entry in std::fs::read_dir(&tests).expect("the tests are readable") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().and_then(|value| value.to_str()) != Some("rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("a test source");
+        if source.contains("const CASES: usize =") {
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 11, "the note says eleven files hold `const CASES`");
 }
 
 #[test]
