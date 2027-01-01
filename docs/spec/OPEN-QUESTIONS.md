@@ -859,3 +859,39 @@ it is. Two things the record needs either way: which compiler built each binary 
 so the fixed point shows the YEV compiler ran rather than two files that happen to match; and, for the
 driver, whether the passes keep their text forms in memory - a representation change in five programs
 - or shell out to each other, which is not a fixed point.
+
+## Q-29 — A module cannot hold a table, so a compiler written as modules keeps every table in a function
+
+**What the rule says.** A module is declarations. A `let` or a `const` at the top level of one is
+`YEV2040`, and so is a statement: only the entry module of a project runs, and the others are read for
+what they declare. This is the rule the compiler applies today, measured on the tree that added the
+bootstrap project: `let m: Int64 = f(3);` written at the top of a module beside the entry is refused
+with `YEV2040`, naming the module and the line, while the same line in the entry runs.
+
+**What the tree does because of it.** The bootstrap lexer's four Unicode tables - 775 and 775
+alphabetic ranges, 148 and 148 numeric ones, 923 pairs - are written inside `pub fn lex` rather than
+beside it, and the parser's alphabet is `fn alphabet()` rather than a `let`. `tools/unicode/gen.py`
+writes the tables into the function and checks them there. Both are a consequence of the rule and
+neither is a shape anyone chose: a table that could sit beside the functions that read it would sit
+there.
+
+**What that costs.** A table inside a function is built when the function is called, so `lex` builds
+923 pairs of ranges on every call and `alphabet()` builds a 95-byte text on every call. That is
+nothing for the bootstrap as it runs today, which calls each pass once per program, and it is not
+nothing for the compiler this is meant to become: a driver that lexes a file per module, or a checker
+that asks for a table per type, rebuilds the same literal every time. The second cost is the source's
+shape: a 775-entry literal indented inside a function reads as code rather than as data, and a module
+that is mostly tables has no way to say so.
+
+**Two options.** (1) Keep the rule and keep the tables inside functions, as the tree does now, and
+accept that a compiler written as modules builds its tables per call or behind an accessor that
+builds them per call. (2) Let a module hold `let` and `const` declarations as declarations rather
+than statements - not run at start, but built where they are used or once on first use - with the
+checker and the lowering carrying them, and with the rule for when one is built written down before
+it is implemented. Option 2 is a language change and reaches every back end; option 1 is the tree as
+it stands.
+
+**What the author has to decide.** Whether a module may hold a table. Nothing in this question
+changes the rule as it is: the tables are inside the functions, the bootstrap builds, and the
+conversion is measured on what it is. This is filed so the consequence is written down where the
+language's own questions live rather than only in a commit message, and the decision is the author's.
