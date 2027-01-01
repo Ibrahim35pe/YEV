@@ -1878,6 +1878,12 @@ fn body(
     // `tests/aarch64_encoding.rs` reads this list and the arms and refuses a new arm that is not in it.
     let mut slots: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
     let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
+    // The element type of every list this function makes. `At` answers an element, and the kind of
+    // that element is what a conversion of it has to see: without this, a float read out of a list is
+    // an integer as far as the emitter knows, and `values[i] as Int64` is refused as a conversion of
+    // a whole number. The type is the list's own, so this is the lowering's answer and not a guess.
+    let mut elements: std::collections::HashMap<ValueId, crate::yir::Type> =
+        std::collections::HashMap::new();
     for block in &function.blocks {
         for instruction in &block.insts {
             if let Inst::Param { dst, .. }
@@ -2708,6 +2714,7 @@ fn body(
                             function.name
                         )));
                     };
+                    elements.insert(*dst, (**element).clone());
                     if !matches!(**element, Type::I64 | Type::F64 | Type::Bool | Type::String) {
                         return Err(refusal(format!(
                             "a list of `{element:?}` in `{}`: this back end lays out a list of \
@@ -2878,7 +2885,22 @@ fn body(
                     text.push_str("    add x13, x13, x9\n");
                     text.push_str("    ldr x14, [x13]\n");
                     text.push_str(&format!("    str x14, [sp, #{}]\n", offset_of(*target)));
-                    kinds.insert(*dst, Kind::Int);
+                    // The element's kind comes from the list it was read out of: a float in a list of
+                    // floats is a float here, and a conversion of it is a conversion of a float. Without
+                    // this the element is an integer as far as the emitter knows, and a case that reads
+                    // a fraction out of a list and truncates it is refused as a conversion of a whole
+                    // number - which is what `convert_a_value_at_run_time_truncates` was doing.
+                    match elements.get(value) {
+                        Some(Type::F64) => {
+                            kinds.insert(*dst, Kind::Float);
+                        }
+                        Some(Type::Bool) => {
+                            kinds.insert(*dst, Kind::Bool);
+                        }
+                        _ => {
+                            kinds.insert(*dst, Kind::Int);
+                        }
+                    }
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {
