@@ -2291,6 +2291,9 @@ enum Representation {
     /// A function value: a handle to a block holding the address to call, the name a report prints
     /// and that name's length.
     Function,
+    /// A tuple: the elements in the slots after its own, in order, each taking the slots its type
+    /// needs. There is no block and no header, the same as a struct.
+    Tuple,
 }
 
 /// One function's assembly.
@@ -2398,6 +2401,8 @@ fn body(
                 | Inst::Range { dst, .. }
                 | Inst::RangeFrom { dst, .. }
                 | Inst::RangeTo { dst, .. }
+                | Inst::Tuple { dst, .. }
+                | Inst::Element { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -2540,6 +2545,11 @@ fn body(
                             Some(Type::F64) => {
                                 representations.insert(*dst, Representation::Float);
                             }
+                            // A captured tuple is copied out of the block whole by the prologue,
+                            // so the slots hold a tuple and a reader of this slot is told so.
+                            Some(Type::Tuple(_)) => {
+                                representations.insert(*dst, Representation::Tuple);
+                            }
                             _ => {}
                         }
                         continue;
@@ -2575,7 +2585,14 @@ fn body(
                                 offset_of(slot + step)
                             ));
                         }
-                        representations.insert(*dst, Representation::Struct);
+                        // The wide path is the same copy for every type that takes more than one
+                        // slot, so what the slot holds comes from the parameter's own type: a tuple
+                        // is a tuple and not a struct, and a reader of this slot is told which.
+                        let wide = match function.params.get(*index) {
+                            Some(Type::Tuple(_)) => Representation::Tuple,
+                            _ => Representation::Struct,
+                        };
+                        representations.insert(*dst, wide);
                         continue;
                     }
                     text.push_str(&format!(
@@ -2586,6 +2603,11 @@ fn body(
                     // The kind is the parameter's type, not the register it arrived in: an argument
                     // is a value, and what a register holds says nothing about what the value is.
                     match function.params.get(*index) {
+                        // A tuple that takes one slot is still a tuple: `(1,)` is a value of its own
+                        // type, and a reader that asked what it is gets that answer.
+                        Some(Type::Tuple(_)) => {
+                            representations.insert(*dst, Representation::Tuple);
+                        }
                         Some(Type::I64) => {
                             representations.insert(*dst, Representation::Int);
                         }
@@ -3090,7 +3112,13 @@ fn body(
                     }
                     text.push_str(&format!("    bl {}\n", entry(callee)));
                     if wide_result > 1 {
-                        representations.insert(*dst, Representation::Struct);
+                        // The callee wrote its result into this frame's slots, so what they hold is
+                        // the callee's own result type: a tuple is a tuple, a struct is a struct.
+                        let wide = match results.get(callee) {
+                            Some(Type::Tuple(_)) => Representation::Tuple,
+                            _ => Representation::Struct,
+                        };
+                        representations.insert(*dst, wide);
                         continue;
                     }
                     if let Some(slot) = slots.get(dst) {
@@ -3114,6 +3142,11 @@ fn body(
                             Some(Type::F64) => {
                                 representations.insert(*dst, Representation::Float);
                             }
+                            // A tuple that takes one slot comes back the way a number does, and it
+                            // is still a tuple.
+                            Some(Type::Tuple(_)) => {
+                                representations.insert(*dst, Representation::Tuple);
+                            }
                             _ => {}
                         }
                     }
@@ -3128,6 +3161,9 @@ fn body(
                         Type::Bool => Some(Representation::Bool),
                         Type::String => Some(Representation::Text),
                         Type::F64 => Some(Representation::Float),
+                        // The block that entered stored the value it had, so the slot holds whatever
+                        // the phi's own type says, a tuple included.
+                        Type::Tuple(_) => Some(Representation::Tuple),
                         _ => None,
                     };
                     if let Some(kind) = kind {
@@ -3336,6 +3372,16 @@ fn body(
                                 return Err(refusal(format!(
                                     "a print of a struct in `{}`, which the checker refuses \
                                      before this back end sees the program",
+                                    function.name
+                                )))
+                            }
+                            // A tuple is printed by its positions, not as a whole: this back end
+                            // writes no text form for one, so a print of the tuple itself is
+                            // refused by name rather than writing its first element.
+                            Some(Representation::Tuple) => {
+                                return Err(refusal(format!(
+                                    "a print of a tuple in `{}`: this back end writes a tuple's \
+                                     positions, and has no text form for the tuple itself",
                                     function.name
                                 )))
                             }
@@ -3603,6 +3649,9 @@ fn body(
                         Type::Bool => Some(Representation::Bool),
                         Type::String => Some(Representation::Text),
                         Type::F64 => Some(Representation::Float),
+                        // The block that entered stored the value it had, so the slot holds whatever
+                        // the phi's own type says, a tuple included.
+                        Type::Tuple(_) => Some(Representation::Tuple),
                         _ => None,
                     };
                     if let Some(kind) = kind {
@@ -3776,6 +3825,110 @@ fn body(
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base + 2)));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
                     representations.insert(*dst, Representation::Int);
+                }
+                Inst::Tuple { dst, values } => {
+                    // The elements in the tuple's own slots, in order and each taking the slots its
+                    // type needs, so a position read is a load and a tuple inside a tuple reads as
+                    // two positions (part 07 §7.2). The type map says how wide each element is.
+                    let Some(base) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a tuple in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    let mut offset = 0usize;
+                    for value in values.iter() {
+                        let Some(source) = slots.get(value).copied() else {
+                            return Err(refusal(format!(
+                                "a tuple in `{}` built from a value `{}` never computed",
+                                function.name, value.0
+                            )));
+                        };
+                        let size = crate::native::slots_of(module, &types[value.0 as usize]);
+                        for step in 0..size {
+                            text.push_str(&format!(
+                                "    ldr x9, [sp, #{}]\n",
+                                offset_of(source + step)
+                            ));
+                            text.push_str(&format!(
+                                "    str x9, [sp, #{}]\n",
+                                offset_of(base + 1 + offset + step)
+                            ));
+                        }
+                        offset += size;
+                    }
+                }
+                Inst::Element { dst, value, index } => {
+                    // A position is the slot after the tuple's own, at the offset the elements
+                    // before it take, and it is as wide as its own type says.
+                    let Type::Tuple(elements) = types[value.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a position in `{}` of a value whose type is `{}`, which is not a tuple",
+                            function.name,
+                            types[value.0 as usize].written()
+                        )));
+                    };
+                    let Some(element) = elements.get(*index).cloned() else {
+                        return Err(refusal(format!(
+                            "position {} of a tuple of {} in `{}`",
+                            index,
+                            elements.len(),
+                            function.name
+                        )));
+                    };
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a position in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    let offset: usize = elements[..*index]
+                        .iter()
+                        .map(|element| crate::native::slots_of(module, element))
+                        .sum();
+                    let size = crate::native::slots_of(module, &element);
+                    for step in 0..size {
+                        text.push_str(&format!(
+                            "    ldr x9, [sp, #{}]\n",
+                            offset_of(base + 1 + offset + step)
+                        ));
+                        text.push_str(&format!(
+                            "    str x9, [sp, #{}]\n",
+                            offset_of(target + step)
+                        ));
+                    }
+                    // Every element type is answered here by name. The types below that have no
+                    // entry are the ones this arm cannot say what the copied slots hold, and a
+                    // position of one of those is refused rather than left to a default: a caller
+                    // asking what its value is gets an answer or an error, never silence.
+                    let representation = match &element {
+                        Type::I64 => Representation::Int,
+                        Type::Bool => Representation::Bool,
+                        Type::F64 => Representation::Float,
+                        Type::String => Representation::Text,
+                        Type::Struct(_) => Representation::Struct,
+                        Type::Tuple(_) => Representation::Tuple,
+                        Type::List(_) => Representation::List,
+                        Type::Function(_, _) => Representation::Function,
+                        Type::File => Representation::Int,
+                        Type::Unit
+                        | Type::Enum(_)
+                        | Type::Optional(_)
+                        | Type::Range
+                        | Type::Map(_, _)
+                        | Type::Set(_)
+                        | Type::Task(_) => {
+                            return Err(refusal(format!(
+                                "a position in `{}` whose element type is `{}`, which this arm \
+                                 cannot say what the copied slots hold",
+                                function.name,
+                                element.written()
+                            )));
+                        }
+                    };
+                    representations.insert(*dst, representation);
                 }
                 Inst::Some { dst, value } => {
                     // One at the value's own slot, which is the tag, and the value's slots after it.
@@ -4074,6 +4227,9 @@ fn body(
                             Some(Type::Bool) => Some(Representation::Bool),
                             Some(Type::F64) => Some(Representation::Float),
                             Some(Type::String) => Some(Representation::Text),
+                            // A field whose declared type is a tuple is a tuple, and the reader of
+                            // this slot is told so rather than left with silence.
+                            Some(Type::Tuple(_)) => Some(Representation::Tuple),
                             _ => None,
                         };
                         if let Some(kind) = kind {

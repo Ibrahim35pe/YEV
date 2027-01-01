@@ -3869,3 +3869,30 @@ print(truncate([1.75]));\n";
         "a list taken as a parameter lost its element type"
     );
 }
+
+/// A tuple inside a tuple: the outer tuple's second element starts at the offset the first one
+/// takes, so a position read has to count the widths before it rather than the positions. The
+/// program reads both inner tuples, so an offset counted in positions shows as a wrong number.
+#[test]
+fn a_tuple_inside_a_tuple_reads_by_its_offsets() {
+    let directory = scratch();
+    let source = "let nested = ((1, 2), (3, 4));\n\
+print(nested.0.1);\n\
+print(nested.1.0);\n\
+let flat = (7, \"seven\", true);\n\
+print(flat.0);\n\
+print(flat.1);\n\
+print(flat.2);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "tuples");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a tuple answered something other than the interpreter's answer"
+    );
+}
