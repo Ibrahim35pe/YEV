@@ -1449,25 +1449,54 @@ fn a_constant_wider_than_the_immediate_is_materialised() {
     );
 }
 
-/// The remainder is refused by name, and the program that reaches it takes a parameter: the folder
-/// evaluates `print(7 % 2)` at compile time, so a test written with constants would assert nothing
+/// The append is refused by name, and the program that reaches it takes a parameter: the folder
+/// evaluates `push([1], 2)` at compile time, so a test written with constants would assert nothing
 /// about the back end.
 ///
-/// This test used to be the division's refusal, and division is written now - so the premise moved
-/// to the operation that is still refused rather than the test being removed.
+/// This test has been each refused operation in turn - the division's refusal, then the
+/// remainder's - and each time the operation was written the premise moved to one that is still
+/// refused rather than the test being removed. A refusal that nothing reaches is a refusal nobody
+/// would notice going wrong.
 #[test]
-fn a_remainder_is_refused_by_name() {
+fn an_append_is_refused_by_name() {
+    let source = yev::Source::new(
+        "append.yev",
+        "fn f(x: Int64) -> List<Int64> { return push([x], x); }\nprint(len(f(7)));\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("it lowers");
+    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    assert!(
+        refused.message.contains("Append"),
+        "the refusal does not name the operation: {}",
+        refused.message
+    );
+}
+
+/// The remainder is written now, and this is the positive side of the refusal that used to stand
+/// here: the emitted program divides for the quotient, takes the remainder with `msub`, and stops on
+/// a zero divisor with the remainder's own sentence rather than the division's.
+///
+/// The program takes a parameter for the same reason the refusal test does: with constants the
+/// folder answers `%` at compile time and the back end would never see the operation.
+#[test]
+fn a_remainder_is_emitted_and_stops_on_its_own_sentence() {
     let source = yev::Source::new(
         "remainder.yev",
         "fn f(x: Int64) -> Int64 { if (x == 0) { return 0; } return x % 2; }\nprint(f(7));\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    let text = yev::native_arm64::assembly(&module).expect("it is written");
+    assert!(text.contains("sdiv"), "the quotient is not divided for");
+    assert!(text.contains("msub"), "the remainder is not taken");
     assert!(
-        refused.message.contains("Rem"),
-        "the refusal does not name the operation: {}",
-        refused.message
+        text.contains("yev_remainder_by_zero_stop"),
+        "a remainder by zero does not reach the remainder's own stop"
+    );
+    assert!(
+        text.contains("error[YEV4011]: remainder by zero"),
+        "the stop does not carry the interpreter's sentence and code"
     );
 }
 

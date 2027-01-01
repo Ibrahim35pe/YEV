@@ -1590,6 +1590,21 @@ pub fn routines() -> String {
     text.push_str("    mov x0, #1\n");
     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
     text.push_str("    svc #0\n");
+    // A remainder by zero stops with its own sentence and its own code: the interpreter reports
+    // `error[YEV4011]: remainder by zero`, and the division's stop says "division by zero" under
+    // YEV4016. Routing a remainder through the division's stop is what this arm did until a corpus
+    // case that takes a remainder by zero at run time said the two are not the same fault.
+    text.push_str("yev_remainder_by_zero_stop:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_remainder_by_zero\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::REMAINDER_BY_ZERO.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+    text.push_str("    svc #0\n");
     text.push_str("yev_overflow_stop:\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_overflow\n");
@@ -1612,6 +1627,12 @@ pub fn runtime_strings() -> String {
     text.push_str(&format!(
         "yev_division:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::DIVISION)
+    ));
+    // The sentence a remainder by zero stops with: the interpreter's, and a different code from a
+    // division's, because a remainder by zero is not a division by zero (part 16 §16.2).
+    text.push_str(&format!(
+        "yev_remainder_by_zero:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::REMAINDER_BY_ZERO)
     ));
     // The same stop for an integer that leaves the range, which is the sentence the interpreter
     // raises for it (part 17 §17.4) - one routine, reached from every guarded operation.
@@ -2261,6 +2282,7 @@ fn body(
                         crate::yir::Op::Sub => "subs",
                         crate::yir::Op::Mul => "mul",
                         crate::yir::Op::Div => "sdiv",
+                        crate::yir::Op::Rem => "sdiv",
                         other => {
                             return Err(refusal(format!(
                                 "the operation {other:?} in `{}`, which this back end does not \
@@ -2315,6 +2337,30 @@ fn body(
                             text.push_str("    b.eq yev_overflow_stop\n");
                             text.push_str(&format!("{divide}:\n"));
                             text.push_str("    sdiv x9, x9, x10\n");
+                        }
+                        // A remainder by `-1` answers `0` for every dividend: the quotient would
+                        // leave the range and a remainder is not a quotient, so the division is
+                        // skipped rather than the quotient guarded (part 07 §7.1,
+                        // `docs/spec/16-compiler-and-ir.md:128-134`). `-1` is not an immediate this
+                        // assembler writes, so the test is `divisor + 1 == 0`, the way the product
+                        // guard above tests it. `msub` answers `xA - xN * xM`, which is the
+                        // remainder `sdiv` did not keep (part 17 §17.4).
+                        crate::yir::Op::Rem => {
+                            let divide =
+                                format!("{}.remainder{}", entry(&function.name), slots[dst]);
+                            let done =
+                                format!("{}.remainder_done{}", entry(&function.name), slots[dst]);
+                            text.push_str("    cmp x10, #0\n");
+                            text.push_str("    b.eq yev_remainder_by_zero_stop\n");
+                            text.push_str("    add x12, x10, #1\n");
+                            text.push_str("    cmp x12, #0\n");
+                            text.push_str(&format!("    b.ne {divide}\n"));
+                            text.push_str("    mov x9, #0\n");
+                            text.push_str(&format!("    b {done}\n"));
+                            text.push_str(&format!("{divide}:\n"));
+                            text.push_str("    sdiv x11, x9, x10\n");
+                            text.push_str("    msub x9, x11, x10, x9\n");
+                            text.push_str(&format!("{done}:\n"));
                         }
                         _ => {
                             text.push_str(&format!("    {mnemonic} x9, x9, x10\n"));
