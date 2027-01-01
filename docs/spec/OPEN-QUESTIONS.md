@@ -824,3 +824,38 @@ they are different pieces of work, and the second is still open. One thing the p
 not carry either way: the edge is the program's, not a byte count's, because what has to fit is the
 distance from the instruction that names the arena to the arena's end. A program with more text in
 front of it reaches the edge at a smaller arena, so no single number is "the ceiling".
+
+## Q-28 — The fixed point cannot be honest while Stage 0 assembles the binary
+
+**What the roadmap says.** Stage 13's items (5) to (7) are the fixed point, the conformance suite run
+by the Stage-2 binary, and the clean rebuild. Item (4) is "the lowering and the back end in YEV",
+which is built, and which emits YMA text - the form `yev lower` writes.
+
+**What the tree does.** Stage 1 is five YEV programs, 10,737 lines, each a pass over a form:
+`bootstrap/lexer/scan.yev` reads a source file's bytes, and the parser, resolver, checker and lowering
+each read a text file written by Stage 0. The assembler and the linker are Rust - `aarch64.rs` 1,292
+lines, `elf.rs` 1,489, `linker.rs` 1,293 - so a Stage-1 binary is produced by running Stage 0's tools
+over Stage 1's YMA.
+
+**Why that cannot carry the claim.** "Stage 1 builds the compiler, the result builds it again, and the
+two binaries are byte-identical" is a statement about YEV only if every step in it is YEV. While the
+assembler and the linker are Stage 0's, the byte-identical claim is a statement about those tools
+being deterministic, not about YEV being able to build itself - and the second is what the stage is
+for.
+
+**What this tree would do.** Write the assembler and the linker in YEV, and define the fixed point
+over a chain with no Rust in it: Stage 1 emits YMA, YEV assembles and links it, Stage 2 does the same,
+and the two binaries are compared byte for byte. That is a piece of work of its own, with its own
+measurement, and it comes before the fixed point rather than after it.
+
+**What it blocks.** Item (5), and through it items (6) and (7). The driver that joins the five passes
+into one program does not wait on this: it can be built and measured against `yev lower` on the same
+source while the assembler question is open.
+
+**What the author has to decide.** Whether the fixed point is defined over a YEV-only chain, which
+means an assembler and a linker in YEV as part of this stage, or over YMA text with Stage 0 finishing
+the job, which is cheaper and proves something weaker that should then be named in the record as what
+it is. Two things the record needs either way: which compiler built each binary and from which tree,
+so the fixed point shows the YEV compiler ran rather than two files that happen to match; and, for the
+driver, whether the passes keep their text forms in memory - a representation change in five programs
+- or shell out to each other, which is not a fixed point.
