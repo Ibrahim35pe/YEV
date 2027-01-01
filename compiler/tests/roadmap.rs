@@ -367,3 +367,40 @@ fn the_phase_seventeen_cell_names_what_the_tree_measures() {
     // the specification's own questions and not numbers about this tree. They are prose, and a guard
     // that quoted them would pass on a day when the thing they describe had changed.
 }
+
+/// The named gap under the table describes the routine the tree has, not the one an earlier draft
+/// of the paragraph imagined.
+///
+/// The first version of that section said the x86-64 back end grows a text "when the text's bytes
+/// end where the arena's allocation ends" and named the check `end == yev_heap`. That check is the
+/// list's in-place push, not the text's: a text carries a capacity word in front of its length, the
+/// room is written by the join that reserves it, and the runtime never compares a text's end to the
+/// heap. A gap that names the wrong mechanism is worse than no gap, because the next person builds
+/// the wrong thing from it.
+#[test]
+fn the_named_gap_describes_the_routine_that_exists() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    let start = text
+        .find("## A named gap in the arm's text join")
+        .expect("the roadmap names the gap");
+    let section = &text[start..];
+    let section = &section[..section.find("\n## ").unwrap_or(section.len())];
+    for claim in [
+        "yev_text_grow",
+        "yev_text_join_room",
+        "capacity at `-16`",
+        "`in_place`",
+        "a_text_built_in_a_loop_stops_where_this_targets_heap_ends",
+    ] {
+        assert!(
+            section.contains(claim),
+            "the named gap does not say `{claim}`, which is what the reference does"
+        );
+    }
+    assert!(
+        !section.contains("the check `end == yev_heap`"),
+        "the named gap still names the check `end == yev_heap` as the reference's, which is the \
+         list's in-place push and not the text's growth"
+    );
+}
