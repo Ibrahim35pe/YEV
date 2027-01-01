@@ -1736,21 +1736,23 @@ fn a_text_parameter_is_written_to_a_file() {
     );
 }
 
-/// Two text parameters added is refused rather than pointer addition: the operands' kinds are
-/// unknown, which the arithmetic arm refuses before it reads a register.
+/// Two text parameters added is joined by value rather than added as two pointers: the operands'
+/// kinds are unknown to the emitter, so the routine reads both length words rather than the slots.
+///
+/// This was a refusal until text concatenation was written; the case it pinned is now the positive
+/// assertion below it, which is where its coverage went.
 #[test]
-fn a_concatenation_of_two_text_parameters_is_refused_by_name() {
+fn a_concatenation_of_two_text_parameters_is_joined() {
     let source = yev::Source::new(
         "cat.yev",
         "fn cat(a: String, b: String) { print(a + b); }\ncat(\"x\", \"y\");\n",
     );
     let compiled = yev::compile(&source).expect("the program is accepted");
     let module = yev::lower_optimised(&compiled).expect("it lowers");
-    let refused = yev::native_arm64::assembly(&module).expect_err("it is refused");
+    let text = yev::native_arm64::assembly(&module).expect("it is written");
     assert!(
-        refused.message.contains("no concatenation") || refused.message.contains("does not know"),
-        "the refusal does not say why a text parameter cannot be added: {}",
-        refused.message
+        text.contains("bl yev_text_concat"),
+        "a `+` on two texts does not reach the routine that joins them"
     );
 }
 
@@ -2615,27 +2617,23 @@ fn a_program_copies_one_file_to_another() {
     );
 }
 
-/// A text the program read at run time is a pointer, so adding it as one would answer a number that
-/// is not what the program asked for: the emitter refuses by name rather than emitting an encoding
-/// of a different program.
-///
-/// Comparison used to be refused here too, and it is written now - so the equality half of this test
-/// became `a_read_text_compares_by_value`, which asserts the walk it emits instead of the refusal it
-/// used to make.
+/// A text the program read at run time is a pointer, and joining or comparing one is done by value:
+/// both are written now, so this test asserts the routines they reach rather than the refusals it
+/// used to make. A text and a value that is not a text is refused by the checker (`YEV3020`), so
+/// there is no refusal left for this back end to make and a test of one could never fire.
 #[test]
-fn an_operation_on_a_read_text_is_refused_by_name() {
+fn an_operation_on_a_read_text_joins_by_value() {
     for source in [
         "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t + \"x\");\n",
         "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(\"x\" + t);\n",
     ] {
-        let source = yev::Source::new("refused.yev", source);
+        let source = yev::Source::new("joined.yev", source);
         let compiled = yev::compile(&source).expect("the program is accepted");
         let module = yev::lower_optimised(&compiled).expect("the module lowers");
-        let refused = yev::native_arm64::assembly(&module).expect_err("the emitter refuses it");
+        let text = yev::native_arm64::assembly(&module).expect("it is written");
         assert!(
-            refused.message.contains("read at run time"),
-            "the refusal does not say what it refused: {}",
-            refused.message
+            text.contains("bl yev_text_concat"),
+            "joining a text read at run time does not reach the routine that joins two texts"
         );
     }
 }

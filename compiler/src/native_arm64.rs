@@ -1646,6 +1646,68 @@ pub fn routines() -> String {
     text
 }
 
+/// `yev_text_concat`: the text in `x0` and the text in `x1`, answered as one text holding both.
+///
+/// It lives here rather than in `routines()` because it calls the allocator, and `routines()` is the
+/// printing runtime a hand-built program links on its own: a routine there that calls `yev_alloc`
+/// makes every such program link the heap as well, which is a coupling the tests that build their
+/// own object should not have to know about. `assembly()` emits it after the allocator, which every
+/// program that can reach a `+` on two texts has anyway.
+pub fn text_concat() -> String {
+    let mut text = String::new();
+    // Two texts are joined by allocating a block for both lengths and the length word in front of
+    // them, then copying the first text's bytes and the second's after it (part 07 §7.9). The two
+    // texts are kept in `x14` to `x17` across `yev_alloc`, which writes `x0` and `x9` to `x13` - the
+    // contract written above `allocator` says so, and this is the second routine to rely on it.
+    text.push_str("yev_text_concat:\n");
+    // The link register is saved because this routine calls the allocator, and a `bl` overwrites
+    // the register the caller's `ret` would have used: without this the routine returns to its own
+    // copy tail and loops until the run is killed. Measured: the program printed nothing and the
+    // run had to be killed, and the same shape in `yev_open` carries the same save for the same
+    // reason.
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    ldr x14, [x9]\n");
+    text.push_str("    sub x9, x1, #8\n");
+    text.push_str("    ldr x15, [x9]\n");
+    text.push_str("    mov x16, x0\n");
+    text.push_str("    mov x17, x1\n");
+    text.push_str("    add x0, x14, x15\n");
+    text.push_str("    add x0, x0, #8\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    add x10, x14, x15\n");
+    text.push_str("    str x10, [x9]\n");
+    text.push_str("    mov x11, #0\n");
+    text.push_str("yev_text_concat_first:\n");
+    text.push_str("    cmp x11, x14\n");
+    text.push_str("    b.hs yev_text_concat_second_start\n");
+    text.push_str("    add x12, x16, x11\n");
+    text.push_str("    ldrb w13, [x12]\n");
+    text.push_str("    add x12, x0, x11\n");
+    text.push_str("    strb w13, [x12]\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    b yev_text_concat_first\n");
+    text.push_str("yev_text_concat_second_start:\n");
+    text.push_str("    mov x11, #0\n");
+    text.push_str("yev_text_concat_second:\n");
+    text.push_str("    cmp x11, x15\n");
+    text.push_str("    b.hs yev_text_concat_done\n");
+    text.push_str("    add x12, x17, x11\n");
+    text.push_str("    ldrb w13, [x12]\n");
+    text.push_str("    add x12, x14, x11\n");
+    text.push_str("    add x12, x0, x12\n");
+    text.push_str("    strb w13, [x12]\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    b yev_text_concat_second\n");
+    text.push_str("yev_text_concat_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    ret\n");
+    text
+}
+
 /// The runtime's own strings, written last for the same reason a program's are: a string's bytes
 /// are not instructions, and four bytes of text between two instructions put the next one off its
 /// four-byte boundary.
@@ -1769,6 +1831,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
+    text.push_str(&text_concat());
     text.push_str(&opener());
     text.push_str(&errno_writer());
     text.push_str(&reader());
@@ -2143,10 +2206,12 @@ fn body(
                         || matches!(kinds.get(rhs), Some(Kind::Text))
                     {
                         let equality = matches!(op, crate::yir::Op::Eq | crate::yir::Op::NotEq);
-                        // One side being a text is enough to make this a comparison by value: the
-                        // language has no equality between a text and a value that is not one, so
-                        // the checker has already refused the mixed case before this arm sees it.
-                        if !equality {
+                        let concatenation = matches!(op, crate::yir::Op::Add);
+                        // One side being a text is enough to make this a comparison by value, and a
+                        // `+` with a text on either side joins two of them: the language has no
+                        // other operation that mixes a text with a value that is not one, so the
+                        // checker has already refused the mixed cases before this arm sees them.
+                        if !(equality || concatenation) {
                             return Err(refusal(format!(
                                 "`{op:?}` on a text this program read at run time, in `{}`: this back \
                                  end has no concatenation, and no comparison by value except equality",
@@ -2167,6 +2232,12 @@ fn body(
                         };
                         text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*left)));
                         text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*right)));
+                        if concatenation {
+                            text.push_str("    bl yev_text_concat\n");
+                            text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*target)));
+                            kinds.insert(*dst, Kind::Text);
+                            continue;
+                        }
                         text.push_str("    bl yev_text_equal\n");
                         if matches!(op, crate::yir::Op::NotEq) {
                             // The routine answers 1 for equal, and this operation asks the other
