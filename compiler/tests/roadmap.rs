@@ -35,20 +35,64 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "all 459 of those cases",
         "the checker's target is written down after it",
         "269 of them over the 259",
-        "151 lines over the 102 of the 295 programs",
+        "151 lines over the 102 of the 298 programs",
         "a named follow-on item and not a gap in that form",
         "no type line the form does not",
         "the 43 of the 259 refusals",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
-        "1030 scopes, 848 bindings and 3560 reads",
+        "1030 scopes, 848 bindings and 3571 reads",
         "118 of the form's 151 lines",
+        // The sentences below were the places the guard did not reach, and each of them went stale
+        // while the list above stayed green: the resolver's case count said 454 and the form's said
+        // 452, the checker's accepted programs said 295 and 291, its table guard said 97, and two
+        // read counts said 3544 and 3560. A cell that can be wrong in the sentences the list does
+        // not quote is a guard with a hole in the shape of the thing it was built for, so every
+        // number the cell states about this tree is now quoted here.
+        "over all 459, the same number the form writes over the same 459 cases",
+        "459 of those cases, 3571 reads",
+        "151 lines over the 102 of the 298 programs",
+        "over the 298 programs the compiler accepts",
+        "over the 459 cases the resolver answers, 1030 scopes, 848 bindings and 3571 reads",
+        "over all 102 cases that carry a table",
     ] {
         assert!(
             cell.contains(claim),
             "the phase-13 cell does not say `{claim}`, which is what the tree measures"
         );
     }
+    // The two counts the cell's sentences are written around are derived from the tree rather than
+    // quoted: the corpus is the directory, so a case that is added or removed without the cell
+    // moving fails here without this list having to name the number it moved.
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let entries: Vec<std::path::PathBuf> = std::fs::read_dir(&corpus)
+        .expect("the corpus is readable")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    let is = |path: &std::path::Path, extension: &str| {
+        path.extension().and_then(|value| value.to_str()) == Some(extension)
+    };
+    let programs = entries.iter().filter(|path| is(path, "yev")).count();
+    assert!(
+        cell.contains(&format!("of the corpus's {programs} programs")),
+        "the phase-13 cell does not say `of the corpus's {programs} programs`, which is the number \
+         of `.yev` files the corpus holds"
+    );
+    assert!(
+        cell.contains(&format!(
+            "covers all {} of the corpus's {programs} programs that Stage 0 answers",
+            programs - 39
+        )),
+        "the phase-13 cell does not say `covers all {} of the corpus's {programs} programs that \
+         Stage 0 answers`: the parser covers the programs Stage 0 does not refuse, and the cell \
+         says 39 are refused",
+        programs - 39
+    );
+    // What this guard cannot hold, named rather than left to look checked: the numbers that are the
+    // record of an earlier measurement rather than a claim about this tree - `838 ... for as long as
+    // the comparison covered 450 of them`, `2167 in 142`, `1935 in 123 programs`, `62 of 62` - the
+    // section and row numbers, and the codes. A sentence like those is history, and a guard that
+    // demanded it would make the record unable to say what it used to be.
 }
 
 #[test]
