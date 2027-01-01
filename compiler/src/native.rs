@@ -4003,7 +4003,7 @@ fn with_unwind(runtime: &str) -> String {
 ///
 /// The drain calls them by number rather than by address: the compiler's own assembler has no
 /// indirect call, so the dispatch is a chain of compares and direct calls written from this list.
-fn spawnable(module: &Module) -> Vec<String> {
+pub(crate) fn spawnable(module: &Module) -> Vec<String> {
     let mut sites: Vec<String> = Vec::new();
     for function in &module.functions {
         for block in &function.blocks {

@@ -535,6 +535,148 @@ pub fn fault() -> String {
     text
 }
 
+/// `yev_task_no_room`: a spawn that asked for more room than the queue has.
+///
+/// The sentence names the room and the spawn it refused, and both numbers are the ones the check
+/// compared - `x10` is the tail the check read, which is the identity the refused spawn would have
+/// been given, so the spawn it names is that number plus one. A refusal that recomputed either
+/// number after the fact would be right until the day it was not.
+pub fn task_room() -> String {
+    let mut text = String::new();
+    text.push_str("yev_task_no_room:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x10, [sp, #8]\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_room_message\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_ROOM.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str(&format!("    mov x0, #{}\n", crate::native::TASKS));
+    text.push_str("    bl yev_int_text\n");
+    text.push_str("    bl yev_write_handle\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_room_spawn\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_ROOM_SPAWN.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x0, [sp, #8]\n");
+    text.push_str("    add x0, x0, #1\n");
+    text.push_str("    bl yev_int_text\n");
+    text.push_str("    bl yev_write_handle\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_task_room_close\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::TASK_ROOM_CLOSE.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    // The text a number was written into, on the standard error: the handle is in `x0`, its length
+    // in the eight bytes before it.
+    text.push_str("yev_write_handle:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    mov x1, x0\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    ldr x2, [x9]\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    ret\n");
+    text
+}
+
+/// `yev_drain`: run the queued tasks in the order they were spawned, until the task whose identity
+/// is in `x0` has finished. 0 means "until the queue is empty", which is what a run does before it
+/// ends.
+///
+/// A task runs on this stack, in the identity its queue entry gives it, and the identity the caller
+/// was running in is restored after it: a task is not a thread, and the frames of the two are one
+/// stack, so the frame word is what tells them apart (`docs/ydi.md`).
+///
+/// The dispatch is generated rather than looked up, because this assembler has no indirect call: the
+/// queue holds the number of the function to run and this routine compares it against each site in
+/// turn. That is why this routine takes the module while the rest of the runtime does not - it is
+/// the one piece of the runtime whose text depends on the program - and why every caller that builds
+/// a runtime has to hand it the module it is building for rather than a runtime of its own.
+pub fn drain(module: &Module) -> String {
+    let sites = crate::native::spawnable(module);
+    let mut text = String::new();
+    text.push_str("yev_drain:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    // Everything this routine needs across the call to a task lives in its own frame: the body it
+    // calls is a program's function, and nothing says a function preserves a register this routine
+    // would rather keep in one.
+    text.push_str("yev_drain_loop:\n");
+    text.push_str("    adr x9, yev_task_head\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    adr x11, yev_task_tail\n");
+    text.push_str("    ldr x12, [x11]\n");
+    text.push_str("    cmp x10, x12\n");
+    text.push_str("    b.hs yev_drain_out\n");
+    text.push_str("    ldr x13, [sp, #8]\n");
+    text.push_str("    cmp x13, #0\n");
+    text.push_str("    b.eq yev_drain_take\n");
+    text.push_str("    mov x14, #8\n");
+    text.push_str("    mul x15, x13, x14\n");
+    text.push_str("    adr x16, yev_task_done\n");
+    text.push_str("    add x16, x16, x15\n");
+    text.push_str("    ldr x17, [x16]\n");
+    text.push_str("    cmp x17, #0\n");
+    text.push_str("    b.ne yev_drain_out\n");
+    text.push_str("yev_drain_take:\n");
+    text.push_str("    mov x14, #8\n");
+    text.push_str("    mul x15, x10, x14\n");
+    text.push_str("    adr x16, yev_task_site\n");
+    text.push_str("    add x16, x16, x15\n");
+    text.push_str("    ldr x16, [x16]\n");
+    text.push_str("    add x17, x10, #1\n");
+    text.push_str("    str x17, [x9]\n");
+    text.push_str("    str x17, [sp, #24]\n");
+    text.push_str("    adr x15, yev_task\n");
+    text.push_str("    ldr x14, [x15]\n");
+    text.push_str("    str x14, [sp, #16]\n");
+    text.push_str("    str x17, [x15]\n");
+    for (site, _) in sites.iter().enumerate() {
+        text.push_str(&format!("    mov x15, #{site}\n"));
+        text.push_str("    cmp x16, x15\n");
+        text.push_str(&format!("    b.eq yev_drain_site_{site}\n"));
+    }
+    text.push_str("    b yev_drain_after\n");
+    for (site, name) in sites.iter().enumerate() {
+        text.push_str(&format!("yev_drain_site_{site}:\n"));
+        text.push_str(&format!("    bl {}\n", entry(name)));
+        text.push_str("    b yev_drain_after\n");
+    }
+    text.push_str("yev_drain_after:\n");
+    text.push_str("    ldr x17, [sp, #24]\n");
+    text.push_str("    mov x14, #8\n");
+    text.push_str("    mul x15, x17, x14\n");
+    text.push_str("    adr x16, yev_task_done\n");
+    text.push_str("    add x16, x16, x15\n");
+    text.push_str("    mov x14, #1\n");
+    text.push_str("    str x14, [x16]\n");
+    text.push_str("    ldr x14, [sp, #16]\n");
+    text.push_str("    adr x15, yev_task\n");
+    text.push_str("    str x14, [x15]\n");
+    text.push_str("    b yev_drain_loop\n");
+    text.push_str("yev_drain_out:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text
+}
+
 /// `yev_list_grow`: a list's block, made big enough for one more slot.
 ///
 /// A list is a handle with its length at the handle and one word per value after it, and the block
@@ -1867,6 +2009,14 @@ pub fn opener_strings() -> String {
         "yev_memory:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::MEMORY)
     ));
+    // The room a run has for waiting tasks, and the spawn it refused, in the x86-64 back end's own
+    // words: the two targets stop the same run with the same sentence.
+    text.push_str(&format!(
+        "yev_task_room_message:\n    .ascii {}\nyev_task_room_spawn:\n    .ascii {}\nyev_task_room_close:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::TASK_ROOM),
+        crate::yma::ascii_literal(crate::native::TASK_ROOM_SPAWN),
+        crate::yma::ascii_literal(crate::native::TASK_ROOM_CLOSE)
+    ));
     text.push_str("yev_line_end:\n    .ascii \"\\n\"\n");
     // The sentence the x86 back end writes when a descriptor cannot be written through, from the
     // same words, so a stop on either path reads the same.
@@ -2639,7 +2789,7 @@ pub fn text_append() -> String {
 /// The runtime's own strings, written last for the same reason a program's are: a string's bytes
 /// are not instructions, and four bytes of text between two instructions put the next one off its
 /// four-byte boundary.
-pub fn runtime_strings() -> String {
+pub fn runtime_strings(module: &Module) -> String {
     let mut text = String::new();
     // One space, the separator `print` writes between two values.
     text.push_str("yev_space:\n    .ascii \" \"\n");
@@ -2734,6 +2884,9 @@ pub fn runtime_strings() -> String {
     }
     text.push_str("yev_true:\n    .ascii \"true\"\n");
     text.push_str("yev_false:\n    .ascii \"false\"\n");
+    // The drain last, because its text is the one part of the runtime that depends on the program:
+    // it dispatches on the site numbers `spawnable` gives the module's functions.
+    text.push_str(&drain(module));
     text
 }
 
@@ -2827,6 +2980,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
     text.push_str(&fault());
+    text.push_str(&task_room());
     text.push_str(&list_grow());
     text.push_str(&map_routines());
     text.push_str(&text_concat());
@@ -2874,6 +3028,10 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // joined after this; there are no tasks on this target yet, so there is nothing to drain, and
     // the status is 0 because a program that only prints has not produced one.
     text.push_str(&format!("    bl {}\n", entry(function_name(module))));
+    // The tasks a program never joined run before the run ends (part 13 §13.4), so the queue is
+    // drained to its end here - with 0, which is the identity no task has.
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    bl yev_drain\n");
     text.push_str(&format!(
         "    mov x0, #0\n    mov x8, #{}\n    svc #0\n",
         crate::aarch64::EXIT
@@ -2920,7 +3078,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
             text.push_str(&format!("    .space {pad}\n"));
         }
     }
-    text.push_str(&runtime_strings());
+    text.push_str(&runtime_strings(module));
     text.push_str(&opener_strings());
     // The heap last and in its own section: a section's bytes are placed as one, and a writable
     // region in the middle of the code would put the instructions after it off their four-byte
@@ -3106,6 +3264,7 @@ fn body(
                 | Inst::MapHas { dst, .. }
                 | Inst::MapKeys { dst, .. }
                 | Inst::MapValues { dst, .. }
+                | Inst::Spawn { dst, .. }
                 | Inst::Phi { dst, .. } => crate::native::slots_of(module, &types[dst.0 as usize]),
                 _ => 0,
             };
@@ -3153,6 +3312,7 @@ fn body(
                 | Inst::MapHas { dst, .. }
                 | Inst::MapKeys { dst, .. }
                 | Inst::MapValues { dst, .. }
+                | Inst::Spawn { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3866,6 +4026,81 @@ fn body(
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
                     representations.insert(*dst, Representation::Int);
                 }
+                Inst::Join { value } => {
+                    // `join` runs the queue until the task this handle names has finished, and 0
+                    // drains everything, which is what the end of the run asks for (part 13 §13.4).
+                    let Some(slot) = slots.get(value).copied() else {
+                        return Err(refusal(format!(
+                            "a join in `{}` of a task never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(slot)));
+                    text.push_str("    bl yev_drain\n");
+                }
+                Inst::Spawn {
+                    dst,
+                    function: started,
+                    ..
+                } => {
+                    // A task queued here, not run here: `spawn` answers the identity it was given and
+                    // the child waits until a `join` drains the queue or the run ends (part 13
+                    // §13.4). The queue holds the site of the function to run and, per identity, a
+                    // flag and the task that spawned it.
+                    //
+                    // The identity is the queue's tail after this spawn, and the tail is the number
+                    // of tasks the run has started: the program itself is 0 and no task is given
+                    // that identity. The room is checked first, against the tail the identity comes
+                    // from, so the refusal names the spawn it refused and not the one before it.
+                    let sites = crate::native::spawnable(module);
+                    let Some(site) = sites.iter().position(|name| name == started) else {
+                        return Err(refusal(format!(
+                            "a spawn in `{}` of `{started}`, which is not a function this run can \
+                             start",
+                            function.name
+                        )));
+                    };
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a spawn in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    text.push_str("    adr x9, yev_task_tail\n");
+                    text.push_str("    ldr x10, [x9]\n");
+                    // The room is loaded rather than compared as an immediate: four thousand and
+                    // ninety-six does not fit the twelve bits a comparison carries.
+                    text.push_str(&format!("    mov x13, #{}\n", crate::native::TASKS));
+                    text.push_str("    cmp x10, x13\n");
+                    text.push_str("    b.hs yev_task_no_room\n");
+                    text.push_str("    add x11, x10, #1\n");
+                    text.push_str("    str x11, [x9]\n");
+                    // The site is written at the entry's own index, which is the tail before the
+                    // increment; `done` and `parent` are written at the identity, which is the tail
+                    // after it. The drain reads the site at the head it takes and sets `done` at
+                    // the identity it ran in, so the two agree only if this is exactly the split:
+                    // the site is the queue's index and the other two are one more than it, which
+                    // is why the tables are `TASKS + 1` long.
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x10, x14\n");
+                    text.push_str("    adr x12, yev_task_site\n");
+                    text.push_str("    add x12, x12, x15\n");
+                    text.push_str(&format!("    mov x13, #{site}\n"));
+                    text.push_str("    str x13, [x12]\n");
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x11, x14\n");
+                    text.push_str("    adr x12, yev_task_done\n");
+                    text.push_str("    add x12, x12, x15\n");
+                    text.push_str("    mov x13, #0\n");
+                    text.push_str("    str x13, [x12]\n");
+                    text.push_str("    adr x12, yev_task_parent\n");
+                    text.push_str("    add x12, x12, x15\n");
+                    text.push_str("    adr x13, yev_task\n");
+                    text.push_str("    ldr x13, [x13]\n");
+                    text.push_str("    str x13, [x12]\n");
+                    text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(slot)));
+                    representations.insert(*dst, Representation::Int);
+                }
                 Inst::Call {
                     dst,
                     function: callee,
@@ -4356,6 +4591,20 @@ fn body(
                 Inst::Panic {
                     message, assertion, ..
                 } => {
+                    // A report from inside a task names the task and the one that spawned it
+                    // (part 13 §13.4), and this arm writes neither: the queue knows both numbers and
+                    // the report does not read them yet. Refused by name rather than printed as the
+                    // program's own failure, which would be a wrong answer about who failed.
+                    if crate::native::spawnable(module)
+                        .iter()
+                        .any(|name| name == &function.name)
+                    {
+                        return Err(refusal(format!(
+                            "a panic in `{}`, which a task can run: this back end does not name the \
+                             task and the task that spawned it in a report yet",
+                            function.name
+                        )));
+                    }
                     // The report is the head and then the sentence the lowering built, which is a
                     // text: a pointer with its length in front of it. The interpreter writes the
                     // calls in progress after it; this arm carries no line table, which is the same

@@ -13,6 +13,16 @@ use std::process::Command;
 
 use yev::target::Machine;
 
+/// The module a runtime-only test builds its runtime for: a program with no `spawn` in it, so the
+/// drain has no site to dispatch to. The constructor takes a module because the drain is the one
+/// piece of the runtime whose text depends on the program, and a test that built a runtime without
+/// one would be testing a runtime production never builds.
+fn module_with_no_spawns() -> yev::yir::Module {
+    let source = yev::Source::new("stub.yev", "1;\n");
+    let compiled = yev::compile(&source).expect("the stub program is accepted");
+    yev::lower_optimised(&compiled).expect("it lowers")
+}
+
 /// Where a runner for this target can be, and a loud failure when there is none.
 fn runner() -> String {
     if let Ok(named) = std::env::var("YEV_QEMU_AARCH64") {
@@ -74,7 +84,10 @@ fn program(load: &str) -> String {
         "yev_cannot_write:\n    .ascii {}\n",
         yev::yma::ascii_literal(yev::native_arm64::CANNOT_WRITE)
     ));
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
+    // The storage the runtime's own drain reads: the queue's tables are in `heap()`, and a program
+    // that emits the code without them is a program that does not link.
+    text.push_str(&yev::native_arm64::heap());
     text
 }
 

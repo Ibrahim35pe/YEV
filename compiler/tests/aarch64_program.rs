@@ -9,6 +9,16 @@ use std::process::Command;
 
 use yev::target::Machine;
 
+/// The module a runtime-only test builds its runtime for: a program with no `spawn` in it, so the
+/// drain has no site to dispatch to. The constructor takes a module because the drain is the one
+/// piece of the runtime whose text depends on the program, and a test that built a runtime without
+/// one would be testing a runtime production never builds.
+fn module_with_no_spawns() -> yev::yir::Module {
+    let source = yev::Source::new("stub.yev", "1;\n");
+    let compiled = yev::compile(&source).expect("the stub program is accepted");
+    yev::lower_optimised(&compiled).expect("it lowers")
+}
+
 #[path = "common/mod.rs"]
 mod common;
 
@@ -1484,6 +1494,45 @@ print(push(push(push(xs, 4), 5), 6));\n";
     );
 }
 
+/// A spawn past the room the run has stops on the sentence, and the sentence's numbers are the
+/// ones the check compared: the room, and the spawn it refused. Before this patch the arm refused
+/// `Spawn` by name, so this program did not reach the queue at all.
+#[test]
+fn a_spawn_past_the_room_the_run_has_stops_with_the_sentence() {
+    let directory = scratch();
+    let source = |turns: usize| {
+        format!(
+            "fn body() -> Unit {{\n}}\nvar i = 0;\nwhile (i < {turns}) {{\n    let t = spawn(body);\n    i = i + 1;\n}}\nprint(\"done\");\n"
+        )
+    };
+    let (status, written, said) = run_source(&source(4_096), &directory, "spawn-room-4096");
+    assert_eq!(
+        status,
+        Some(0),
+        "4,096 spawns did not finish: {written} / {said}"
+    );
+    assert_eq!(written, "done\n", "4,096 spawns printed something else");
+    let (status, written, said) = run_source(&source(4_100), &directory, "spawn-room-4100");
+    assert_eq!(
+        status,
+        Some(1),
+        "4,100 spawns did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        format!(
+            "{}{}{}{}{}",
+            yev::native::TASK_ROOM,
+            yev::native::TASKS,
+            yev::native::TASK_ROOM_SPAWN,
+            4_097,
+            yev::native::TASK_ROOM_CLOSE
+        ),
+        "the refusal does not name the room and the spawn it refused: {said:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 /// The arena this target gives a run is 65,536 bytes, and the number is written here so that
 /// changing it is a decision someone makes rather than a number that drifts.
 ///
@@ -2401,7 +2450,7 @@ fn the_allocator_hands_out_two_regions_that_do_not_overlap() {
     // first run of this test was refused with a call reaching -245 bytes, which is not a word count.
     // A section directive switches the section every instruction after it belongs to, so a `.bss`
     // written before `_start` would put the entry in a section with no bytes at all.
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let assembly = yev::aarch64::parse(&text).expect("the assembler reads the program");
@@ -2505,7 +2554,7 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
              yev_one:\n\
              \x20   .ascii \"/dev/null\"\n"
         ));
-        text.push_str(&yev::native_arm64::runtime_strings());
+        text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
         text.push_str(&yev::native_arm64::opener_strings());
         text.push_str(&yev::native_arm64::heap());
         let (status, written, said) = run_assembly_fully(&text, "heap-out", &scratch());
@@ -2548,8 +2597,11 @@ fn an_errno_the_table_does_not_name_is_written_with_its_number() {
     );
     // The strings after the code: a string's bytes are not instructions, and nine bytes of them
     // between two instructions put the next one off its four-byte boundary.
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     text.push_str(&yev::native_arm64::opener_strings());
+    // The storage the drain reads, last because it opens `.bss` and a string written after it would
+    // be bytes in a section that holds only zeros.
+    text.push_str(&yev::native_arm64::heap());
     let (status, written, said) = run_assembly_fully(&text, "unknown-errno", &scratch());
     assert_eq!(
         status,
@@ -3293,7 +3345,7 @@ fn the_largest_block_stays_inside_the_region() {
     // The runtime's strings last: a string's bytes are not instructions, and text placed between
     // two instructions puts the next one off its four-byte boundary - the linker's own words, from
     // a first version of this that put them in the middle.
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let (status, written) = run_assembly(&text, "largest");
@@ -3326,7 +3378,7 @@ fn an_allocation_of_the_region_is_refused() {
         yev::native_arm64::HEAP_BYTES & 0xFFFF,
         yev::native_arm64::HEAP_BYTES >> 16
     ));
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let directory = scratch();
@@ -3378,7 +3430,7 @@ fn a_size_that_is_not_a_multiple_of_eight_does_not_misalign_the_next() {
          \x20   mov x8, #93\n\
          \x20   svc #0\n",
     );
-    text.push_str(&yev::native_arm64::runtime_strings());
+    text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::heap());
     let (status, written) = run_assembly(&text, "alignment");

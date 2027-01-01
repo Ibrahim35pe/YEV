@@ -78,6 +78,9 @@ fn kind_of(code: &str, message: &str) -> String {
         // words is not less identifiable than one refused by quoting its IR. Longest opening
         // first, because "a map's keys in" also begins "a map".
         for (opening, kind) in [
+            // A panic a task can run is refused by name until the report names the task and its
+            // parent, so the construct it refuses is the report's own.
+            ("a panic in", "Panic"),
             ("a map's keys in", "MapKeys"),
             ("a map's values in", "MapValues"),
             ("a map lookup in", "MapGet"),
