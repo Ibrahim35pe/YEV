@@ -3795,21 +3795,25 @@ fn body(
                                     function.name
                                 )))
                             }
-                            // The interpreter writes a set between braces; this back end has no
-                            // text form for one yet, and says so rather than printing a handle.
+                            // The checker refuses a print of a set before this back end sees the
+                            // program (`YEV3023`), and this back end has no text form for one
+                            // either: the arm exists so the match is exhaustive, and it says both
+                            // things rather than printing a handle.
                             Some(Representation::Set) => {
                                 return Err(refusal(format!(
-                                    "a print of a set in `{}`: this back end has no text form for \
-                                     a set yet",
+                                    "a print of a set in `{}`: the checker refuses this before \
+                                     the back end sees the program, and this back end has no text \
+                                     form for a set either",
                                     function.name
                                 )))
                             }
-                            // A map prints as its keys and values in the interpreter; this back end
-                            // has no text form for one yet.
+                            // The same two facts as a set: the checker refuses a print of a map
+                            // (`YEV3023`), and this back end has no text form for one either.
                             Some(Representation::Map) => {
                                 return Err(refusal(format!(
-                                    "a print of a map in `{}`: this back end has no text form for \
-                                     a map yet",
+                                    "a print of a map in `{}`: the checker refuses this before \
+                                     the back end sees the program, and this back end has no text \
+                                     form for a map either",
                                     function.name
                                 )))
                             }
