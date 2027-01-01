@@ -2695,8 +2695,8 @@ fn body(
                     // writes; concatenation is not, and neither is any other operation on a text, so
                     // those are still refused by name rather than emitted as a comparison of the two
                     // pointers - a valid encoding of a different program.
-                    if matches!(representations.get(lhs), Some(Representation::Text))
-                        || matches!(representations.get(rhs), Some(Representation::Text))
+                    if matches!(types[lhs.0 as usize], Type::String)
+                        || matches!(types[rhs.0 as usize], Type::String)
                     {
                         let equality = matches!(op, crate::yir::Op::Eq | crate::yir::Op::NotEq);
                         let concatenation = matches!(op, crate::yir::Op::Add);
@@ -2770,10 +2770,12 @@ fn body(
                     // and a number in a `d` register here, which is what `FMOV` between the two files
                     // is for. Both operands have to be floats: a mixed operation is one the language
                     // does not have, and the type checker refuses it before this arm sees it.
-                    let left_is_float =
-                        matches!(representations.get(lhs), Some(Representation::Float));
-                    let right_is_float =
-                        matches!(representations.get(rhs), Some(Representation::Float));
+                    // Whether an operand is a float is a question about what a value is, so it is
+                    // the type map's answer and not the representation map's: a float the
+                    // representation map happened not to know would have taken the integer path and
+                    // been added as a bit pattern.
+                    let left_is_float = matches!(types[lhs.0 as usize], Type::F64);
+                    let right_is_float = matches!(types[rhs.0 as usize], Type::F64);
                     if left_is_float || right_is_float {
                         if !(left_is_float && right_is_float) {
                             return Err(refusal(format!(
@@ -4148,10 +4150,19 @@ fn body(
                             function.name
                         )));
                     };
+                    // What the conversion starts from is the value's representation, and a value
+                    // with none is refused by name rather than converted as an integer.
                     let from = match representations.get(value) {
                         Some(Representation::Float) => Representation::Float,
                         Some(Representation::Bool) => Representation::Bool,
-                        _ => Representation::Int,
+                        Some(Representation::Int) => Representation::Int,
+                        _ => {
+                            return Err(refusal(format!(
+                                "a conversion in `{}` of a value whose representation this back end \
+                                 does not know: it would be converted as a whole number",
+                                function.name
+                            )));
+                        }
                     };
                     match (from, to) {
                         // A whole number widened: `scvtf` rounds to nearest, which is what the
@@ -4277,17 +4288,28 @@ fn body(
                             )));
                         }
                     };
-                    match &element {
-                        Type::F64 => {
-                            representations.insert(*dst, Representation::Float);
+                    // Every element type gets its own representation and there is no default: a
+                    // `_ => Int` here recorded an element of a list of text as an integer, and
+                    // `print(texts[0])` then printed the pointer as a number - a program answering
+                    // something false rather than refusing.
+                    let representation = match &element {
+                        Type::I64 => Representation::Int,
+                        Type::F64 => Representation::Float,
+                        Type::Bool => Representation::Bool,
+                        Type::String => Representation::Text,
+                        Type::List(_) => Representation::List,
+                        Type::Struct(_) => Representation::Struct,
+                        Type::Function(_, _) => Representation::Function,
+                        other => {
+                            return Err(refusal(format!(
+                                "an element of a list of `{}` in `{}`: this back end has no \
+                                 representation for that element yet",
+                                other.written(),
+                                function.name
+                            )));
                         }
-                        Type::Bool => {
-                            representations.insert(*dst, Representation::Bool);
-                        }
-                        _ => {
-                            representations.insert(*dst, Representation::Int);
-                        }
-                    }
+                    };
+                    representations.insert(*dst, representation);
                 }
                 Inst::IntText { dst, value } => {
                     // The digits are the runtime's: it writes them into a block in the arena and

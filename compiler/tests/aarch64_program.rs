@@ -3802,3 +3802,70 @@ print(b.left);\n";
         "a field of a parameter or of a copy printed something other than the interpreter's answer"
     );
 }
+
+/// An element read out of a list of text is a text, and one read out of a list of floats is a
+/// float. The `At` arm used to end its representation match with `_ => Int`, so an element of a
+/// list of text was recorded as an integer and `print(texts[0])` printed the pointer as a number:
+/// not a refusal and not a gap, a program answering something false. The list arrives three ways -
+/// built here, taken as a parameter and answered by a call - because the representation of an
+/// element is the element type's whatever the list came from.
+#[test]
+fn an_element_of_a_list_prints_as_its_own_type() {
+    let directory = scratch();
+    let source = "fn second(items: List<String>) -> String { return items[1]; }\n\
+fn first(items: List<String>) -> String { return items[0]; }\n\
+let texts: List<String> = [\"alpha\", \"beta\"];\n\
+print(texts[0]);\n\
+print(second(texts));\n\
+print(first([\"gamma\", \"delta\"]));\n\
+let numbers: List<Float64> = [1.5, 2.25];\n\
+print(numbers[0] + numbers[1]);\n\
+print(numbers[1] - numbers[0]);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "list-elements");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "an element of a list printed as something other than its own type"
+    );
+}
+
+/// Three shapes a list's element type reaches, each held to the interpreter: a text element of a
+/// list taken as a parameter, a float element of a list taken as a parameter, and a conversion of a
+/// float element. Before the element's representation came from its own type, the first printed the
+/// pointer as a number, the second printed the bit pattern as a number, and the third refused with
+/// a sentence about conversions when the fault was the representation.
+#[test]
+fn a_list_taken_as_a_parameter_keeps_its_element_type() {
+    let directory = scratch();
+    let source = "fn show_texts(items: List<String>) -> Unit {\n\
+    print(items[0]);\n\
+    print(items[1]);\n\
+    return;\n\
+}\n\
+fn show_values(values: List<Float64>) -> Unit {\n\
+    print(values[0]);\n\
+    return;\n\
+}\n\
+fn truncate(values: List<Float64>) -> Int64 { return values[0] as Int64; }\n\
+show_texts([\"a\", \"b\"]);\n\
+show_values([1.5]);\n\
+print(truncate([1.75]));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "list-parameters");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a list taken as a parameter lost its element type"
+    );
+}
