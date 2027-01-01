@@ -3769,3 +3769,36 @@ print(total);\n";
         "a range answered something other than the interpreter's answer"
     );
 }
+
+/// A field read off a parameter and off a copy, printed. Before the type map these two printed
+/// nothing: the arm knew a value's declaration only when this function had built it, so a field of
+/// a parameter or of a copy arrived with no kind and the print was refused by name. The declaration
+/// supplies the kind now, and this is the run that holds it - the corpus holds neither shape, so
+/// without this the widening would be held by the pass alone.
+#[test]
+fn a_field_of_a_parameter_and_of_a_copy_prints() {
+    let directory = scratch();
+    let source = "struct Pair { left: Int64, right: String }\n\
+fn show(pair: Pair) -> Unit {\n\
+    print(pair.left);\n\
+    print(pair.right);\n\
+    return;\n\
+}\n\
+let a = Pair(7, \"seven\");\n\
+show(a);\n\
+let b = a;\n\
+print(b.right);\n\
+print(b.left);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "fields");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a field of a parameter or of a copy printed something other than the interpreter's answer"
+    );
+}

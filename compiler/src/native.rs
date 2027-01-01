@@ -1269,8 +1269,15 @@ pub(crate) fn types_of(
                         .iter()
                         .find(|other| other.name == name)
                         .and_then(|other| other.fields.get(*index))
-                        .map(|(_, ty)| ty.clone())
-                        .unwrap_or(Type::Unit);
+                        .map(|(_, ty)| ty.clone());
+                    // A field past the declaration is a refusal and not `Unit`: `Unit` means the
+                    // value is nothing, and a consumer that turns a type into a width would take a
+                    // wrong index for a one-slot answer rather than for a defect.
+                    let Some(field) = field else {
+                        return Err(not_a_value(
+                            format!("a field read at index {} of `{name}` in `{}`, which declares no such field", index, function.name),
+                        ));
+                    };
                     set(*dst, field, &mut types);
                 }
                 Inst::Some { dst, value } => set(
@@ -1313,7 +1320,14 @@ pub(crate) fn types_of(
                             function,
                         ));
                     };
-                    let element = elements.get(*index).cloned().unwrap_or(Type::Unit);
+                    let Some(element) = elements.get(*index).cloned() else {
+                        return Err(not_a_value(format!(
+                            "a position read at index {} of a tuple of {} in `{}`",
+                            index,
+                            elements.len(),
+                            function.name
+                        )));
+                    };
                     set(*dst, element, &mut types);
                 }
                 Inst::RangeFrom { dst, .. } | Inst::RangeTo { dst, .. } => {
@@ -1343,8 +1357,14 @@ pub(crate) fn types_of(
                         .find(|other| other.name == name)
                         .and_then(|other| other.cases.iter().find(|(named, _)| named == case))
                         .and_then(|(_, fields)| fields.get(*index))
-                        .cloned()
-                        .unwrap_or(Type::Unit);
+                        .cloned();
+                    let Some(field) = field else {
+                        return Err(not_a_value(format!(
+                            "field {} of the case `{case}` in `{}`, which the declaration does not \
+                             have",
+                            index, function.name
+                        )));
+                    };
                     set(*dst, field, &mut types);
                 }
                 Inst::Phi { dst, ty, .. } => set(*dst, ty.clone(), &mut types),
@@ -1471,6 +1491,18 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
             "{what} is not compiled to machine code yet: function `{}` is refused rather than emitted as something that runs and is wrong",
             function.name
         ),
+        crate::span::Span { start: 0, end: 0 },
+    )
+}
+
+/// A refusal for a value whose type the map cannot answer, which is a defect in the module rather
+/// than a construct this back end has not written: the two are different sentences because one of
+/// them a program can be blamed for and the other cannot.
+fn not_a_value(what: String) -> crate::diagnostic::Diagnostic {
+    crate::diagnostic::Diagnostic::new(
+        crate::diagnostic::Phase::Lower,
+        NOT_COMPILED,
+        format!("{what}: the value's type is not in the module's own declarations"),
         crate::span::Span { start: 0, end: 0 },
     )
 }

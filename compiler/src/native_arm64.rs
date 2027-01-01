@@ -2313,10 +2313,6 @@ fn body(
     // value prints as. It is the reference's `types_of` (`native.rs`), the same pass over the same
     // function, so the two back ends answer "what is this value" the same way.
     let types = crate::native::types_of(module, function)?;
-    // How many slots a value takes when that is more than one. Only the three instructions that can
-    // produce a wide value record it: a struct is the only wide type this back end lays out, and a
-    // value that is not here takes one slot.
-    let mut widths: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
 
     let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
     // The element type of every list this function makes. `At` answers an element, and the kind of
@@ -2327,48 +2323,42 @@ fn body(
         std::collections::HashMap::new();
     for block in &function.blocks {
         for instruction in &block.insts {
-            // How many slots a value takes. One, except for the three instructions that can answer a
-            // wide value: a struct is its fields in the declaration's order, and a parameter or a
-            // call that carries one carries every slot of it.
+            // How many slots a value takes is the type map's answer, not a second list: a struct is
+            // its fields in the declaration's order, an optional is its tag and the value, a range
+            // is its two bounds and its own slot, and everything else is one. The list this replaces
+            // had to be kept in step with the arms by hand, and every time it fell behind a wide
+            // value took one slot and the rest of it landed on whatever the frame held next.
             let width = match instruction {
-                Inst::Build { name, .. } => {
-                    crate::native::slots_of(module, &Type::Struct(name.clone()))
-                }
-                Inst::Call {
-                    function: callee, ..
-                } => results
-                    .get(callee)
-                    .map(|ty| crate::native::slots_of(module, ty))
-                    .unwrap_or(1),
-                Inst::Param { index, .. } => function
-                    .params
-                    .get(*index)
-                    .map(|ty| crate::native::slots_of(module, ty))
-                    .unwrap_or(1),
-                // A copy of a wide value is wide, and a phi is its declared type: without these two
-                // a copy of a struct took one slot and the rest of it landed on whatever the frame
-                // held next, which is the failure the struct layout test is built to catch.
-                Inst::Copy { value, .. } => widths.get(value).copied().unwrap_or(1),
-                // A call through a value answers what the value's type says, which for a struct is
-                // its slots: without this the value took one slot and the rest of the struct landed
-                // on whatever the frame held next.
-                Inst::CallValue { ty, .. } => crate::native::slots_of(module, ty),
-                // A case is its enum's slots - the tag and the widest case's fields - and a case's
-                // field is one slot, because a field that took more would be refused by name rather
-                // than written as its first slot.
-                // An optional is the tag and then the value's own slots, which is the reference's
-                // layout: `Some` writes one at the value's slot and the value after it.
-                Inst::Some { value, .. } => 1 + widths.get(value).copied().unwrap_or(1),
-                Inst::None { ty, .. } => crate::native::slots_of(module, ty),
-                // A range is three slots: its own, then the number it starts at and the number it
-                // stops below, which is where the reference keeps them.
-                Inst::Range { .. } => crate::native::slots_of(module, &Type::Range),
-                Inst::Unwrap { value, .. } => widths.get(value).copied().unwrap_or(2) - 1,
-                Inst::Case { enumeration, .. } => {
-                    crate::native::slots_of(module, &Type::Enum(enumeration.clone()))
-                }
-                Inst::Phi { ty, .. } => crate::native::slots_of(module, ty),
-                _ => 1,
+                Inst::Param { dst, .. }
+                | Inst::Const { dst, .. }
+                | Inst::Call { dst, .. }
+                | Inst::Bin { dst, .. }
+                | Inst::Open { dst, .. }
+                | Inst::ReadText { dst, .. }
+                | Inst::Copy { dst, .. }
+                | Inst::List { dst, .. }
+                | Inst::Length { dst, .. }
+                | Inst::At { dst, .. }
+                | Inst::TextSlice { dst, .. }
+                | Inst::Convert { dst, .. }
+                | Inst::Field { dst, .. }
+                | Inst::Build { dst, .. }
+                | Inst::Func { dst, .. }
+                | Inst::Closure { dst, .. }
+                | Inst::CallValue { dst, .. }
+                | Inst::IntText { dst, .. }
+                | Inst::Case { dst, .. }
+                | Inst::IsCase { dst, .. }
+                | Inst::CaseField { dst, .. }
+                | Inst::Some { dst, .. }
+                | Inst::None { dst, .. }
+                | Inst::IsSome { dst, .. }
+                | Inst::Unwrap { dst, .. }
+                | Inst::Range { dst, .. }
+                | Inst::RangeFrom { dst, .. }
+                | Inst::RangeTo { dst, .. }
+                | Inst::Phi { dst, .. } => crate::native::slots_of(module, &types[dst.0 as usize]),
+                _ => 0,
             };
             let dst = match instruction {
                 Inst::Param { dst, .. }
@@ -2403,9 +2393,6 @@ fn body(
                 _ => continue,
             };
             slots.insert(dst, next_slot);
-            if width > 1 {
-                widths.insert(dst, width);
-            }
             next_slot += width;
         }
     }
@@ -2580,7 +2567,6 @@ fn body(
                             ));
                         }
                         kinds.insert(*dst, Kind::Struct);
-                        widths.insert(*dst, width);
                         continue;
                     }
                     text.push_str(&format!(
@@ -3074,7 +3060,7 @@ fn body(
                                 function.name
                             )));
                         }
-                        if widths.get(argument).copied().unwrap_or(1) > 1 {
+                        if crate::native::slots_of(module, &types[argument.0 as usize]) > 1 {
                             // A wide argument is passed as the address of the value's slots, which
                             // is what the callee's `Param` copies out of.
                             text.push_str(&format!(
@@ -3092,7 +3078,6 @@ fn body(
                     text.push_str(&format!("    bl {}\n", entry(callee)));
                     if wide_result > 1 {
                         kinds.insert(*dst, Kind::Struct);
-                        widths.insert(*dst, wide_result);
                         continue;
                     }
                     if let Some(slot) = slots.get(dst) {
@@ -3164,16 +3149,13 @@ fn body(
                     // A wide value is every one of its slots: copying one would leave the rest
                     // holding whatever the next value wrote, which is the defect the struct layout
                     // test exists to catch.
-                    let width = widths.get(value).copied().unwrap_or(1);
+                    let width = crate::native::slots_of(module, &types[value.0 as usize]);
                     for step in 0..width {
                         text.push_str(&format!(
                             "    ldr x9, [sp, #{}]\n",
                             offset_of(*source + step)
                         ));
                         text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*slot + step)));
-                    }
-                    if width > 1 {
-                        widths.insert(*dst, width);
                     }
                     kinds.insert(*dst, kind);
                 }
@@ -3599,7 +3581,6 @@ fn body(
                         // The callee wrote through the pointer it was given; what comes back in
                         // `x0` is not the value.
                         kinds.insert(*dst, Kind::Struct);
-                        widths.insert(*dst, wide_result);
                         continue;
                     }
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(dst_slot)));
@@ -3640,7 +3621,7 @@ fn body(
                     // first register happened to hold: measured, a capturing closure printed a
                     // pointer where the program asked for a number.
                     for capture in captures {
-                        if widths.get(capture).copied().unwrap_or(1) > 1 {
+                        if crate::native::slots_of(module, &types[capture.0 as usize]) > 1 {
                             return Err(refusal(format!(
                                 "an anonymous function in `{}` that captures a value taking more \
                                  than one slot: this back end captures one slot per name, and this \
@@ -3737,10 +3718,6 @@ fn body(
                         ));
                     }
                     kinds.insert(*dst, Kind::Struct);
-                    widths.insert(
-                        *dst,
-                        crate::native::slots_of(module, &Type::Struct(name.clone())),
-                    );
                 }
                 Inst::Range { dst, from, to } => {
                     // The two bounds in the slots after the value's own, so a second walk reads them
@@ -3800,7 +3777,7 @@ fn body(
                     };
                     text.push_str("    mov x9, #1\n");
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
-                    let size = widths.get(value).copied().unwrap_or(1);
+                    let size = crate::native::slots_of(module, &types[value.0 as usize]);
                     for step in 0..size {
                         text.push_str(&format!(
                             "    ldr x9, [sp, #{}]\n",
@@ -3852,7 +3829,7 @@ fn body(
                             function.name
                         )));
                     };
-                    let size = widths.get(value).copied().unwrap_or(2) - 1;
+                    let size = crate::native::slots_of(module, &types[value.0 as usize]) - 1;
                     for step in 0..size {
                         text.push_str(&format!(
                             "    ldr x9, [sp, #{}]\n",
@@ -3910,7 +3887,7 @@ fn body(
                         )));
                     }
                     for (position, field) in fields.iter().enumerate() {
-                        if widths.get(field).copied().unwrap_or(1) > 1 {
+                        if crate::native::slots_of(module, &types[field.0 as usize]) > 1 {
                             return Err(refusal(format!(
                                 "a case `{case}` in `{}` with a field that takes more than one \
                                  slot: this back end lays out a case of values that take one slot",
