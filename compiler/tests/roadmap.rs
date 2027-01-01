@@ -39,6 +39,8 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "a named follow-on item and not a gap in that form",
         "no type line the form does not",
         "the 39 of the 220 refusals the checker decides",
+        "the corpus's own ledger of refusals",
+        "24 the lexer's, 16 the parser's, 220 the checker's and 68 a run's",
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "sixteen of the twenty-two codes over the forty-three cases",
         "1036 scopes, 863 bindings and 3634 reads",

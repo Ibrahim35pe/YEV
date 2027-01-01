@@ -135,6 +135,47 @@ fn form(path: &Path) -> Vec<String> {
 /// before a scope exists, so no walk of names, scopes, signatures and the item table could decide
 /// them. Measured here: 39 of the claimed cases are check-phase and 4 are parse-phase, and the
 /// corpus holds 220 cases the checker refuses, so 181 are unclaimed. Each count names its set.
+/// The corpus's ledger of refusals is the numbers the phase-13 cell states.
+///
+/// The cell names 328 refusals and splits them 24 lexer, 16 parser, 220 checker, 68 run time, read
+/// off the files beside the cases rather than off a run - which is why it is not the census's
+/// `checker` fate of 259: that counts what the compiler refuses at the reader and the checker when
+/// it runs, and the one case whose bytes are not UTF-8 is counted there as not a program. A number
+/// in the cell without its set is the defect this and the test below it exist to stop.
+#[test]
+fn the_corpus_ledger_is_the_four_numbers_the_roadmap_names() {
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut phases = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(&directory).expect("the corpus is readable") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().and_then(|value| value.to_str()) != Some("err") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a case's refusal");
+        let first = text.lines().next().unwrap_or("").trim();
+        let phase = first
+            .strip_prefix("code: ")
+            .and_then(|code| code.chars().nth(3))
+            .unwrap_or_else(|| panic!("{} does not open with a code: {first}", path.display()));
+        *phases.entry(phase).or_insert(0usize) += 1;
+    }
+    let lexer = phases.get(&'1').copied().unwrap_or(0);
+    let parser = phases.get(&'2').copied().unwrap_or(0);
+    let checker = phases.get(&'3').copied().unwrap_or(0);
+    let run_time = phases.get(&'4').copied().unwrap_or(0);
+    assert_eq!(
+        (lexer, parser, checker, run_time),
+        (24, 16, 220, 68),
+        "the cell names 24 lexer, 16 parser, 220 checker and 68 run-time refusals"
+    );
+    assert_eq!(
+        lexer + parser + checker + run_time,
+        328,
+        "the cell says the corpus holds 328 refusals"
+    );
+}
+
 #[test]
 fn the_claimed_cases_are_the_two_sets_the_roadmap_names() {
     let directory =
