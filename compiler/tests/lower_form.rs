@@ -15,13 +15,13 @@ use yev::source::Source;
 
 /// The cases in `tests/conformance/cases`, pinned: a case that appears or disappears without this
 /// number moving is a change to what the comparison is held to.
-const CASES: usize = 552;
+const CASES: usize = 553;
 
 /// The cases the lowering answers, pinned for the same reason.
-const LOWERED: usize = 145;
+const LOWERED: usize = 146;
 
 /// The instructions those cases carry, pinned: the form is worth comparing only if it has lines.
-const INSTRUCTIONS: usize = 2784;
+const INSTRUCTIONS: usize = 2807;
 
 fn cases() -> Vec<PathBuf> {
     // The corpus's programs, from the one definition in `common`: this test walks source text, and

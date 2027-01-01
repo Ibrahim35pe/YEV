@@ -1,0 +1,12 @@
+// part 07
+// Two texts joined where both hold bytes: the answer is one text with the first's bytes and then
+// the second's, and its length is the sum of the two (part 07 §7.9, YEV-STD-14).
+fn pick(n: Int64) -> String {
+    if (n < 2) {
+        return "ab";
+    }
+    return "cdef";
+}
+
+print(pick(1) + pick(5));
+print(pick(5) + pick(1));

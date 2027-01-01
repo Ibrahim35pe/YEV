@@ -141,7 +141,7 @@ Stage 0's own codes for the same conditions are `YEV1024` for the `$`, `YEV1005`
 ## What holds it
 
 `compiler/tests/bootstrap_tokens.rs` runs `yev tokens` over every case in `tests/conformance/cases`
-and holds five things: the count of programs is the pinned 552, and the count the lexer refuses is the
+and holds five things: the count of programs is the pinned 553, and the count the lexer refuses is the
 pinned 23; every stream ends with `Eof`; every span stays inside the source and never starts before
 the token before it; every identifier's hex payload is exactly the bytes its span names; and this
 record names the two counts it is held to, so a corpus that grew says so here instead of leaving the
