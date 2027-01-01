@@ -50,9 +50,20 @@ pub fn runtime() -> String {
 /// known before the linker places it: `adr` names both, and the first thing that happens is the
 /// store through it.
 ///
-/// What it does not do: it never reuses a byte and it does not fail. A program that allocates past
-/// the region writes into whatever follows it, which is why the region is one page and why the
-/// reader that follows bounds its own count rather than trusting it.
+/// What it writes, on the path that returns: `x0`, which is the count in and the pointer out, and
+/// `x9` to `x13`, which are its working registers. Nothing else is touched, and every caller relies
+/// on that - `yev_open`, `yev_read`, `yev_text_concat` and `text_slice` keep what they need in `x14`
+/// to `x17` across the call. The path that stops writes `x0`, `x1` and `x2` as well, and exits, so
+/// no caller ever sees it. `aarch64_encoding`'s
+/// `the_allocator_writes_the_registers_its_contract_names` reads this function and refuses a version
+/// that writes anything else before it stops.
+///
+/// What it does not do: it never reuses a byte. The advance is rounded up to eight so every pointer
+/// it answers is aligned, and the end of the region is checked before the count word is written, so
+/// a program that allocates enough stops with `HEAP_FULL` and status 1 rather than writing past the
+/// region. The region is `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes - and the number of
+/// turns a program that builds a text in a loop gets out of it is pinned by
+/// `a_text_built_in_a_loop_stops_where_this_targets_heap_ends`.
 pub fn allocator() -> String {
     let mut text = String::new();
     text.push_str("yev_alloc:\n");

@@ -587,3 +587,41 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         "these arms answer a value and the slot pass does not give them one: {missing:?}"
     );
 }
+
+/// The allocator's contract is one sentence - the path that returns writes `x0` and `x9` to `x13` -
+/// and every routine that calls it keeps what it needs in `x14` to `x17` because of it. A version
+/// that wrote one of those would corrupt a caller's text mid-copy rather than fail, so the sentence
+/// is read out of the emitted function here instead of being trusted.
+#[test]
+fn the_allocator_writes_the_registers_its_contract_names() {
+    let text = yev::native_arm64::allocator();
+    let allowed = ["x0", "x9", "x10", "x11", "x12", "x13"];
+    // The instructions whose first operand is the register they write. `str`, `cmp`, `cbnz`, `bl`,
+    // `svc` and `ret` write no register, and the labels are skipped.
+    let writing = ["mov", "add", "sub", "udiv", "mul", "adr", "ldr"];
+    let mut checked = 0;
+    for line in text.lines() {
+        let line = line.trim();
+        // The path that stops writes `x0`, `x1` and `x2` and exits: nothing after the label can be
+        // seen by a caller, so the contract is about what comes before it.
+        if line == "yev_alloc_full:" {
+            break;
+        }
+        let mut parts = line.split(|character: char| character.is_whitespace() || character == ',');
+        let mnemonic = parts.next().unwrap_or("");
+        if !writing.contains(&mnemonic) {
+            continue;
+        }
+        let destination = parts.next().unwrap_or("");
+        checked += 1;
+        assert!(
+            allowed.contains(&destination),
+            "`{line}` writes `{destination}`, and the allocator's contract says it writes `x0` and \
+             `x9` to `x13`: a caller keeping a text in `{destination}` across this call loses it"
+        );
+    }
+    assert!(
+        checked > 5,
+        "the allocator's instructions were not read: {checked} of them write a register"
+    );
+}
