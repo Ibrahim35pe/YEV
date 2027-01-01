@@ -275,16 +275,25 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
         }
         let interpreter_stopped = interpreted.0 != Some(0);
         let emitted_stopped = status != Some(0);
-        // The headline the target wrote, if it wrote one: the first line of what it said.
-        // The line end is part of the sentence: a report that stops with the right words and no
-        // newline is a different report, and a comparison that reads `lines()` cannot see it.
-        let target_headline = said.split_inclusive('\n').next().unwrap_or("");
+        // What the target says is compared whole, not by its first line: the interpreter's report
+        // carries the place it was raised and the calls in progress and the target carries neither,
+        // so the expected text here is the one line both paths can write - and a target that wrote
+        // that line and then something of its own would pass a comparison that read only the first
+        // line. Measured on tree `a23bcbe` before this became a guard: over the 88 compared cases,
+        // 23 of them stopping, the target wrote exactly that line and nothing else, and wrote
+        // nothing at all when it exited 0.
+        //
+        // Both halves are watched. A second line after the division sentence - the length that
+        // writes it moved with it - leaves the first line right and makes six cases differ; a byte
+        // written to the error stream after the program's entry returns, which happens only when it
+        // exits 0, leaves stdout and the status alone and makes the sixty-five cases that finish
+        // differ. The comparison this replaced passed under both mutations.
         let headline_differs = match &interpreted.2 {
             Some(expected) => {
-                if target_headline == expected {
+                if said == *expected {
                     false
                 } else {
-                    match (headline_parts(expected), headline_parts(target_headline)) {
+                    match (headline_parts(expected), headline_parts(&said)) {
                         (Some((want, want_rest)), Some((got, got_rest)))
                             if want != got
                                 && ONE_PAIR_OF_CODES.iter().any(
@@ -301,7 +310,9 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
                     }
                 }
             }
-            None => false,
+            // A program that finished has nothing to report: anything on its error stream is a
+            // sentence the interpreter did not write.
+            None => !said.is_empty(),
         };
         if interpreter_stopped != emitted_stopped || interpreted.1 != written || headline_differs {
             differ.push(format!(
