@@ -51,13 +51,21 @@ say which route it was taken on.
 ## The arena is addressed PC-relative, so 1.5 GiB is the ceiling
 
 Every line the back end writes that touches the arena names it as `yev_arena+<bytes>(%rip)`. A
-PC-relative reference reaches 2 GiB and no further, so a build asked for more than that does not
-link: the linker stops with `relocation truncated to fit: R_X86_64_PC32 against .bss`. Measured on
-this machine: `--arena-bytes 2147483648` fails at the link, `--arena-bytes 1610612736` links and
-runs. So 1,610,612,736 bytes is the most a build can be given today, and no bisection above it is
-worth running - the ceiling is the instruction encoding, not the machine's memory, and no flag can
-raise it. Raising it means addressing the arena through a base register instead, which is a change
-to every line that names it.
+PC-relative reference reaches 2 GiB and no further: the displacement is 32 bits, signed, so a
+reference past 2 GiB wraps and names an address two gibibytes below the one it meant.
+
+The ceiling is the encoding's, not the linker's, and what the linker does about it depends on which
+linker it is. This paragraph used to say a build asked for more than 2 GiB "does not link: the
+linker stops with `relocation truncated to fit: R_X86_64_PC32 against .bss`", which was true while
+`yev build` shelled out to the host `ld`. Since `f93a4f4` it links with YEV's own linker, which does
+not check the displacement, so measured on this machine: `--arena-bytes 2147483648` builds silently
+and the program segfaults on its first arena access, and `--arena-bytes 1610612736` links and runs.
+A refused build is a build nobody ships; a segfaulting one is a build that ships, so the second is
+the worse failure and the one to fix in the compiler rather than in the linker.
+
+So 1,610,612,736 bytes is the most a build can be given today, and no bisection above it is worth
+running. Raising the ceiling means addressing the arena through a base register instead, which is a
+change to every line that names it.
 
 What the lowering in YEV needs to run over its own tree, measured with that ceiling in reach and
 with the copying path reserving twice the length or four entries, whichever is more: 872,415,232

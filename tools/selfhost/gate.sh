@@ -52,12 +52,12 @@ yev=${YEV:-target/debug/yev}
 # with another one taken at the same size.
 #
 # How much the walk needs, measured by bisecting this number over windows of the lowering's own
-# source: 8 functions fit in 96 MiB, 32 in about 300 MiB (384 passes, 192 fails), the whole 64 in
-# about 850 MiB (896 passes, 805 fails). The growth is superlinear - doubling the functions roughly
-# triples the arena - so this number is a ceiling on every line of YEV added to a self-hosted
-# program, not a comfortable margin: four times this source would want something like sixteen times
-# the arena. Raising it is not free either: at 2147483648 the walk segfaults. Before `module_name`
-# stopped splitting every line at every call site the whole file did not fit at 1.5 GiB at all.
+# source on 1357e7a, nearest failing and passing value in bytes: 9 functions 8,619,183 / 8,619,184;
+# 33 functions 335,544,320 / 402,653,184; the whole file 796,917,760 / 801,112,064. The cost is not
+# a function of how many functions a window holds - three and a half times the functions costs
+# forty-six times the arena, and then under twice the functions costs twice again - so what dominates
+# is which functions the window includes. A number quoted as "about N MiB for M functions" is not one
+# this harness supports; the pairs are in `docs/bootstrap.md`.
 arena=${ARENA:-1610612736}
 
 [ -x "$yev" ] || die "no yev binary at $yev; build it with cargo build, or set YEV"

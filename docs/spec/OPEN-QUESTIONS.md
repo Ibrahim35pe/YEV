@@ -785,3 +785,34 @@ alike with YEV3095, because a resource stays in the scope that opened it.
 
 The rule this leaves behind: a silent default in a representation is a wrong answer
 waiting, and a widening no measurement moves is not a fix.
+
+---
+
+## Q-27 — Part 17 says an arena above 2 GiB fails at the link, and it does not
+
+**What the part says.** Part 17 §17.3 (17:50-54): "`--arena-bytes 1610612736` links and runs on
+this machine and `--arena-bytes 2147483648` fails at the link, because every reference to the arena
+is PC-relative and reaches 2 GiB and no further."
+
+**Why it does not hold as written.** The ceiling is real and it is the encoding's: the displacement
+of `yev_arena+<bytes>(%rip)` is 32 bits, signed, so a reference past 2 GiB wraps and names an address
+two gibibytes below the one it meant. What the sentence gets wrong is where that shows up. While
+`yev build` shelled out to the host `ld`, the host refused the relocation
+(`relocation truncated to fit: R_X86_64_PC32 against .bss`). Since `f93a4f4` it links with YEV's own
+linker, which does not check the displacement: measured on this machine, `--arena-bytes 2147483648`
+builds silently and the program segfaults on its first arena access. A refused build is a build
+nobody ships; a segfaulting one is a build that ships.
+
+**What this tree does in the meantime.** `docs/bootstrap/limits.md` states the corrected behaviour
+and names the measurement. The compiler does not yet refuse an arena size it cannot encode; that is
+the row that closes this, and it belongs in the compiler rather than in either linker, because a
+linker that does not check is a linker some other build will use.
+
+**What it blocks.** Nothing in the queue. A program built with a size above the ceiling dies at
+start rather than being refused, which is the failure mode the part's own rule about refusals
+exists to prevent.
+
+**What the author has to decide.** Whether part 17 keeps the link-time claim as the behaviour to
+restore (YEV's linker should refuse the relocation, and the sentence stands) or whether the ceiling
+becomes a compiler check with the linker left as it is (the sentence is rewritten to say so). Both
+are defensible; they are different pieces of work.
