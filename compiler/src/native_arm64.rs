@@ -1842,6 +1842,37 @@ pub fn routines() -> String {
         "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
         crate::aarch64::EXIT
     ));
+    // `yev_text_byte_fault`: the stop a `text_byte` ends in when the position is outside the text.
+    // The length arrives in `x0` and the position in `x1`, and the sentence is the interpreter's,
+    // with the two numbers this run actually had (part 16 §16.5).
+    text.push_str("yev_text_byte_fault:\n");
+    text.push_str("    sub sp, sp, #32\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    piece(
+        &mut text,
+        "yev_text_byte_head",
+        crate::native::TEXT_BYTE_HEAD.len(),
+    );
+    text.push_str("    ldr x0, [sp, #8]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_byte_middle",
+        crate::native::TEXT_BYTE_MIDDLE.len(),
+    );
+    text.push_str("    ldr x0, [sp, #16]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_byte_tail",
+        crate::native::TEXT_BYTE_TAIL.len(),
+    );
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #32\n");
+    text.push_str(&format!(
+        "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
+        crate::aarch64::EXIT
+    ));
     text.push_str("yev_text_slice_cut:\n");
     text.push_str("    sub sp, sp, #32\n");
     text.push_str("    str x30, [sp]\n");
@@ -2280,6 +2311,18 @@ pub fn runtime_strings() -> String {
     text.push_str("yev_open_bracket:\n    .ascii \"[\"\n");
     text.push_str("yev_comma_space:\n    .ascii \", \"\n");
     text.push_str("yev_close_bracket:\n    .ascii \"]\"\n");
+    // The pieces of the sentence a `text_byte` that reads outside its text stops with: the
+    // interpreter's own words, with the numbers this run had between them.
+    for (label, sentence) in [
+        ("yev_text_byte_head", crate::native::TEXT_BYTE_HEAD),
+        ("yev_text_byte_middle", crate::native::TEXT_BYTE_MIDDLE),
+        ("yev_text_byte_tail", crate::native::TEXT_BYTE_TAIL),
+    ] {
+        text.push_str(&format!(
+            "{label}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(sentence)
+        ));
+    }
     // The pieces of the two sentences a `text_slice` that cannot be taken stops with. The numbers
     // between them are the run's own, so the words are the interpreter's character for character.
     for (label, sentence) in [
@@ -2670,6 +2713,8 @@ fn body(
                 | Inst::Closure { dst, .. }
                 | Inst::CallValue { dst, .. }
                 | Inst::IntText { dst, .. }
+                | Inst::TextLength { dst, .. }
+                | Inst::TextByte { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -2708,6 +2753,8 @@ fn body(
                 | Inst::Closure { dst, .. }
                 | Inst::CallValue { dst, .. }
                 | Inst::IntText { dst, .. }
+                | Inst::TextLength { dst, .. }
+                | Inst::TextByte { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -4717,6 +4764,61 @@ fn body(
                     };
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
                     representations.insert(*dst, Representation::List);
+                }
+                Inst::TextLength { dst, value } => {
+                    // A text is a handle to bytes with its length in the eight bytes in front of
+                    // them, so its length is one load at a negative offset (part 16 §16.5).
+                    let (Some(source), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "the length of a text `{}` never computed, in `{}`",
+                            value.0, function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    sub x10, x9, #8\n");
+                    text.push_str("    ldr x9, [x10]\n");
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    representations.insert(*dst, Representation::Int);
+                }
+                Inst::TextByte {
+                    dst,
+                    text: source,
+                    position,
+                } => {
+                    // A byte of a text is read after the position is checked against the length:
+                    // a position the text does not have stops the run with the interpreter's
+                    // sentence, so a stop reads the same on either path. The comparison is
+                    // unsigned, so a negative position is outside the text too.
+                    let (Some(from), Some(where_), Some(target)) = (
+                        slots.get(source).copied(),
+                        slots.get(position).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a byte of a text in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let fault = format!("{}.text_byte{}_fault", entry(&function.name), dst.0);
+                    let done = format!("{}.text_byte{}_done", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(from)));
+                    text.push_str("    sub x10, x9, #8\n");
+                    text.push_str("    ldr x10, [x10]\n");
+                    text.push_str(&format!("    ldr x11, [sp, #{}]\n", offset_of(where_)));
+                    text.push_str("    cmp x11, x10\n");
+                    text.push_str(&format!("    b.hs {fault}\n"));
+                    text.push_str("    add x12, x9, x11\n");
+                    text.push_str("    ldrb w13, [x12]\n");
+                    text.push_str(&format!("    str x13, [sp, #{}]\n", offset_of(target)));
+                    text.push_str(&format!("    b {done}\n"));
+                    text.push_str(&format!("{fault}:\n"));
+                    text.push_str("    mov x0, x10\n");
+                    text.push_str("    mov x1, x11\n");
+                    text.push_str("    bl yev_text_byte_fault\n");
+                    text.push_str(&format!("{done}:\n"));
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::Length { dst, value } => {
                     let Some(slot) = slots.get(value) else {
