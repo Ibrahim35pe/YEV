@@ -2257,10 +2257,20 @@ fn entry(name: &str) -> String {
     format!("yev.{name}")
 }
 
-/// What a value is, for the print that reads it: an integer, a boolean, or a string whose bytes
-/// are at a label and whose length the emitter counted.
+/// How a value is represented, which is a different question from what it is.
+///
+/// The type map (`crate::native::types_of`) answers what a value is, such as an `Int64`, a
+/// `String` or a `List<Float64>`. This answers how the bits in its slot are laid out: a literal
+/// with a label and a byte count the emitter generated for it, a text built at run time with its
+/// length word in front of its bytes, an integer, a float, a bool, a list, a struct, a function
+/// value.
+///
+/// The two are not interchangeable and neither can be derived from the other: a type says
+/// `String` for a literal and for a text built at run time, and the print and write arms act on
+/// the difference; a literal's label is generated per constant and no type can supply it. A value
+/// this map does not know is refused by name where an arm needs it, never defaulted.
 #[derive(Clone)]
-enum Kind {
+enum Representation {
     Int,
     /// A `Float64`: sixty-four bits that are a number only when something reads them as one.
     Float,
@@ -2314,7 +2324,8 @@ fn body(
     // function, so the two back ends answer "what is this value" the same way.
     let types = crate::native::types_of(module, function)?;
 
-    let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
+    let mut representations: std::collections::HashMap<ValueId, Representation> =
+        std::collections::HashMap::new();
     // The element type of every list this function makes. `At` answers an element, and the kind of
     // that element is what a conversion of it has to see: without this, a float read out of a list is
     // an integer as far as the emitter knows, and `values[i] as Int64` is refused as a conversion of
@@ -2518,16 +2529,16 @@ fn body(
                         // holds text or a number.
                         match function.params.get(*index) {
                             Some(Type::I64) => {
-                                kinds.insert(*dst, Kind::Int);
+                                representations.insert(*dst, Representation::Int);
                             }
                             Some(Type::Bool) => {
-                                kinds.insert(*dst, Kind::Bool);
+                                representations.insert(*dst, Representation::Bool);
                             }
                             Some(Type::String) => {
-                                kinds.insert(*dst, Kind::Text);
+                                representations.insert(*dst, Representation::Text);
                             }
                             Some(Type::F64) => {
-                                kinds.insert(*dst, Kind::Float);
+                                representations.insert(*dst, Representation::Float);
                             }
                             _ => {}
                         }
@@ -2564,7 +2575,7 @@ fn body(
                                 offset_of(slot + step)
                             ));
                         }
-                        kinds.insert(*dst, Kind::Struct);
+                        representations.insert(*dst, Representation::Struct);
                         continue;
                     }
                     text.push_str(&format!(
@@ -2576,23 +2587,23 @@ fn body(
                     // is a value, and what a register holds says nothing about what the value is.
                     match function.params.get(*index) {
                         Some(Type::I64) => {
-                            kinds.insert(*dst, Kind::Int);
+                            representations.insert(*dst, Representation::Int);
                         }
                         Some(Type::Bool) => {
-                            kinds.insert(*dst, Kind::Bool);
+                            representations.insert(*dst, Representation::Bool);
                         }
                         // A text argument is a pointer with its length in the eight bytes before it:
                         // a literal is emitted that way and so is a text the program read, so a
                         // callee reads the length from the value it was given.
                         Some(Type::String) => {
-                            kinds.insert(*dst, Kind::Text);
+                            representations.insert(*dst, Representation::Text);
                         }
                         // A `Float64` argument arrives in an `x` register like any other eight
                         // bytes, and its kind is what says those bytes are a number rather than an
                         // integer. Without it the arithmetic arm meets a value it cannot name and
                         // refuses the spec's own case through a sentence about text parameters.
                         Some(Type::F64) => {
-                            kinds.insert(*dst, Kind::Float);
+                            representations.insert(*dst, Representation::Float);
                         }
                         _ => {}
                     }
@@ -2611,12 +2622,12 @@ fn body(
                                 mov_wide("x9", *number as u64 as usize)
                             ));
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
-                            kinds.insert(*dst, Kind::Int);
+                            representations.insert(*dst, Representation::Int);
                         }
                         Constant::Bool(value) => {
                             text.push_str(&format!("    mov x9, #{}\n", u8::from(*value)));
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
-                            kinds.insert(*dst, Kind::Bool);
+                            representations.insert(*dst, Representation::Bool);
                         }
                         Constant::Str(text_of_string) => {
                             let length = text_of_string.len();
@@ -2638,7 +2649,7 @@ fn body(
                             text.push_str(&format!("    adr x9, {label}\n"));
                             text.push_str("    add x9, x9, #8\n");
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
-                            kinds.insert(*dst, Kind::Str { label, length });
+                            representations.insert(*dst, Representation::Str { label, length });
                         }
                         Constant::Float(number) => {
                             // The bits, not the value: nothing in this back end reads them as a
@@ -2650,7 +2661,7 @@ fn body(
                                 mov_wide("x9", number.to_bits() as usize)
                             ));
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
-                            kinds.insert(*dst, Kind::Float);
+                            representations.insert(*dst, Representation::Float);
                         }
                         other => {
                             return Err(refusal(format!(
@@ -2684,8 +2695,8 @@ fn body(
                     // writes; concatenation is not, and neither is any other operation on a text, so
                     // those are still refused by name rather than emitted as a comparison of the two
                     // pointers - a valid encoding of a different program.
-                    if matches!(kinds.get(lhs), Some(Kind::Text))
-                        || matches!(kinds.get(rhs), Some(Kind::Text))
+                    if matches!(representations.get(lhs), Some(Representation::Text))
+                        || matches!(representations.get(rhs), Some(Representation::Text))
                     {
                         let equality = matches!(op, crate::yir::Op::Eq | crate::yir::Op::NotEq);
                         let concatenation = matches!(op, crate::yir::Op::Add);
@@ -2727,7 +2738,7 @@ fn body(
                             };
                             text.push_str(&format!("    bl {routine}\n"));
                             text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*target)));
-                            kinds.insert(*dst, Kind::Text);
+                            representations.insert(*dst, Representation::Text);
                             continue;
                         }
                         text.push_str("    bl yev_text_equal\n");
@@ -2747,7 +2758,7 @@ fn body(
                             text.push_str(&format!("{done}:\n"));
                         }
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*target)));
-                        kinds.insert(*dst, Kind::Bool);
+                        representations.insert(*dst, Representation::Bool);
                         continue;
                     }
                     // A float operand takes the floating-point path, before any integer mnemonic is
@@ -2759,8 +2770,10 @@ fn body(
                     // and a number in a `d` register here, which is what `FMOV` between the two files
                     // is for. Both operands have to be floats: a mixed operation is one the language
                     // does not have, and the type checker refuses it before this arm sees it.
-                    let left_is_float = matches!(kinds.get(lhs), Some(Kind::Float));
-                    let right_is_float = matches!(kinds.get(rhs), Some(Kind::Float));
+                    let left_is_float =
+                        matches!(representations.get(lhs), Some(Representation::Float));
+                    let right_is_float =
+                        matches!(representations.get(rhs), Some(Representation::Float));
                     if left_is_float || right_is_float {
                         if !(left_is_float && right_is_float) {
                             return Err(refusal(format!(
@@ -2806,7 +2819,7 @@ fn body(
                                 "    str x11, [sp, #{}]\n",
                                 offset_of(slots[dst])
                             ));
-                            kinds.insert(*dst, Kind::Bool);
+                            representations.insert(*dst, Representation::Bool);
                             continue;
                         }
                         // `FDIV` does not trap: it answers an infinity or a NaN, so the guard is the
@@ -2867,13 +2880,13 @@ fn body(
                         text.push_str("    b.lo yev_float_range_stop_neg\n");
                         text.push_str("    fmov x9, d2\n");
                         text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
-                        kinds.insert(*dst, Kind::Float);
+                        representations.insert(*dst, Representation::Float);
                         continue;
                     }
                     // A value whose kind is unknown is one this back end has no representation for.
                     // Adding or comparing one answers a number that is not what the program asked
                     // for, so it is refused here rather than emitted.
-                    if !kinds.contains_key(lhs) || !kinds.contains_key(rhs) {
+                    if !representations.contains_key(lhs) || !representations.contains_key(rhs) {
                         return Err(refusal(format!(
                             "`{op:?}` on a value whose kind this back end does not know, in `{}`: a \
                              text parameter or a text a call answered has an address here and no \
@@ -2903,7 +2916,7 @@ fn body(
                         text.push_str("    mov x11, #1\n");
                         text.push_str("1:\n");
                         text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(slots[dst])));
-                        kinds.insert(*dst, Kind::Bool);
+                        representations.insert(*dst, Representation::Bool);
                         continue;
                     }
                     // An integer operation that leaves the range stops the run, as the interpreter
@@ -3005,7 +3018,7 @@ fn body(
                         }
                     }
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slots[dst])));
-                    kinds.insert(*dst, Kind::Int);
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::Call {
                     dst,
@@ -3075,7 +3088,7 @@ fn body(
                     }
                     text.push_str(&format!("    bl {}\n", entry(callee)));
                     if wide_result > 1 {
-                        kinds.insert(*dst, Kind::Struct);
+                        representations.insert(*dst, Representation::Struct);
                         continue;
                     }
                     if let Some(slot) = slots.get(dst) {
@@ -3086,18 +3099,18 @@ fn body(
                         // name instead of reading eight bytes that are not a count.
                         match results.get(callee) {
                             Some(Type::I64) => {
-                                kinds.insert(*dst, Kind::Int);
+                                representations.insert(*dst, Representation::Int);
                             }
                             Some(Type::Bool) => {
-                                kinds.insert(*dst, Kind::Bool);
+                                representations.insert(*dst, Representation::Bool);
                             }
                             // The callee answers a text's pointer, and the length is in the eight
                             // bytes before it, so the result is the same shape a parameter is.
                             Some(Type::String) => {
-                                kinds.insert(*dst, Kind::Text);
+                                representations.insert(*dst, Representation::Text);
                             }
                             Some(Type::F64) => {
-                                kinds.insert(*dst, Kind::Float);
+                                representations.insert(*dst, Representation::Float);
                             }
                             _ => {}
                         }
@@ -3109,14 +3122,14 @@ fn body(
                     // would store whatever the last predecessor left, which is the defect the whole
                     // instruction exists to avoid.
                     let kind = match ty {
-                        Type::I64 => Some(Kind::Int),
-                        Type::Bool => Some(Kind::Bool),
-                        Type::String => Some(Kind::Text),
-                        Type::F64 => Some(Kind::Float),
+                        Type::I64 => Some(Representation::Int),
+                        Type::Bool => Some(Representation::Bool),
+                        Type::String => Some(Representation::Text),
+                        Type::F64 => Some(Representation::Float),
                         _ => None,
                     };
                     if let Some(kind) = kind {
-                        kinds.insert(*dst, kind);
+                        representations.insert(*dst, kind);
                     }
                 }
                 Inst::Copy { dst, value } => {
@@ -3137,7 +3150,7 @@ fn body(
                     // kind this back end does not know is refused rather than copied, because
                     // copying it would hand the unknown kind on to an arm that has no check for it -
                     // the defect the parameter and call arms had, moved one instruction along.
-                    let Some(kind) = kinds.get(value).cloned() else {
+                    let Some(kind) = representations.get(value).cloned() else {
                         return Err(refusal(format!(
                             "a copy in `{}` of a value whose kind this back end does not know: the \
                              value has a slot and nothing that says what it holds",
@@ -3155,7 +3168,7 @@ fn body(
                         ));
                         text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*slot + step)));
                     }
-                    kinds.insert(*dst, kind);
+                    representations.insert(*dst, kind);
                 }
                 Inst::ReadText { dst, file } => {
                     let Some(slot) = slots.get(file) else {
@@ -3173,18 +3186,18 @@ fn body(
                         )));
                     };
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*dst_slot)));
-                    kinds.insert(*dst, Kind::Text);
+                    representations.insert(*dst, Representation::Text);
                 }
                 Inst::Open { dst, path, create } => {
                     // A path is a text, and a text is a pointer with its length in front of it -
                     // whether it was a literal or something the program read or was passed. Both
                     // shapes are the same now, so both are accepted here.
-                    let (path_pointer, path_length) = match kinds.get(path) {
-                        Some(Kind::Str { label, length }) => (
+                    let (path_pointer, path_length) = match representations.get(path) {
+                        Some(Representation::Str { label, length }) => (
                             format!("    adr x0, {label}\n    add x0, x0, #8\n"),
                             format!("    mov x1, #{length}\n"),
                         ),
-                        Some(Kind::Text) => {
+                        Some(Representation::Text) => {
                             let Some(slot) = slots.get(path) else {
                                 return Err(refusal(format!(
                                     "a path in `{}` that no slot was given to",
@@ -3219,12 +3232,13 @@ fn body(
                         )));
                     };
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
-                    kinds.insert(*dst, Kind::Int);
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::WriteText { file, text: value } => {
                     // A text the program read at run time is written the way it is printed: the
                     // pointer is in the slot and the count is in the eight bytes before the bytes.
-                    if let (Some(file_slot), Some(Kind::Text)) = (slots.get(file), kinds.get(value))
+                    if let (Some(file_slot), Some(Representation::Text)) =
+                        (slots.get(file), representations.get(value))
                     {
                         text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
                         let value_slot = slots[value];
@@ -3234,8 +3248,8 @@ fn body(
                         text.push_str("    bl yev_write\n");
                         continue;
                     }
-                    let (Some(file_slot), Some(Kind::Str { label, length })) =
-                        (slots.get(file), kinds.get(value).cloned())
+                    let (Some(file_slot), Some(Representation::Str { label, length })) =
+                        (slots.get(file), representations.get(value).cloned())
                     else {
                         return Err(refusal(format!(
                             "a write of a text that is not a text this back end writes, in `{}`",
@@ -3277,15 +3291,15 @@ fn body(
                                 function.name
                             )));
                         };
-                        match kinds.get(value) {
-                            Some(Kind::Int) => {
+                        match representations.get(value) {
+                            Some(Representation::Int) => {
                                 text.push_str(&format!(
                                     "    ldr x0, [sp, #{}]\n",
                                     offset_of(*slot)
                                 ));
                                 text.push_str("    bl yev_print_i64\n");
                             }
-                            Some(Kind::Text) => {
+                            Some(Representation::Text) => {
                                 text.push_str(&format!(
                                     "    ldr x1, [sp, #{}]\n",
                                     offset_of(*slot)
@@ -3299,7 +3313,7 @@ fn body(
                             // arm is handed cannot reach here: the arm exists so the match is
                             // exhaustive, and it refuses rather than writing a list as if it had a
                             // text form.
-                            Some(Kind::List) => {
+                            Some(Representation::List) => {
                                 return Err(refusal(format!(
                                     "a print of a list in `{}`, which the checker refuses before \
                                      this back end sees the program",
@@ -3309,21 +3323,21 @@ fn body(
                             // A struct has no text form: the checker refuses a print of one
                             // before this back end sees the program, and the arm refuses rather
                             // than writing its first field as if it were the value.
-                            Some(Kind::Function) => {
+                            Some(Representation::Function) => {
                                 return Err(refusal(format!(
                                     "a print of a function value in `{}`, which the checker \
                                      refuses before this back end sees the program",
                                     function.name
                                 )))
                             }
-                            Some(Kind::Struct) => {
+                            Some(Representation::Struct) => {
                                 return Err(refusal(format!(
                                     "a print of a struct in `{}`, which the checker refuses \
                                      before this back end sees the program",
                                     function.name
                                 )))
                             }
-                            Some(Kind::Float) => {
+                            Some(Representation::Float) => {
                                 text.push_str(&format!(
                                     "    ldr x0, [sp, #{}]\n",
                                     offset_of(*slot)
@@ -3334,14 +3348,14 @@ fn body(
                                 text.push_str("    mov x0, #1\n");
                                 text.push_str("    bl yev_write\n");
                             }
-                            Some(Kind::Bool) => {
+                            Some(Representation::Bool) => {
                                 text.push_str(&format!(
                                     "    ldr x0, [sp, #{}]\n",
                                     offset_of(*slot)
                                 ));
                                 text.push_str("    bl yev_print_bool\n");
                             }
-                            Some(Kind::Str { label, length }) => {
+                            Some(Representation::Str { label, length }) => {
                                 let (label, length) = (label.clone(), *length);
                                 text.push_str(&format!("    adr x1, {label}\n"));
                                 text.push_str("    add x1, x1, #8\n");
@@ -3503,7 +3517,7 @@ fn body(
                     text.push_str("    mov x9, #0\n");
                     text.push_str("    str x9, [x0, #24]\n");
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
-                    kinds.insert(*dst, Kind::Function);
+                    representations.insert(*dst, Representation::Function);
                 }
                 Inst::CallValue {
                     dst,
@@ -3578,19 +3592,19 @@ fn body(
                     if wide_result > 1 {
                         // The callee wrote through the pointer it was given; what comes back in
                         // `x0` is not the value.
-                        kinds.insert(*dst, Kind::Struct);
+                        representations.insert(*dst, Representation::Struct);
                         continue;
                     }
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(dst_slot)));
                     let kind = match ty {
-                        Type::I64 => Some(Kind::Int),
-                        Type::Bool => Some(Kind::Bool),
-                        Type::String => Some(Kind::Text),
-                        Type::F64 => Some(Kind::Float),
+                        Type::I64 => Some(Representation::Int),
+                        Type::Bool => Some(Representation::Bool),
+                        Type::String => Some(Representation::Text),
+                        Type::F64 => Some(Representation::Float),
                         _ => None,
                     };
                     if let Some(kind) = kind {
-                        kinds.insert(*dst, kind);
+                        representations.insert(*dst, kind);
                     }
                 }
                 Inst::Closure {
@@ -3656,7 +3670,7 @@ fn body(
                         text.push_str(&format!("    str x9, [x0, #{}]\n", 32 + 8 * index));
                     }
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
-                    kinds.insert(*dst, Kind::Function);
+                    representations.insert(*dst, Representation::Function);
                 }
                 Inst::Build { dst, name, fields } => {
                     // A struct is its fields in the declaration's order, one slot each, and the
@@ -3715,7 +3729,7 @@ fn body(
                             offset_of(base + 1 + index)
                         ));
                     }
-                    kinds.insert(*dst, Kind::Struct);
+                    representations.insert(*dst, Representation::Struct);
                 }
                 Inst::Range { dst, from, to } => {
                     // The two bounds in the slots after the value's own, so a second walk reads them
@@ -3746,7 +3760,7 @@ fn body(
                     };
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base + 1)));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
-                    kinds.insert(*dst, Kind::Int);
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::RangeTo { dst, value } => {
                     let (Some(base), Some(target)) =
@@ -3759,7 +3773,7 @@ fn body(
                     };
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base + 2)));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
-                    kinds.insert(*dst, Kind::Int);
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::Some { dst, value } => {
                     // One at the value's own slot, which is the tag, and the value's slots after it.
@@ -3814,7 +3828,7 @@ fn body(
                     text.push_str("    mov x11, #1\n");
                     text.push_str(&format!("{done}:\n"));
                     text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(target)));
-                    kinds.insert(*dst, Kind::Bool);
+                    representations.insert(*dst, Representation::Bool);
                 }
                 Inst::Unwrap { dst, value } => {
                     // The value's slots, which start after the tag. The reference copies them
@@ -3954,7 +3968,7 @@ fn body(
                     text.push_str("    mov x11, #1\n");
                     text.push_str(&format!("{done}:\n"));
                     text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(target)));
-                    kinds.insert(*dst, Kind::Bool);
+                    representations.insert(*dst, Representation::Bool);
                 }
                 Inst::CaseField {
                     dst,
@@ -4014,14 +4028,14 @@ fn body(
                     ));
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
                     let kind = match field {
-                        Type::I64 => Some(Kind::Int),
-                        Type::Bool => Some(Kind::Bool),
-                        Type::String => Some(Kind::Text),
-                        Type::F64 => Some(Kind::Float),
+                        Type::I64 => Some(Representation::Int),
+                        Type::Bool => Some(Representation::Bool),
+                        Type::String => Some(Representation::Text),
+                        Type::F64 => Some(Representation::Float),
                         _ => None,
                     };
                     if let Some(kind) = kind {
-                        kinds.insert(*dst, kind);
+                        representations.insert(*dst, kind);
                     }
                 }
                 Inst::Field { dst, value, index } => {
@@ -4054,14 +4068,14 @@ fn body(
                             .and_then(|other| other.fields.get(*index))
                             .map(|(_, ty)| ty.clone());
                         let kind = match field {
-                            Some(Type::I64) => Some(Kind::Int),
-                            Some(Type::Bool) => Some(Kind::Bool),
-                            Some(Type::F64) => Some(Kind::Float),
-                            Some(Type::String) => Some(Kind::Text),
+                            Some(Type::I64) => Some(Representation::Int),
+                            Some(Type::Bool) => Some(Representation::Bool),
+                            Some(Type::F64) => Some(Representation::Float),
+                            Some(Type::String) => Some(Representation::Text),
                             _ => None,
                         };
                         if let Some(kind) = kind {
-                            kinds.insert(*dst, kind);
+                            representations.insert(*dst, kind);
                         }
                     }
                 }
@@ -4107,7 +4121,7 @@ fn body(
                         )));
                     };
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
-                    kinds.insert(*dst, Kind::List);
+                    representations.insert(*dst, Representation::List);
                 }
                 Inst::Length { dst, value } => {
                     let Some(slot) = slots.get(value) else {
@@ -4125,7 +4139,7 @@ fn body(
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*slot)));
                     text.push_str("    ldr x9, [x9]\n");
                     text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
-                    kinds.insert(*dst, Kind::Int);
+                    representations.insert(*dst, Representation::Int);
                 }
                 Inst::Convert { dst, value, to } => {
                     let (Some(source), Some(target)) = (slots.get(value), slots.get(dst)) else {
@@ -4134,25 +4148,25 @@ fn body(
                             function.name
                         )));
                     };
-                    let from = match kinds.get(value) {
-                        Some(Kind::Float) => Kind::Float,
-                        Some(Kind::Bool) => Kind::Bool,
-                        _ => Kind::Int,
+                    let from = match representations.get(value) {
+                        Some(Representation::Float) => Representation::Float,
+                        Some(Representation::Bool) => Representation::Bool,
+                        _ => Representation::Int,
                     };
                     match (from, to) {
                         // A whole number widened: `scvtf` rounds to nearest, which is what the
                         // interpreter answers for the one value that cannot be written exactly.
-                        (Kind::Int, crate::yir::Type::F64) => {
+                        (Representation::Int, crate::yir::Type::F64) => {
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
                             text.push_str("    scvtf d0, x0\n");
                             text.push_str("    fmov x9, d0\n");
                             text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(*target)));
-                            kinds.insert(*dst, Kind::Float);
+                            representations.insert(*dst, Representation::Float);
                         }
                         // A fraction truncated towards zero, range-checked first: the machine's own
                         // conversion answers a value nobody asked for outside the range, so the
                         // comparison with both ends happens before it (part 07 §7.1).
-                        (Kind::Float, crate::yir::Type::I64) => {
+                        (Representation::Float, crate::yir::Type::I64) => {
                             let outside =
                                 format!("{}.convert{}", entry(&function.name), slots[dst]);
                             let inside =
@@ -4180,7 +4194,7 @@ fn body(
                             text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
                             text.push_str("    bl yev_convert_stop\n");
                             text.push_str(&format!("{inside}:\n"));
-                            kinds.insert(*dst, Kind::Int);
+                            representations.insert(*dst, Representation::Int);
                         }
                         _ => {
                             return Err(refusal(format!(
@@ -4265,13 +4279,13 @@ fn body(
                     };
                     match &element {
                         Type::F64 => {
-                            kinds.insert(*dst, Kind::Float);
+                            representations.insert(*dst, Representation::Float);
                         }
                         Type::Bool => {
-                            kinds.insert(*dst, Kind::Bool);
+                            representations.insert(*dst, Representation::Bool);
                         }
                         _ => {
-                            kinds.insert(*dst, Kind::Int);
+                            representations.insert(*dst, Representation::Int);
                         }
                     }
                 }
@@ -4289,7 +4303,7 @@ fn body(
                     text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*source)));
                     text.push_str("    bl yev_int_text\n");
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*slot)));
-                    kinds.insert(*dst, Kind::Text);
+                    representations.insert(*dst, Representation::Text);
                 }
                 Inst::TextSlice {
                     dst,
@@ -4392,7 +4406,7 @@ fn body(
                     text.push_str("    mov x1, x2\n");
                     text.push_str("    bl yev_text_slice_cut\n");
                     text.push_str(&format!("{done}:\n"));
-                    kinds.insert(*dst, Kind::Text);
+                    representations.insert(*dst, Representation::Text);
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {
