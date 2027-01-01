@@ -640,6 +640,106 @@ pub fn is_program(path: &Path) -> bool {
         .is_some_and(|extension| extension == "yev")
 }
 
+/// The bootstrap project, copied into `directory` with its driver pointed at `case`, and built.
+///
+/// The bootstrap is a project, not a program with two files beside it: the lexer and the parser are
+/// modules and `src/driver.yev` is the one file that runs. A test therefore builds it the way a
+/// person does, with `yev build` on the directory, rather than compiling one file. A module that
+/// stops being declarations, or a manifest that stops naming the driver, fails here rather than in a
+/// copy of the sources that only the suite has.
+#[track_caller]
+pub fn bootstrap(directory: &Path, case: &Path) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap");
+    let project = directory.join("bootstrap");
+    std::fs::create_dir_all(project.join("src")).expect("the project is made");
+    std::fs::copy(root.join("yev.toml"), project.join("yev.toml")).expect("the manifest is copied");
+    for source in std::fs::read_dir(root.join("src")).expect("the sources are readable") {
+        let path = source.expect("a source").path();
+        if path.extension().is_some_and(|extension| extension == "yev") {
+            let name = path.file_name().expect("a name").to_owned();
+            std::fs::copy(&path, project.join("src").join(name)).expect("the source is copied");
+        }
+    }
+    let driver = project.join("src/driver.yev");
+    let text = std::fs::read_to_string(&driver).expect("the driver is readable");
+    std::fs::write(
+        &driver,
+        text.replace("/yev/driver/case.yev", &case.display().to_string()),
+    )
+    .expect("the driver is written");
+    let binary = directory.join("driver");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&project)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the bootstrap builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    binary
+}
+
+/// The token lines a driver wrote, cut at the separator the tree follows, or why there are none.
+///
+/// The separator is a line no token line can be. A token line is `Kind payload span` or
+/// `Kind span`: its first byte is the first letter of its kind, every kind the scan writes begins
+/// with an ASCII letter, and `-` is not one, so `-- tree --` cannot be a line the scan wrote.
+///
+/// The cut fails rather than passing the whole output through: a marker that went missing would
+/// otherwise leave a comparison holding the tree as if it were the stream, which is a green that
+/// means nothing. More than one marker is the same defect from the other side, so the count is what
+/// is checked.
+///
+/// A marker's presence is also the scan's own verdict, and that is why this answers `Err` instead of
+/// `None`: the driver writes the stream and the marker before it parses anything, so a run that
+/// wrote no marker stopped in the lexer, and a run that wrote one answered the scan whatever it did
+/// afterwards. The exit code cannot say that any more, because the driver's is the whole chain's: a
+/// fragment that lexes and does not parse leaves a stream behind and exits non-zero.
+pub fn stream_written(output: &Output) -> Result<Vec<String>, String> {
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    let marks: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| **line == "-- tree --")
+        .map(|(position, _)| position)
+        .collect();
+    if marks.is_empty() {
+        return Err(format!(
+            "the scan did not answer: the driver wrote no `-- tree --` line, so it stopped before \
+             the stream was complete, and a missing separator is not a refusal and not a pass: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    if marks.len() > 1 {
+        return Err(format!(
+            "the driver wrote {} lines `-- tree --`, where it writes exactly one between the \
+             stream and the tree",
+            marks.len()
+        ));
+    }
+    Ok(lines[..marks[0]]
+        .iter()
+        .map(|line| line.to_string())
+        .collect())
+}
+
+/// The token lines a driver wrote, cut at the separator the tree follows, named for the case.
+///
+/// For a site whose every run is expected to answer the scan: a run that wrote no marker is a
+/// failure of that site's own premise, and it says so with the case's name in it.
+#[track_caller]
+pub fn stream_of(output: &Output, case: &str) -> Vec<String> {
+    match stream_written(output) {
+        Ok(lines) => lines,
+        Err(reason) => panic!("{case}: {reason}"),
+    }
+}
+
 /// The directory the corpus lives in.
 pub fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")

@@ -1,0 +1,21 @@
+// The driver, as far as it goes: a source in, and the tree of it out.
+//
+// The two passes are here and in this order. The lexer answers the written form's lines for the
+// source, and the parser reads those lines and writes the tree - and there is no file between them,
+// which is what makes this a chain rather than two programs that happen to agree on the corpus.
+// `docs/bootstrap/fixed-point-notes.md` is the shape this is the first piece of: a compiler in the
+// language, so that the fixed point is defined over a chain that has no Rust in it.
+//
+// A module is declarations - a `let` at the top level of one is `YEV2040` - so this is the one file
+// of the project that runs. The lexer and the parser are imported, and `yev build bootstrap` builds
+// this and refuses any module that stops being declarations.
+
+import lexer.{lex};
+import parser.{parse_lines};
+
+let path: String = "/yev/driver/case.yev";
+let read: ?List<Int64> = read_bytes(path);
+var empty: List<Int64> = [];
+let source: List<Int64> = read ?? empty;
+let lines: List<String> = lex(source);
+parse_lines(lines);

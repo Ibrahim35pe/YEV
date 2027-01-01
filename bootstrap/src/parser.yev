@@ -11,7 +11,11 @@
 // the subset has no way to build a text from a list of bytes, but a byte in 32..126 is one character
 // of the alphabet below, so a text is built one character at a time with `text_slice`.
 
-let ALPHABET: String = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+// The 95 printable characters of the form, which is what a byte of it is a character of: the form
+// is printable ASCII by construction, so a text is built a character at a time out of this one.
+fn alphabet() -> String {
+    return " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+}
 
 struct Token {
     kind: String,
@@ -2207,36 +2211,54 @@ fn bool_text(value: Bool) -> String {
     return "false";
 }
 
-// The tree of a token form, from its bytes: the tokens written back so a test can hold the
-// stream to Stage 0's, then the items parsed one after another. This is a function rather than
-// the tail of the program so that a driver holding the form in memory can call it - the entry
-// point below reads the file and calls it with what it read, which is what keeps this program's
-// own comparison to `yev ast` measuring what it always did.
-fn parse_bytes(alphabet: String, bytes: List<Int64>) -> Int64 {
-    if (len(bytes) == 0) {
+// The tree of a token form, from the lines the lexer answered.
+//
+// The form is one line a token, so the lines are joined back with the newline the form writes between
+// them and read as the bytes the reader takes: a text is a run of bytes in this subset and there is
+// no way to hand a text to something that wants bytes. The lines are the guard as well as the input -
+// a line that does not read back as the line it was given is a field this reader would drop, and it
+// stops rather than parse a stream that is not the one it was handed. That guard is a refusal rather
+// than a printed second copy because a copy invites a comparison someone can forget to make.
+//
+// What it writes, in order: the lines it was given, then `-- tree --`, then the items parsed one
+// after another. The separator is a line no token line can be - a token line's first byte is the
+// first letter of its kind, and `-` is not one - so a test can cut the stream from the tree.
+pub fn parse_lines(lines: List<String>) -> Int64 {
+    if (len(lines) == 0) {
         panic("the token form is empty: there is no file where the parser looks for one");
     }
-    let tokens: List<Token> = tokens_of(alphabet, bytes);
-    var index: Int64 = 0;
-    while (index < len(tokens)) {
-        print(written(tokens[index]));
-        index = index + 1;
+    var bytes: List<Int64> = [];
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        let line: String = lines[i];
+        let width: Int64 = text_length(line);
+        var k: Int64 = 0;
+        while (k < width) {
+            bytes = push(bytes, text_byte(line, k));
+            k = k + 1;
+        }
+        if (i + 1 < len(lines)) {
+            bytes = push(bytes, 10);
+        }
+        i = i + 1;
     }
-
-    // The stream above is the reader's own answer, and it is printed so that a test can hold it to the
-    // stream Stage 0 wrote: a tree parsed from a stream that was read wrongly would be a tree of the
-    // wrong program, and the separator is where one answer ends and the other begins.
+    let table: String = alphabet();
+    let tokens: List<Token> = tokens_of(table, bytes);
+    if (len(tokens) != len(lines)) {
+        panic("a line of the token form read as no token: the form is one line a token");
+    }
+    var j: Int64 = 0;
+    while (j < len(lines)) {
+        if (written(tokens[j]) != lines[j]) {
+            panic("a line of the token form does not read back as the line it was");
+        }
+        print(lines[j]);
+        j = j + 1;
+    }
     print("-- tree --");
-
     var cursor: Int64 = 0;
     while (cursor < len(tokens) && kind_at(tokens, cursor) != "Eof") {
-        cursor = item_at(alphabet, tokens, cursor);
+        cursor = item_at(table, tokens, cursor);
     }
     return cursor;
 }
-
-let path: String = "/yev/parser/tokens.txt";
-let read: ?List<Int64> = read_bytes(path);
-var empty: List<Int64> = [];
-let bytes: List<Int64> = read ?? empty;
-let parsed: Int64 = parse_bytes(ALPHABET, bytes);

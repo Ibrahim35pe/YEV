@@ -18,6 +18,7 @@ https://www.unicode.org/Public/UCD/latest/ucd/ on 2026-12-28. Alphabetic is the 
 
 import pathlib
 import sys
+import textwrap
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCAN = HERE.parent.parent / "bootstrap" / "src" / "lexer.yev"
@@ -97,11 +98,20 @@ def block():
     return "\n".join(lines)
 
 
+# The block sits inside `pub fn lex`, because a module is declarations and a table at the top level
+# of one is `YEV2040`. The script owns the indentation with the text, so `--check` still compares the
+# bytes in the file rather than the bytes the data would produce unindented.
+INDENT = "    "
+
+
 def main():
     scan = SCAN.read_text(encoding="utf-8")
-    begin = scan.index(BEGIN)
+    # The marker's line starts at its indentation, and the block the script writes carries that
+    # indentation of its own: the slice it is compared with and written over starts at the beginning
+    # of the line, not at the first character of the comment.
+    begin = scan.rindex("\n", 0, scan.index(BEGIN)) + 1
     end = scan.index(END, begin) + len(END)
-    fresh = block()
+    fresh = textwrap.indent(block(), INDENT)
     if "--check" in sys.argv:
         if scan[begin:end] != fresh:
             print("the table in the scan and the Unicode data disagree", file=sys.stderr)

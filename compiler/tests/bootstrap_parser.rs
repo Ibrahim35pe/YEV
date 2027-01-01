@@ -1,11 +1,14 @@
 //! The parser in YEV, held to Stage 0 over the corpus: the token stream it read, and the item header
 //! it parsed out of it (`docs/bootstrap/parser.md`).
 //!
-//! `bootstrap/src/parser.yev` prints two answers, in order: the token stream it read, and then,
-//! after `-- tree --`, the header of every item it reached. The first half is the reader's guard -
-//! a tree parsed from a stream that was read wrongly would be a tree of the wrong program - and the
-//! second half is the parser's, compared line for line with the header lines of `yev ast` for the
-//! same case.
+//! The program built here is the driver, not the parser alone: `bootstrap/src/driver.yev` reads a
+//! source, hands its bytes to the lexer, and hands the lines the lexer answered to the parser, so
+//! what this holds is the chain Stage 0's two commands stand in for. It prints two answers, in
+//! order: the token stream the lexer answered, and then, after `-- tree --`, the header of every
+//! item the parser reached. The first half is the chain's guard - a tree parsed from a stream that
+//! was read wrongly would be a tree of the wrong program - and it is compared with `yev tokens`'
+//! output for the same case; the second half is the parser's, compared line for line with the
+//! header lines of `yev ast`.
 //!
 //! A case the parser does not cover is not skipped silently: it is named, and the test requires that
 //! the reason it is not covered is a boundary it can see in Stage 0's tree and one the parser states -
@@ -325,26 +328,8 @@ fn every_line_the_parser_writes_is_a_line_the_comparison_collects() {
 #[test]
 fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers() {
     let directory = common::scratch();
-    let stream = directory.join("tokens.txt");
-    let program = directory.join("parse.yev");
-    std::fs::write(
-        &program,
-        parser().replace("/yev/parser/tokens.txt", &stream.display().to_string()),
-    )
-    .expect("the parser is written");
-    let binary = directory.join("parse");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the parser builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let case = directory.join("case.yev");
+    let binary = common::bootstrap(&directory, &case);
 
     let mut covered = 0usize;
     let mut uncovered: Vec<String> = Vec::new();
@@ -360,7 +345,7 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        std::fs::write(&stream, &tokens).expect("the stream is written");
+        std::fs::copy(&path, &case).expect("the case is copied where the driver reads");
         let answered = common::output(&binary, None).expect("the parser runs");
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
         if !answered.status.success() {
@@ -378,10 +363,17 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
             }
             continue;
         }
-        let Some((read, parsed)) = written.split_once("-- tree --\n") else {
-            defects.push(format!("{name}: the parser wrote no tree at all"));
+        let marks = written.matches("-- tree --\n").count();
+        if marks != 1 {
+            defects.push(format!(
+                "{name}: the parser wrote {marks} lines `-- tree --`, where it writes exactly one \
+                 between the stream and the tree"
+            ));
             continue;
-        };
+        }
+        let (read, parsed) = written
+            .split_once("-- tree --\n")
+            .expect("the separator is there");
         if read != tokens {
             defects.push(format!(
                 "{name}: the stream the parser read is not the stream it was given"
@@ -439,26 +431,8 @@ fn the_parser_reads_the_stream_and_answers_the_item_headers_stage_zero_answers()
 #[test]
 fn the_programs_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them() {
     let directory = common::scratch();
-    let stream = directory.join("tokens.txt");
-    let program = directory.join("parse.yev");
-    std::fs::write(
-        &program,
-        parser().replace("/yev/parser/tokens.txt", &stream.display().to_string()),
-    )
-    .expect("the parser is written");
-    let binary = directory.join("parse");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the parser builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let case = directory.join("case.yev");
+    let binary = common::bootstrap(&directory, &case);
 
     let patterns = [
         (
@@ -496,7 +470,7 @@ fn the_programs_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them(
             defects.push(format!("{name}: the compiler wrote no tree"));
             continue;
         };
-        std::fs::write(&stream, &tokens).expect("the stream is written");
+        std::fs::copy(&path, &case).expect("the case is copied where the driver reads");
         let answered = common::output(&binary, None).expect("the parser runs");
         if !answered.status.success() {
             defects.push(format!(
@@ -509,10 +483,17 @@ fn the_programs_the_corpus_does_not_carry_are_read_the_way_the_form_writes_them(
             continue;
         }
         let written = String::from_utf8_lossy(&answered.stdout).to_string();
-        let Some((read, parsed)) = written.split_once("-- tree --\n") else {
-            defects.push(format!("{name}: the parser wrote no tree at all"));
+        let marks = written.matches("-- tree --\n").count();
+        if marks != 1 {
+            defects.push(format!(
+                "{name}: the parser wrote {marks} lines `-- tree --`, where it writes exactly one \
+                 between the stream and the tree"
+            ));
             continue;
-        };
+        }
+        let (read, parsed) = written
+            .split_once("-- tree --\n")
+            .expect("the separator is there");
         if read != tokens {
             defects.push(format!(
                 "{name}: the stream the parser read is not the stream it was given"

@@ -603,26 +603,10 @@ fn tokens_of(path: &Path) -> Result<Vec<String>, String> {
 fn the_scan_writes_the_written_form_of_every_case_it_covers() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    // The scan reads one path, so it is built once for this file and every case is written there.
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    // The driver reads one path, so the project is built once for this file and every case is
+    // written there: what the seven sites below build is the two-pass driver, and what they compare
+    // is its stream, cut at the separator the tree follows.
+    let binary = common::bootstrap(&directory, &case);
 
     let mut covered: Vec<String> = Vec::new();
     let mut defects: Vec<String> = Vec::new();
@@ -642,10 +626,7 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
         std::fs::write(&case, &text).expect("the case is copied");
         covered.push(name.clone());
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
+        let written: Vec<String> = common::stream_of(&ran, &name);
         if written != expected {
             defects.push(format!(
                 "{name}: the scan wrote {written:?}, Stage 0 wrote {expected:?}"
@@ -752,25 +733,7 @@ const REFUSED_BY_STAGE_ZERO: [(&str, &str); 23] = [
 fn a_refused_case_writes_no_token_before_it_stops() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
 
     let mut refused: Vec<(String, String)> = Vec::new();
     for path in cases() {
@@ -826,25 +789,7 @@ fn a_refused_case_writes_no_token_before_it_stops() {
 fn a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
     // The marker `BAD` stands where the bad bytes go.
     let splice = |place: &str, bad: &[u8]| -> Vec<u8> {
         let bytes = place.as_bytes();
@@ -885,16 +830,12 @@ fn a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits() {
             let source = splice(place, bad);
             std::fs::write(&case, &source).expect("the case is written");
             let ran = common::output(&binary, None).expect("the scan runs");
-            let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .map(|line| line.to_string())
-                .collect();
             match tokens_of(&case) {
                 Ok(_) => defects.push(format!(
                     "{place:?} with {bad:?}: Stage 0 lexes it, so it is not invalid UTF-8"
                 )),
                 Err(_) => {
-                    if ran.status.success() {
+                    if let Ok(written) = common::stream_written(&ran) {
                         defects.push(format!(
                             "{place:?} with {bad:?}: Stage 0 refuses it and the scan wrote {written:?}"
                         ));
@@ -914,18 +855,17 @@ fn a_source_that_is_not_valid_utf8_is_refused_wherever_the_byte_sits() {
     ] {
         std::fs::write(&case, valid).expect("the case is written");
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
         match tokens_of(&case) {
-            Ok(stream) => {
-                if written != stream {
-                    defects.push(format!(
-                        "{valid:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
-                    ));
+            Ok(stream) => match common::stream_written(&ran) {
+                Ok(written) => {
+                    if written != stream {
+                        defects.push(format!(
+                            "{valid:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                        ));
+                    }
                 }
-            }
+                Err(reason) => defects.push(format!("{valid:?}: {reason}")),
+            },
             Err(error) => defects.push(format!("{valid:?}: Stage 0 refuses it: {error}")),
         }
         checked += 1;
@@ -959,25 +899,7 @@ fn a_generated_source_lexes_the_same_way_on_both_sides() {
     }
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
     let tokens: [&str; 24] = [
         "let",
         "x",
@@ -1020,20 +942,19 @@ fn a_generated_source_lexes_the_same_way_on_both_sides() {
         }
         std::fs::write(&case, &source).expect("the source is written");
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
         match tokens_of(&case) {
-            Ok(stream) => {
-                if written != stream {
-                    defects.push(format!(
-                        "{source:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
-                    ));
+            Ok(stream) => match common::stream_written(&ran) {
+                Ok(written) => {
+                    if written != stream {
+                        defects.push(format!(
+                            "{source:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                        ));
+                    }
                 }
-            }
+                Err(reason) => defects.push(format!("{source:?}: {reason}")),
+            },
             Err(_) => {
-                if ran.status.success() {
+                if let Ok(written) = common::stream_written(&ran) {
                     defects.push(format!(
                         "{source:?}: Stage 0 refuses it and the scan wrote {written:?}"
                     ));
@@ -1216,25 +1137,7 @@ fn every_codepoint_is_the_one_unicode_calls_alphabetic() {
 fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
     let mut codepoints: Vec<u32> = (0u32..=0x1f).collect();
     codepoints.push(0x7f);
     codepoints.extend(
@@ -1252,10 +1155,7 @@ fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
             let line = format!("let x = {run}{separator};");
             std::fs::write(&case, &line).expect("the line is written");
             let ran = common::output(&binary, None).expect("the scan runs");
-            let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .map(|line| line.to_string())
-                .collect();
+            let written: Vec<String> = common::stream_of(&ran, &line);
             match tokens_of(&case) {
                 Ok(stream) => {
                     if written != stream {
@@ -1280,20 +1180,19 @@ fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
         };
         std::fs::write(&case, &line).expect("the line is written");
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
         match tokens_of(&case) {
-            Ok(stream) => {
-                if written != stream {
-                    defects.push(format!(
-                        "U+{cp:04X}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
-                    ));
+            Ok(stream) => match common::stream_written(&ran) {
+                Ok(written) => {
+                    if written != stream {
+                        defects.push(format!(
+                            "U+{cp:04X}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                        ));
+                    }
                 }
-            }
+                Err(reason) => defects.push(format!("U+{cp:04X}: {reason}")),
+            },
             Err(_) => {
-                if ran.status.success() {
+                if let Ok(written) = common::stream_written(&ran) {
                     defects.push(format!(
                         "U+{cp:04X}: Stage 0 refuses it and the scan wrote {written:?}"
                     ));
@@ -1321,25 +1220,7 @@ fn whitespace_and_the_bom_are_the_ones_stage_zero_has() {
 fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
     // Lines Stage 0 lexes: the scan must write the same stream, and not stop on them.
     let lexed = [
         "42abc",
@@ -1444,22 +1325,21 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
     for word in &reserved {
         std::fs::write(&case, word).expect("the word is written");
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
         match tokens_of(&case) {
             // A word that is reserved for later and also a keyword the compiler implements - `const`
             // is both - is lexed as the keyword, and the scan writes the same stream.
-            Ok(stream) => {
-                if written != stream {
-                    defects.push(format!(
-                        "{word:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
-                    ));
+            Ok(stream) => match common::stream_written(&ran) {
+                Ok(written) => {
+                    if written != stream {
+                        defects.push(format!(
+                            "{word:?}: the scan wrote {written:?} and Stage 0 wrote {stream:?}"
+                        ));
+                    }
                 }
-            }
+                Err(reason) => defects.push(format!("{word:?}: {reason}")),
+            },
             Err(_) => {
-                if ran.status.success() {
+                if let Ok(written) = common::stream_written(&ran) {
                     defects.push(format!(
                         "{word:?}: Stage 0 refuses it as a reserved word and the scan wrote \
                          {written:?}"
@@ -1480,15 +1360,15 @@ fn a_line_the_corpus_does_not_reach_is_lexed_the_same_way() {
             }
         };
         let ran = common::output(&binary, None).expect("the scan runs");
-        let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .map(|line| line.to_string())
-            .collect();
-        if !ran.status.success() || written != expected {
-            defects.push(format!(
-                "{line:?}: the scan wrote {written:?} and Stage 0 wrote {expected:?}: {}",
-                String::from_utf8_lossy(&ran.stderr).trim()
-            ));
+        match common::stream_written(&ran) {
+            Ok(written) => {
+                if written != expected {
+                    defects.push(format!(
+                        "{line:?}: the scan wrote {written:?} and Stage 0 wrote {expected:?}"
+                    ));
+                }
+            }
+            Err(reason) => defects.push(format!("{line:?}: {reason}")),
         }
     }
     for line in refused {
@@ -1695,25 +1575,7 @@ fn ends(lines: &[String]) -> Vec<usize> {
 fn a_token_is_written_before_the_bytes_after_it_are_read() {
     let directory = common::scratch();
     let case = directory.join("case.yev");
-    let program = directory.join("scan.yev");
-    std::fs::write(
-        &program,
-        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
-    )
-    .expect("the scan is written");
-    let binary = directory.join("scan");
-    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
-        .arg("build")
-        .arg(&program)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .expect("the compiler runs");
-    assert!(
-        build.status.success(),
-        "the scan builds: {}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    let binary = common::bootstrap(&directory, &case);
     // A case of each shape the scan has a branch for, and the whole of each.
     let named = [
         "number_bases.yev",
@@ -1745,10 +1607,7 @@ fn a_token_is_written_before_the_bytes_after_it_are_read() {
             }
             std::fs::write(&case, &source[..end]).expect("the case is written");
             let ran = common::output(&binary, None).expect("the scan runs");
-            let written: Vec<String> = String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .map(|line| line.to_string())
-                .collect();
+            let written: Vec<String> = common::stream_of(&ran, name);
             // The cut source's stream is exactly the whole case's tokens that end at or before the
             // cut, then the `Eof` that says where the cut is. Equality, not a prefix: a stream that
             // dropped its last token and wrote the `Eof` would pass a prefix comparison, and that is
