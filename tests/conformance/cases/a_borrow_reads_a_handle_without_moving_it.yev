@@ -5,9 +5,9 @@ fn read_through(file: &File) -> String {
     return read_text(file);
 }
 {
-    let out = create("/tmp/yev-conformance-borrow.txt");
+    let out = create("borrow.txt");
     write_text(out, "read through a borrow");
 }
-let input = open("/tmp/yev-conformance-borrow.txt");
+let input = open("borrow.txt");
 print(read_through(&input));
 print(read_text(input));

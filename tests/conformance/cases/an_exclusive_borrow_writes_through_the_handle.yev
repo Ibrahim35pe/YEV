@@ -5,8 +5,8 @@ fn write_through(file: &mut File) -> Unit {
     write_text(file, "written through an exclusive borrow");
 }
 {
-    let out = create("/tmp/yev-conformance-borrow-exclusive.txt");
+    let out = create("borrow-exclusive.txt");
     write_through(&mut out);
 }
-let handle = open("/tmp/yev-conformance-borrow-exclusive.txt");
+let handle = open("borrow-exclusive.txt");
 print(read_text(handle));

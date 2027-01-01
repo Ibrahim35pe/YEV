@@ -3,9 +3,9 @@
 // shared borrow of a different handle is a promise about a different value (part 11 §11.5).
 fn two(first: &File, second: &mut File) -> Int64 { return 1; }
 {
-    let out = create("/tmp/yev-conformance-borrow-b.txt");
+    let out = create("borrow-b.txt");
     write_text(out, "x");
 }
-let handle = open("/tmp/yev-conformance-borrow-b.txt");
-let other = create("/tmp/yev-conformance-borrow-c.txt");
+let handle = open("borrow-b.txt");
+let other = create("borrow-c.txt");
 print(two(&handle, &mut other));

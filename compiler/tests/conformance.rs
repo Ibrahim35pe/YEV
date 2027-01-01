@@ -27,13 +27,15 @@ fn cases_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases")
 }
 
-/// The prefix a case writes its files under. A case program names its files by path, and the
-/// suite runs every program several times, two of those runs at once: a path in the source would
-/// be one file every execution shares, so one execution's `create` can truncate it between
-/// another's write and read, and a file an earlier run left behind can answer a read that this
-/// run never wrote. The suite replaces this prefix with a directory made for one execution and
-/// removed after it, and a case that names any other path in `/tmp` is refused rather than left
-/// to race or to read what is already there (part 11 §11.5).
+/// The prefix a case used to write its files under, kept for the substitution below.
+///
+/// A case program names its files by path, and the suite runs every program several times, two of
+/// those runs at once: a path in the source would be one file every execution shares, so one
+/// execution's `create` can truncate it between another's write and read, and a file an earlier run
+/// left behind can answer a read that this run never wrote. The corpus answers that by naming its
+/// files relatively, so the run's directory decides where they land; the prefix stays for the cases
+/// that still write one, and a case that names any other absolute path in `/tmp` is refused rather
+/// than left to race or to read what is already there (part 11 §11.5).
 const CASE_PATH_PREFIX: &str = "/tmp/yev-conformance-";
 
 /// A directory for one execution of one case, removed when it is dropped: a panic in the middle of
@@ -102,9 +104,20 @@ fn case_source_text(path: &Path, directory: &CaseDirectory, text: &str) -> Sourc
                 continue;
             };
             let named = &rest[..rest.find('"').unwrap_or(0)];
+            // A relative name is the corpus's rule now: the run resolves it against the directory it
+            // was given, so it lands inside this execution's own whatever the program computes it
+            // from, and the same case cannot read what another run left. An absolute path has to be
+            // inside the directory this execution made, which is the older form the corpus used and
+            // the one a case must not reach for.
             assert!(
-                named.starts_with(directory.path()),
-                "{}: a case opens and creates files under {CASE_PATH_PREFIX} and nowhere else, and this one names `{named}`, which is not a file this execution made",
+                name_stays_inside(named, directory.path()),
+                "{}: a case names its files inside the directory it runs in, and `{named}` is not \
+                 one of them",
+                path.display()
+            );
+            assert!(
+                !named.starts_with('/') || named.starts_with(directory.path()),
+                "{}: a case names its files relatively, or under {CASE_PATH_PREFIX} and nowhere else, and this one names `{named}`, which is not a file this execution made",
                 path.display()
             );
         }
@@ -117,6 +130,22 @@ fn case_source_text(path: &Path, directory: &CaseDirectory, text: &str) -> Sourc
         );
     }
     Source::new(path.to_string_lossy().as_ref(), &text)
+}
+
+/// Whether a path a case names stays inside the directory the run was given.
+///
+/// A relative name resolves against that directory, so it lands inside it - unless it climbs out,
+/// which a name with a `..` component does whatever it starts with: `../x`, `a/../../x` and
+/// `./../x` all leave, and a check that only asks whether a name is absolute lets all three
+/// through. An absolute name has to be inside the directory the suite made for this execution.
+fn name_stays_inside(named: &str, directory: &str) -> bool {
+    if std::path::Path::new(named)
+        .components()
+        .any(|component| component == std::path::Component::ParentDir)
+    {
+        return false;
+    }
+    !named.starts_with('/') || named.starts_with(directory)
 }
 
 /// The diagnostic a failing case must produce.
@@ -464,4 +493,34 @@ fn every_program_that_runs_produces_the_same_output_twice() {
         compared, expected,
         "the sweep compared {compared} programs and {expected} have an expectation"
     );
+}
+
+/// The shapes the review will run against this rule: three that climb out and one absolute path
+/// outside the run's directory, refused, and the shapes a case actually uses, accepted.
+#[test]
+fn a_case_cannot_name_a_file_outside_the_directory_it_runs_in() {
+    let directory = "/tmp/yev-conformance-1234-5/";
+    for outside in [
+        "../x",
+        "a/../../x",
+        "./../x",
+        "/tmp/other.txt",
+        "/yev/this/file",
+    ] {
+        assert!(
+            !name_stays_inside(outside, directory),
+            "`{outside}` leaves the directory the run was given"
+        );
+    }
+    for inside in [
+        "borrow.txt",
+        "a/b.txt",
+        "./borrow.txt",
+        "/tmp/yev-conformance-1234-5/x.txt",
+    ] {
+        assert!(
+            name_stays_inside(inside, directory),
+            "`{inside}` stays inside the directory the run was given"
+        );
+    }
 }

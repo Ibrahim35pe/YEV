@@ -1,7 +1,7 @@
 // part 13
 // A task's result crosses out of the task, and a `File` cannot (part 13 §13.4.4).
 fn work() -> File {
-    let own = open("/tmp/yev-conformance-resource.txt");
+    let own = open("resource.txt");
     return own;
 }
 

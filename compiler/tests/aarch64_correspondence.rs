@@ -221,10 +221,15 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
                 continue;
             }
         };
-        let directory = scratch();
+        // Two directories, one for each path: a program that writes a file and reads it back has to
+        // read what it wrote, not what the other path left. They shared one directory until now, and
+        // the corpus's writing cases ran the interpreter first - so the target could answer by reading
+        // the interpreter's bytes, which is a comparison that can be true for the wrong reason.
+        let interpreted_directory = scratch();
+        let target_directory = scratch();
         let interpreted = {
             let mut output = Vec::new();
-            let result = yev::run_in(&source, &directory, &mut output);
+            let result = yev::run_in(&source, &interpreted_directory, &mut output);
             let headline = result.as_ref().err().map(|raised| {
                 // The interpreter's report begins with its headline and then names where it was
                 // raised and the calls in progress. The target writes the headline alone, because
@@ -243,8 +248,9 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
                 headline,
             )
         };
-        let (status, written, said, timed_out) = run_emitted(&emitted, &name, &directory);
-        let _ = std::fs::remove_dir_all(&directory);
+        // No removal here: each `scratch` answers a guard that removes its own directory when it
+        // drops, at the end of this iteration.
+        let (status, written, said, timed_out) = run_emitted(&emitted, &name, &target_directory);
         if timed_out {
             did_not_finish.push(name);
             continue;

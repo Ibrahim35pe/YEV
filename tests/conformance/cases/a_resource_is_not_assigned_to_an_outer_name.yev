@@ -1,9 +1,9 @@
 // part 11
 // A handle assigned to a name outside the scope that opened it would outlive its
 // release, so the assignment is refused (part 11 §11.5).
-var outer = create("/tmp/yev-conformance-outer.txt");
+var outer = create("outer.txt");
 {
-    let inner = create("/tmp/yev-conformance-inner.txt");
+    let inner = create("inner.txt");
     outer = inner;
 }
 write_text(outer, "after the inner scope");

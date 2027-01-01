@@ -1,5 +1,5 @@
 // The same rule for `loop`.
-let handle = create("/tmp/yev-conformance-loop-move.txt");
+let handle = create("loop-move.txt");
 loop {
     let moved = handle;
     write_text(moved, "g");
