@@ -2303,6 +2303,23 @@ fn body(
     // A function whose result takes more than one slot receives a pointer to the caller's slots in
     // `x0` and keeps it in a slot of its own for the whole body, because the registers are the body's
     // to lose. The slot is taken after the pass so no value can have it.
+    // How many of this body's parameters are the captures of the anonymous function it is the body
+    // of. A lifted body's parameters are its captures first and then the closure's own arguments,
+    // and this number is the only place that boundary is written down: nothing in the types says it,
+    // and the count in the closure's block is a run-time value, which is too late to decide which
+    // register an argument arrives in.
+    let captures = function.captures;
+    // Where each parameter's slots are, by position. A capture's slots are filled from the closure's
+    // block in the prologue, and the prologue runs before the instructions that would have said
+    // where those slots are.
+    let mut param_slots: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for block in &function.blocks {
+        for instruction in &block.insts {
+            if let Inst::Param { dst, index } = instruction {
+                param_slots.insert(*index, slots[dst]);
+            }
+        }
+    }
     let sret = if crate::native::slots_of(module, &function.result) > 1 {
         let slot = next_slot;
         next_slot += 1;
@@ -2325,7 +2342,21 @@ fn body(
     if let Some(slot) = sret {
         // The caller's slots, kept for the whole body: the registers the body uses are its own to
         // lose, and `Return` is the last thing it does.
-        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+        // The pointer to the caller's slots is the second register, because the first is the
+        // block register every call writes - zero for a call that names its callee.
+        text.push_str(&format!("    str x1, [sp, #{}]\n", offset_of(slot)));
+    }
+    if captures > 0 {
+        // The closure's block arrived in `x0`, the hidden first parameter a call through a value
+        // passes ahead of the closure's own arguments. Its header is four words - the address, the
+        // name, the name's length and the capture count - so capture `i` is the word at `32 + 8i`,
+        // and it is copied into the slot of parameter `i`. The count is the compile-time one, so the
+        // copy is unrolled and takes no counter and no loop.
+        for index in 0..captures {
+            let slot = param_slots[&index];
+            text.push_str(&format!("    ldr x9, [x0, #{}]\n", 32 + 8 * index));
+            text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(slot)));
+        }
     }
     // The call depth is the language's, not the machine's: a recursion the interpreter stops at two
     // hundred frames has to stop here at the same frame, or the program runs until the process's
@@ -2383,7 +2414,35 @@ fn body(
                     // the procedure call standard says and what the caller below relies on.
                     // A function whose result is wide took `x0` for the pointer to the caller's
                     // slots, so every parameter arrives one register later than its position.
-                    let register = index + usize::from(sret.is_some());
+                    // A lifted body is a third case: `x0` holds its closure's block, the prologue
+                    // has copied its captures out of that block into their own slots, and its first
+                    // own argument is in `x1`. So a capture is not read from a register at all, and
+                    // every argument is one register later than its position among the arguments.
+                    if captures > 0 && *index < captures {
+                        // The slot is already filled by the prologue; only the kind has to be
+                        // recorded, because it is the parameter's type that says whether a slot
+                        // holds text or a number.
+                        match function.params.get(*index) {
+                            Some(Type::I64) => {
+                                kinds.insert(*dst, Kind::Int);
+                            }
+                            Some(Type::Bool) => {
+                                kinds.insert(*dst, Kind::Bool);
+                            }
+                            Some(Type::String) => {
+                                kinds.insert(*dst, Kind::Text);
+                            }
+                            Some(Type::F64) => {
+                                kinds.insert(*dst, Kind::Float);
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    // `x0` is the block register, which every call writes: the closure's block
+                    // here, and zero for a call that names its callee. So the first own argument is
+                    // in `x1`, and one more register later when the result is wide.
+                    let register = index - captures + 1 + usize::from(sret.is_some());
                     if register >= 8 {
                         return Err(refusal(format!(
                             "parameter {} of `{}`: this back end passes the first eight in \
@@ -2864,11 +2923,11 @@ fn body(
                     args,
                     ..
                 } => {
-                    if args.len() > 8 {
+                    if args.len() > 7 {
                         return Err(refusal(format!(
                             "a call of `{callee}` with {} arguments: this back end passes the \
-                             first eight in registers and the rest on the stack, which it does not \
-                             write yet",
+                             first seven in registers, the eighth register being the block one, \
+                             and the rest on the stack, which it does not write yet",
                             args.len()
                         )));
                     }
@@ -2879,7 +2938,11 @@ fn body(
                         .get(callee)
                         .map(|ty| crate::native::slots_of(module, ty))
                         .unwrap_or(1);
-                    let mut register = 0usize;
+                    // The block register first, zero because this call names its callee and there
+                    // is no closure behind it: a body that captures reads its block from here, and
+                    // a body that does not never looks at it.
+                    text.push_str("    mov x0, #0\n");
+                    let mut register = 1usize;
                     if wide_result > 1 {
                         let Some(slot) = slots.get(dst) else {
                             return Err(refusal(format!(
@@ -2887,8 +2950,8 @@ fn body(
                                 function.name
                             )));
                         };
-                        text.push_str(&format!("    add x0, sp, #{}\n", offset_of(*slot)));
-                        register = 1;
+                        text.push_str(&format!("    add x1, sp, #{}\n", offset_of(*slot)));
+                        register = 2;
                     }
                     for argument in args.iter() {
                         let Some(slot) = slots.get(argument) else {
@@ -3364,12 +3427,19 @@ fn body(
                             callee.0
                         )));
                     };
+                    // The block is the hidden first parameter, always, whether the value behind it
+                    // is a closure with captures or a plain function with none: the block says which
+                    // it is in its fourth word, and a body that captures reads its captures from
+                    // there while a body that does not never looks at the register. One convention
+                    // for both is what lets a value that arrived as a parameter be called at all,
+                    // since the caller of a higher-order function cannot see which of the two it
+                    // will be handed.
                     for (index, argument) in args.iter().enumerate() {
-                        if index >= 8 {
+                        if index + 1 >= 8 {
                             return Err(refusal(format!(
-                                "a call through a value in `{}` with more than eight arguments: \
-                                 the ninth is passed on the stack, which this back end does not \
-                                 write yet",
+                                "a call through a value in `{}` with more than seven arguments: \
+                                 the eighth register is the block's, and the rest go on the stack, \
+                                 which this back end does not write yet",
                                 function.name
                             )));
                         }
@@ -3379,9 +3449,17 @@ fn body(
                                 function.name, argument.0
                             )));
                         };
-                        text.push_str(&format!("    ldr x{index}, [sp, #{}]\n", offset_of(*slot)));
+                        text.push_str(&format!(
+                            "    ldr x{}, [sp, #{}]\n",
+                            index + 1,
+                            offset_of(*slot)
+                        ));
                     }
                     text.push_str(&format!("    ldr x10, [sp, #{}]\n", offset_of(callee_slot)));
+                    // The block itself, ahead of the arguments: the callee's prologue copies the
+                    // captures it holds into its own parameter slots, and a callee with none ignores
+                    // the register.
+                    text.push_str("    mov x0, x10\n");
                     text.push_str("    ldr x9, [x10]\n");
                     text.push_str("    blr x9\n");
                     let Some(slot) = slots.get(dst).copied() else {
@@ -3427,15 +3505,6 @@ fn body(
                     // refused by name rather than built and answered with whatever the callee's
                     // first register happened to hold: measured, a capturing closure printed a
                     // pointer where the program asked for a number.
-                    if !captures.is_empty() {
-                        return Err(refusal(format!(
-                            "an anonymous function in `{}` that captures {} name(s): this back end \
-                             does not pass a closure's captures to its body yet, so it would answer \
-                             with a value the body never received",
-                            function.name,
-                            captures.len()
-                        )));
-                    }
                     for capture in captures {
                         if widths.get(capture).copied().unwrap_or(1) > 1 {
                             return Err(refusal(format!(

@@ -941,6 +941,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "f".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,

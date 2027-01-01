@@ -981,6 +981,12 @@ pub struct Function {
     pub name: String,
     /// The types of its parameters, in order.
     pub params: Vec<Type>,
+    /// How many of its parameters are the captures of the anonymous function it is the body of.
+    /// A lifted body's parameters are its captures first and then the closure's own arguments, and
+    /// nothing in their types says where the boundary is: the emitter needs a static number to know
+    /// which register an argument is in, and a count read out of the closure's block at run time is
+    /// too late for that. Zero for every function a program writes.
+    pub captures: usize,
     /// The type it returns.
     pub result: Type,
     /// Its blocks, the first of which is where it starts.
@@ -2917,6 +2923,7 @@ mod tests {
     /// `fn add(a: Int64, b: Int64) -> Int64 { return a + b; }`, written in YIR.
     fn add_function() -> Function {
         Function {
+            captures: 0,
             name: "add".to_string(),
             params: vec![Type::I64, Type::I64],
             result: Type::I64,
@@ -2957,6 +2964,7 @@ mod tests {
     /// was entered with.
     fn sum_function() -> Function {
         Function {
+            captures: 0,
             name: "sum".to_string(),
             params: vec![Type::I64],
             result: Type::I64,
@@ -3053,6 +3061,7 @@ mod tests {
             functions: vec![
                 add_function(),
                 Function {
+                    captures: 0,
                     name: "main".to_string(),
                     params: Vec::new(),
                     result: Type::Unit,
@@ -3101,6 +3110,7 @@ mod tests {
                 ],
             }],
             functions: vec![Function {
+                captures: 0,
                 name: "main".to_string(),
                 params: Vec::new(),
                 result: Type::I64,
@@ -3252,6 +3262,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "flag".to_string(),
                 params: Vec::new(),
                 result: Type::Bool,
@@ -3403,6 +3414,7 @@ mod tests {
     /// a list produces, written by hand so each rule below can break one of them.
     fn list_function() -> Function {
         Function {
+            captures: 0,
             name: "lists".to_string(),
             params: Vec::new(),
             result: Type::Unit,
@@ -3557,6 +3569,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "one".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,
@@ -3711,6 +3724,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "one".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,

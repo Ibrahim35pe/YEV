@@ -3259,6 +3259,10 @@ impl<'a> Body<'a> {
                 }
                 let mut function = body.finish(result.clone(), lambda.span)?;
                 function.name = name.clone();
+                // The parameters are the captures first and then the closure's own arguments, and
+                // this number is what says where the boundary between the two is: the emitter puts
+                // the first own argument in the register after the block's because of it.
+                function.captures = wanted.len();
                 function.params = lifted_params;
                 self.lift.functions.borrow_mut().push(function);
                 let dst = self.value();
@@ -3792,6 +3796,7 @@ impl<'a> Body<'a> {
             self.terminate(Inst::Return { value: None });
         }
         Ok(Function {
+            captures: 0,
             name: String::new(),
             params: Vec::new(),
             result,

@@ -7089,6 +7089,7 @@ mod emission {
     /// answers the functions the module's instructions spawn.
     fn fixture() -> (Module, Function) {
         let callee = Function {
+            captures: 0,
             name: "f".to_string(),
             params: Vec::new(),
             result: Type::Unit,
@@ -7123,6 +7124,7 @@ mod emission {
                 callee,
                 // A function whose one parameter takes two slots, for the multi-slot call shape.
                 Function {
+                    captures: 0,
                     name: "g".to_string(),
                     params: vec![Type::Struct("S".to_string())],
                     result: Type::Unit,
@@ -7133,6 +7135,7 @@ mod emission {
             ],
         };
         let function = Function {
+            captures: 0,
             name: "main".to_string(),
             // One parameter, because `Inst::Param` reads the type of the parameter it names.
             params: vec![Type::I64],

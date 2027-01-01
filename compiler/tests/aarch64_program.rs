@@ -580,6 +580,7 @@ fn a_float_operation_with_no_form_is_refused_by_name() {
         structs: Vec::new(),
         enums: Vec::new(),
         functions: vec![Function {
+            captures: 0,
             name: "f".to_string(),
             params: Vec::new(),
             result: Type::F64,
@@ -2096,9 +2097,11 @@ fn two_parameters_take_two_registers_and_two_slots() {
     let mut slots: Vec<(u64, u64)> = Vec::new();
     for line in body.lines() {
         let line = line.trim();
-        // The parameter stores are the ones that write the registers the caller passed, x0 and x1.
-        // The constants the arms print are stored too, and they are a different question.
-        if !line.starts_with("str x0,") && !line.starts_with("str x1,") {
+        // The parameter stores are the ones that write the registers the caller passed. The first
+        // register is the block register every call writes, so a function of two parameters stores
+        // the ones that arrived in x1 and x2. The constants the arms print are stored too, and they
+        // are a different question.
+        if !line.starts_with("str x1,") && !line.starts_with("str x2,") {
             continue;
         }
         let Some(at) = line.find("[sp, #") else {
@@ -2125,12 +2128,13 @@ fn two_parameters_take_two_registers_and_two_slots() {
         "the two parameters are two stores: {slots:?}"
     );
     assert_ne!(slots[0].1, slots[1].1, "the two slots are different slots");
-    // Each parameter's register reaches its own slot, in the order they arrive: x0 to the first and
-    // x1 to the second. A store of both from x0 fails here rather than only in the run.
+    // Each parameter's register reaches its own slot, in the order they arrive: x1 to the first and
+    // x2 to the second, the first register being the block's. A store of both from x1 fails here
+    // rather than only in the run.
     assert_eq!(
         (slots[0].0, slots[1].0),
-        (0, 1),
-        "the first parameter is stored from x0 and the second from x1: {slots:?}"
+        (1, 2),
+        "the first parameter is stored from x1 and the second from x2: {slots:?}"
     );
     for (_, offset) in &slots {
         assert_eq!(
@@ -3012,11 +3016,13 @@ let g: () -> Int64 = seven;\nlet h: (Int64, Int64) -> Int64 = add;\nprint(g());\
 /// none captured it is the same block a named function makes, and a call through it branches to it
 /// like any other.
 ///
-/// A closure that captures anything is refused by name, and the refusal is the point of this test as
-/// much as the answer is: the captures would be written into the block and never passed to the body,
-/// which measured as a pointer printed where the program asked for a number.
+/// A closure that captures is called the same way, and the block is the hidden first parameter: the
+/// body's prologue copies the captured slots out of it. The program below is the edge of that
+/// convention rather than its breadth - one capture and one argument, both printed - because the
+/// failure this catches is the boundary between the two being off by one: the argument would arrive
+/// where the capture should be, and the print says so.
 #[test]
-fn an_anonymous_function_is_a_value_and_its_captures_are_refused() {
+fn an_anonymous_function_carries_its_captures_to_its_body() {
     let directory = scratch();
     let source = "fn apply(value: Int64, f: (Int64) -> Int64) -> Int64 { return f(value); }\n\
 let triple = fn (x: Int64) -> Int64 { return x * 3; };\nprint(apply(4, triple));\n";
@@ -3030,23 +3036,24 @@ let triple = fn (x: Int64) -> Int64 { return x * 3; };\nprint(apply(4, triple));
         written, "12\n",
         "a call through an anonymous function did not reach it: {written:?}"
     );
+    // One capture and one argument, and both printed: the answer is the interpreter's, so a wrong
+    // number here cannot agree with a wrong golden.
+    let source = "let n: Int64 = 5;\n\
+let show = fn (x: Int64) -> Int64 { print(n); print(x); return x; };\n\
+print(show(41));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "capture");
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        (written.as_str(), expected.as_str()),
+        (expected.as_str(), expected.as_str()),
+        "a closure that captures printed something other than the interpreter's answer: {written:?}"
+    );
     let _ = std::fs::remove_dir_all(&directory);
-    // The capture is refused where it is built, not where it is run: the block would hold the
-    // captured slot and the call would never pass it to the body.
-    let source = yev::Source::new(
-        "capture.yev",
-        "let n: Int64 = 5;\nlet add = fn (x: Int64) -> Int64 { return x + n; };\nprint(add(1));\n",
-    );
-    let compiled = yev::compile(&source).expect("the program is accepted");
-    let module = yev::lower_optimised(&compiled).expect("the module lowers");
-    let refusal =
-        yev::native_arm64::assembly(&module).expect_err("a closure that captures is refused");
-    assert!(
-        refusal
-            .message
-            .contains("does not pass a closure's captures"),
-        "the refusal does not name the reason: {refusal:?}"
-    );
 }
 
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the

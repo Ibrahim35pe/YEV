@@ -86,6 +86,10 @@ fn propagate_in(function: &Function) -> Function {
         }
     }
     Function {
+        // Carried through, not reset: a lifted body's capture count is what says where the
+        // boundary between its captures and its own arguments is, and a pass that dropped it would
+        // hand the emitter a body whose first argument arrives in the capture's register.
+        captures: function.captures,
         name: function.name.clone(),
         params: function.params.clone(),
         result: function.result.clone(),
@@ -182,6 +186,10 @@ fn close_numbers(function: &Function, mut blocks: Vec<Block>) -> Function {
         }
     }
     Function {
+        // Carried through, not reset: a lifted body's capture count is what says where the
+        // boundary between its captures and its own arguments is, and a pass that dropped it would
+        // hand the emitter a body whose first argument arrives in the capture's register.
+        captures: function.captures,
         name: function.name.clone(),
         params: function.params.clone(),
         result: function.result.clone(),
@@ -490,6 +498,10 @@ fn fold_function(function: &Function) -> Function {
         });
     }
     Function {
+        // Carried through, not reset: a lifted body's capture count is what says where the
+        // boundary between its captures and its own arguments is, and a pass that dropped it would
+        // hand the emitter a body whose first argument arrives in the capture's register.
+        captures: function.captures,
         name: function.name.clone(),
         params: function.params.clone(),
         result: function.result.clone(),
@@ -608,6 +620,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "main".to_string(),
                 params: Vec::new(),
                 result: Type::Unit,
@@ -737,6 +750,7 @@ mod tests {
             structs: Vec::new(),
             enums: Vec::new(),
             functions: vec![Function {
+                captures: 0,
                 name: "main".to_string(),
                 params: vec![Type::I64],
                 result: Type::Unit,

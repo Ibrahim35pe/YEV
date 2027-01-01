@@ -1525,6 +1525,7 @@ mod tests {
     /// `fn add(a: Int64, b: Int64) -> Int64 { return a + b; }`
     fn add() -> Function {
         Function {
+            captures: 0,
             name: "add".to_string(),
             params: vec![Type::I64, Type::I64],
             result: Type::I64,
@@ -1564,6 +1565,7 @@ mod tests {
     /// the increment that adds one.
     fn pick() -> Function {
         Function {
+            captures: 0,
             name: "pick".to_string(),
             params: vec![Type::Bool],
             result: Type::I64,
@@ -1714,6 +1716,7 @@ mod tests {
     /// `fn show(n: Int64, ok: Bool) -> Unit`: prints both and returns nothing.
     fn show() -> Function {
         Function {
+            captures: 0,
             name: "show".to_string(),
             params: vec![Type::I64, Type::Bool],
             result: Type::Unit,
@@ -1745,6 +1748,7 @@ mod tests {
     /// `fn sum(n: Int64) -> Int64`, a loop that carries two values through its header's phis.
     fn sum_function() -> Function {
         Function {
+            captures: 0,
             name: "sum".to_string(),
             params: vec![Type::I64],
             result: Type::I64,
@@ -1864,6 +1868,7 @@ mod tests {
                 ],
             }],
             functions: vec![Function {
+                captures: 0,
                 name: "which".to_string(),
                 params: vec![Type::I64],
                 result: Type::I64,
