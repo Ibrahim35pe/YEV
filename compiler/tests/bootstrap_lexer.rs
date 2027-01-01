@@ -1053,7 +1053,19 @@ fn a_generated_source_lexes_the_same_way_on_both_sides() {
 }
 
 /// The two tables `tools/unicode/gen.py` writes into the scan, as `(starts, ends)`.
+///
+/// Every entry is counted twice: once as a comma-separated item in the text, once as a value that
+/// parsed. A reader that collected `parse().ok()` and nothing else would drop an entry it could not
+/// read, and the only floors here used to be that the two lists were the same length and longer than
+/// a hundred - so 674 of the 775 alphabetic ranges could have vanished and the test would have
+/// passed. The counts below are the ones the tables hold: 775 ranges for Alphabetic and 148 for
+/// Numeric, measured on the tree this was written against, each range checked over five codepoints.
 fn unicode_table(name: &str) -> (Vec<u32>, Vec<u32>) {
+    let expected = match name {
+        "ALPHABETIC" => 775,
+        "NUMERIC" => 148,
+        other => panic!("{other} is not a table this test knows the size of"),
+    };
     let read = |suffix: &str| -> Vec<u32> {
         let line = SCAN
             .lines()
@@ -1067,9 +1079,24 @@ fn unicode_table(name: &str) -> (Vec<u32>, Vec<u32>) {
             .and_then(|(_, rest)| rest.rsplit_once(']'))
             .map(|(body, _)| body)
             .expect("the table is a list literal");
-        body.split(',')
+        let items = body.split(',').filter(|n| !n.trim().is_empty()).count();
+        let parsed: Vec<u32> = body
+            .split(',')
             .filter_map(|n| n.trim().parse::<u32>().ok())
-            .collect()
+            .collect();
+        assert_eq!(
+            parsed.len(),
+            items,
+            "the {name}_{suffix} table holds {items} entries and {} of them parsed: an entry that              does not parse is a range this test would stop checking",
+            parsed.len()
+        );
+        assert_eq!(
+            parsed.len(),
+            expected,
+            "the {name}_{suffix} table holds {} ranges where it held {expected}",
+            parsed.len()
+        );
+        parsed
     };
     let starts = read("STARTS");
     let ends = read("ENDS");
