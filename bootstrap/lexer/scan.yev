@@ -620,7 +620,7 @@ fn escape_byte(b: Int64) -> Int64 {
 // payload Stage 0 never wrote: an unknown escape (`YEV1005`), and a literal that is never closed
 // (`YEV1006` for `"`, `YEV1018` for `"""`). The stop is a panic, which is `YEV4043`, and that is
 // the code the scan reports.
-fn scan_string(bytes: List<Int64>, start: Int64) -> Int64 {
+fn scan_string(bytes: List<Int64>, start: Int64) -> (String, Int64) {
     var quotes: Int64 = 1;
     var k: Int64 = start + 1;
     if (at(bytes, k) == 34 && at(bytes, k + 1) == 34) {
@@ -638,12 +638,10 @@ fn scan_string(bytes: List<Int64>, start: Int64) -> Int64 {
         }
         if (b == 34) {
             if (quotes == 1) {
-                print("Str", hex_of_list(value), span_text(start, k + 1));
-                return k + 1;
+                return ("Str " + hex_of_list(value) + " " + span_text(start, k + 1), k + 1);
             }
             if (at(bytes, k + 1) == 34 && at(bytes, k + 2) == 34) {
-                print("Str", hex_of_list(value), span_text(start, k + 3));
-                return k + 3;
+                return ("Str " + hex_of_list(value) + " " + span_text(start, k + 3), k + 3);
             }
         }
         if (b == 92) {
@@ -665,7 +663,7 @@ fn scan_string(bytes: List<Int64>, start: Int64) -> Int64 {
         value = push(value, b);
         k = k + 1;
     }
-    return k;
+    panic("the scan of a text literal left its loop without answering a token");
 }
 
 // The value of a digit in a base up to sixteen, or -1 when the byte is not one.
@@ -890,7 +888,7 @@ fn past_int128(text: String) -> Bool {
     return false;
 }
 
-fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool, letters_start: List<Int64>, letters_end: List<Int64>, numbers_start: List<Int64>, numbers_end: List<Int64>) -> Int64 {
+fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool, letters_start: List<Int64>, letters_end: List<Int64>, numbers_start: List<Int64>, numbers_end: List<Int64>) -> (String, Int64) {
     var radix: Int64 = 10;
     var k: Int64 = start;
     var based: Bool = false;
@@ -1057,22 +1055,18 @@ fn scan_number(bytes: List<Int64>, start: Int64, after_dot: Bool, letters_start:
         }
         let written: String = float_text(first);
         if (suffix == "") {
-            print("Float", written, span);
-        } else {
-            print("FloatTyped", written, suffix, span);
+            return ("Float " + written + " " + span, k);
         }
-        return k;
+        return ("FloatTyped " + written + " " + suffix + " " + span, k);
     }
     let written: String = value_text(bytes, digits_start, digits_end, radix);
     if (past_int128(written)) {
         panic("a value larger than this compiler can hold: integer literals go up to 128 bits");
     }
     if (suffix == "") {
-        print("Int", written, span);
-    } else {
-        print("IntTyped", written, suffix, span);
+        return ("Int " + written + " " + span, k);
     }
-    return k;
+    return ("IntTyped " + written + " " + suffix + " " + span, k);
 }
 
 // The span as the written form carries it: the start, two dots, the end.
@@ -1082,12 +1076,13 @@ fn span_text(start: Int64, end: Int64) -> String {
     return first + ".." + second;
 }
 
-fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>, numbers_start: List<Int64>, numbers_end: List<Int64>) -> Int64 {
+fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>, numbers_start: List<Int64>, numbers_end: List<Int64>) -> List<String> {
     if (is_utf8(bytes) == false) {
         panic("the source is not valid UTF-8: a byte in it does not start or continue a codepoint");
     }
     var i: Int64 = 0;
     var found: Int64 = 0;
+    var lines: List<String> = [];
     var after_dot: Bool = false;
     while (true) {
         i = skip_trivia(bytes, i);
@@ -1095,8 +1090,8 @@ fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>
         let cp: Int64 = utf8_codepoint(bytes, i);
         if (b < 0) {
             // The stream always ends with `Eof`, whose span is where the source stops.
-            print("Eof", span_text(len(bytes), len(bytes)));
-            return found;
+            lines = push(lines, "Eof " + span_text(len(bytes), len(bytes)));
+            return lines;
         }
         // `after_dot` is the previous token's shape and nothing else: every token clears it and the
         // one that is a `.` sets it, which is how Stage 0 keeps it. A branch that left it standing
@@ -1104,7 +1099,9 @@ fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>
         let was_after_dot: Bool = after_dot;
         after_dot = false;
         if (is_digit(b)) {
-            i = scan_number(bytes, i, was_after_dot, letters_start, letters_end, numbers_start, numbers_end);
+            let number: (String, Int64) = scan_number(bytes, i, was_after_dot, letters_start, letters_end, numbers_start, numbers_end);
+            lines = push(lines, number.0);
+            i = number.1;
             found = found + 1;
             after_dot = false;
             continue;
@@ -1115,25 +1112,27 @@ fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>
             if (word == "As" && at(bytes, end) == 63) {
                 // `as?` is one token of three bytes, and it is read before the word alone (part 09
                 // §9.2): the `?` is part of the operator and not a token after it.
-                print("AsQuestion", span_text(i, end + 1));
+                lines = push(lines, "AsQuestion " + span_text(i, end + 1));
                 found = found + 1;
                 i = end + 1;
                 continue;
             }
             if (word != "") {
-                print(word, span_text(i, end));
+                lines = push(lines, word + " " + span_text(i, end));
             } else {
                 if (reserved_word(bytes, i, end)) {
                     panic("a reserved word is kept for a part of the language that has not been implemented yet; it cannot be used as a name");
                 }
-                print("Ident", hex_of(bytes, i, end), span_text(i, end));
+                lines = push(lines, "Ident " + hex_of(bytes, i, end) + " " + span_text(i, end));
             }
             found = found + 1;
             i = end;
             continue;
         }
         if (b == 34) {
-            i = scan_string(bytes, i);
+            let str: (String, Int64) = scan_string(bytes, i);
+            lines = push(lines, str.0);
+            i = str.1;
             found = found + 1;
             continue;
         }
@@ -1157,21 +1156,21 @@ fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>
             if (k == i + 1) {
                 panic("`$` is written before a macro's parameter, and here no name follows it");
             }
-            print("MacroParam", hex_of(bytes, i + 1, k), span_text(i, k));
+            lines = push(lines, "MacroParam " + hex_of(bytes, i + 1, k) + " " + span_text(i, k));
             found = found + 1;
             i = k;
             continue;
         }
         let pair: String = two_byte_operator(bytes, i);
         if (pair != "") {
-            print(pair, span_text(i, i + 2));
+            lines = push(lines, pair + " " + span_text(i, i + 2));
             found = found + 1;
             i = i + 2;
             continue;
         }
         let single: String = one_byte_operator(bytes, i);
         if (single != "") {
-            print(single, span_text(i, i + 1));
+            lines = push(lines, single + " " + span_text(i, i + 1));
             found = found + 1;
             i = i + 1;
             if (single == "Dot") {
@@ -1181,11 +1180,16 @@ fn scan(bytes: List<Int64>, letters_start: List<Int64>, letters_end: List<Int64>
         }
         panic("a byte this language has no token for");
     }
-    return found;
+    return lines;
 }
 
 let path: String = "/yev/lexer/case.yev";
 let read: ?List<Int64> = read_bytes(path);
 var empty: List<Int64> = [];
 let source: List<Int64> = read ?? empty;
-let count: Int64 = scan(source, ALPHABETIC_STARTS, ALPHABETIC_ENDS, NUMERIC_STARTS, NUMERIC_ENDS);
+let lines: List<String> = scan(source, ALPHABETIC_STARTS, ALPHABETIC_ENDS, NUMERIC_STARTS, NUMERIC_ENDS);
+var shown: Int64 = 0;
+while (shown < len(lines)) {
+    print(lines[shown]);
+    shown = shown + 1;
+}
