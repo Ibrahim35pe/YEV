@@ -2655,26 +2655,24 @@ fn a_read_text_compares_by_value() {
     );
 }
 
-/// A text built in a loop stops on this target at a turn count that is this target's heap, not the
-/// language's. `yev_text_concat` copies both sides into a fresh block, so `n` turns of a two-byte
-/// piece allocate the sum of `2t + 8` for `t` from one to `n`; the heap here is `HEAP_BYTES`, which
-/// is `READ_LIMIT` plus thirty-two kilobytes - 65,536 bytes, against x86-64's 8 MiB `ARENA`.
+/// A text built in a loop at the top level of a file stops on this target at a turn count that is
+/// this target's heap, not the language's, and the count is the copying join's: `n` turns of a
+/// two-byte piece reserve `round8(2t)` each, so the heap runs out when their sum reaches it.
 ///
-/// Measured on tree `86d98bd8`: 246 turns run and print 492 bytes, 247 turns stop with `HEAP_FULL`
-/// and exit 1, and the same program at 250 turns prints 500 bytes on x86-64. This is this target's
-/// documented limit rather than a bug - the heap cannot be named further because `adr` reaches one
-/// mebibyte and this assembler has no `adrp` (Q-23 in `docs/spec/OPEN-QUESTIONS.md`) - and both
-/// numbers are pinned so that raising the heap, or changing what a join allocates, makes this test
-/// say what moved instead of leaving the divergence for a program to find.
+/// Measured on tree `6acf385`: 250 turns run and print 500 bytes, 251 turns stop with `HEAP_FULL`
+/// and exit 1. It was 246 and 247 while the join asked the allocator for eight bytes more than its
+/// length; the two size changes that made a block's end computable from the length - the join's
+/// request and the slice's - also gave the region those eight bytes back per allocation. The heap here is
+/// `HEAP_BYTES` - `READ_LIMIT` plus thirty-two kilobytes, 65,536 bytes, against x86-64's 8 MiB
+/// `ARENA` - and it cannot be named further because `adr` reaches one mebibyte and this assembler
+/// has no `adrp` (Q-23 in `docs/spec/OPEN-QUESTIONS.md`).
 ///
-/// The 247 is not a number about the heap; it is a number about the join. Two hundred and forty-six
-/// turns build 492 bytes of text, and if the join were linear that would cost 492 bytes and the
-/// boundary would sit near thirty-two thousand turns. It stops at 246 because every turn allocates a
-/// fresh block and copies everything built so far, so the total is about 246 squared - 60,516 bytes -
-/// which is the heap less its overhead. This is the first direct measurement of the quadratic the
-/// x86-64 back end already avoids with `yev_text_grow`, and when growth in place lands the honest
-/// expectation is that the boundary moves by two orders of magnitude rather than nudging upward: if
-/// it does not, the growth fix did not take, and the number is to be re-measured rather than adjusted.
+/// This number did not move when the join learned to grow, and the reason is not the join: the
+/// statements of a file are lowered by `lower_main`, which does not compute the in-place lists at
+/// all, so no append written at the top level of a file is ever cleared to grow - the same hole
+/// applies to the list push on both back ends. The growth is measured where the analysis does run,
+/// in `a_text_built_in_a_function_grows_until_the_heap_ends`, and this pin is what says the
+/// top-level shape still copies every turn.
 #[test]
 fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
     let directory = scratch();
@@ -2683,22 +2681,231 @@ fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
             "var built = \"\";\nvar turn = 0;\nwhile (turn < {turns}) {{\n    built = built + \"ab\";\n    turn = turn + 1;\n}}\nprint(built);\n"
         )
     };
-    let (status, written, said) = run_source(&source(246), &directory, "heap-246");
+    let (status, written, said) = run_source(&source(250), &directory, "heap-250");
     assert_eq!(
         status,
         Some(0),
-        "246 turns did not finish: {written} / {said}"
+        "250 turns did not finish: {written} / {said}"
     );
     assert_eq!(
         written,
-        format!("{}\n", "ab".repeat(246)),
-        "246 turns did not print the text they built"
+        format!("{}\n", "ab".repeat(250)),
+        "250 turns did not print the text they built"
     );
-    let (status, written, said) = run_source(&source(247), &directory, "heap-247");
+    let (status, written, said) = run_source(&source(251), &directory, "heap-251");
     assert_eq!(
         status,
         Some(1),
-        "247 turns did not stop the run: {written} / {said}"
+        "251 turns did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        yev::native_arm64::HEAP_FULL,
+        "the run stopped with something other than the heap's sentence: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed part of a text it could not finish: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// A text that grew in place leaves the arena where an allocation of the same size would have left
+/// it: `yev_heap_next` is the grown block's end, `round8(length)` past the text's first byte, so
+/// every block the allocator hands out afterwards is still eight-aligned.
+///
+/// The number is the boundary for a one-byte piece, which is the case that separates the rounded
+/// bump pointer from the raw one: the last turn whose `round8(t)` fits in the 65,528 bytes between
+/// the first block's bytes and the end of the region is `t = 65,528`. Measured on tree `6acf385`
+/// with the growth in place: 65,528 turns run and print 65,528 bytes, 65,529 turns stop with
+/// `HEAP_FULL` and exit 1. It is written inside a function for the reason the pin above gives: at
+/// the top level the analysis never runs, so nothing grows there and this would measure the copying
+/// join instead.
+///
+/// The rounding is what this test holds, and it holds it by a measurement rather than by a shape:
+/// with the bump pointer left at the text's raw end, the next turn's block-end condition reads a
+/// pointer short of the block's end, so the next append copies, and the boundary falls to under a
+/// thousand turns - measured at 1,000 turns stopping with `HEAP_FULL` on the tree that dropped the
+/// round-up.
+#[test]
+fn a_grown_text_leaves_the_arena_where_an_allocation_would_have() {
+    let directory = scratch();
+    let source = |turns: usize| {
+        format!(
+            "fn build(n: Int64) -> String {{\n    var out: String = \"\";\n    var i: Int64 = 0;\n    while (i < n) {{\n        out = out + \"a\";\n        i = i + 1;\n    }}\n    return out;\n}}\nprint(build({turns}));\n"
+        )
+    };
+    let (status, written, said) = run_source(&source(65_528), &directory, "grow-65528");
+    assert_eq!(
+        status,
+        Some(0),
+        "65,528 one-byte turns did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written,
+        format!("{}\n", "a".repeat(65_528)),
+        "65,528 one-byte turns did not print the text they built"
+    );
+    let (status, written, said) = run_source(&source(65_529), &directory, "grow-65529");
+    assert_eq!(
+        status,
+        Some(1),
+        "65,529 one-byte turns did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        yev::native_arm64::HEAP_FULL,
+        "the run stopped with something other than the heap's sentence: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed part of a text it could not finish: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// The gate: a join must not change the text on its left when the program still holds it.
+///
+/// The text is the last allocation - the literal on the right is in `.rodata`, not the arena - so a
+/// back end that grows on the arena's condition alone grows it here, and `print(t)` then answers the
+/// joined text instead of the text the file held. `in_place` is what says the left text is this
+/// instruction's own, and this is the program that tells a back end which reads the field from one
+/// that does not. Measured on the tree that ignored the field: `kept!` on both lines.
+#[test]
+fn a_join_does_not_change_the_text_the_program_still_holds() {
+    let directory = scratch();
+    let path = directory.join("held.txt");
+    std::fs::write(&path, "kept").expect("the file is written");
+    let source = format!(
+        "let f = open(\"{}\");\nlet t = read_text(f);\nlet j = t + \"!\";\nprint(j);\nprint(t);\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "held");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "kept!\nkept\n",
+        "the join changed the text the program still holds: {written:?}"
+    );
+}
+
+/// Two texts read from two files are two blocks, and joining them leaves both where they were: the
+/// second text's block is allocated after the first's, so the first cannot be grown in place - its
+/// block does not end at the arena's next block - and the join copies both sides into a fresh one.
+///
+/// This is the case the corpus could not hold. `a_join_of_two_texts_keeps_both_in_order` joins two
+/// literals, which are in `.rodata` and never in the arena, and the loop case has one live text, so
+/// no case in the suite had two heap texts alive across a join until this one and the one below.
+#[test]
+fn a_join_of_two_read_texts_keeps_the_second_one_whole() {
+    let directory = scratch();
+    let left = directory.join("left.txt");
+    let right = directory.join("right.txt");
+    std::fs::write(&left, "kept").expect("the left file is written");
+    std::fs::write(&right, "second").expect("the right file is written");
+    // Both files are opened before either is read, so the two texts are the last two allocations
+    // and the right one's block starts where the left one's ends. An `open` copies its path into the
+    // heap, so opening the second file between the two reads would put a block between them and the
+    // case would say nothing about a join of adjacent texts.
+    let source = format!(
+        "let f = open(\"{}\");\nlet g = open(\"{}\");\nlet t = read_text(f);\nlet u = read_text(g);\nlet j = t + u;\nprint(t);\nprint(u);\nprint(j);\n",
+        left.display(),
+        right.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "two-reads");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "kept\nsecond\nkeptsecond\n",
+        "the join changed one of the texts it was given: {written:?}"
+    );
+}
+
+/// The sharp case, and the only shape that reaches the growing routine with something allocated after
+/// the text it grows: a text the analysis has cleared, an empty text read after it, and an append.
+///
+/// The empty text's block is its count word alone, eight bytes, and it sits immediately after the
+/// first text's block, so the first text's block ends eight bytes short of `yev_heap_next` - the
+/// shape a growth condition that adds the count word back cannot tell from a text that is the last
+/// allocation. Under that condition this program prints `kept!` for the first text, because the grow
+/// writes its new length word and its appended byte into the empty text's block. Measured on the
+/// tree that carried the condition, before `in_place` gated the routine: `kept!`, a blank line, then
+/// `kept!`. The condition the tree has now reads `round8(length)`, which is exact for every producer
+/// because the join and the slice ask the allocator for the length alone, so this program copies.
+///
+/// The first append after the binding copies - the analysis clears the appends after it, not it -
+/// and that copy is what puts the text at the top of the arena where the second append could grow
+/// it. The empty read is taken after that copy and before the second append, which is the only order
+/// that puts an eight-byte block between a growable text and the top of the arena.
+#[test]
+fn a_join_after_an_empty_read_does_not_grow_into_it() {
+    let directory = scratch();
+    let full = directory.join("kept.txt");
+    let empty = directory.join("empty.txt");
+    std::fs::write(&full, "kept").expect("the full file is written");
+    std::fs::write(&empty, "").expect("the empty file is written");
+    let source = format!(
+        "fn build() -> String {{\n    let f = open(\"{}\");\n    let g = open(\"{}\");\n    var built: String = read_text(f);\n    built = built + \"\";\n    let nothing: String = read_text(g);\n    built = built + \"ABCDE\";\n    print(built);\n    print(nothing);\n    return built;\n}}\nprint(build());\n",
+        full.display(),
+        empty.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "empty-read");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "keptABCDE\n\nkeptABCDE\n",
+        "the join grew the first text into the empty text's block: {written:?}"
+    );
+}
+
+/// The growing path, measured where the analysis clears it: a function that builds a text a piece at
+/// a time appends to it in place from the second append on, so the turns a program gets out of the
+/// heap are the heap's, not the copying join's.
+///
+/// The boundary is the same arithmetic the two pins below use - 65,536 less the first block's eight
+/// bytes, and the last turn whose `round8(2t)` fits in that is 32,764 - but the first append copies,
+/// because the analysis clears the appends after the first: the name's first write is the one that
+/// may be another name's text, and the copy it makes is the name's own. Measured on tree `6acf385`
+/// with the growth in place: 32,764 turns run and print 65,528 bytes, 32,765 turns stop with
+/// `HEAP_FULL`. The same program written at the top level of the file runs 246 turns and stops at
+/// 247, which is the pin below and a hole in the lowering rather than in this routine: the file's
+/// own statements are lowered by `lower_main`, which does not compute the in-place lists at all.
+#[test]
+fn a_text_built_in_a_function_grows_until_the_heap_ends() {
+    let directory = scratch();
+    let source = |turns: usize| {
+        format!(
+            "fn build(n: Int64) -> String {{\n    var out: String = \"\";\n    var i: Int64 = 0;\n    while (i < n) {{\n        out = out + \"ab\";\n        i = i + 1;\n    }}\n    return out;\n}}\nprint(build({turns}));\n"
+        )
+    };
+    let (status, written, said) = run_source(&source(32_764), &directory, "grow-32764");
+    assert_eq!(
+        status,
+        Some(0),
+        "32,764 turns did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written,
+        format!("{}\n", "ab".repeat(32_764)),
+        "32,764 turns did not print the text they built"
+    );
+    let (status, written, said) = run_source(&source(32_765), &directory, "grow-32765");
+    assert_eq!(
+        status,
+        Some(1),
+        "32,765 turns did not stop the run: {written} / {said}"
     );
     assert_eq!(
         said,

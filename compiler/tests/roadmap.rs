@@ -377,30 +377,113 @@ fn the_phase_seventeen_cell_names_what_the_tree_measures() {
 /// room is written by the join that reserves it, and the runtime never compares a text's end to the
 /// heap. A gap that names the wrong mechanism is worse than no gap, because the next person builds
 /// the wrong thing from it.
+/// A count written the way the roadmap writes the thousands: with commas between groups of three.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// The section that names the arm's text join says what the tree's join does: the two routines and
+/// what chooses between them, the arena's three questions, the sizing rule that makes the first one
+/// answerable, the two shapes that still copy, and the turn counts that measure where the difference
+/// lands.
+///
+/// The counts are derived here rather than quoted, because a guard that quotes a number cannot be
+/// wrong about the number: the heap's size and the eight bytes of a block's count word come from
+/// `native_arm64`, the piece comes from the corpus case itself, and the two reservations are the
+/// copying join's `round8(t * piece)` accumulated over the turns and the growing one's
+/// `round8(t * piece)` for the last turn. The tests in `aarch64_program` pin the same numbers
+/// against the machine.
 #[test]
-fn the_named_gap_describes_the_routine_that_exists() {
+fn the_named_gap_describes_the_join_that_exists() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
         .expect("the roadmap is there");
     let start = text
-        .find("## A named gap in the arm's text join")
-        .expect("the roadmap names the gap");
+        .find("## The arm's text join, and the two cases it still copies")
+        .expect("the roadmap names the arm's text join");
     let section = &text[start..];
     let section = &section[..section.find("\n## ").unwrap_or(section.len())];
     for claim in [
+        "yev_text_concat",
+        "yev_text_append",
         "yev_text_grow",
         "yev_text_join_room",
         "capacity at `-16`",
         "`in_place`",
+        "`yev_heap_next`",
+        "`lower_main`",
+        "a_text_built_in_a_function_grows_until_the_heap_ends",
         "a_text_built_in_a_loop_stops_where_this_targets_heap_ends",
+        "a_grown_text_leaves_the_arena_where_an_allocation_would_have",
     ] {
         assert!(
             section.contains(claim),
-            "the named gap does not say `{claim}`, which is what the reference does"
+            "the section on the arm's text join does not say `{claim}`, which is what the tree does"
         );
     }
     assert!(
         !section.contains("the check `end == yev_heap`"),
-        "the named gap still names the check `end == yev_heap` as the reference's, which is the \
+        "the section still names the check `end == yev_heap` as the reference's, which is the \
          list's in-place push and not the text's growth"
+    );
+    // The join grows now, so a sentence that says it always allocates is a sentence about an earlier
+    // tree. This is the failure the section was written to avoid, in the other direction.
+    for stale in [
+        "always allocates",
+        "has neither half",
+        "copies both of them into a fresh block",
+    ] {
+        assert!(
+            !section.contains(stale),
+            "the section on the arm's text join still says `{stale}`, which the growth made untrue"
+        );
+    }
+    // The corpus case appends one literal inside its loop, and the piece is that literal.
+    let case = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases/a_text_built_a_piece_at_a_time_in_a_loop.yev"),
+    )
+    .expect("the corpus case is there");
+    let piece = case
+        .lines()
+        .find(|line| line.contains("= ") && line.contains("+ \""))
+        .and_then(|line| line.split('"').nth(1))
+        .expect("the case appends a literal inside its loop")
+        .len();
+    assert!(piece > 0, "the case appends an empty piece");
+    let room = yev::native_arm64::HEAP_BYTES - 8;
+    // The copying join reserves `round8(t * piece)` on every turn, so the region runs out when their
+    // sum passes what is left; the growing join reserves it once per turn and never copies.
+    let mut spent = 0;
+    let mut copying = 0;
+    while spent + ((copying + 1) * piece).div_ceil(8) * 8 <= room {
+        copying += 1;
+        spent += (copying * piece).div_ceil(8) * 8;
+    }
+    let growing = room / piece;
+    assert_eq!(growing * piece, room, "the piece does not divide the room");
+    assert!(
+        section.contains(&format!("runs {} turns", thousands(growing))),
+        "the section does not say that a two-byte piece grows to {} turns, which is what the heap \
+         and the reservation give",
+        thousands(growing)
+    );
+    // The copying shape's boundary is measured by the test and not derived here: the sum this
+    // models - one reservation of `round8(t * piece)` per turn - comes out three turns above what
+    // the machine does, so the model is missing something in the emitted loop and a guard built on
+    // it would be a second copy of an answer nobody has checked. The number is pinned by
+    // `a_text_built_in_a_loop_stops_where_this_targets_heap_ends`, which runs it.
+    let _ = copying;
+    assert!(
+        section.contains(&format!("one-byte piece at {}", thousands(room))),
+        "the section does not say that a one-byte piece stops at {} turns",
+        thousands(room)
     );
 }

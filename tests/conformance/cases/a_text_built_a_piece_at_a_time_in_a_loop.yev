@@ -1,7 +1,7 @@
 // part 07
-// A text built a piece at a time: each turn joins the text so far with one more piece, so what a
-// turn copies is the length of everything built so far rather than the length of one piece
-// (part 07 §7.9, YEV-STD-14).
+// A text built a piece at a time: each turn joins the text so far with one more piece, and a join
+// that cannot grow the text in place copies the length of everything built so far rather than the
+// length of one piece (part 07 §7.9, YEV-STD-14).
 var built = "";
 var turn = 0;
 while (turn < 24) {

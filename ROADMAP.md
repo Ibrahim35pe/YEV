@@ -33,7 +33,7 @@ Phase 0 is done. The plan starts at Phase 1.
 | 14B | The native debugger | [31](docs/spec/31-independence-and-native-toolchain.md) §31.7 | 14 | closed. The technique is the cooperative trap, not ptrace: `Block.lines` carries a line per instruction, so the emitter writes `call yev_break` before the first instruction whose line is a breakpoint, and the hook preserves the flags, every register it touches and the stack's alignment, so a debug build with a breakpoint prints the same output and exits with the same status as one without. A stop prints the line, the function, and every name in scope with its value, read at the offsets YDI's `places` gives: an integer, a `Bool` and a `String` are rendered, a handle prints `File (owned)` or `File (moved)`, any other type prints as its type, a name whose binding has not run prints `not yet bound at this line` from the source line the record carries for it, and a value the allocator kept in a register prints `kept in a register, not in the frame`. `--step` traps every line the module carries; `--watch <name>` stops when the value changes rather than when the line runs, with a word of `.bss` per name for the value and one for whether it has been written, so a first store of zero stops and a repeated value does not, and a name whose every binding is in a register is refused at build time rather than built and left to never fire (`docs/debugger.md`). The back end compiles a handle for this to describe: `open`, `create`, `read_text` and `write_text`, with the scope that opened a handle closing it when the scope ends - on the fall-through, on a `return`, and on a `break` or a `continue`, each held by a test that runs out of descriptors without it - and a name whose handle moved written -1, which is what the stop reads (`compiler/tests/native_handle.rs`, `compiler/tests/native_break.rs`). What this row does NOT do, and a reader of it should not assume: breakpoints are chosen at build time, so there is no attaching to a running process; there is no `released` state in a stop, because a released handle's scope has ended and no name for it is in scope at any stop; and a stop reads the frame it stops in, so a task's own frame is printed only when the stop is inside that task. A write that fails part way through a large text is emitted and untested: provoking it needs a filesystem that fills mid-write.
 | 15 | Core, runtime and the target matrix | [17](docs/spec/17-core-and-runtime.md), [25](docs/spec/25-platform-targets-and-packaging.md) | 13 | in progress, and the phase's own acceptance is not met - this cell said done and nothing in the tree holds that word: `docs/reviews/` holds no file whose subject is phase 15 and its section carried no State paragraph, so the word was the only status. What the tree carries: the core's contract is `docs/bootstrap/core.md`, held by `compiler/tests/core_contract.rs` to the assembly the back end emits rather than to the document; two targets are named - `yev build --target x86_64-unknown-linux-gnu` and `yev build --target aarch64-unknown-linux-gnu` both build, and every other name in §25.1's matrix is refused by `YEV6027`, which names both targets the compiler does build; a freestanding build is real: `--freestanding` writes `yev_arena: .space 0` and `yev_heap: .quad 0`, an integer-only program links and runs, and a program that allocates is refused with `YEV6028` naming the function and the line of its first allocation, with the classification exhaustive over the builtin registry rather than listed beside it; the readiness report is `yev release --readiness <platform>`, which measures its own tree (`YEV6031` refuses a report asked for a tree it did not measure, `YEV6032` a tree it cannot read), passes for `linux` by building a program with this binary and running it here, and reports the other seven as not ready with the SDK, toolchain or signing identity each one needs; and the memory model is decided: one arena, a link-time size with a measured ceiling, and no run-time knob, with the self-hosting walk's own need measured at between 768 and 769 MiB in `docs/bootstrap/limits.md`. The phase's number is the platforms whose readiness report passes in this tree, 1 of 8. Its Acceptance asks that every declared target has a build in continuous integration and a reproducible artefact, and neither holds: `.github/workflows/ci.yml` is one `ubuntu-latest` job that formats, lints, builds and tests plus a second job of the long sweeps, so no target has a build of its own there, and the `reproducible` profile of part 16 §16.4 is still refused by name, so nothing pins a build's bytes. |
 | 16 | The interface framework and the UI engines | [19](docs/spec/19-user-interface.md), [18](docs/spec/18-engines.md) | 14 | in progress, and this cell states the phase's status and only that. Stage 16 closed and was reviewed at `0cc2fc3` in `docs/reviews/phase-16-3.md` - "This is the close of stage 16", verdict "The stage holds", with the second review covering items 0 to 5 at `80fdd39` and this one the checkpoint, the catalogue decision, the natural shape, the multi-slot return convention, the 31 deliveries and the guard that ties a delivered row to the node it builds; 36 rendered rows matched to the 36 delivered catalogue rows; 901 passed over 76 result lines, 0 failed - so the record corrections, the component tree and its render, the accessibility record, reactive state, layout and the mask predicate are on main. The catalogue is 36 of the 79 components delivered, which `compiler/tests/ui_catalog.rs` asserts ("36 of the 79 are delivered, and the count moves when the library does") and `docs/bootstrap/ui-catalog.txt` carries as 36 delivered and 43 not-delivered; the "5 of 79" this cell said is `docs/bootstrap/stage-16-catalogue-decision.md`'s opening snapshot - 5 delivered, 31 expressible, 43 with a reason - which is the decision the stage was opened with and not what the library delivers. Open in the phase, none of it in the tree: the animation engine, the theme system, localisation and RTL, a semantics tree (every element carries an accessibility record and no test walks a tree), virtualisation, the navigation engine with routes, deep links and state restoration (`NavigationStack` and `TabBar` are components only), the rendering engine with two-dimensional drawing, the resource engine, the input engine, the application model and the Studio preview. Three of the phase's four Acceptance items are not held: the multi-screen application with a virtualised list and an accessible form, the accessibility test that walks the tree, and the Arabic right-to-left test. The review also records one claim nothing holds - the census, which no test would fail if it were wrong - so the stage's numbers are its reviewer's measurements rather than a guard. The row said "not started" while those commits were on main |
-| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | in progress, and this is the phase's status: the capability seam (`bootstrap/mobile/capability.yev`, twelve capabilities), the permission broker (`permission.yev`, seven states, every capability answered for every state, 84 cases), the lifecycle contract (`lifecycle.yev`), the data policy (`data.yev`), the adapter seam (`adapter.yev`) and the refusal path (`refusal_is_not_fatal.yev`) are built - six files, 633 lines, held by fourteen tests over `compiler/tests/mobile_{adapter,api,capabilities,data,lifecycle,permissions}.rs`; `docs/mobile/api.md` fixes the 18 interfaces of part 32 §32.7 and says in its second paragraph that it implements none of them; and the AArch64 back end the pipeline needs is in the tree - `compiler/src/aarch64.rs`, `compiler/src/native_arm64.rs`, `compiler/src/target.rs`, 97 tests over `compiler/tests/aarch64_{encoding,print,program}.rs`, with CI installing `qemu-user` to run what it assembles - so `yev build --target aarch64-unknown-linux-gnu` produces a file. Not built, and each is what the phase's acceptance needs: none of the eighteen interfaces of §32.7 is implemented; no Android or iOS adapter, only the refusal path tested; no notifications or deep links; no local database, secure storage, network or offline sync; no background scheduler; no privacy manifest or SBOM; no release manager or signing; no reference application (YEV-ACC-20); and Q-07, the Mobile IR question, is still open, which the phase's section says stops it at the first item that needs a second pipeline layer. Part 32 §32.10 still says nothing in the part exists, which the tree contradicts; that mismatch is recorded as Q-26 in `docs/spec/OPEN-QUESTIONS.md` |
+| 17 | Mobile platform and the platform bridges | [32](docs/spec/32-mobile-platform.md), [21](docs/spec/21-interop-and-platform-boundaries.md), [24](docs/spec/24-security-privacy-and-accessibility.md) | 16 | in progress, and this is the phase's status: the capability seam (`bootstrap/mobile/capability.yev`, twelve capabilities), the permission broker (`permission.yev`, seven states, every capability answered for every state, 84 cases), the lifecycle contract (`lifecycle.yev`), the data policy (`data.yev`), the adapter seam (`adapter.yev`) and the refusal path (`refusal_is_not_fatal.yev`) are built - six files, 633 lines, held by fourteen tests over `compiler/tests/mobile_{adapter,api,capabilities,data,lifecycle,permissions}.rs`; `docs/mobile/api.md` fixes the 18 interfaces of part 32 §32.7 and says in its second paragraph that it implements none of them; and the AArch64 back end the pipeline needs is in the tree - `compiler/src/aarch64.rs`, `compiler/src/native_arm64.rs`, `compiler/src/target.rs`, 102 tests over `compiler/tests/aarch64_{encoding,print,program}.rs`, with CI installing `qemu-user` to run what it assembles - so `yev build --target aarch64-unknown-linux-gnu` produces a file. Not built, and each is what the phase's acceptance needs: none of the eighteen interfaces of §32.7 is implemented; no Android or iOS adapter, only the refusal path tested; no notifications or deep links; no local database, secure storage, network or offline sync; no background scheduler; no privacy manifest or SBOM; no release manager or signing; no reference application (YEV-ACC-20); and Q-07, the Mobile IR question, is still open, which the phase's section says stops it at the first item that needs a second pipeline layer. Part 32 §32.10 still says nothing in the part exists, which the tree contradicts; that mismatch is recorded as Q-26 in `docs/spec/OPEN-QUESTIONS.md` |
 | 18 | Engines beyond the core | [18](docs/spec/18-engines.md) (P2 and P3 engines), [20](docs/spec/20-standard-library.md) §20.13–§20.17 | 17 | not started |
 | 19 | The host out of the path a project needs | [01](docs/spec/01-vision-and-scope.md) §1.1–§1.2, [31](docs/spec/31-independence-and-native-toolchain.md) §31.8 | 13 | not started; it owns the host toolchain out of the path a project needs, and the self build is Phase 13's, so the two do not repeat each other |
 | 20 | The vocabulary frozen for release 1.0 | [06](docs/spec/06-lexical-structure.md) §6.2 | 19 | not started; it owns YEV-LEX-08, so every reserved word is either implemented or freed and the list is fixed |
@@ -1169,45 +1169,60 @@ mobile platforms — is measured in years of engineering, not in weeks, and a sc
 invented here would be a claim this repository cannot keep. What the plan promises is
 order: each phase is buildable, testable and honest at its own boundary, and no phase
 depends on a promise from a later one.
-## A named gap in the arm's text join
+## The arm's text join, and the two cases it still copies
 
-Joining two texts copies both of them into a fresh block every time, so a program that
-builds a text a piece at a time copies what it has built once per piece.
+Joining two texts copies both sides into a fresh block, except when the text on the left is the
+join's own and its block is the last one the arena handed out. Then the appended bytes are written
+past the text's bytes and the bump pointer is moved, so a program that builds a text a piece at a
+time copies the piece it is appending and nothing else.
 
-The x86-64 back end does not do that for an append it can see is its own. A text there
-carries two words in front of its bytes - the length at `-8` and a capacity at `-16` -
-and `yev_text_grow` (`compiler/src/native.rs:5853`) appends into the room that capacity
-already describes, falling back to the copying join only when the length after the
-append would exceed it. The room is not the arena's leftover: it is written by the join
-that reserved it (`yev_text_join_room`, `compiler/src/native.rs:5935`), and a literal, a
-read, a slice or an ordinary join has capacity equal to its length, so none of them can
-grow. Which append takes the growing path is the lowering's decision, carried as
-`in_place` on the instruction, not something the runtime works out.
+Two things decide that, and the first is not the arena's. `Inst::Bin` carries `in_place`, which the
+analysis in `compiler/src/unique.rs` sets when the text on the left is this instruction's own and
+its run ends here; a join the analysis did not clear takes the copying routine and leaves both
+operands where they were, because a program that still holds the left text would otherwise read the
+appended bytes. `yev_text_append` and `yev_text_concat` in `compiler/src/native_arm64.rs` are the
+two routines, and the lowering chooses between them from the field, as the reference back end does
+from the same field in its `Op::Add` arm.
 
-The arm has neither half: `yev_text_concat` in `compiler/src/native_arm64.rs` always
-allocates, and a text there has a length word at `-8` and no capacity word at all. So
-the fix is not the shape this section first claimed - there is no `end == yev_heap`
-check in the reference, and an earlier version of this paragraph said there was. The
-two ways to close the gap are different sizes:
+Inside the growing routine the arena is asked three questions, in this order, and every one of them
+has to be answered yes before a byte is written: whether the first text's block ends at
+`yev_heap_next`; whether the count word in front of the text's bytes is the text's own length; and
+whether the grown block's end fits inside the region. A grow that does not fit is not a stop - it
+falls through to the copying join, whose own allocation is what stops a run with no room, because
+the stop belongs to the allocator and to nothing else.
 
-1. Give the arm a capacity word, which is the reference's design: `-16` holds the room,
-   every routine that makes a text writes it - the literal, the read, the slice, the
-   join and the join that reserves room - and the join grows when the sum fits. That
-   touches every text-producing routine in the arm and changes the bytes each of them
-   writes.
-2. Grow into the arena's own tail: when a text's bytes end exactly at `yev_heap_next`,
-   the append can be written past them and the bump pointer moved, with no capacity
-   word and no change to any other routine. It only helps the block most recently
-   allocated, so a program that joins twice in a row grows the first time and copies
-   the second.
+The first question is answerable at all only because of a sizing rule: on this target a text's block
+is its length and nothing else. The allocator writes the count word itself, so every producer asks
+for its length alone - the join for `len1 + len2`, the slice for `to - from`, the read for the bytes
+it read, and a literal allocates nothing - and `handle + round8(len)` is then exactly the block's
+end. The join and the slice each asked for eight bytes more until this change, which made a join's
+block end eight bytes past what its length said and a slice's the same; the reference back end asks
+for `16 + (to - from)` because an x86-64 text carries a capacity word and a length word, and a port
+that kept that sixteen would put this target's block end sixteen bytes past its length.
 
-Which of the two is worth doing is the decision of whoever takes the item, and it should
-be made with the boundary measured. The pin that moves is
-`a_text_built_in_a_loop_stops_where_this_targets_heap_ends` in
-`compiler/tests/aarch64_program.rs`, which builds the corpus case
-`a_text_built_a_piece_at_a_time_in_a_loop` and stops at 246 turns of a two-byte piece on
-the arm's 65,536-byte heap where x86-64 runs 250.
+What it does not cover, and these are the gaps that remain: an append written at the top level of a
+file never grows, because the file's own statements are lowered by `lower_main` and it does not
+compute the in-place lists at all - the same hole hides the list's in-place push on both back ends;
+and an append to a text with anything allocated after it copies, which is every text but the arena's
+last.
 
-Not measured, and named as such: the cost itself. No case times a text built in a loop.
-The one case that builds one pins the turn at which the heap ends, which is a count of
-allocation and not a clock.
+The numbers, on the same 65,536-byte heap. A text built a piece at a time inside a function
+runs 32,764 turns of a two-byte piece and stops at 32,765. The same program at the top level of a
+file runs 250 and stops at 251. The second is the copying join's number and it was 246 before the
+sizing change gave the region eight bytes back per allocation; the first is the heap's, 65,536 less
+the first block's eight bytes, and the last turn whose `round8(2t)` fits in that. The tests are
+`a_text_built_in_a_function_grows_until_the_heap_ends` and
+`a_text_built_in_a_loop_stops_where_this_targets_heap_ends` in `compiler/tests/aarch64_program.rs`,
+and `a_grown_text_leaves_the_arena_where_an_allocation_would_have` pins the same arithmetic for a
+one-byte piece at 65,528, which is what holds the bump pointer to the rounded end rather than the raw
+one.
+
+The x86-64 back end does not have the arena's limit at all, and the difference is a word. A text
+there carries two words in front of its bytes: the length at `-8`, and a capacity at `-16` that says
+how much room the block has. `yev_text_grow` (`compiler/src/native.rs:5853`) appends into the room
+that capacity already describes, falling back to the copying join only when the length after the
+append would exceed it. The room is not the arena's leftover: it is written by the join that
+reserved it (`yev_text_join_room`, `compiler/src/native.rs:5935`), and a literal, a read, a slice or
+an ordinary join has capacity equal to its length, so none of them can grow. The arm has no capacity
+word, and it does not need one for the case above: the arena's tail is the room, and the block that
+ends there is the only one that can use it.

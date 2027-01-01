@@ -1735,13 +1735,23 @@ pub fn routines() -> String {
     text
 }
 
-/// `yev_text_concat`: the text in `x0` and the text in `x1`, answered as one text holding both.
+/// `yev_text_concat`: the text in `x0` and the text in `x1`, answered as one text holding both, in a
+/// block of its own. `yev_text_append`: the same join, growing the first text where it lies when it
+/// can, and answering the copying join when it cannot.
 ///
-/// It lives here rather than in `routines()` because it calls the allocator, and `routines()` is the
-/// printing runtime a hand-built program links on its own: a routine there that calls `yev_alloc`
+/// They live here rather than in `routines()` because they call the allocator, and `routines()` is
+/// the printing runtime a hand-built program links on its own: a routine there that calls `yev_alloc`
 /// makes every such program link the heap as well, which is a coupling the tests that build their
-/// own object should not have to know about. `assembly()` emits it after the allocator, which every
+/// own object should not have to know about. `assembly()` emits them after the allocator, which every
 /// program that can reach a `+` on two texts has anyway.
+///
+/// Which of the two a `+` reaches is the lowering's decision, carried as `in_place` on the
+/// instruction: the analysis in `compiler/src/unique.rs` sets it when the text on the left is this
+/// instruction's own and its run ends here, which is the case a program that builds a text a piece
+/// at a time is in - and the case a program that keeps the text is not. The reference back end
+/// chooses its routine from the same field (`native.rs`, the `Op::Add` arm on a text). The arm still
+/// checks the arena at run time, because the analysis's guarantee is about the reference's arena and
+/// this one is a bump pointer.
 pub fn text_concat() -> String {
     let mut text = String::new();
     // Two texts are joined by allocating a block for both lengths and the length word in front of
@@ -1762,8 +1772,13 @@ pub fn text_concat() -> String {
     text.push_str("    ldr x15, [x9]\n");
     text.push_str("    mov x16, x0\n");
     text.push_str("    mov x17, x1\n");
+    // The request is the two lengths and nothing else. The allocator writes the count word in front
+    // of them itself, so asking for eight more bytes - which this routine did until the growth
+    // arrived - gave every block it made eight bytes of slack that no text could use, and that slack
+    // is what made a block's end uncomputable from the text's length: the growth below asks whether
+    // a block ends where the arena's next one begins, and it can only answer that from the length if
+    // every producer asks for the length alone.
     text.push_str("    add x0, x14, x15\n");
-    text.push_str("    add x0, x0, #8\n");
     text.push_str("    bl yev_alloc\n");
     text.push_str("    sub x9, x0, #8\n");
     text.push_str("    add x10, x14, x15\n");
@@ -1794,6 +1809,106 @@ pub fn text_concat() -> String {
     text.push_str("    ldr x30, [sp]\n");
     text.push_str("    add sp, sp, #16\n");
     text.push_str("    ret\n");
+    text
+}
+
+/// `yev_text_append`: the text in `x0` and the text in `x1`, answered as the first text with the
+/// second's bytes on its end.
+///
+/// The first text is grown where it lies when its block is the last one the arena handed out, and
+/// the copying join answers the rest. Growing is worth a routine of its own because a program that
+/// builds a text a piece at a time copies what it has built once per piece otherwise, which makes
+/// the heap cost of `n` appends about `n` squared: measured on the tree before this routine existed,
+/// a two-byte piece in a loop ran 246 turns and stopped, and the same program inside a function - the
+/// shape the analysis clears - runs 32,764 turns now, while the same program at the top level of a
+/// file still copies every turn, because the file's own statements are lowered by `lower_main` and
+/// it does not compute the in-place lists at all.
+///
+/// Three questions, in this order, and every one of them has to be answered yes before anything is
+/// written:
+///
+/// - Does the first text's block end where the arena's next block begins? A block ends `round8(length)`
+///   past the text's first byte, because that is what every producer asks the allocator for, so this
+///   is a comparison of two numbers and not a search. A literal's block is in `.rodata`, and a text
+///   with anything allocated after it has the bump pointer past its end, so neither answers yes.
+/// - Is the count word in front of the text's bytes the text's own length? It is for every text the
+///   allocator made, and it is not for a text whose bytes lie inside another text's block - which is
+///   how a block that ends at the bump pointer could still be somebody else's.
+/// - Does the grown block fit in the region? The quantity is the same one the allocator checks before
+///   it writes a count word, so a grow is taken exactly when an allocation of the same size would
+///   have been. A grow that does not fit is not a stop: it falls through to the copying join, whose
+///   own allocation is what stops a run that has no room, because the stop belongs to the allocator.
+///
+/// The bump pointer is left at the grown block's end rounded up to eight - where the allocator would
+/// have left it, so every block it hands out afterwards is still aligned - and never below where it
+/// already was.
+pub fn text_append() -> String {
+    let mut text = String::new();
+    text.push_str("yev_text_append:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    ldr x14, [x9]\n");
+    text.push_str("    sub x9, x1, #8\n");
+    text.push_str("    ldr x15, [x9]\n");
+    text.push_str("    mov x16, x0\n");
+    text.push_str("    mov x17, x1\n");
+    // First question: the first text's block ends at the arena's next block.
+    text.push_str("    adr x9, yev_heap_next\n");
+    text.push_str("    ldr x9, [x9]\n");
+    text.push_str("    add x10, x14, #7\n");
+    text.push_str("    mov x12, #8\n");
+    text.push_str("    udiv x10, x10, x12\n");
+    text.push_str("    mul x10, x10, x12\n");
+    text.push_str("    add x10, x16, x10\n");
+    text.push_str("    cmp x10, x9\n");
+    text.push_str("    b.ne yev_text_append_copy\n");
+    // Second question: the count word is this text's length.
+    text.push_str("    sub x11, x16, #8\n");
+    text.push_str("    ldr x11, [x11]\n");
+    text.push_str("    cmp x11, x14\n");
+    text.push_str("    b.ne yev_text_append_copy\n");
+    // Third question: the grown block fits in the region.
+    text.push_str("    add x11, x14, x15\n");
+    text.push_str("    add x10, x11, #7\n");
+    text.push_str("    udiv x10, x10, x12\n");
+    text.push_str("    mul x10, x10, x12\n");
+    text.push_str("    add x10, x16, x10\n");
+    text.push_str("    adr x13, yev_heap_end\n");
+    text.push_str("    cmp x10, x13\n");
+    text.push_str("    b.hi yev_text_append_copy\n");
+    // The bump pointer is the larger of where it was and the grown block's end.
+    text.push_str("    cmp x10, x9\n");
+    text.push_str("    b.hs yev_text_append_room_known\n");
+    text.push_str("    mov x10, x9\n");
+    text.push_str("yev_text_append_room_known:\n");
+    text.push_str("    adr x13, yev_heap_next\n");
+    text.push_str("    str x10, [x13]\n");
+    text.push_str("    sub x9, x16, #8\n");
+    text.push_str("    str x11, [x9]\n");
+    text.push_str("    mov x11, #0\n");
+    text.push_str("yev_text_append_loop:\n");
+    text.push_str("    cmp x11, x15\n");
+    text.push_str("    b.hs yev_text_append_done\n");
+    text.push_str("    add x12, x17, x11\n");
+    text.push_str("    ldrb w13, [x12]\n");
+    text.push_str("    add x12, x16, x14\n");
+    text.push_str("    add x12, x12, x11\n");
+    text.push_str("    strb w13, [x12]\n");
+    text.push_str("    add x11, x11, #1\n");
+    text.push_str("    b yev_text_append_loop\n");
+    text.push_str("yev_text_append_done:\n");
+    text.push_str("    mov x0, x16\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    ret\n");
+    // Nothing has been written at this point, so the arena is exactly as it was: the frame is given
+    // back and the copying join takes the call, with the two handles still in `x0` and `x1` where it
+    // reads them.
+    text.push_str("yev_text_append_copy:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    b yev_text_concat\n");
     text
 }
 
@@ -1943,6 +2058,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
     text.push_str(&text_concat());
+    text.push_str(&text_append());
     text.push_str(&opener());
     text.push_str(&errno_writer());
     text.push_str(&reader());
@@ -2296,7 +2412,11 @@ fn body(
                     }
                 }
                 Inst::Bin {
-                    dst, op, lhs, rhs, ..
+                    dst,
+                    op,
+                    lhs,
+                    rhs,
+                    in_place,
                 } => {
                     let (Some(left), Some(right)) = (slots.get(lhs), slots.get(rhs)) else {
                         return Err(refusal(format!(
@@ -2345,7 +2465,17 @@ fn body(
                         text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*left)));
                         text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*right)));
                         if concatenation {
-                            text.push_str("    bl yev_text_concat\n");
+                            // Which routine a `+` on texts reaches is the analysis's decision, not
+                            // this back end's: `in_place` says the text on the left is this
+                            // instruction's own and its run ends here, so growing it cannot be seen
+                            // by anything the program still holds. A join the analysis did not clear
+                            // takes the copying one, which leaves both operands where they were.
+                            let routine = if *in_place {
+                                "yev_text_append"
+                            } else {
+                                "yev_text_concat"
+                            };
+                            text.push_str(&format!("    bl {routine}\n"));
                             text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*target)));
                             kinds.insert(*dst, Kind::Text);
                             continue;
@@ -3278,7 +3408,10 @@ fn body(
                     text.push_str(&format!("{to_ok}:\n"));
                     text.push_str("    add x15, x0, x1\n");
                     text.push_str("    sub x16, x2, x1\n");
-                    text.push_str("    add x0, x16, #8\n");
+                    // The request is the length alone, for the reason `yev_text_concat`'s copying
+                    // path gives: the allocator writes the count word, and a block that carries
+                    // eight bytes no text can use is a block whose end the length does not name.
+                    text.push_str("    mov x0, x16\n");
                     text.push_str("    bl yev_alloc\n");
                     text.push_str("    sub x9, x0, #8\n");
                     text.push_str("    str x16, [x9]\n");
