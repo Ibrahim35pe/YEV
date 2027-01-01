@@ -75,7 +75,7 @@ fn a_window_past_the_end_is_refused() {
 fn the_compiler_source_lowers_and_compares() {
     let dir = scratch("self");
     let source = root().join("bootstrap/lower/lower.yev");
-    let out = gate_source(&dir, &source, "0\n62\n", &source);
+    let out = gate_source(&dir, &source, "0\n65\n", &source);
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -87,7 +87,7 @@ fn the_compiler_source_lowers_and_compares() {
         "the self-hosting run reports the comparison: {stdout}"
     );
     assert!(
-        stdout.contains("declared 61, lowered 62"),
+        stdout.contains("declared 64, lowered 65"),
         "the tree declares 61 functions and the entry point is the sixty-second: {stdout}"
     );
 }

@@ -79,6 +79,7 @@ case an_if_at_the_end_of_a_function_carries_only_its_own_names.yev exit=0 out="3
 case an_index_that_propagation_puts_past_the_end.yev exit=1 out="" err="error[YEV4026]: this list has 3 values, and this reads position 5\n"
 case an_optional_of_a_function_type.yev exit=0 out="3\n" err=""
 case an_overflowing_division_stops.yev exit=1 out="" err="error[YEV4078]: a run computes an integer outside the range Int64 has\n"
+case an_overload_set_is_told_apart_by_arity.yev exit=0 out="9\n12\n" err=""
 case arabic_identifiers.yev exit=0 out="يوسف\n3\n" err=""
 case booleans.yev exit=0 out="true\ntrue\ntrue\nfalse\ntrue\nfalse\n" err=""
 case break_and_continue_are_at_home_in_a_while.yev exit=0 out="8\n" err=""

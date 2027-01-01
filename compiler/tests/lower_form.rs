@@ -18,10 +18,10 @@ use yev::source::Source;
 const CASES: usize = 563;
 
 /// The cases the lowering answers, pinned for the same reason.
-const LOWERED: usize = 156;
+const LOWERED: usize = 157;
 
 /// The instructions those cases carry, pinned: the form is worth comparing only if it has lines.
-const INSTRUCTIONS: usize = 2943;
+const INSTRUCTIONS: usize = 2960;
 
 fn cases() -> Vec<PathBuf> {
     // The corpus's programs, from the one definition in `common`: this test walks source text, and

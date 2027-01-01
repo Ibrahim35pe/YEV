@@ -526,14 +526,14 @@ fn every_case_the_corpus_holds_is_accounted_for() {
         rejected, 260,
         "260 of the 551 cases are refused by the reader or the checker, and each holds a `.err` file"
     );
-    assert_eq!(accepted, 150, "142 cases build and run");
+    assert_eq!(accepted, 151, "142 cases build and run");
     assert_eq!(
         lowered + refused,
-        154,
+        153,
         "154 cases are refused by the back end: {lowered} at the lowering and {refused} by name"
     );
     assert_eq!(
-        lowered, 148,
+        lowered, 147,
         "148 of the 149 stop at the lowering with `YEV5016`"
     );
     assert_eq!(refused, 6, "6 are refused by name with `YEV5028`");

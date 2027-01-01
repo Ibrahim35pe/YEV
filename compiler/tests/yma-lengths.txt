@@ -703,6 +703,8 @@
 5	call yev_apart
 5	call yev_apply
 5	call yev_area
+5	call yev_area_1
+5	call yev_area_2
 5	call yev_at_most
 5	call yev_bad
 5	call yev_below
@@ -788,6 +790,8 @@
 5	cvtsi2sd -64(%rbp), %xmm0
 5	cvttsd2si %xmm0, %rax
 5	divsd -24(%rbp), %xmm0
+5	imul -16(%rbp), %rax
+5	imul -24(%rbp), %rax
 5	imul -40(%rbp), %rax
 5	imul -80(%rbp), %rax
 5	jmp 1b
@@ -822,6 +826,8 @@
 5	jmp yev_apart_b2
 5	jmp yev_apart_done
 5	jmp yev_apply_done
+5	jmp yev_area_1_done
+5	jmp yev_area_2_done
 5	jmp yev_area_b1
 5	jmp yev_area_b2
 5	jmp yev_area_b3
@@ -1089,6 +1095,8 @@
 6	jae yev_depth_yev_apart
 6	jae yev_depth_yev_apply
 6	jae yev_depth_yev_area
+6	jae yev_depth_yev_area_1
+6	jae yev_depth_yev_area_2
 6	jae yev_depth_yev_at_most
 6	jae yev_depth_yev_bad
 6	jae yev_depth_yev_below
@@ -1462,6 +1470,8 @@
 7	lea yev_depth_message_yev_apart(%rip), %rsi
 7	lea yev_depth_message_yev_apply(%rip), %rsi
 7	lea yev_depth_message_yev_area(%rip), %rsi
+7	lea yev_depth_message_yev_area_1(%rip), %rsi
+7	lea yev_depth_message_yev_area_2(%rip), %rsi
 7	lea yev_depth_message_yev_at_most(%rip), %rsi
 7	lea yev_depth_message_yev_bad(%rip), %rsi
 7	lea yev_depth_message_yev_below(%rip), %rsi
@@ -1553,6 +1563,8 @@
 7	lea yev_function_name_yev_apart(%rip), %rax
 7	lea yev_function_name_yev_apply(%rip), %rax
 7	lea yev_function_name_yev_area(%rip), %rax
+7	lea yev_function_name_yev_area_1(%rip), %rax
+7	lea yev_function_name_yev_area_2(%rip), %rax
 7	lea yev_function_name_yev_at_most(%rip), %rax
 7	lea yev_function_name_yev_below(%rip), %rax
 7	lea yev_function_name_yev_boom(%rip), %rcx

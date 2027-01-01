@@ -21,7 +21,7 @@ const CASES: usize = 563;
 
 /// The cases `yev lower` lowers at all, pinned: a case that starts or stops lowering without this
 /// number moving is a change to what the lowering in YEV is measured against.
-const LOWERING: usize = 156;
+const LOWERING: usize = 157;
 
 /// The cases whose expected answer is a refusal, with the refusal's own words.
 ///
@@ -43,7 +43,7 @@ const REFUSED: [(&str, &str); 1] = [(
 )];
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 96] = [
+const CLAIMED: [&str; 97] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_divisor_that_propagation_makes_zero.yev",
     "a_float_division_by_zero_stops.yev",
@@ -85,6 +85,7 @@ const CLAIMED: [&str; 96] = [
     "an_index_that_propagation_puts_past_the_end.yev",
     "an_optional_comparison_reads_the_tag_and_the_value.yev",
     "an_overflowing_division_stops.yev",
+    "an_overload_set_is_told_apart_by_arity.yev",
     "arabic_identifiers.yev",
     "booleans.yev",
     "case_sensitive.yev",

@@ -1368,13 +1368,24 @@ impl Resolver {
             // Any arity the set declares is a call the name can answer; the checker
             // then chooses among the declarations of that arity (part 08 §8.4).
             if !arities.contains(&argc) {
+                // Every arity the set declares, not the first one: a program that declares `area`
+                // with one and with two arguments was told "function `area` takes 1 argument but 3
+                // were given", which is the compiler misdescribing the program in front of it.
+                let mut counts = arities.clone();
+                counts.sort_unstable();
+                counts.dedup();
+                let takes = if counts.len() == 1 {
+                    arguments(counts[0])
+                } else {
+                    let listed: Vec<String> = counts.iter().map(|n| n.to_string()).collect();
+                    format!("{} arguments", listed.join(" or "))
+                };
                 return Err(Diagnostic::new(
                     Phase::Resolve,
                     "YEV3006",
                     format!(
-                        "function `{}` takes {} but {argc} {} given",
+                        "function `{}` takes {takes} but {argc} {} given",
                         crate::link::written_name(callee),
-                        arguments(arities[0]),
                         were(argc)
                     ),
                     span,

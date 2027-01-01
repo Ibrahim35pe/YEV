@@ -432,6 +432,65 @@ fn declared(lines: List < String >, callee: String) -> Bool {
     return false;
 }
 
+/// How many arguments a written argument list carries: none when it is empty, and one more than its
+/// commas otherwise.
+fn argument_count(args: String) -> Int64 {
+    if (text_length(args) == 0) {
+        return 0;
+    }
+    var count: Int64 = 1;
+    var i: Int64 = 0;
+    while (i < text_length(args)) {
+        if (text_byte(args, i) == 44) {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Whether a line of the tree form opens a function item, tested without splitting it.
+fn is_item_fn(line: String) -> Bool {
+    if (text_length(line) < 8) {
+        return false;
+    }
+    return text_byte(line, 0) == 73
+        && text_byte(line, 1) == 116
+        && text_byte(line, 2) == 101
+        && text_byte(line, 3) == 109
+        && text_byte(line, 4) == 58
+        && text_byte(line, 5) == 58
+        && text_byte(line, 6) == 70
+        && text_byte(line, 7) == 110;
+}
+
+/// The name a function enters the module under: its own when the module declares it once, and
+/// `name$arity` when the module declares it more than once, because the arity is what tells an
+/// overload set apart (part 08 §8.4). `compiler/src/lower.rs` writes the same rule in the same
+/// place, and `compiler/tests/bootstrap_lower.rs` holds the two outputs to each other over the whole
+/// corpus: a change to one that is not made to the other fails there rather than in a binary.
+fn module_name(lines: List < String >, name: String, arity: Int64) -> String {
+    var count: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < len(lines)) {
+        // The line is tested for the prefix byte by byte before it is split into words: a call site
+        // asks this of every function it names, and splitting every line of the file for each of
+        // them allocated a list per line per call, which is what took the self-host walk past its
+        // arena (`YEV5029`) rather than any work the walk was doing.
+        if (is_item_fn(lines [i])) {
+            let w: List < String > = words(lines [i]);
+            if (len(w) >= 3 && w [1] == "name" && w [2] == name) {
+                count = count + 1;
+            }
+        }
+        i = i + 1;
+    }
+    if (count > 1) {
+        return to_hex(unhex(name) + "$" + int_text(arity));
+    }
+    return name;
+}
+
 fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry: List < String >, table: String) -> List < String > {
     if (i >= len(lines) || indent_of(lines [i]) != depth * 2) {
         return failed(carry);
@@ -712,7 +771,8 @@ fn walk_expr(src: String, lines: List < String >, i: Int64, depth: Int64, carry:
                 at = text_int(inner [2]);
             }
             let value: Int64 = text_int(inner [1]);
-            let line: String = "    v" + int_text(value) + " call " + w [2] + " (" + args + ") offset " + int_text(start) + " line " + int_text(line_of(src, start)) + " " + span_text(start, end) + "\n";
+            let callee: String = module_name(lines, w [2], argument_count(args));
+            let line: String = "    v" + int_text(value) + " call " + callee + " (" + args + ") offset " + int_text(start) + " line " + int_text(line_of(src, start)) + " " + span_text(start, end) + "\n";
             // What a call leaves behind is the last thing the compiler looked at, which is the last
             // argument it lowered: a `let` or an assignment whose value is a call carries that
             // argument's range, not the call's.
@@ -2597,7 +2657,8 @@ fn lower_function(src: String, lines: List < String >, i: Int64, table: String) 
     if (text_length(written_result) == 0) {
         return uncovered("fn " + unhex(w [2]) + " line " + int_text(i + 1) + ": result type");
     }
-    let header: String = "fn " + w [2] + " params (" + param_types(lines, i + 1) + ") result " + written_result;
+    let named: String = module_name(lines, w [2], index);
+    let header: String = "fn " + named + " params (" + param_types(lines, i + 1) + ") result " + written_result;
     let opening: List < String > = step(- 1, next_value, at, 0, 0, true, insts, locals, bind, 1, 0, "", "");
     let stepped: List < String > = walk_body(src, lines, at, 1, opening, table);
     if (good_of(stepped) == false) {

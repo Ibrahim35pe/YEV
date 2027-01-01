@@ -187,6 +187,21 @@ pub fn lower(program: &Program, source: &Source) -> Result<Module, Diagnostic> {
             signatures.push(signature(decl, &structs, &enums)?);
         }
     }
+    // A name may hold more than one declaration when they take different numbers of arguments (part
+    // 08 §8.4), and a module names a function once: two declarations of `area` reached the module as
+    // one label, which the validator refuses when two functions share a name, and which a back end would have emitted as
+    // two bodies at one address. The arity is the key the checker already uses to choose a
+    // candidate, so it is the key in the name - `area$1` and `area$2` - and a name with one
+    // declaration keeps its own, so no program that builds today changes a symbol.
+    let mut declared: std::collections::HashMap<String, usize> = Default::default();
+    for signature in &signatures {
+        *declared.entry(signature.name.clone()).or_default() += 1;
+    }
+    for signature in &mut signatures {
+        if declared.get(&signature.name).copied().unwrap_or(0) > 1 {
+            signature.name = format!("{}${}", signature.name, signature.params.len());
+        }
+    }
     let statements: Vec<&Stmt> = program
         .items
         .iter()
@@ -197,16 +212,28 @@ pub fn lower(program: &Program, source: &Source) -> Result<Module, Diagnostic> {
         .collect();
     let lift = Lift::new();
     let mut functions: Vec<Function> = Vec::new();
+    // The signature a declaration lowers under is the one in this list, in the order the items were
+    // read: it is the only place the arity-qualified name of an overload set exists, so a function
+    // that recomputed its own signature would enter the module under a name no call uses.
+    let mut signature_of = 0usize;
     for item in &program.items {
         match item {
-            Item::Fn(decl) => functions.push(lower_function(
-                decl,
-                source,
-                &signatures,
-                &structs,
-                &enums,
-                lift.clone(),
-            )?),
+            Item::Fn(decl) => {
+                let signature = signatures
+                    .get(signature_of)
+                    .cloned()
+                    .expect("one signature per function item, in order");
+                signature_of += 1;
+                functions.push(lower_function(
+                    decl,
+                    &signature,
+                    source,
+                    &signatures,
+                    &structs,
+                    &enums,
+                    lift.clone(),
+                )?)
+            }
             Item::Struct(_) | Item::Enum(_) | Item::Stmt(_) => {}
             other => return Err(not_lowered(item_name(other), item_span(other))),
         }
@@ -2953,8 +2980,48 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
-                let Some(signature) = self.signatures.iter().find(|other| &other.name == callee)
-                else {
+                let arity = lowered.len();
+                // The declarations a call could mean: the name itself, and the arity-qualified
+                // names an overload set is written under.
+                let named: Vec<&Signature> = self
+                    .signatures
+                    .iter()
+                    .filter(|other| {
+                        other.name == *callee
+                            || other
+                                .name
+                                .strip_prefix(callee.as_str())
+                                .and_then(|rest| rest.strip_prefix('$'))
+                                .is_some_and(|rest| {
+                                    !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+                                })
+                    })
+                    .collect();
+                let chosen = named
+                    .iter()
+                    .find(|other| other.params.len() == arity)
+                    .copied();
+                let Some(signature) = chosen else {
+                    if !named.is_empty() {
+                        // The name is declared, and no declaration of it takes this many arguments:
+                        // the sentence names the arities there are, because the one this replaces
+                        // named the first declaration's and told a program that declares two
+                        // `area`s that it takes one argument.
+                        let mut arities: Vec<usize> =
+                            named.iter().map(|other| other.params.len()).collect();
+                        arities.sort_unstable();
+                        arities.dedup();
+                        let takes: Vec<String> =
+                            arities.iter().map(|count| count.to_string()).collect();
+                        return Err(not_lowered(
+                            &format!(
+                                "a call to `{callee}` with {arity} {}, where it takes {}",
+                                if arity == 1 { "argument" } else { "arguments" },
+                                takes.join(" or ")
+                            ),
+                            *span,
+                        ));
+                    }
                     // A case of an enum the module declares builds that case from its fields, in
                     // order: `Some(5)` is `Some` of the only enum that declares a case by that
                     // name.
@@ -3012,30 +3079,10 @@ impl<'a> Body<'a> {
                         *span,
                     ));
                 };
-                if signature.params.len() != lowered.len() {
-                    return Err(not_lowered(
-                        &format!(
-                            "a call to `{callee}` with {} {}, where it takes {} {}",
-                            lowered.len(),
-                            if lowered.len() == 1 {
-                                "argument"
-                            } else {
-                                "arguments"
-                            },
-                            signature.params.len(),
-                            if signature.params.len() == 1 {
-                                "argument"
-                            } else {
-                                "arguments"
-                            }
-                        ),
-                        *span,
-                    ));
-                }
                 let dst = self.value();
                 self.emit(Inst::Call {
                     dst,
-                    function: callee.clone(),
+                    function: signature.name.clone(),
                     args: lowered,
                     offset: span.start as u32,
                     line: self.source.line_col(span.start).0,
@@ -3809,13 +3856,13 @@ impl<'a> Body<'a> {
 
 fn lower_function(
     decl: &FnDecl,
+    signature: &Signature,
     source: &Source,
     signatures: &[Signature],
     structs: &[StructDef],
     enums: &[EnumDef],
     lift: Lift,
 ) -> Result<Function, Diagnostic> {
-    let signature = signature(decl, structs, enums)?;
     let mut body = Body::new(
         source,
         signatures,
@@ -3851,9 +3898,9 @@ fn lower_function(
     if !body.terminated {
         body.run_defers(0)?;
     }
-    let mut function = body.finish(signature.result, decl.span)?;
-    function.name = decl.name.clone();
-    function.params = signature.params;
+    let mut function = body.finish(signature.result.clone(), decl.span)?;
+    function.name = signature.name.clone();
+    function.params = signature.params.clone();
     Ok(function)
 }
 

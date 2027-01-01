@@ -335,7 +335,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (150, 6),
+        (151, 6),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }

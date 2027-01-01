@@ -84,6 +84,7 @@ case an_index_that_propagation_puts_past_the_end.yev
 case an_optional_comparison_reads_the_tag_and_the_value.yev
 case an_optional_of_a_function_type.yev
 case an_overflowing_division_stops.yev
+case an_overload_set_is_told_apart_by_arity.yev
 case arabic_identifiers.yev
 case booleans.yev
 case break_and_continue_are_at_home_in_a_while.yev
