@@ -2856,6 +2856,29 @@ enum Representation {
     Map,
 }
 
+/// The representation a value of this type has when it crosses a block boundary or comes back from
+/// a call: what the slot holds, in the vocabulary above. `None` is a kind this back end has no
+/// representation for - an optional, a range, a task, or `Unit`, which takes no slot at all - and
+/// every caller refuses a `None` by name rather than leaving the slot unrecorded.
+fn representation_of(ty: &Type) -> Option<Representation> {
+    match ty {
+        Type::I64 => Some(Representation::Int),
+        Type::Bool => Some(Representation::Bool),
+        Type::F64 => Some(Representation::Float),
+        Type::String => Some(Representation::Text),
+        Type::Struct(_) => Some(Representation::Struct),
+        Type::Tuple(_) => Some(Representation::Tuple),
+        Type::Set(_) => Some(Representation::Set),
+        Type::Map(_, _) => Some(Representation::Map),
+        Type::List(_) => Some(Representation::List),
+        Type::Function(_, _) => Some(Representation::Function),
+        // A file handle is a whole number in a slot, and an enum is its case's tag in one: both are
+        // read as integers by everything that reads them.
+        Type::File | Type::Enum(_) => Some(Representation::Int),
+        Type::Unit | Type::Optional(_) | Type::Range | Type::Task(_) => None,
+    }
+}
+
 /// One function's assembly.
 ///
 /// Every value lives in a stack slot rather than in a register. A call clobbers the registers a
@@ -3810,18 +3833,24 @@ fn body(
                     // nothing: it records what the slot now holds. A phi that emitted a store here
                     // would store whatever the last predecessor left, which is the defect the whole
                     // instruction exists to avoid.
-                    let kind = match ty {
-                        Type::I64 => Some(Representation::Int),
-                        Type::Bool => Some(Representation::Bool),
-                        Type::String => Some(Representation::Text),
-                        Type::F64 => Some(Representation::Float),
-                        // The block that entered stored the value it had, so the slot holds whatever
-                        // the phi's own type says, a tuple included.
-                        Type::Tuple(_) => Some(Representation::Tuple),
-                        _ => None,
-                    };
-                    if let Some(kind) = kind {
-                        representations.insert(*dst, kind);
+                    // Every kind the type map answers has its representation recorded here, and a
+                    // kind this back end has none for is refused by name: a list that goes round a
+                    // loop is a phi, and leaving its slot unrecorded is what stopped a program that
+                    // pushes in a `while` at the copy that reads it.
+                    match representation_of(ty) {
+                        Some(kind) => {
+                            representations.insert(*dst, kind);
+                        }
+                        None => {
+                            if !matches!(ty, Type::Unit) {
+                                return Err(refusal(format!(
+                                    "a `{}` in `{}` crossing a block boundary: this back end has no \
+                                     representation for one yet",
+                                    ty.written(),
+                                    function.name
+                                )));
+                            }
+                        }
                     }
                 }
                 Inst::Copy { dst, value } => {
@@ -4335,18 +4364,20 @@ fn body(
                         continue;
                     }
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(dst_slot)));
-                    let kind = match ty {
-                        Type::I64 => Some(Representation::Int),
-                        Type::Bool => Some(Representation::Bool),
-                        Type::String => Some(Representation::Text),
-                        Type::F64 => Some(Representation::Float),
-                        // The block that entered stored the value it had, so the slot holds whatever
-                        // the phi's own type says, a tuple included.
-                        Type::Tuple(_) => Some(Representation::Tuple),
-                        _ => None,
-                    };
-                    if let Some(kind) = kind {
-                        representations.insert(*dst, kind);
+                    match representation_of(ty) {
+                        Some(kind) => {
+                            representations.insert(*dst, kind);
+                        }
+                        None => {
+                            if !matches!(ty, Type::Unit) {
+                                return Err(refusal(format!(
+                                    "a call through a value in `{}` answering a `{}`: this back end \
+                                     has no representation for one yet",
+                                    function.name,
+                                    ty.written()
+                                )));
+                            }
+                        }
                     }
                 }
                 Inst::Closure {
