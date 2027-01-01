@@ -8,8 +8,9 @@
 //! What the scan writes is the whole of the written form: keywords, identifiers, the operators and
 //! the punctuation, `Str` for a text literal in either of the two forms the language has, the four
 //! kinds a number takes with the value they carry, and `Eof`. That is every case in the corpus that
-//! Stage 0 lexes - 522 of the 545, the other twenty-three being the ones Stage 0 refuses - and the
-//! cases are pinned by name below, so a case that appears or disappears is named rather than counted.
+//! Stage 0 lexes - 534 of the 557, the other twenty-three being the ones Stage 0 refuses, which are
+//! pinned by name and by code below - and the cases are pinned by name below, so a case that
+//! appears or disappears is named rather than counted.
 //!
 //! A number's value is its digits', a float's is the nearest float to its decimal, and the text
 //! that carries a float is `float_text`'s, which is the form `yev tokens` writes.
@@ -687,6 +688,122 @@ fn the_scan_writes_the_written_form_of_every_case_it_covers() {
             .collect::<Vec<String>>(),
         "the cases this holds: a case that appears, disappears or stops being lexed is named here \
          rather than counted"
+    );
+}
+
+/// The corpus cases Stage 0 refuses, by name and by the code it refuses them with, in the corpus's
+/// order. A set and not a count: a count passes a swap, where one case starts being refused while
+/// another stops being, and the pair leaves the number identical. These are the cases the comparison
+/// above cannot hold, because it compares token streams and a refused case writes none, so the stream
+/// before a stop is held here instead: the scan writes nothing at all on these, which is what Stage 0
+/// does and what the scan did not do while it printed each token as it read it.
+const REFUSED_BY_STAGE_ZERO: [(&str, &str); 23] = [
+    (
+        "a_concurrency_keyword_is_reserved_until_the_phase_that_builds_it.yev",
+        "YEV1010",
+    ),
+    (
+        "an_actor_is_reserved_until_the_phase_that_builds_it.yev",
+        "YEV1010",
+    ),
+    ("bad_exponent.yev", "YEV1023"),
+    ("base_prefix_without_digits.yev", "YEV1013"),
+    ("byte_is_not_numeric.yev", "YEV1016"),
+    ("digit_separator_misuse.yev", "YEV1011"),
+    ("emoji_is_not_a_letter.yev", "YEV1008"),
+    ("exponent_too_large.yev", "YEV1003"),
+    ("float_too_large.yev", "YEV1003"),
+    ("fraction_in_base.yev", "YEV1014"),
+    ("int128_minimum.yev", "YEV1021"),
+    ("invalid_digit_in_base.yev", "YEV1012"),
+    ("number_trailing_dot.yev", "YEV1002"),
+    ("reserved_word_as_name.yev", "YEV1010"),
+    ("suffix_unknown_type.yev", "YEV1016"),
+    ("suffix_without_name.yev", "YEV1019"),
+    ("suffix_wrong_kind.yev", "YEV1022"),
+    ("uint128_maximum.yev", "YEV1021"),
+    ("unexpected_character.yev", "YEV1008"),
+    ("unknown_escape.yev", "YEV1005"),
+    ("unterminated_block_comment.yev", "YEV1001"),
+    ("unterminated_multiline_text.yev", "YEV1018"),
+    ("unterminated_string.yev", "YEV1006"),
+];
+
+/// A refused case writes no token before it stops.
+///
+/// The comparison above walks the cases Stage 0 accepts, so a change on the refusal path passes it
+/// unseen: while the scan printed each token as it read it, a stop left the tokens it had already
+/// reached on stdout, and a stream that is collected and printed at the top level writes none of them.
+/// Each case here is held three ways - the scan stops, it stops with its own panic `YEV4043`, and it
+/// writes no stdout at all - and the set of cases is pinned by name and code, so a case that starts or
+/// stops being refused, or is refused with another code, is named rather than counted.
+#[test]
+fn a_refused_case_writes_no_token_before_it_stops() {
+    let directory = common::scratch();
+    let case = directory.join("case.yev");
+    let program = directory.join("scan.yev");
+    std::fs::write(
+        &program,
+        SCAN.replace("/yev/lexer/case.yev", &case.display().to_string()),
+    )
+    .expect("the scan is written");
+    let binary = directory.join("scan");
+    let build = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&program)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the scan builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let mut refused: Vec<(String, String)> = Vec::new();
+    for path in cases() {
+        let Err(refusal) = tokens_of(&path) else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let code = refusal
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .find(|word| word.len() == 7 && word.starts_with("YEV"))
+            .unwrap_or("no code")
+            .to_string();
+        let text = std::fs::read_to_string(&path).expect("the case is readable");
+        std::fs::write(&case, &text).expect("the case is copied");
+        let ran = common::output(&binary, None).expect("the scan runs");
+        assert!(
+            !ran.status.success(),
+            "{name}: the scan stops on a case Stage 0 refuses with {code}"
+        );
+        let stderr = String::from_utf8_lossy(&ran.stderr).to_string();
+        assert!(
+            stderr.contains("YEV4043"),
+            "{name}: the scan stops with its own panic, which is `YEV4043`: {stderr:?}"
+        );
+        let written = String::from_utf8_lossy(&ran.stdout).to_string();
+        assert!(
+            written.is_empty(),
+            "{name}: no token is written before the stop, because the list is printed at the top \
+             level and a run that stops first prints none; the scan wrote {written:?}"
+        );
+        refused.push((name, code));
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        refused,
+        REFUSED_BY_STAGE_ZERO
+            .iter()
+            .map(|(name, code)| (name.to_string(), code.to_string()))
+            .collect::<Vec<(String, String)>>(),
+        "the cases Stage 0 refuses moved: a case that starts or stops being refused, or is refused \
+         with another code, is named here rather than counted"
     );
 }
 
