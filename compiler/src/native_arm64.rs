@@ -217,6 +217,99 @@ pub fn map_routines() -> String {
     text.push_str("    ldr x26, [sp, #64]\n");
     text.push_str("    add sp, sp, #80\n");
     text.push_str("    ret\n");
+    // `yev_map_equal`: two handles in `x0` and `x1`, the key's slots in `x2`, the value's in `x3`
+    // and the key's kind in `x4`, answered as one when the two hold the same entries. Two sets are
+    // two maps whose values take no slots, so the same routine answers both. The comparison is by
+    // content and not by order: every key of the first is looked for in the second, and the value
+    // that sits with it is compared slot by slot (part 07 §7.9).
+    text.push_str("yev_map_equal:\n");
+    text.push_str("    sub sp, sp, #96\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    text.push_str("    str x23, [sp, #40]\n");
+    text.push_str("    str x24, [sp, #48]\n");
+    text.push_str("    str x25, [sp, #56]\n");
+    text.push_str("    str x26, [sp, #64]\n");
+    text.push_str("    str x27, [sp, #72]\n");
+    text.push_str("    str x28, [sp, #80]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    text.push_str("    mov x21, x2\n");
+    text.push_str("    mov x22, x3\n");
+    text.push_str("    mov x23, x4\n");
+    text.push_str("    ldr x24, [x19]\n");
+    text.push_str("    ldr x9, [x20]\n");
+    text.push_str("    cmp x24, x9\n");
+    text.push_str("    b.ne yev_map_equal_no\n");
+    text.push_str("    mov x25, #0\n");
+    text.push_str("yev_map_equal_loop:\n");
+    text.push_str("    cmp x25, x24\n");
+    text.push_str("    b.hs yev_map_equal_yes\n");
+    // The key's address in the first map: the handle, the entry, then the key's own slots.
+    text.push_str("    add x9, x21, x22\n");
+    text.push_str("    mov x10, #8\n");
+    text.push_str("    mul x9, x9, x10\n");
+    text.push_str("    mul x11, x25, x9\n");
+    text.push_str("    add x12, x19, #8\n");
+    text.push_str("    add x12, x12, x11\n");
+    text.push_str("    mov x0, x20\n");
+    text.push_str("    mov x1, x12\n");
+    text.push_str("    mov x2, x21\n");
+    text.push_str("    mov x3, x22\n");
+    text.push_str("    mov x4, x23\n");
+    text.push_str("    str x9, [sp, #88]\n");
+    text.push_str("    bl yev_map_find\n");
+    text.push_str("    ldr x9, [sp, #88]\n");
+    text.push_str("    add x10, x0, #1\n");
+    text.push_str("    cbz x10, yev_map_equal_no\n");
+    // The two values: the first map's entry and the second's, each after its key.
+    text.push_str("    mul x11, x25, x9\n");
+    text.push_str("    add x12, x19, #8\n");
+    text.push_str("    add x12, x12, x11\n");
+    text.push_str("    mov x13, #8\n");
+    text.push_str("    mul x14, x21, x13\n");
+    text.push_str("    add x12, x12, x14\n");
+    text.push_str("    mul x11, x0, x9\n");
+    text.push_str("    add x15, x20, #8\n");
+    text.push_str("    add x15, x15, x11\n");
+    text.push_str("    add x15, x15, x14\n");
+    text.push_str("    mov x16, #0\n");
+    text.push_str("yev_map_equal_slot:\n");
+    text.push_str("    cmp x16, x22\n");
+    text.push_str("    b.hs yev_map_equal_next\n");
+    text.push_str("    ldr x17, [x12]\n");
+    text.push_str("    ldr x0, [x15]\n");
+    text.push_str("    cmp x17, x0\n");
+    text.push_str("    b.ne yev_map_equal_no\n");
+    text.push_str("    add x12, x12, #8\n");
+    text.push_str("    add x15, x15, #8\n");
+    text.push_str("    add x16, x16, #1\n");
+    text.push_str("    b yev_map_equal_slot\n");
+    text.push_str("yev_map_equal_next:\n");
+    text.push_str("    add x25, x25, #1\n");
+    text.push_str("    b yev_map_equal_loop\n");
+    text.push_str("yev_map_equal_yes:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    b yev_map_equal_done\n");
+    text.push_str("yev_map_equal_no:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("yev_map_equal_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    ldr x23, [sp, #40]\n");
+    text.push_str("    ldr x24, [sp, #48]\n");
+    text.push_str("    ldr x25, [sp, #56]\n");
+    text.push_str("    ldr x26, [sp, #64]\n");
+    text.push_str("    ldr x27, [sp, #72]\n");
+    text.push_str("    ldr x28, [sp, #80]\n");
+    text.push_str("    add sp, sp, #96\n");
+    text.push_str("    ret\n");
     text
 }
 
@@ -2509,6 +2602,8 @@ enum Representation {
     /// A set: a handle to a block holding the count at the handle, the end of the block in the
     /// sixteen bytes before it, and the elements after the handle, in the order first written.
     Set,
+    /// A map: the same block as a set, with a value's slots after each key.
+    Map,
 }
 
 /// One function's assembly.
@@ -2587,6 +2682,9 @@ fn body(
                 | Inst::Set { dst, .. }
                 | Inst::SetHas { dst, .. }
                 | Inst::SetValues { dst, .. }
+                | Inst::Map { dst, .. }
+                | Inst::MapGet { dst, .. }
+                | Inst::MapHas { dst, .. }
                 | Inst::Phi { dst, .. } => crate::native::slots_of(module, &types[dst.0 as usize]),
                 _ => 0,
             };
@@ -2624,6 +2722,9 @@ fn body(
                 | Inst::Set { dst, .. }
                 | Inst::SetHas { dst, .. }
                 | Inst::SetValues { dst, .. }
+                | Inst::Map { dst, .. }
+                | Inst::MapGet { dst, .. }
+                | Inst::MapHas { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -2938,6 +3039,73 @@ fn body(
                     // writes; concatenation is not, and neither is any other operation on a text, so
                     // those are still refused by name rather than emitted as a comparison of the two
                     // pointers - a valid encoding of a different program.
+                    // A map or a set compares by what it holds, not by the handle it is: the
+                    // interpreter compares the entries, so comparing two handles would answer a
+                    // different program's question.
+                    let left_type = types[lhs.0 as usize].clone();
+                    let right_type = types[rhs.0 as usize].clone();
+                    if matches!(left_type, Type::Map(_, _) | Type::Set(_))
+                        || matches!(right_type, Type::Map(_, _) | Type::Set(_))
+                    {
+                        if !matches!(op, crate::yir::Op::Eq | crate::yir::Op::NotEq) {
+                            return Err(refusal(format!(
+                                "`{op:?}` on a map or a set in `{}`: the only operation this back \
+                                 end writes on one is a comparison of what it holds",
+                                function.name
+                            )));
+                        }
+                        let (key_type, value_type) = match (&left_type, &right_type) {
+                            (Type::Map(key, value), _) | (_, Type::Map(key, value)) => {
+                                ((**key).clone(), (**value).clone())
+                            }
+                            (Type::Set(element), _) | (_, Type::Set(element)) => {
+                                ((**element).clone(), Type::Unit)
+                            }
+                            _ => unreachable!("a map or a set is on one side"),
+                        };
+                        let Some(kind) = crate::native::key_kind(&key_type) else {
+                            return Err(refusal(format!(
+                                "a comparison of two `{}` in `{}`: this back end has no \
+                                 comparison for that key type",
+                                key_type.written(),
+                                function.name
+                            )));
+                        };
+                        if !matches!(value_type, Type::Unit | Type::I64 | Type::Bool) {
+                            return Err(refusal(format!(
+                                "a comparison of two maps of `{}` in `{}`: this back end compares \
+                                 a value slot by slot, which is a comparison by content only for \
+                                 `Int64` and `Bool`",
+                                value_type.written(),
+                                function.name
+                            )));
+                        }
+                        let key_slots = crate::native::slots_of(module, &key_type);
+                        let value_slots = match value_type {
+                            Type::Unit => 0,
+                            _ => crate::native::slots_of(module, &value_type),
+                        };
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*left)));
+                        text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*right)));
+                        text.push_str(&format!("    mov x2, #{key_slots}\n"));
+                        text.push_str(&format!("    mov x3, #{value_slots}\n"));
+                        text.push_str(&format!("    mov x4, #{kind}\n"));
+                        text.push_str("    bl yev_map_equal\n");
+                        if matches!(op, crate::yir::Op::NotEq) {
+                            text.push_str("    mov x9, #1\n");
+                            text.push_str("    sub x9, x9, x0\n");
+                            text.push_str("    mov x0, x9\n");
+                        }
+                        let Some(target) = slots.get(dst).copied() else {
+                            return Err(refusal(format!(
+                                "a comparison in `{}` with nowhere to live",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
+                        representations.insert(*dst, Representation::Bool);
+                        continue;
+                    }
                     if matches!(types[lhs.0 as usize], Type::String)
                         || matches!(types[rhs.0 as usize], Type::String)
                     {
@@ -3627,6 +3795,15 @@ fn body(
                                 return Err(refusal(format!(
                                     "a print of a set in `{}`: this back end has no text form for \
                                      a set yet",
+                                    function.name
+                                )))
+                            }
+                            // A map prints as its keys and values in the interpreter; this back end
+                            // has no text form for one yet.
+                            Some(Representation::Map) => {
+                                return Err(refusal(format!(
+                                    "a print of a map in `{}`: this back end has no text form for \
+                                     a map yet",
                                     function.name
                                 )))
                             }
@@ -5056,26 +5233,199 @@ fn body(
                     text.push_str("3:\n");
                     representations.insert(*dst, Representation::List);
                 }
-                Inst::Map { .. } => {
-                    return Err(refusal(format!(
-                        "a map in `{}`: this back end has no layout for a map yet, so no \
-                         instruction here builds one",
-                        function.name
-                    )))
+                Inst::Map {
+                    dst,
+                    ty,
+                    keys,
+                    values,
+                } => {
+                    // The reference's layout, the one a set already uses with no value slots: a
+                    // handle to a block with the count at the handle, the end of the block in the
+                    // sixteen bytes before it, and one entry per pair after the handle, the key
+                    // first and the value after it, in the order the keys were first written. A key
+                    // written twice keeps its place and takes the last value (part 10 §10.3).
+                    let Type::Map(key, value) = ty else {
+                        return Err(refusal(format!(
+                            "a map in `{}` whose type is not a map",
+                            function.name
+                        )));
+                    };
+                    let Some(kind) = crate::native::key_kind(key) else {
+                        return Err(refusal(format!(
+                            "a map keyed by `{}` in `{}`: this back end compares keys of `Int64`, \
+                             `Bool` and `String`, and this key type has no comparison here",
+                            key.written(),
+                            function.name
+                        )));
+                    };
+                    let key_slots = crate::native::slots_of(module, key);
+                    let value_slots = crate::native::slots_of(module, value);
+                    if key_slots != 1 || value_slots != 1 {
+                        return Err(refusal(format!(
+                            "a map of `{}` to `{}` in `{}`: this back end lays out one slot for a \
+                             key and one for a value, and this map takes {} and {}",
+                            key.written(),
+                            value.written(),
+                            function.name,
+                            key_slots,
+                            value_slots
+                        )));
+                    }
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a map in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    if keys.len() != values.len() {
+                        return Err(refusal(format!(
+                            "a map in `{}` written with {} keys and {} values",
+                            function.name,
+                            keys.len(),
+                            values.len()
+                        )));
+                    }
+                    let bytes = 8 * (4 + keys.len() * (key_slots + value_slots));
+                    text.push_str(&format!("    {}\n", mov_wide("x0", bytes)));
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x9", bytes)));
+                    text.push_str("    add x9, x0, x9\n");
+                    text.push_str("    add x0, x0, #16\n");
+                    text.push_str("    sub x10, x0, #16\n");
+                    text.push_str("    str x9, [x10]\n");
+                    text.push_str("    mov x9, #0\n");
+                    text.push_str("    str x9, [x0]\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    for (key_value, value_value) in keys.iter().zip(values.iter()) {
+                        let (Some(key_slot), Some(value_slot)) = (
+                            slots.get(key_value).copied(),
+                            slots.get(value_value).copied(),
+                        ) else {
+                            return Err(refusal(format!(
+                                "a map in `{}` of a key or a value never computed",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(slot)));
+                        text.push_str(&format!("    add x1, sp, #{}\n", offset_of(key_slot)));
+                        text.push_str(&format!("    mov x2, #{key_slots}\n"));
+                        text.push_str(&format!("    mov x3, #{value_slots}\n"));
+                        text.push_str(&format!("    mov x4, #{kind}\n"));
+                        text.push_str(&format!("    add x5, sp, #{}\n", offset_of(value_slot)));
+                        text.push_str("    bl yev_map_insert\n");
+                    }
+                    representations.insert(*dst, Representation::Map);
                 }
-                Inst::MapGet { .. } => {
-                    return Err(refusal(format!(
-                        "a map lookup in `{}`: no map can be built here yet, so there is nothing \
-                         to look in",
-                        function.name
-                    )))
+                Inst::MapHas { dst, map, key } => {
+                    let Type::Map(key_type, value_type) = types[map.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a key test in `{}` of a value whose type is not a map",
+                            function.name
+                        )));
+                    };
+                    let Some(kind) = crate::native::key_kind(&key_type) else {
+                        return Err(refusal(format!(
+                            "a key test in `{}` of a map keyed by `{}`, which this back end has \
+                             no comparison for",
+                            function.name,
+                            key_type.written()
+                        )));
+                    };
+                    let key_slots = crate::native::slots_of(module, &key_type);
+                    let value_slots = crate::native::slots_of(module, &value_type);
+                    let (Some(from), Some(source), Some(target)) = (
+                        slots.get(map).copied(),
+                        slots.get(key).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a key test in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(from)));
+                    text.push_str(&format!("    add x1, sp, #{}\n", offset_of(source)));
+                    text.push_str(&format!("    mov x2, #{key_slots}\n"));
+                    text.push_str(&format!("    mov x3, #{value_slots}\n"));
+                    text.push_str(&format!("    mov x4, #{kind}\n"));
+                    text.push_str("    bl yev_map_find\n");
+                    text.push_str("    add x9, x0, #1\n");
+                    text.push_str("    mov x10, #0\n");
+                    text.push_str("    cbz x9, 1f\n");
+                    text.push_str("    mov x10, #1\n");
+                    text.push_str("1:\n");
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    representations.insert(*dst, Representation::Bool);
                 }
-                Inst::MapHas { .. } => {
-                    return Err(refusal(format!(
-                        "a key test in `{}`: no map can be built here yet, so there is nothing to \
-                         test against",
-                        function.name
-                    )))
+                Inst::MapGet { dst, ty, map, key } => {
+                    // The answer is an optional: the tag says whether the map holds the key, and
+                    // the value's slots follow the tag. Nothing is copied from a map that does not
+                    // hold the key (part 10 §10.3).
+                    if !matches!(ty, Type::Optional(_)) {
+                        return Err(refusal(format!(
+                            "a map lookup in `{}` whose answer is not an optional",
+                            function.name
+                        )));
+                    }
+                    let Type::Map(key_type, value_type) = types[map.0 as usize].clone() else {
+                        return Err(refusal(format!(
+                            "a map lookup in `{}` of a value whose type is not a map",
+                            function.name
+                        )));
+                    };
+                    let Some(kind) = crate::native::key_kind(&key_type) else {
+                        return Err(refusal(format!(
+                            "a map lookup in `{}` of a map keyed by `{}`, which this back end has \
+                             no comparison for",
+                            function.name,
+                            key_type.written()
+                        )));
+                    };
+                    let key_slots = crate::native::slots_of(module, &key_type);
+                    let value_slots = crate::native::slots_of(module, &value_type);
+                    let (Some(from), Some(source), Some(target)) = (
+                        slots.get(map).copied(),
+                        slots.get(key).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a map lookup in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(from)));
+                    text.push_str(&format!("    add x1, sp, #{}\n", offset_of(source)));
+                    text.push_str(&format!("    mov x2, #{key_slots}\n"));
+                    text.push_str(&format!("    mov x3, #{value_slots}\n"));
+                    text.push_str(&format!("    mov x4, #{kind}\n"));
+                    text.push_str("    bl yev_map_find\n");
+                    text.push_str("    add x9, x0, #1\n");
+                    text.push_str("    cbz x9, 1f\n");
+                    text.push_str("    mov x10, #1\n");
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    // The value's address: the handle, the entry, then the key's slots inside it.
+                    text.push_str(&format!("    ldr x11, [sp, #{}]\n", offset_of(from)));
+                    text.push_str(&format!(
+                        "    mov x12, #{}\n",
+                        8 * (key_slots + value_slots)
+                    ));
+                    text.push_str("    mul x13, x0, x12\n");
+                    text.push_str("    add x11, x11, #8\n");
+                    text.push_str("    add x11, x11, x13\n");
+                    text.push_str(&format!("    add x11, x11, #{}\n", 8 * key_slots));
+                    text.push_str("    ldr x14, [x11]\n");
+                    text.push_str(&format!("    str x14, [sp, #{}]\n", offset_of(target + 1)));
+                    text.push_str("    b 2f\n");
+                    text.push_str("1:\n");
+                    text.push_str("    mov x10, #0\n");
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    for step in 0..value_slots {
+                        text.push_str(&format!(
+                            "    str x10, [sp, #{}]\n",
+                            offset_of(target + 1 + step)
+                        ));
+                    }
+                    text.push_str("2:\n");
                 }
                 Inst::MapKeys { .. } => {
                     return Err(refusal(format!(
