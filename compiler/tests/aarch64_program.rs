@@ -2615,14 +2615,18 @@ fn a_program_copies_one_file_to_another() {
     );
 }
 
-/// A text the program read at run time is a pointer, so adding it or comparing it as one would answer
-/// a number that is not what the program asked for: the emitter refuses by name rather than emitting
-/// an encoding of a different program.
+/// A text the program read at run time is a pointer, so adding it as one would answer a number that
+/// is not what the program asked for: the emitter refuses by name rather than emitting an encoding
+/// of a different program.
+///
+/// Comparison used to be refused here too, and it is written now - so the equality half of this test
+/// became `a_read_text_compares_by_value`, which asserts the walk it emits instead of the refusal it
+/// used to make.
 #[test]
 fn an_operation_on_a_read_text_is_refused_by_name() {
     for source in [
         "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t + \"x\");\n",
-        "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t == \"x\");\n",
+        "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(\"x\" + t);\n",
     ] {
         let source = yev::Source::new("refused.yev", source);
         let compiled = yev::compile(&source).expect("the program is accepted");
@@ -2634,6 +2638,23 @@ fn an_operation_on_a_read_text_is_refused_by_name() {
             refused.message
         );
     }
+}
+
+/// A text read at run time compares by value: the emitted program walks the two length words and
+/// then the bytes, so `t == "x"` asks the same question the interpreter answers.
+#[test]
+fn a_read_text_compares_by_value() {
+    let source = yev::Source::new(
+        "compare.yev",
+        "let f = open(\"/dev/null\");\nlet t = read_text(f);\nprint(t == \"x\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let text = yev::native_arm64::assembly(&module).expect("it is written");
+    assert!(
+        text.contains("bl yev_text_equal"),
+        "the comparison does not reach the routine that compares two texts"
+    );
 }
 
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the

@@ -1579,6 +1579,36 @@ pub fn routines() -> String {
         text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
         text.push_str("    svc #0\n");
     }
+    // Two texts are equal when their length words agree and every byte agrees: a text's length sits
+    // in the eight bytes before its first byte (part 16 §16.5), so the two lengths are read from
+    // there and the bytes only after they match. The answer is 1 or 0 in `x0`, which is what a
+    // comparison answers (part 07 §7.9, YEV-TYPE-13). The x86-64 runtime writes the same routine at
+    // `compiler/src/native.rs:5990`; this is the same walk with this assembler's addressing.
+    text.push_str("yev_text_equal:\n");
+    text.push_str("    sub x9, x0, #8\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    sub x9, x1, #8\n");
+    text.push_str("    ldr x11, [x9]\n");
+    text.push_str("    cmp x10, x11\n");
+    text.push_str("    b.ne yev_text_equal_no\n");
+    text.push_str("    mov x12, #0\n");
+    text.push_str("yev_text_equal_byte:\n");
+    text.push_str("    cmp x12, x10\n");
+    text.push_str("    b.hs yev_text_equal_yes\n");
+    text.push_str("    add x13, x0, x12\n");
+    text.push_str("    ldrb w14, [x13]\n");
+    text.push_str("    add x13, x1, x12\n");
+    text.push_str("    ldrb w15, [x13]\n");
+    text.push_str("    cmp x14, x15\n");
+    text.push_str("    b.ne yev_text_equal_no\n");
+    text.push_str("    add x12, x12, #1\n");
+    text.push_str("    b yev_text_equal_byte\n");
+    text.push_str("yev_text_equal_yes:\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_text_equal_no:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("    ret\n");
     // A divisor of zero stops the run with the interpreter's sentence and the interpreter's own
     // constant, which is the same string the x86-64 runtime writes.
     text.push_str("yev_division_stop:\n");
@@ -2104,14 +2134,58 @@ fn body(
                     // and a valid encoding of a different program is the class this back end refuses
                     // rather than emits. The interpreter concatenates and compares by value; this
                     // back end does neither yet, and says so by name.
+                    // Two texts compare by value: the length words and then the bytes, which is what
+                    // `yev_text_equal` walks. Equality is the only text operation this back end
+                    // writes; concatenation is not, and neither is any other operation on a text, so
+                    // those are still refused by name rather than emitted as a comparison of the two
+                    // pointers - a valid encoding of a different program.
                     if matches!(kinds.get(lhs), Some(Kind::Text))
                         || matches!(kinds.get(rhs), Some(Kind::Text))
                     {
-                        return Err(refusal(format!(
-                            "`{op:?}` on a text this program read at run time, in `{}`: this back end \
-                             has no concatenation and no comparison by value for one yet",
-                            function.name
-                        )));
+                        let equality = matches!(op, crate::yir::Op::Eq | crate::yir::Op::NotEq);
+                        // One side being a text is enough to make this a comparison by value: the
+                        // language has no equality between a text and a value that is not one, so
+                        // the checker has already refused the mixed case before this arm sees it.
+                        if !equality {
+                            return Err(refusal(format!(
+                                "`{op:?}` on a text this program read at run time, in `{}`: this back \
+                                 end has no concatenation, and no comparison by value except equality",
+                                function.name
+                            )));
+                        }
+                        let Some(target) = slots.get(dst) else {
+                            return Err(refusal(format!(
+                                "a comparison in `{}` with nowhere to live",
+                                function.name
+                            )));
+                        };
+                        let (Some(left), Some(right)) = (slots.get(lhs), slots.get(rhs)) else {
+                            return Err(refusal(format!(
+                                "a comparison in `{}` of a value never computed",
+                                function.name
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*left)));
+                        text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*right)));
+                        text.push_str("    bl yev_text_equal\n");
+                        if matches!(op, crate::yir::Op::NotEq) {
+                            // The routine answers 1 for equal, and this operation asks the other
+                            // question: `cmp` and two moves rather than a logical negation, which
+                            // this assembler does not write with an immediate.
+                            let equal = format!("{}.textneq{}", entry(&function.name), slots[dst]);
+                            let done =
+                                format!("{}.textneq_done{}", entry(&function.name), slots[dst]);
+                            text.push_str("    cmp x0, #0\n");
+                            text.push_str(&format!("    b.eq {equal}\n"));
+                            text.push_str("    mov x0, #0\n");
+                            text.push_str(&format!("    b {done}\n"));
+                            text.push_str(&format!("{equal}:\n"));
+                            text.push_str("    mov x0, #1\n");
+                            text.push_str(&format!("{done}:\n"));
+                        }
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*target)));
+                        kinds.insert(*dst, Kind::Bool);
+                        continue;
                     }
                     // A float operand takes the floating-point path, before any integer mnemonic is
                     // chosen: the arithmetic arm below picks add, sub or mul from the operation alone
