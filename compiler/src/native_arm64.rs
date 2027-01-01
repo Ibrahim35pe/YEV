@@ -6691,10 +6691,17 @@ fn body(
 }
 
 /// The refusal a back end that does not have an instruction gives.
+///
+/// The code is `YEV5028`, "a construct the native back end does not compile yet", and the phase is
+/// the lowering: the thing refused is a construct in the program, often before any assembly text
+/// exists. It was `YEV6005` with `Phase::Assemble` - the assembler's "a line is a label, a directive
+/// or an instruction, and this one is none of the three" - at all 84 sites, which told whoever read
+/// a refusal that their program was a broken line of assembly. The x86-64 back end raises
+/// `YEV5028` with `Phase::Lower` for the same class, so the two agree now.
 fn refusal(message: String) -> Diagnostic {
     Diagnostic::new(
-        crate::diagnostic::Phase::Assemble,
-        crate::yma::MALFORMED_LINE,
+        crate::diagnostic::Phase::Lower,
+        crate::lower::NOT_COMPILED,
         message,
         crate::span::Span { start: 0, end: 1 },
     )

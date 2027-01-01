@@ -76,8 +76,10 @@ fn kind_of(code: &str, message: &str) -> String {
     }
     if !message.starts_with('`') {
         // A refusal that names no instruction and no operation: the unending loop is the one that
-        // happens before a line is written, and its code is the only thing that identifies it.
-        if code == "YEV5028" {
+        // happens before a line is written, and its sentence is what identifies it. The code was
+        // the identifier until every arm refusal carried `YEV5028`, at which point the code named
+        // all 84 of them as a loop; the sentence is the construct's own words and does not move.
+        if message.starts_with("a loop that cannot leave on its condition") {
             return "loop".to_string();
         }
         // A sentence that opens with its own words still names a construct, and the classifier

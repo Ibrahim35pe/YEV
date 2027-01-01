@@ -495,6 +495,68 @@ fn a_bss_section_is_nobits_and_the_program_maps_it_writable() {
     );
 }
 
+/// Every diagnostic the arm raises is a source-level refusal, filed as one.
+///
+/// The emitter raises two: the unending loop, which is refused before a line is written, and
+/// `refusal()`, which every arm without an instruction for its construct calls - 84 sites, one
+/// constructor. Both were checked by reading the source rather than by running a program, because
+/// the fault was not in what the diagnostics said: every one of them said the right thing and was
+/// filed under `YEV6005`, "a line is a label, a directive or an instruction, and this one is none of
+/// the three", with `Phase::Assemble`. A program refused for a construct it contains was told it
+/// was a broken line of assembly text. The two sites are pinned by count and by the code each
+/// passes, so a third one built by hand, or one that goes back to the assembler's code, fails here.
+#[test]
+fn every_diagnostic_the_arm_raises_is_filed_as_a_refusal() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("native_arm64.rs");
+    let source = std::fs::read_to_string(&path).expect("this test reads the emitter's source");
+    let sites: Vec<usize> = source
+        .match_indices("Diagnostic::new(")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        sites.len(),
+        2,
+        "the emitter raises {} diagnostics; this guard knows two, the unending loop and `refusal()`: \
+         a diagnostic built anywhere else is one nobody has read",
+        sites.len()
+    );
+    // The code is named at each site rather than followed through the constant: a site that passes
+    // a different constant, or `crate::yma::MALFORMED_LINE`, is what this refuses.
+    for (number, at) in sites.iter().enumerate() {
+        let site = &source[*at..(*at + 400).min(source.len())];
+        assert!(
+            site.contains("crate::lower::NOT_COMPILED"),
+            "site {} passes a code that is not `YEV5028`, the native back end's refusal: {site}",
+            number + 1
+        );
+        assert!(
+            site.contains("Phase::Lower"),
+            "site {} is filed under a phase that is not the lowering: {site}",
+            number + 1
+        );
+    }
+    // Comments are dropped before the search, for the reason the slot guard drops them: a comment
+    // that names the old code is not a site that passes it, and a guard that reads comments fails
+    // on the sentence that explains the fix.
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<&str>>()
+        .join("\n");
+    assert!(
+        !code.contains("MALFORMED_LINE"),
+        "the emitter names the assembler's malformed-line code, which is a line of assembly text \
+         and not a construct in a program"
+    );
+    assert!(
+        !code.contains("Phase::Assemble"),
+        "the emitter files a diagnostic under the assembling phase, and everything it refuses is \
+         refused before a line exists"
+    );
+}
+
 /// Every instruction this emitter stores a value from is in the pass that gives it a slot.
 ///
 /// The pre-pass is a hand-written list and the compiler cannot check it, so this reads the emitter's
