@@ -1727,6 +1727,7 @@
 7	mov $21, %r11
 7	mov $22, %rax
 7	mov $23, %rdx
+7	mov $24, %r11
 7	mov $24, %rdi
 7	mov $240, %r11
 7	mov $25, %rdx

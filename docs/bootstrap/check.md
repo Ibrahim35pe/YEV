@@ -27,7 +27,7 @@ diagnostic and exits 1, and the exit code is the one `yev check` answers with.
 
 ## What the corpus holds
 
-Over the 553 programs of the corpus the compiler refuses 259 and accepts 294, and it raises 269
+Over the 554 programs of the corpus the compiler refuses 259 and accepts 295, and it raises 269
 diagnostics over the 259: ten of the cases carry more than one. Those four numbers are pinned in the
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.
@@ -46,7 +46,7 @@ The map the checker keeps has no order of its own, so the order here is the sour
 the span, and then by its end, because two expressions can begin at the same offset. A form that wrote
 the map's order would write a different file for the same program on a different day.
 
-Over the corpus: 290 cases are accepted, 101 of them carry a type line, and the lines number 149 over
+Over the corpus: 290 cases are accepted, 102 of them carry a type line, and the lines number 151 over
 nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `Int32` 4, `Int16` 2,
 `Int128`, `Float16` and `Float32` once each. Those five numbers are pinned in the test.
 

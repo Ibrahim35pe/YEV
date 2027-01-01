@@ -2655,6 +2655,63 @@ fn a_read_text_compares_by_value() {
     );
 }
 
+/// A text built in a loop stops on this target at a turn count that is this target's heap, not the
+/// language's. `yev_text_concat` copies both sides into a fresh block, so `n` turns of a two-byte
+/// piece allocate the sum of `2t + 8` for `t` from one to `n`; the heap here is `HEAP_BYTES`, which
+/// is `READ_LIMIT` plus thirty-two kilobytes - 65,536 bytes, against x86-64's 8 MiB `ARENA`.
+///
+/// Measured on tree `86d98bd8`: 246 turns run and print 492 bytes, 247 turns stop with `HEAP_FULL`
+/// and exit 1, and the same program at 250 turns prints 500 bytes on x86-64. This is this target's
+/// documented limit rather than a bug - the heap cannot be named further because `adr` reaches one
+/// mebibyte and this assembler has no `adrp` (Q-23 in `docs/spec/OPEN-QUESTIONS.md`) - and both
+/// numbers are pinned so that raising the heap, or changing what a join allocates, makes this test
+/// say what moved instead of leaving the divergence for a program to find.
+///
+/// The 247 is not a number about the heap; it is a number about the join. Two hundred and forty-six
+/// turns build 492 bytes of text, and if the join were linear that would cost 492 bytes and the
+/// boundary would sit near thirty-two thousand turns. It stops at 246 because every turn allocates a
+/// fresh block and copies everything built so far, so the total is about 246 squared - 60,516 bytes -
+/// which is the heap less its overhead. This is the first direct measurement of the quadratic the
+/// x86-64 back end already avoids with `yev_text_grow`, and when growth in place lands the honest
+/// expectation is that the boundary moves by two orders of magnitude rather than nudging upward: if
+/// it does not, the growth fix did not take, and the number is to be re-measured rather than adjusted.
+#[test]
+fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
+    let directory = scratch();
+    let source = |turns: usize| {
+        format!(
+            "var built = \"\";\nvar turn = 0;\nwhile (turn < {turns}) {{\n    built = built + \"ab\";\n    turn = turn + 1;\n}}\nprint(built);\n"
+        )
+    };
+    let (status, written, said) = run_source(&source(246), &directory, "heap-246");
+    assert_eq!(
+        status,
+        Some(0),
+        "246 turns did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written,
+        format!("{}\n", "ab".repeat(246)),
+        "246 turns did not print the text they built"
+    );
+    let (status, written, said) = run_source(&source(247), &directory, "heap-247");
+    assert_eq!(
+        status,
+        Some(1),
+        "247 turns did not stop the run: {written} / {said}"
+    );
+    assert_eq!(
+        said,
+        yev::native_arm64::HEAP_FULL,
+        "the run stopped with something other than the heap's sentence: {said:?}"
+    );
+    assert!(
+        written.is_empty(),
+        "the program printed part of a text it could not finish: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the
 /// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
 #[test]

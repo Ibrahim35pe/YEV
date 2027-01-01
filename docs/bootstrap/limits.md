@@ -83,3 +83,24 @@ finish at 896 MiB; with a floor of four it copied 6,657,563 times and finished a
 floor of eight it copied 6,302,267 times and needed more than 1,024 MiB. Four is the smallest need
 measured, and the reason a bigger floor is worse is that a floor is room every small list pays for,
 and the lowering builds a great many small lists.
+
+## The arm's heap is this target's, and it is a hundred and twenty-eight times smaller
+
+The x86-64 back end allocates from `ARENA` in `compiler/src/native.rs`: eight mebibytes, and
+`--arena-bytes` moves it. The arm's heap is `HEAP_BYTES` in `compiler/src/native_arm64.rs`, and it
+is `READ_LIMIT` plus thirty-two kilobytes - 65,536 bytes, 128 times smaller - with no flag that
+moves it. This is a limit of the target rather than of the language, and it is the one that decides
+which programs a phone can run that a desktop can.
+
+The reason is how this back end names memory: `adr` reaches one mebibyte from the instruction, the
+region has to be addressable from `.text`, and this assembler has no `adrp`. A mebibyte of read
+scratch and a mebibyte of heap put the region past that reach and the linker refuses the program
+(`YEV6033`, measured: the `adr` reached 2,170,589 bytes). Lifting it is `adrp` and the low-twelve
+relocation, which is Q-23 in `docs/spec/OPEN-QUESTIONS.md`. Whether to lift it is the specification
+owner's decision, not this document's.
+
+What it means for a program: one the interpreter and x86-64 run can stop on the arm with `the heap
+is full` (`YEV5029`), and where it stops is pinned rather than left to be discovered -
+`a_text_built_in_a_loop_stops_where_this_targets_heap_ends` in `compiler/tests/aarch64_program.rs`
+builds a text a piece at a time and measures that 246 turns run and 247 stop, on tree `86d98bd8`,
+while the same program at 250 turns prints 500 bytes on x86-64.

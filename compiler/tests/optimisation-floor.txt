@@ -63,6 +63,7 @@ case a_subsequence_of_structs_copies_every_slot.yev
 case a_sum_that_propagation_makes_overflow.yev
 case a_task_opens_its_own_file.yev
 case a_task_that_fails_names_itself_and_its_parent.yev
+case a_text_built_a_piece_at_a_time_in_a_loop.yev
 case a_type_that_asks_for_its_description_runs.yev
 case a_zero_over_zero_stops.yev
 case an_anonymous_function_changes_its_own_names.yev
