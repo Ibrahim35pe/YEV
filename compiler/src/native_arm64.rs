@@ -517,6 +517,114 @@ pub fn allocator() -> String {
     text
 }
 
+/// `yev_list_grow`: a list's block, made big enough for one more slot.
+///
+/// A list is a handle with its length at the handle and one word per value after it, and the block
+/// in front of it records the bytes it was made with. Growing a list therefore means asking for a
+/// block of `24 + 8 * capacity` bytes, and this allocator never moves backwards: it answers a new
+/// block and the old one stays where it is. That is why a push copies, and why a program that pushes
+/// in a loop fills the heap - every push allocated a block as long as the list was.
+///
+/// The capacity is read back out of the size word rather than kept in a second word beside it: the
+/// size word already says it, since every list block is `24 + 8 * capacity`, and a second copy of a
+/// number is a second thing to keep in step. The two reserved words in front of the length stay
+/// reserved.
+///
+/// A block that is the last one is the exception, and it is the whole point: its end is the bump
+/// pointer, so growing it is advancing that pointer and rewriting its size word, and the handle
+/// comes back unchanged. The caller may only take that path when the operand is dead, which is what
+/// `in_place` says - a list is a value, and a block grown under a handle something else still holds
+/// would give that other list a longer length too.
+pub fn list_grow() -> String {
+    let mut text = String::new();
+    text.push_str("yev_list_grow:\n");
+    // x0 the handle, x1 the slots wanted; answers the handle to write into, the same one when the
+    // block grew where it is.
+    text.push_str("    sub x9, x0, #24\n");
+    text.push_str("    ldr x10, [x9]\n");
+    text.push_str("    sub x10, x10, #24\n");
+    text.push_str("    mov x15, #8\n");
+    text.push_str("    udiv x10, x10, x15\n");
+    text.push_str("    cmp x10, x1\n");
+    text.push_str("    b.hs yev_list_grow_same\n");
+    text.push_str("    add x11, x10, x10\n");
+    text.push_str("    cmp x11, x1\n");
+    text.push_str("    b.hs yev_list_grow_sized\n");
+    text.push_str("    mov x11, x1\n");
+    text.push_str("yev_list_grow_sized:\n");
+    text.push_str("    mov x12, #4\n");
+    text.push_str("    cmp x11, x12\n");
+    text.push_str("    b.hs yev_list_grow_bytes\n");
+    text.push_str("    mov x11, x12\n");
+    text.push_str("yev_list_grow_bytes:\n");
+    text.push_str("    mov x12, #8\n");
+    text.push_str("    mul x12, x11, x12\n");
+    text.push_str("    add x12, x12, #24\n");
+    // This block's own end: the size word rounded up to eight, past the count word in front of it.
+    text.push_str("    ldr x14, [x9]\n");
+    text.push_str("    add x14, x14, #7\n");
+    text.push_str("    mov x15, #8\n");
+    text.push_str("    udiv x14, x14, x15\n");
+    text.push_str("    mul x14, x14, x15\n");
+    text.push_str("    add x13, x9, #8\n");
+    text.push_str("    add x13, x13, x14\n");
+    text.push_str("    adr x15, yev_heap_next\n");
+    text.push_str("    ldr x16, [x15]\n");
+    text.push_str("    cmp x13, x16\n");
+    text.push_str("    b.ne yev_list_grow_copy\n");
+    text.push_str("    add x13, x9, #8\n");
+    text.push_str("    add x13, x13, x12\n");
+    text.push_str("    adr x16, yev_heap_end\n");
+    text.push_str("    cmp x13, x16\n");
+    text.push_str("    b.hi yev_list_grow_copy\n");
+    text.push_str("    str x13, [x15]\n");
+    text.push_str("    str x12, [x9]\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_list_grow_same:\n");
+    text.push_str("    ret\n");
+    // A block that cannot grow where it is: a bigger one, the length word and the values moved, the
+    // old block left where it is because nothing here frees.
+    // The frame is forty-eight bytes for four saved registers and eight of padding: `bl` reaches
+    // `yev_alloc` from here, and a call made with the stack eight bytes off a sixteen-byte boundary
+    // is the kind of wrongness that costs nothing today and everything the day something that reads
+    // sixteen bytes at a time is added. Every other routine in this file keeps the same rule.
+    text.push_str("yev_list_grow_copy:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x19, [sp]\n");
+    text.push_str("    str x20, [sp, #8]\n");
+    text.push_str("    str x21, [sp, #16]\n");
+    text.push_str("    str x30, [sp, #24]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x0, x12\n");
+    text.push_str("    bl yev_alloc\n");
+    text.push_str("    add x20, x0, #16\n");
+    text.push_str("    ldr x1, [x19]\n");
+    text.push_str("    str x1, [x20]\n");
+    // The pointers advance rather than index: this assembler's address is a base register and a
+    // displacement, and nothing else.
+    text.push_str("    add x19, x19, #8\n");
+    text.push_str("    add x21, x20, #8\n");
+    text.push_str("    mov x2, #0\n");
+    text.push_str("yev_list_grow_move:\n");
+    text.push_str("    cmp x2, x1\n");
+    text.push_str("    b.hs yev_list_grow_moved\n");
+    text.push_str("    ldr x3, [x19]\n");
+    text.push_str("    str x3, [x21]\n");
+    text.push_str("    add x19, x19, #8\n");
+    text.push_str("    add x21, x21, #8\n");
+    text.push_str("    add x2, x2, #1\n");
+    text.push_str("    b yev_list_grow_move\n");
+    text.push_str("yev_list_grow_moved:\n");
+    text.push_str("    mov x0, x20\n");
+    text.push_str("    ldr x19, [sp]\n");
+    text.push_str("    ldr x20, [sp, #8]\n");
+    text.push_str("    ldr x21, [sp, #16]\n");
+    text.push_str("    ldr x30, [sp, #24]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text
+}
+
 /// `yev_open`: the path's bytes in `x0`, its length in `x1`, the flags in `x2`; answers the
 /// descriptor in `x0`, and stops the run naming the path when the kernel refuses.
 ///
@@ -2687,6 +2795,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     // otherwise get a reference to a heap it never emitted (tests/aarch64_print.rs does exactly
     // that, and the first run of this change refused to link it).
     text.push_str(&allocator());
+    text.push_str(&list_grow());
     text.push_str(&map_routines());
     text.push_str(&text_concat());
     text.push_str(&text_append());
@@ -5101,64 +5210,60 @@ fn body(
                         )));
                     };
                     let copy = format!("{}.append{}_copy", entry(&function.name), dst.0);
-                    let grow = format!("{}.append{}_cap", entry(&function.name), dst.0);
-                    let placed = format!("{}.append{}_placed", entry(&function.name), dst.0);
-                    // The capacity doubles, and never falls below four: a list built one push at a
-                    // time allocates a run that can take the next push as well. Nothing reads that
-                    // word yet - this back end takes the copying path every time and grows no block
-                    // where it is - so it is reserved for the in-place path and not a claim that
-                    // one exists.
+                    let added_text = format!("    ldr x16, [sp, #{}]\n", offset_of(added));
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
-                    text.push_str("    ldr x13, [x9]\n");
-                    text.push_str("    add x14, x13, #1\n");
-                    text.push_str("    add x14, x14, x14\n");
-                    text.push_str("    mov x15, #4\n");
-                    text.push_str("    cmp x14, x15\n");
-                    text.push_str(&format!("    b.hs {grow}\n"));
-                    text.push_str("    mov x14, x15\n");
-                    text.push_str(&format!("{grow}:\n"));
-                    text.push_str("    mov x15, #8\n");
-                    text.push_str("    mul x0, x14, x15\n");
-                    text.push_str("    add x0, x0, #24\n");
-                    text.push_str("    bl yev_alloc\n");
-                    // The length and the capacity are read again: the allocation is a call.
-                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
-                    text.push_str("    ldr x13, [x9]\n");
-                    text.push_str("    add x9, x9, #8\n");
-                    text.push_str("    add x10, x0, #16\n");
-                    text.push_str("    add x14, x13, #1\n");
-                    text.push_str("    str x14, [x10]\n");
-                    text.push_str("    add x14, x14, x14\n");
-                    text.push_str("    mov x15, #4\n");
-                    text.push_str("    cmp x14, x15\n");
-                    text.push_str(&format!("    b.hs {placed}\n"));
-                    text.push_str("    mov x14, x15\n");
-                    text.push_str(&format!("{placed}:\n"));
-                    text.push_str("    mov x15, #8\n");
-                    text.push_str("    mul x15, x14, x15\n");
-                    text.push_str("    add x16, x0, #24\n");
-                    text.push_str("    add x16, x16, x15\n");
-                    text.push_str("    sub x17, x10, #16\n");
-                    text.push_str("    str x16, [x17]\n");
-                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
-                    text.push_str("    mov x14, #8\n");
-                    text.push_str("    mul x15, x13, x14\n");
-                    text.push_str("    add x11, x10, #8\n");
-                    text.push_str("    mov x14, #0\n");
-                    text.push_str(&format!("{copy}:\n"));
-                    text.push_str("    cmp x14, x15\n");
-                    text.push_str(&format!("    b.hs {copy}_done\n"));
-                    text.push_str("    ldr x16, [x9]\n");
-                    text.push_str("    str x16, [x11]\n");
-                    text.push_str("    add x9, x9, #8\n");
-                    text.push_str("    add x11, x11, #8\n");
-                    text.push_str("    add x14, x14, #8\n");
-                    text.push_str(&format!("    b {copy}\n"));
-                    text.push_str(&format!("{copy}_done:\n"));
-                    text.push_str(&format!("    ldr x16, [sp, #{}]\n", offset_of(added)));
-                    text.push_str("    str x16, [x11]\n");
+                    if *in_place {
+                        // The operand is this push's alone, so the block it sits in may grow where
+                        // it is: `yev_list_grow` advances the bump pointer and rewrites the size
+                        // word when the block is the last one, and answers a moved handle otherwise,
+                        // so this arm does not know which happened. A push in a loop then costs one
+                        // slot rather than a whole list.
+                        text.push_str("    ldr x1, [x9]\n");
+                        text.push_str("    add x1, x1, #1\n");
+                        text.push_str("    mov x0, x9\n");
+                        text.push_str("    bl yev_list_grow\n");
+                        text.push_str("    ldr x1, [x0]\n");
+                        text.push_str("    add x2, x1, #1\n");
+                        text.push_str("    str x2, [x0]\n");
+                        text.push_str("    mov x15, #8\n");
+                        text.push_str("    mul x3, x2, x15\n");
+                        text.push_str("    add x3, x0, x3\n");
+                        text.push_str(&added_text);
+                        text.push_str("    str x16, [x3]\n");
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
+                    } else {
+                        // The operand is still a list something may read, so the block it sits in is
+                        // not touched: a block one slot longer is allocated, the values are copied,
+                        // and the new element goes after them. The fresh block is the last one, so a
+                        // later push on this list can grow it where it is.
+                        text.push_str("    ldr x13, [x9]\n");
+                        text.push_str("    mov x14, #8\n");
+                        text.push_str("    mul x15, x13, x14\n");
+                        text.push_str("    add x0, x15, #32\n");
+                        text.push_str("    bl yev_alloc\n");
+                        text.push_str("    add x0, x0, #16\n");
+                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                        text.push_str("    ldr x13, [x9]\n");
+                        text.push_str("    add x14, x13, #1\n");
+                        text.push_str("    str x14, [x0]\n");
+                        text.push_str("    add x9, x9, #8\n");
+                        text.push_str("    add x11, x0, #8\n");
+                        text.push_str("    mov x14, #0\n");
+                        text.push_str(&format!("{copy}:\n"));
+                        text.push_str("    cmp x14, x13\n");
+                        text.push_str(&format!("    b.hs {copy}_done\n"));
+                        text.push_str("    ldr x16, [x9]\n");
+                        text.push_str("    str x16, [x11]\n");
+                        text.push_str("    add x9, x9, #8\n");
+                        text.push_str("    add x11, x11, #8\n");
+                        text.push_str("    add x14, x14, #1\n");
+                        text.push_str(&format!("    b {copy}\n"));
+                        text.push_str(&format!("{copy}_done:\n"));
+                        text.push_str(&added_text);
+                        text.push_str("    str x16, [x11]\n");
+                        text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
+                    }
                     representations.insert(*dst, Representation::List);
-                    let _ = in_place;
                 }
                 Inst::Subsequence {
                     dst,
