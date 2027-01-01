@@ -5480,19 +5480,16 @@ fn body(
                             function.name
                         )));
                     };
-                    if !matches!(**element, Type::I64 | Type::F64 | Type::Bool | Type::String) {
-                        return Err(refusal(format!(
-                            "a list of `{element:?}` in `{}`: this back end lays out a list of \
-                             values that take one slot, and this element takes more",
-                            function.name
-                        )));
-                    }
+                    // A list's values take the slots their type needs (part 16 §16.5): the
+                    // element's width is the map's answer, so a list of structs is laid out the way
+                    // a list of integers is, one element's slots after another.
+                    let width = crate::native::slots_of(module, element.as_ref());
                     // Two reserved words, the length word and one word per value: the handle is the
                     // length word, so the values start eight bytes after it and the last one ends
                     // at `16 + 8 + 8 * len`. Allocating `16 + 8 * len` wrote the last value eight
                     // bytes past the block, and the next allocation's own count word landed on it -
                     // a list printed correctly until a second list was built beside it.
-                    let size = 24 + 8 * values.len();
+                    let size = 24 + 8 * width * values.len();
                     text.push_str(&format!("    {}\n", mov_wide("x0", size)));
                     text.push_str("    bl yev_alloc\n");
                     text.push_str("    add x0, x0, #16\n");
@@ -5505,8 +5502,16 @@ fn body(
                                 function.name, value.0
                             )));
                         };
-                        text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*slot)));
-                        text.push_str(&format!("    str x2, [x0, #{}]\n", 8 * (index + 1)));
+                        for step in 0..width {
+                            text.push_str(&format!(
+                                "    ldr x2, [sp, #{}]\n",
+                                offset_of(*slot + step)
+                            ));
+                            text.push_str(&format!(
+                                "    str x2, [x0, #{}]\n",
+                                8 * (1 + index * width + step)
+                            ));
+                        }
                     }
                     let Some(slot) = slots.get(dst) else {
                         return Err(refusal(format!(
@@ -5589,16 +5594,10 @@ fn body(
                             function.name
                         )));
                     };
+                    // A push copies every slot of every element it carries, so the element's width
+                    // is the stride: a list of structs grows the way a list of integers does
+                    // (part 16 §16.5).
                     let size = crate::native::slots_of(module, &item);
-                    if size != 1 {
-                        return Err(refusal(format!(
-                            "a push in `{}` of a list of `{}`: this back end copies one slot per \
-                             element and this element takes {}",
-                            item.written(),
-                            function.name,
-                            size
-                        )));
-                    }
                     let (Some(source), Some(added), Some(target)) = (
                         slots.get(value).copied(),
                         slots.get(element).copied(),
@@ -5610,57 +5609,72 @@ fn body(
                         )));
                     };
                     let copy = format!("{}.append{}_copy", entry(&function.name), dst.0);
-                    let added_text = format!("    ldr x16, [sp, #{}]\n", offset_of(added));
                     text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
                     if *in_place {
                         // The operand is this push's alone, so the block it sits in may grow where
                         // it is: `yev_list_grow` advances the bump pointer and rewrites the size
                         // word when the block is the last one, and answers a moved handle otherwise,
-                        // so this arm does not know which happened. A push in a loop then costs one
-                        // slot rather than a whole list.
+                        // so this arm does not know which happened. The slots wanted are the slots
+                        // the list holds once the element is on it, which is the width times the
+                        // length plus one.
                         text.push_str("    ldr x1, [x9]\n");
                         text.push_str("    add x1, x1, #1\n");
+                        text.push_str(&format!("    mov x15, #{}\n", size));
+                        text.push_str("    mul x1, x1, x15\n");
                         text.push_str("    mov x0, x9\n");
                         text.push_str("    bl yev_list_grow\n");
                         text.push_str("    ldr x1, [x0]\n");
                         text.push_str("    add x2, x1, #1\n");
                         text.push_str("    str x2, [x0]\n");
-                        text.push_str("    mov x15, #8\n");
-                        text.push_str("    mul x3, x2, x15\n");
-                        text.push_str("    add x3, x0, x3\n");
-                        text.push_str(&added_text);
-                        text.push_str("    str x16, [x3]\n");
+                        text.push_str(&format!("    mov x15, #{}\n", 8 * size));
+                        text.push_str("    mul x3, x1, x15\n");
+                        text.push_str("    add x3, x3, #8\n");
+                        text.push_str("    add x3, x3, x0\n");
+                        for step in 0..size {
+                            text.push_str(&format!(
+                                "    ldr x16, [sp, #{}]\n",
+                                offset_of(added + step)
+                            ));
+                            text.push_str(&format!("    str x16, [x3, #{}]\n", 8 * step));
+                        }
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
                     } else {
                         // The operand is still a list something may read, so the block it sits in is
-                        // not touched: a block one slot longer is allocated, the values are copied,
-                        // and the new element goes after them. The fresh block is the last one, so a
-                        // later push on this list can grow it where it is.
+                        // not touched: a block one element wider is allocated, the values are
+                        // copied, and the new element goes after them. The fresh block is the last
+                        // one, so a later push on this list can grow it where it is.
                         text.push_str("    ldr x13, [x9]\n");
-                        text.push_str("    mov x14, #8\n");
+                        text.push_str(&format!("    mov x14, #{}\n", 8 * size));
                         text.push_str("    mul x15, x13, x14\n");
-                        text.push_str("    add x0, x15, #32\n");
+                        text.push_str(&format!("    add x0, x15, #{}\n", 8 * size + 32));
                         text.push_str("    bl yev_alloc\n");
                         text.push_str("    add x0, x0, #16\n");
                         text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
                         text.push_str("    ldr x13, [x9]\n");
                         text.push_str("    add x14, x13, #1\n");
                         text.push_str("    str x14, [x0]\n");
+                        text.push_str(&format!("    mov x15, #{}\n", 8 * size));
+                        text.push_str("    mul x15, x13, x15\n");
                         text.push_str("    add x9, x9, #8\n");
                         text.push_str("    add x11, x0, #8\n");
                         text.push_str("    mov x14, #0\n");
                         text.push_str(&format!("{copy}:\n"));
-                        text.push_str("    cmp x14, x13\n");
+                        text.push_str("    cmp x14, x15\n");
                         text.push_str(&format!("    b.hs {copy}_done\n"));
                         text.push_str("    ldr x16, [x9]\n");
                         text.push_str("    str x16, [x11]\n");
                         text.push_str("    add x9, x9, #8\n");
                         text.push_str("    add x11, x11, #8\n");
-                        text.push_str("    add x14, x14, #1\n");
+                        text.push_str("    add x14, x14, #8\n");
                         text.push_str(&format!("    b {copy}\n"));
                         text.push_str(&format!("{copy}_done:\n"));
-                        text.push_str(&added_text);
-                        text.push_str("    str x16, [x11]\n");
+                        for step in 0..size {
+                            text.push_str(&format!(
+                                "    ldr x16, [sp, #{}]\n",
+                                offset_of(added + step)
+                            ));
+                            text.push_str(&format!("    str x16, [x11, #{}]\n", 8 * step));
+                        }
                         text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
                     }
                     representations.insert(*dst, Representation::List);
@@ -5683,16 +5697,11 @@ fn body(
                             function.name
                         )));
                     };
+                    // A copy of a range moves every slot of each value it copies, not one: the
+                    // element's width is the map's answer, and the copy below walks the bytes the
+                    // range holds rather than the values, so the width is the stride (part 16
+                    // §16.5).
                     let size = crate::native::slots_of(module, element);
-                    if size != 1 {
-                        return Err(refusal(format!(
-                            "a subsequence of `{}` in `{}`: this back end copies one slot per \
-                             element and this element takes {}",
-                            element.written(),
-                            function.name,
-                            size
-                        )));
-                    }
                     let (Some(source), Some(start), Some(end), Some(target)) = (
                         slots.get(list).copied(),
                         slots.get(from).copied(),
@@ -5716,7 +5725,7 @@ fn body(
                     text.push_str("    cmp x12, x10\n");
                     text.push_str(&format!("    b.hi {fault}\n"));
                     text.push_str("    sub x13, x12, x11\n");
-                    text.push_str("    mov x14, #8\n");
+                    text.push_str(&format!("    mov x14, #{}\n", 8 * size));
                     text.push_str("    mul x0, x13, x14\n");
                     text.push_str("    add x0, x0, #24\n");
                     text.push_str("    bl yev_alloc\n");
@@ -5726,7 +5735,7 @@ fn body(
                     text.push_str(&format!("    ldr x11, [sp, #{}]\n", offset_of(start)));
                     text.push_str(&format!("    ldr x12, [sp, #{}]\n", offset_of(end)));
                     text.push_str("    sub x13, x12, x11\n");
-                    text.push_str("    mov x14, #8\n");
+                    text.push_str(&format!("    mov x14, #{}\n", 8 * size));
                     text.push_str("    mul x15, x13, x14\n");
                     text.push_str("    add x16, x0, #24\n");
                     text.push_str("    add x16, x16, x15\n");
@@ -5737,7 +5746,7 @@ fn body(
                     text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
                     // The source starts at the list's first value plus the first bound, and the
                     // copy runs over the slots the range holds.
-                    text.push_str("    mov x14, #8\n");
+                    text.push_str(&format!("    mov x14, #{}\n", 8 * size));
                     text.push_str("    mul x11, x11, x14\n");
                     text.push_str("    add x9, x9, #8\n");
                     text.push_str("    add x9, x9, x11\n");
@@ -5930,13 +5939,6 @@ fn body(
                     text.push_str("    mov x0, #1\n");
                     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
                     text.push_str("    svc #0\n");
-                    text.push_str(&format!("{inside}:\n"));
-                    text.push_str("    mov x12, #8\n");
-                    text.push_str("    mul x13, x10, x12\n");
-                    text.push_str("    add x13, x13, #8\n");
-                    text.push_str("    add x13, x13, x9\n");
-                    text.push_str("    ldr x14, [x13]\n");
-                    text.push_str(&format!("    str x14, [sp, #{}]\n", offset_of(*target)));
                     // The element's kind comes from the list it was read out of: a float in a list of
                     // floats is a float here, and a conversion of it is a conversion of a float. Without
                     // this the element is an integer as far as the emitter knows, and a case that reads
@@ -5974,6 +5976,22 @@ fn body(
                             )));
                         }
                     };
+                    // A position is the element's own slots, so the stride is the element's width
+                    // and the read is every one of them: one slot here answered a struct's first
+                    // field and left the rest at whatever the next value wrote (part 16 §16.5).
+                    let size = crate::native::slots_of(module, &element);
+                    text.push_str(&format!("{inside}:\n"));
+                    text.push_str(&format!("    mov x12, #{}\n", 8 * size));
+                    text.push_str("    mul x13, x10, x12\n");
+                    text.push_str("    add x13, x13, #8\n");
+                    text.push_str("    add x13, x13, x9\n");
+                    for step in 0..size {
+                        text.push_str(&format!("    ldr x14, [x13, #{}]\n", 8 * step));
+                        text.push_str(&format!(
+                            "    str x14, [sp, #{}]\n",
+                            offset_of(*target + step)
+                        ));
+                    }
                     representations.insert(*dst, representation);
                 }
                 Inst::IntText { dst, value } => {
