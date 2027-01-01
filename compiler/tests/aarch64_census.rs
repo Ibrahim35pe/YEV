@@ -1,10 +1,17 @@
 //! What the AArch64 back end refuses, case by case, as an instrument rather than a test.
 //!
-//! It reports and does not judge. The only thing it asserts is that it produced a row for every case
-//! the arm refuses: the numbers it prints are not held to what they were yesterday, because the arm
-//! moves and this census is supposed to move with it. A census that asserted its own totals would
-//! turn every step forward into an edit, and the point of this file is to answer "what would the arm
-//! need next" without anyone maintaining a list by hand.
+//! It reports and does not judge. The two things it asserts are that every case in the corpus has
+//! exactly one fate - not a program, refused by the checker, refused by the lowering, refused by the
+//! arm, or built - and that a case the arm refused has a row: the counts it prints are not held to
+//! what they were yesterday, because the arm moves and this census is supposed to move with it. A
+//! census that pinned its own totals would turn every step forward into an edit, and the point of
+//! this file is to answer "what would the arm need next" without anyone maintaining a list by hand.
+//!
+//! The fates are what it did not have. It walked the programs and `continue`d past every case the
+//! checker or the lowering refused, so it reported `reached_the_arm=150` against a corpus of 560: four
+//! hundred and ten cases had no fate in its own numbers, and the residue was read as the population.
+//! A case that dies in the lowering is a case no back end has ever seen, which is exactly the case a
+//! census of a back end must not drop.
 //!
 //! It reports the kinds a case **refuses**, not the kinds a case **needs**. The arm stops at the first
 //! construct it does not write, so a case whose refusal names one construct may need three more behind
@@ -115,45 +122,231 @@ fn kind_of(code: &str, message: &str) -> String {
     }
 }
 
+/// Where a case stopped on its way to a running program.
+///
+/// The five are exhaustive over the pipeline, and that is the point of them: the census before this
+/// one walked `programs()` and `continue`d past every case the checker or the lowering refused, so it
+/// reported `reached_the_arm=150` against a corpus of 560 and called the residue a population. A case
+/// with no fate is the fault this enum exists to make impossible.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fate {
+    /// The one case whose bytes are not UTF-8, so there is no source text to compile.
+    NotAProgram,
+    /// Refused by the reader or the checker: the case never becomes a module.
+    Checker,
+    /// Refused by the lowering: the module it would have become is not one YIR holds.
+    Lowering,
+    /// Refused by the back end, by name, with a code.
+    Arm,
+    /// Built: the back end wrote every line of it.
+    Built,
+}
+
+impl Fate {
+    fn name(self) -> &'static str {
+        match self {
+            Fate::NotAProgram => "not-a-program",
+            Fate::Checker => "checker",
+            Fate::Lowering => "lowering",
+            Fate::Arm => "arm",
+            Fate::Built => "built",
+        }
+    }
+}
+
+/// What the suite expects of a case: the file beside it says so, and the census reads it rather than
+/// guessing from the fate. A must-run case that stops before the arm is the gap this census is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expectation {
+    Run,
+    Refused,
+    Neither,
+    Both,
+}
+
+impl Expectation {
+    fn name(self) -> &'static str {
+        match self {
+            Expectation::Run => "run",
+            Expectation::Refused => "refused",
+            Expectation::Neither => "neither",
+            Expectation::Both => "both",
+        }
+    }
+}
+
+fn expectation_of(path: &std::path::Path) -> Expectation {
+    match (
+        path.with_extension("out").exists(),
+        path.with_extension("err").exists(),
+    ) {
+        (true, false) => Expectation::Run,
+        (false, true) => Expectation::Refused,
+        (false, false) => Expectation::Neither,
+        (true, true) => Expectation::Both,
+    }
+}
+
+/// Where one case stopped, what stopped it, and the module it had reached.
+struct Stop {
+    fate: Fate,
+    code: Option<String>,
+    message: Option<String>,
+    module: Option<yev::yir::Module>,
+}
+
+/// Walk one case as far as it goes, and say where it stopped.
+///
+/// This is the whole of the census's instrument: the pipeline in the order a case takes it, with a
+/// fate at each step and no step that can end without one.
+fn classify(path: &std::path::Path) -> Stop {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Stop {
+            fate: Fate::NotAProgram,
+            code: None,
+            message: None,
+            module: None,
+        };
+    };
+    let name = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let source = yev::Source::new(format!("{name}.yev"), &text);
+    let compiled = match yev::compile(&source) {
+        Ok(compiled) => compiled,
+        Err(diagnostic) => {
+            return Stop {
+                fate: Fate::Checker,
+                code: Some(diagnostic.code.to_string()),
+                message: Some(diagnostic.message.clone()),
+                module: None,
+            }
+        }
+    };
+    let module = match yev::lower_optimised(&compiled) {
+        Ok(module) => module,
+        Err(diagnostic) => {
+            return Stop {
+                fate: Fate::Lowering,
+                code: Some(diagnostic.code.to_string()),
+                message: Some(diagnostic.message.clone()),
+                module: None,
+            }
+        }
+    };
+    match yev::native_arm64::assembly(&module) {
+        Ok(_) => Stop {
+            fate: Fate::Built,
+            code: None,
+            message: None,
+            module: Some(module),
+        },
+        Err(refusal) => Stop {
+            fate: Fate::Arm,
+            code: Some(refusal.code.to_string()),
+            message: Some(refusal.message.clone()),
+            module: Some(module),
+        },
+    }
+}
+
+/// The construct a lowering refusal names: the sentence opens with the shape it could not lower, in
+/// backticks, and ends that shape at ` is not lowered to YIR yet`.
+fn lowered_construct(message: &str) -> Option<String> {
+    let opening = message.strip_prefix('`')?;
+    let (construct, _) = opening.split_once("` is not lowered to YIR yet")?;
+    Some(construct.to_string())
+}
+
 #[test]
 fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
+    let cases = common::corpus();
+    let mut fates: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut lowered_by_construct: BTreeMap<String, usize> = BTreeMap::new();
+    let mut must_run = 0usize;
+    let mut must_run_by_fate: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut no_expectation: Vec<String> = Vec::new();
     let mut rows: Vec<(String, String, String)> = Vec::new();
     let mut built = 0usize;
     let mut written: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut refusals = 0usize;
     let mut refused_variants: Vec<(String, std::collections::BTreeSet<String>)> = Vec::new();
-    for path in common::programs() {
+    for path in &cases {
         let name = path
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let source = yev::Source::new(format!("{name}.yev"), &text);
-        let Ok(compiled) = yev::compile(&source) else {
-            continue;
-        };
-        let Ok(module) = yev::lower_optimised(&compiled) else {
-            continue;
-        };
-        match yev::native_arm64::assembly(&module) {
-            Ok(_) => {
-                built += 1;
-                written.extend(variants(&module));
-            }
-            Err(refusal) => {
-                refusals += 1;
-                let message = refusal
-                    .message
-                    .split_once(" (at ")
-                    .map(|(before, _)| before)
-                    .unwrap_or(refusal.message.as_str())
-                    .to_string();
-                refused_variants.push((name.clone(), variants(&module)));
-                rows.push((name, refusal.code.to_string(), message));
-            }
+        let expectation = expectation_of(path);
+        if !matches!(expectation, Expectation::Run | Expectation::Refused) {
+            no_expectation.push(name.clone());
         }
+        if expectation == Expectation::Run {
+            must_run += 1;
+        }
+        let stop = classify(path);
+        let fate = stop.fate;
+        let code = stop.code.clone();
+        *fates.entry(fate.name()).or_default() += 1;
+        if expectation == Expectation::Run {
+            *must_run_by_fate.entry(fate.name()).or_default() += 1;
+        }
+        println!(
+            "CENSUS-CASE {name}\t{}\t{}\t{}",
+            expectation.name(),
+            fate.name(),
+            code.as_deref().unwrap_or("-")
+        );
+        match fate {
+            Fate::Built => {
+                built += 1;
+                if let Some(module) = &stop.module {
+                    written.extend(variants(module));
+                }
+            }
+            Fate::Arm => {
+                let module = stop.module.as_ref().expect("a refused case has a module");
+                refused_variants.push((name.clone(), variants(module)));
+                rows.push((
+                    name,
+                    code.unwrap_or_default(),
+                    stop.message.unwrap_or_default(),
+                ));
+            }
+            Fate::Lowering => {
+                if let Some(what) = stop.message.as_deref().and_then(lowered_construct) {
+                    *lowered_by_construct.entry(what).or_default() += 1;
+                }
+            }
+            Fate::Checker | Fate::NotAProgram => {}
+        }
+    }
+    let sum: usize = fates.values().sum();
+    // The corpus is not the programs: it is the programs plus the one case whose bytes are not text.
+    // The two are printed apart because a total that adds a case to a non-case is the fault this
+    // table exists to remove, one level down, and because the fate that says "not a program" has to
+    // be the directory's own answer rather than a count that happens to match.
+    let programs = common::programs().len();
+    println!(
+        "CENSUS-FATES cases={} programs={} not_a_program={} checker={} lowering={} arm={} built={} sum={}",
+        cases.len(),
+        programs,
+        fates.get("not-a-program").copied().unwrap_or(0),
+        fates.get("checker").copied().unwrap_or(0),
+        fates.get("lowering").copied().unwrap_or(0),
+        fates.get("arm").copied().unwrap_or(0),
+        fates.get("built").copied().unwrap_or(0),
+        sum
+    );
+    println!(
+        "CENSUS-MUST-RUN must_run={must_run} built={} stopped_before_the_arm={} checker={} lowering={}",
+        must_run_by_fate.get("built").copied().unwrap_or(0),
+        must_run_by_fate.get("checker").copied().unwrap_or(0)
+            + must_run_by_fate.get("lowering").copied().unwrap_or(0),
+        must_run_by_fate.get("checker").copied().unwrap_or(0),
+        must_run_by_fate.get("lowering").copied().unwrap_or(0)
+    );
+    for (construct, count) in &lowered_by_construct {
+        println!("CENSUS-LOWERING-KIND {count}\t{construct}");
     }
     let mut by_refusal: BTreeMap<String, usize> = BTreeMap::new();
     // Grouped by the construct the refusal names, not by the whole sentence: the sentence carries the
@@ -239,25 +432,6 @@ fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
             shape_refusals.get(kind).copied().unwrap_or(0)
         );
     }
-    // `distinct_kinds` is `by_refusal.len()`: the number of construct kinds the arm refused,
-    // where a kind comes from `kind_of` above - the instruction a sentence quotes, the operation it
-    // names, the opening words it uses, or, failing all three, its diagnostic code. It is not a
-    // count of sentences and not a count of cases.
-    //
-    // It has already moved for a reason that was not a construct arriving. When the map and set
-    // instructions still fell to the catch-all, their sentences quoted the instruction, and
-    // `kind_of` read `Map` from `Map { dst: ValueId(4), ... }` and `Set` from `Set { ... }`: five
-    // cases and one case, however many ValueIds they carried, because the classifier stops at the
-    // first identifier inside the ticks. Measured on f6d2ea5: `Map` 5, `Set` 1, `YEV6005` 2. When
-    // those instructions got sentences of their own, the sentences stopped quoting an instruction
-    // and the classifier stopped being able to name them: measured on 7424e4a before the openings
-    // below were added, there was no `Map` row and no `Set` row, and `YEV6005` held 8. Two kinds
-    // became one because the census lost the ability to say which construct it was looking at.
-    //
-    // The openings below are what puts that back: the classifier reads the words a refusal opens
-    // with, so an honest sentence costs nothing and the count still names the construct. A new
-    // refusal in plain words needs its opening added here, or it lands in its code's row and this
-    // number falls for a reason that has nothing to do with the arm.
     println!(
         "CENSUS-TOTAL reached_the_arm={} built={} refused={} distinct_kinds={}",
         rows.len() + built,
@@ -265,14 +439,36 @@ fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
         rows.len(),
         by_refusal.len()
     );
-    // The one assertion: every case the arm refused has a row. Nothing about the numbers - the counts
-    // below are what the arm does today, and a census that pinned them would go red the moment the arm
-    // gained a construct, which is the day it is most useful.
+    // The gate, and it is the sum rather than any of its parts: a case with no fate is the fault
+    // this census was rebuilt for. The census before it walked `programs()` and `continue`d past
+    // every case the checker or the lowering refused, so it reported `reached_the_arm=150` against
+    // a corpus of 560 and called the residue a population. The counts themselves are still not
+    // pinned - the arm moves and this census is supposed to move with it - but they must add up.
+    assert_eq!(
+        sum,
+        cases.len(),
+        "every case in the corpus has exactly one fate: {sum} classified, {} in the corpus",
+        cases.len()
+    );
+    assert_eq!(
+        fates.get("not-a-program").copied().unwrap_or(0),
+        cases.len() - programs,
+        "the cases that are not programs are the ones the directory says are not: {} in the fates, \
+         {} in the corpus",
+        fates.get("not-a-program").copied().unwrap_or(0),
+        cases.len() - programs
+    );
+    assert!(
+        no_expectation.is_empty(),
+        "{} case(s) hold neither a `.out` nor an `.err`, so what the suite expects of them is not \
+         written down: {no_expectation:?}",
+        no_expectation.len()
+    );
     assert_eq!(
         rows.len(),
-        refusals,
+        fates.get("arm").copied().unwrap_or(0),
         "every case the arm refused has a row: {} refusals, {} rows",
-        refusals,
+        fates.get("arm").copied().unwrap_or(0),
         rows.len()
     );
     assert!(
