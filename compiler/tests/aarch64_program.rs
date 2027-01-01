@@ -3742,3 +3742,30 @@ print((seven ?? 0) * 2);\n";
         "an optional answered something other than the interpreter's answer"
     );
 }
+
+/// A range is the number it starts at and the number it stops below, in the slots after its own, so
+/// a second walk reads them again rather than consuming them. The program walks one range twice and
+/// walks a second one to a total, so a bound read from the wrong slot shows as a wrong walk rather
+/// than as a crash.
+#[test]
+fn a_range_is_walked_and_its_bounds_are_read_again() {
+    let directory = scratch();
+    let source = "let r = range(0, 3);\n\
+for (i in r) { print(i); }\n\
+for (i in r) { print(i); }\n\
+var total = 0;\n\
+for (n in range(1, 5)) { total = total + n; }\n\
+print(total);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "range");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a range answered something other than the interpreter's answer"
+    );
+}

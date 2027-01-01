@@ -560,7 +560,7 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
     // the arms that take more than one slot.
     assert_eq!(
         arms.len(),
-        26,
+        29,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source

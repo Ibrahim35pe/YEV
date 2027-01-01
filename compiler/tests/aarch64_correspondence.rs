@@ -106,15 +106,12 @@ fn headline_parts(headline: &str) -> Option<(&str, &str)> {
 /// The programs this arm refuses, by name, in the corpus's order. A set and not a count: a count
 /// passes a swap, where one case starts being refused for a new reason while another starts being
 /// built, and the pair leaves the number identical. Measured on the tree this list was written on.
-const REFUSED_BY_THE_ARM: [&str; 33] = [
+const REFUSED_BY_THE_ARM: [&str; 27] = [
     "a_file_that_is_not_there_is_none",
     "a_key_written_twice_keeps_its_place",
-    "a_lambda_written_in_a_loop_captures_that_turn",
     "a_loop_that_never_ends_is_stopped",
     "a_map_and_a_set_are_compared_by_what_they_hold",
     "a_map_is_walked_over_its_keys",
-    "a_range_a_loop_was_given_does_not_change",
-    "a_range_is_a_value",
     "a_return_before_an_await_ends_the_body",
     "a_return_ends_a_task_body",
     "a_spawned_task_runs_before_the_run_ends",
@@ -124,13 +121,10 @@ const REFUSED_BY_THE_ARM: [&str; 33] = [
     "an_empty_bracket_is_a_map_of_no_entries",
     "call_through_a_position",
     "destructuring_a_case_field",
-    "for_over_range",
     "list_is_a_value",
-    "loop_break_continue",
     "map_literal_and_lookup",
     "push_answers_a_new_list",
     "pushing_a_struct_keeps_every_slot",
-    "range_is_lazy",
     "set_literal_and_membership",
     "spawn_puts_a_task_on_the_queue_and_join_drains_it",
     "subsequence_backwards_range",
@@ -362,7 +356,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (117, 33),
+        (123, 27),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }

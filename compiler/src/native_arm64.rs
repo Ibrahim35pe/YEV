@@ -2360,6 +2360,9 @@ fn body(
                 // layout: `Some` writes one at the value's slot and the value after it.
                 Inst::Some { value, .. } => 1 + widths.get(value).copied().unwrap_or(1),
                 Inst::None { ty, .. } => crate::native::slots_of(module, ty),
+                // A range is three slots: its own, then the number it starts at and the number it
+                // stops below, which is where the reference keeps them.
+                Inst::Range { .. } => crate::native::slots_of(module, &Type::Range),
                 Inst::Unwrap { value, .. } => widths.get(value).copied().unwrap_or(2) - 1,
                 Inst::Case { enumeration, .. } => {
                     crate::native::slots_of(module, &Type::Enum(enumeration.clone()))
@@ -2393,6 +2396,9 @@ fn body(
                 | Inst::None { dst, .. }
                 | Inst::IsSome { dst, .. }
                 | Inst::Unwrap { dst, .. }
+                | Inst::Range { dst, .. }
+                | Inst::RangeFrom { dst, .. }
+                | Inst::RangeTo { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -3770,6 +3776,50 @@ fn body(
                         *dst,
                         crate::native::slots_of(module, &Type::Struct(name.clone())),
                     );
+                }
+                Inst::Range { dst, from, to } => {
+                    // The two bounds in the slots after the value's own, so a second walk reads them
+                    // again rather than consuming them (part 07 §7.2).
+                    let (Some(base), Some(start), Some(stop)) = (
+                        slots.get(dst).copied(),
+                        slots.get(from).copied(),
+                        slots.get(to).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a range in `{}` whose bounds or answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(start)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base + 1)));
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(stop)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base + 2)));
+                }
+                Inst::RangeFrom { dst, value } => {
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a range's start in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base + 1)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    kinds.insert(*dst, Kind::Int);
+                }
+                Inst::RangeTo { dst, value } => {
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a range's end in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base + 2)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    kinds.insert(*dst, Kind::Int);
                 }
                 Inst::Some { dst, value } => {
                     // One at the value's own slot, which is the tag, and the value's slots after it.
