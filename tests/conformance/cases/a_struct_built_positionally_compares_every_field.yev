@@ -1,0 +1,13 @@
+// part 07
+// Equality is structural: two values of one type are equal when every part of one equals the
+// matching part of the other, so a struct whose first field agrees and whose second does not is
+// not equal (part 07 §7.9, YEV-TYPE-13). Built by position, because a named argument is refused by
+// the lowering today - which is why `structural_equality.yev` never reaches a back end.
+struct P {
+    x: Int64,
+    y: Int64,
+}
+
+let a = P(1, 2);
+let b = P(1, 3);
+print(a == b);

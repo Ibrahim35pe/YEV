@@ -14,17 +14,17 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 557;
+const CASES: usize = 559;
 
 /// The cases `yev resolve` answers, pinned.
-const ANSWERED: usize = 459;
+const ANSWERED: usize = 461;
 
 /// The scopes, bindings, uses and items the form carries over every case answered, pinned: a form
 /// that stops carrying one of them, or carries more than the pass found, moves these.
-const SCOPES: usize = 1030;
-const BINDINGS: usize = 848;
-const USES: usize = 3571;
-const ITEMS: usize = 344;
+const SCOPES: usize = 1032;
+const BINDINGS: usize = 852;
+const USES: usize = 3581;
+const ITEMS: usize = 345;
 
 fn cases() -> Vec<PathBuf> {
     // The corpus's programs, from the one definition in `common`: this test walks source text, and

@@ -27,7 +27,7 @@ diagnostic and exits 1, and the exit code is the one `yev check` answers with.
 
 ## What the corpus holds
 
-Over the 557 programs of the corpus the compiler refuses 259 and accepts 298, and it raises 269
+Over the 559 programs of the corpus the compiler refuses 259 and accepts 300, and it raises 269
 diagnostics over the 259: ten of the cases carry more than one. Those four numbers are pinned in the
 test, and the test also holds that every line's code decodes to a `YEVnnnn` code, that every span is
 inside its source, and that the codes and their order are the ones the human report names.

@@ -1,0 +1,7 @@
+// part 07
+// Equality is structural, and a list's parts are its elements in order: two lists holding the same
+// elements are equal, and a comparison of one slot would answer a handle rather than the values it
+// holds (part 07 §7.9, YEV-TYPE-13).
+let a = [1, 2, 3];
+let b = [1, 2, 3];
+print(a == b);

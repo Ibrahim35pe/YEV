@@ -27,7 +27,7 @@ const SCAN: &str = include_str!("../../bootstrap/lexer/scan.yev");
 /// Stage 0 lexes except the ones with a number in them. A count would have to be reverse-engineered
 /// when it moves; the names say which case changed, and a case that gains a number, appears or
 /// disappears is named here rather than counted.
-const COVERED: [&str; 534] = [
+const COVERED: [&str; 536] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_borrow_is_not_bound_to_a_name.yev",
     "a_borrow_of_a_borrow_is_refused.yev",
@@ -98,6 +98,7 @@ const COVERED: [&str; 534] = [
     "a_lambda_three_bodies_deep_reads_a_name_outside_all.yev",
     "a_lambda_two_bodies_deep_reads_a_name_outside_both.yev",
     "a_lambda_written_in_a_loop_captures_that_turn.yev",
+    "a_list_comparison_reads_every_element.yev",
     "a_local_in_a_nested_block_shadows_a_deprecated_function.yev",
     "a_local_shadows_a_deprecated_function.yev",
     "a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev",
@@ -195,6 +196,7 @@ const COVERED: [&str; 534] = [
     "a_stream_carries_the_type_its_channel_carries.yev",
     "a_stream_carries_the_values_a_sender_sends.yev",
     "a_stream_needs_the_type_of_its_values_written.yev",
+    "a_struct_built_positionally_compares_every_field.yev",
     "a_subsequence_of_structs_copies_every_slot.yev",
     "a_sum_that_propagation_makes_overflow.yev",
     "a_task_an_operation_left_behind_is_stopped_with_it.yev",

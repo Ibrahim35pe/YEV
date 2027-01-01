@@ -3991,6 +3991,29 @@ fn body(
                         representations.insert(*dst, Representation::Float);
                         continue;
                     }
+                    // A comparison of one slot is a comparison of the whole value only for a type
+                    // that is one slot wide and holds its own value. A struct, a tuple, an enum, a
+                    // list and an optional are more than that, and a text, a map and a set are
+                    // compared above, so each of those is refused by name rather than answered from
+                    // the first slot. The words are the reference's own - the same guard, on the
+                    // same path, in `native.rs` - because two back ends that refused one program in
+                    // two sentences would be two answers, and the corpus compares them.
+                    if matches!(
+                        op,
+                        crate::yir::Op::Eq
+                            | crate::yir::Op::NotEq
+                            | crate::yir::Op::Lt
+                            | crate::yir::Op::Le
+                    ) && !matches!(types[lhs.0 as usize], Type::I64 | Type::Bool | Type::F64)
+                    {
+                        return Err(refusal(format!(
+                            "`{}` on a `{}` in a native build is not compiled to machine code yet: \
+                             a comparison of one slot is not a comparison of that value, so it is \
+                             refused rather than answered from the first slot",
+                            op.written(),
+                            types[lhs.0 as usize].written()
+                        )));
+                    }
                     // A value whose kind is unknown is one this back end has no representation for.
                     // Adding or comparing one answers a number that is not what the program asked
                     // for, so it is refused here rather than emitted.

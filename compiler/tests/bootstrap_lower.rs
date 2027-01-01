@@ -17,11 +17,11 @@ use std::process::Command;
 mod common;
 
 /// The cases in `tests/conformance/cases`, pinned.
-const CASES: usize = 557;
+const CASES: usize = 559;
 
 /// The cases `yev lower` lowers at all, pinned: a case that starts or stops lowering without this
 /// number moving is a change to what the lowering in YEV is measured against.
-const LOWERING: usize = 150;
+const LOWERING: usize = 152;
 
 /// The cases whose expected answer is a refusal, with the refusal's own words.
 ///
@@ -43,13 +43,14 @@ const REFUSED: [(&str, &str); 1] = [(
 )];
 
 /// The cases the lowering in YEV claims, pinned. Every one of them is compared with `yev lower`.
-const CLAIMED: [&str; 91] = [
+const CLAIMED: [&str; 93] = [
     "a_block_that_returns_leaves_the_function.yev",
     "a_divisor_that_propagation_makes_zero.yev",
     "a_float_division_by_zero_stops.yev",
     "a_float_that_leaves_its_range_stops.yev",
     "a_join_of_two_texts_keeps_both_in_order.yev",
     "a_key_written_twice_keeps_its_place.yev",
+    "a_list_comparison_reads_every_element.yev",
     "a_loop_that_cannot_leave_still_stops_at_the_depth_limit.yev",
     "a_loop_that_cannot_leave_still_stops_on_a_division.yev",
     "a_loop_that_cannot_leave_still_stops_on_an_overflow.yev",
@@ -70,6 +71,7 @@ const CLAIMED: [&str; 91] = [
     "a_remainder_takes_the_dividend_sign.yev",
     "a_scope_releases_the_file_it_opened.yev",
     "a_statement_after_a_return_never_runs.yev",
+    "a_struct_built_positionally_compares_every_field.yev",
     "a_subsequence_of_structs_copies_every_slot.yev",
     "a_sum_that_propagation_makes_overflow.yev",
     "a_text_built_a_piece_at_a_time_in_a_loop.yev",
