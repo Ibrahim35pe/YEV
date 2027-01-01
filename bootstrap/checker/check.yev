@@ -2017,10 +2017,25 @@ while (i < len(tokens)) {
         if (len(w) > 1) {
             var bound: String = type_max(w[1]);
             if (bound != "") {
-                if (i > 0 && kind_at(tokens, i - 1) == "Minus" && !begins_with(w[1], "UInt")) {
-                    bound = one_more(bound);
+                var refused: Bool = false;
+                if (i > 0 && kind_at(tokens, i - 1) == "Minus") {
+                    if (begins_with(w[1], "UInt")) {
+                        // An unsigned type holds nothing below zero, so a negated literal of one
+                        // fits only at zero - and the form refuses that one with `YEV3019`, which
+                        // this walk does not claim. What it claims is the other shape: `-1#UInt8`
+                        // is out of range, and the bound is the largest the type holds, without
+                        // the room a signed type's negation gets.
+                        if (w[0] != "0") {
+                            refused = true;
+                        }
+                    } else {
+                        bound = one_more(bound);
+                    }
                 }
-                if (is_larger(w[0], bound)) {
+                if (!refused && is_larger(w[0], bound)) {
+                    refused = true;
+                }
+                if (refused) {
                     errors = push(errors, "error " + hex("YEV3015") + " " + span_text(start_at(tokens, i), end_at(tokens, i)));
                 }
             }
