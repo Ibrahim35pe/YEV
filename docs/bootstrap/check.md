@@ -52,16 +52,41 @@ nine distinct types - `Int64` 111 times, `Float64` 12, `Int8` 6, `String` 5, `In
 
 ## What the checker in YEV claims first, and what it does not
 
-The checker in YEV is held first to the refusals a walk with names, scopes, signatures and the item
-table can decide: 40 of the corpus's 259 refusals, over 22 codes, named one by one in the test. The
-other 180 of the checker's 220 are not claimed - most of them need types, and the top of that tail says
-so: a value that does not fit its type in 24 cases, an expected type and a found one in 16, then
-operators, keys, traits, comparisons and the ownership family. The remaining 39 refusals are the front
-end's: 23 the lexer and 16 the parser, which the lexer and the parser in YEV already answer.
+The checker in YEV is held to the refusals a walk with names, scopes, signatures and the item table
+can decide: 50 cases, named one by one in the test, 46 of them check-phase. The checker's own set is
+220 refusals, so 174 are unclaimed, and the front end's refusals are separate again - 24 the lexer
+and 16 the parser, which the lexer and the parser in YEV already answer.
 
-Those four numbers are held by the test - 40 claimed, 180 unclaimed, 39 the front end's, 259 refused -
-so that the first 40 cannot later be read as the checker being done. A document that says how much is
-claimed and a test that holds only a floor is the defect this phase has spent the night on.
+The 174 are not a queue of one-line gaps, and reading them as one is how a week disappears. Grouped
+by what blocks each:
+
+- **The back end, 6.** The float literal bounds - `Float16` and `Float32`, upper and negative,
+  `float_suffix_does_not_fit`, `exponent_does_not_fit` - need a magnitude compared against the type's
+  largest, and the walk cannot compare floats: `float_parse` answers an optional, and the comparison
+  itself is refused with `error[YEV5016]: `>` on a value whose type the lowering does not know is not
+  lowered to YIR yet`. That is a language row, not a checker row.
+- **Inference, 11.** The rest of `YEV3016` - a list's element type, a construction's field types, a
+  method's receiver, a function type, a tuple - needs the type of a value rather than the type of a
+  name.
+- **Context-dependence, 1.** `integer_too_large`: `let x: Int128 = 9223372036854775808;` is accepted,
+  because the literal takes the type the declaration gives it, and refused only where nothing
+  declares one.
+- **Language features the walk does not carry, about 21.** Groups (`YEV3137`, 7 cases), a file
+  crossing into a task or out of the scope that opened it (`YEV3095`, 6, and `YEV3096`, 4),
+  deprecation (`YEV3152`, 4).
+- **The tail, about 135.** Around 110 codes with one or two cases each - operators, keys, traits,
+  comparisons, the ownership family - where each case is its own rule rather than a member of a
+  family.
+
+Two rules came out of this campaign and they outlive it. A refusal must be a property of the program,
+not of what the walk happens to know: the arithmetic rule that refused every pair of differing known
+types was wrong on `optional_narrowing.yev`, where the walk holds the declared `Int64?` because it
+does not narrow, and `integer_too_large` is the same mistake in the other direction. And a guard
+already in the tree can catch a change it was not written for: the no-false-positive test found that
+rule, not the person writing it.
+
+The numbers are held by the test - 50 claimed, 46 check-phase, 174 unclaimed of 220 - so that the 50
+cannot later be read as the checker being done.
 
 ## The checker in YEV, as far as it goes
 
