@@ -86,19 +86,38 @@ The refusal comes in two places because there are two kinds of size. A size abov
 cannot be encoded by any program, however small, and knowing that needs no layout at all: `yev build`
 refuses the flag before it opens the source, as a usage error naming the limit and exiting 2. That is
 not about speed, it is about a refusal that arrives after the whole build being the kind someone
-works around - measured on the walk (`bootstrap/lower/lower.yev`, this machine), `--arena-bytes
-2147483648` took 1,701.5 ms to be refused at the link before this check and 0.9 ms after it. The
-sizes just below the limit are the other kind: whether one fits depends on how far the reference
-sits from the arena's end, only the linker knows that, and it is the linker that refuses those,
-with `YEV6033`.
+works around. Measured on the walk (`bootstrap/lower/lower.yev`, this machine), `--arena-bytes
+2147483648` took 1,701.5 ms to be refused at the link before this check and 0.9 ms after it - with
+the **debug** build of the compiler, `target/debug/yev`, which is the one `tools/selfhost/gate.sh`
+builds; the release build answers the same refused command in 0.8 ms, and the numbers that follow are
+debug unless they say otherwise. The sizes just below the limit are the other kind: whether one fits
+depends on how far the reference sits from the arena's end, only the linker knows that, and it is
+the linker that refuses those, with `YEV6033`.
 
 The near edge costs the whole build, and that is a known cost with a known cause rather than
 something nobody noticed: a size under 2,147,483,647 that does not fit is refused by the linker,
 which means the compile, the lowering and the emission all run first. Measured on the walk on this
 machine, `--arena-bytes 2147483646` spends 1,687.1 ms before it answers `YEV6033`, and the same file
-at 1,610,612,736 - which builds - spends 1,673.8 ms. Moving that refusal earlier would mean the
+at 1,610,612,736 - which builds - spends 1,673.8 ms; with the release build the same two are 201.2 ms
+and 199.7 ms. Moving that refusal earlier would mean the
 compiler predicting the addresses the linker assigns, which is a different design and not a smaller
 one.
+
+## What the largest arena a program can actually run with is
+
+Not 2 GiB. It is 2 GiB minus what the program puts in front of the arena, and the linker is what
+enforces it, so the number is a property of a program rather than of the toolchain. Measured by
+bisection on this machine with the release build, for the one-statement program: the largest arena
+that builds **and runs** is 2,146,307,155 bytes, and the first that does not is 2,146,307,156, which
+the linker refuses with `the reference at 0x401249 reaches 2147483648 bytes`. A size in that band
+does not build here - it is refused, not built and then crashed.
+
+An independent measurement of the same quantity for a different program gave 2,146,308,362 bytes as
+the largest that runs, 1,207 bytes higher, which is what a program with that much less text in front
+of its arena would give. Both numbers are the encoding's edge for their program; neither is a limit
+of the process, and nothing here measures one, because the linker refuses the band before a binary
+exists to run. What this page can say is what it measured: on this tree a size above the edge is
+refused at the build, and the edge is per program.
 
 ## One number in three places, and what holds them together
 
