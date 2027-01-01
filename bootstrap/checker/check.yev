@@ -1852,6 +1852,28 @@ fn is_a_literal_node(node: String) -> Bool {
     return false;
 }
 
+// The span the n-th operand of the node at `i` is written at, as the tree writes it: the last word
+// of its line. `tree_operand_node` answers the kind alone, which is what a "is this a literal" asks,
+// and a refusal needs the span instead.
+fn tree_operand_span(lines: List<String>, i: Int64, n: Int64) -> String {
+    let depth: Int64 = indentation(lines[i]);
+    var seen: Int64 = 0;
+    var k: Int64 = i + 1;
+    while (k < len(lines)) {
+        if (indentation(lines[k]) <= depth) {
+            return "";
+        }
+        if (indentation(lines[k]) == depth + 1 && begins_with(trimmed(lines[k]), "Expr::")) {
+            seen = seen + 1;
+            if (seen == n) {
+                return last_word(trimmed(lines[k]));
+            }
+        }
+        k = k + 1;
+    }
+    return "";
+}
+
 fn tree_operand(lines: List<String>, i: Int64, n: Int64, names: List<String>, types: List<String>, results_names: List<String>, results_types: List<String>) -> String {
     let depth: Int64 = indentation(lines[i]);
     var seen: Int64 = 0;
@@ -2800,6 +2822,53 @@ while (tw < len(tree_lines)) {
                 let found: String = tree_expr_type(tree_lines, tw + 1, tree_names, tree_types, fn_names, fn_results);
                 if (found != "" && found != text_of(ALPHABET, declared) && is_a_known_type(tree_lines, text_of(ALPHABET, declared), builtin_types, standard_types)) {
                     tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + last_word(child));
+                }
+            }
+        }
+    }
+    if (begins_with(line, "Expr::Binary ")) {
+        // An arithmetic operator takes two values of one type. Where the two sides are known and
+        // differ, the one that is a bare number is the one in the wrong place: a number takes the
+        // other side's type when that side is a number (`1 + small`), and a text is not a number,
+        // so `"a" + 1` is the literal refused against the text's type rather than the text refused
+        // against the number's. The span is the literal's own.
+        let bw: List<String> = words(line);
+        var bop: String = "";
+        if (len(bw) > 1) {
+            bop = bw[1];
+        }
+        let arithmetic: Bool = bop == "+" || bop == "-" || bop == "*" || bop == "/" || bop == "%";
+        let comparison: Bool = bop == "==" || bop == "!=" || bop == "<" || bop == ">" || bop == "<=" || bop == ">=";
+        if (comparison) {
+            // A comparison holds one type on both sides. Where the two are known and differ, the
+            // right operand is the one refused, against the left's type - which is the side the form
+            // names when it says `expected Int64, found String` for `1 == "1"`.
+            let cleft: String = tree_operand(tree_lines, tw, 1, tree_names, tree_types, fn_names, fn_results);
+            let cright: String = tree_operand(tree_lines, tw, 2, tree_names, tree_types, fn_names, fn_results);
+            let cnode_left: String = tree_operand_node(tree_lines, tw, 1);
+            let cnode_right: String = tree_operand_node(tree_lines, tw, 2);
+            // `x != none` compares an optional with nothing, which is how a program asks whether the
+            // value is there (part 09): the two sides are not one type and that is the point.
+            let against_none: Bool = cnode_left == "Expr::None" || cnode_right == "Expr::None";
+            let both_literals: Bool = is_a_literal_node(cnode_left) || cnode_right == "Expr::Str";
+            if (cleft != "" && cright != "" && cleft != cright && !against_none && both_literals) {
+                tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + tree_operand_span(tree_lines, tw, 2));
+            }
+        }
+        if (arithmetic) {
+            let left: String = tree_operand(tree_lines, tw, 1, tree_names, tree_types, fn_names, fn_results);
+            let right: String = tree_operand(tree_lines, tw, 2, tree_names, tree_types, fn_names, fn_results);
+            if (left != "" && right != "" && left != right) {
+                let left_node: String = tree_operand_node(tree_lines, tw, 1);
+                let right_node: String = tree_operand_node(tree_lines, tw, 2);
+                // Only a text beside a number is decided here. A named value of another type - an
+                // optional narrowed by an `if`, a generic under a where clause - is a type this walk
+                // does not infer, and refusing it would be the walk inventing a rule.
+                if (is_a_literal_node(left_node) && right == "String") {
+                    tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + tree_operand_span(tree_lines, tw, 1));
+                }
+                if (is_a_literal_node(right_node) && left == "String") {
+                    tree_errors = push(tree_errors, "error " + hex("YEV3016") + " " + tree_operand_span(tree_lines, tw, 2));
                 }
             }
         }
