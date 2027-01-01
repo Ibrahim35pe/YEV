@@ -590,6 +590,31 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         missing.is_empty(),
         "these arms answer a value and the slot pass does not give them one: {missing:?}"
     );
+    // A slot is not a width: the pass gives each value a slot and then the number of slots it takes,
+    // and the second list is written by hand beside the first. An arm in the slot list and not in
+    // the width list takes zero slots, so the next value takes the slot it is in. `Inst::Tuple` and
+    // `Inst::Element` were in the first list and not the second, and on 84ca906
+    // `let nested = (1, (2, 3)); print((nested.1).0);` answered `1` where the interpreter answers
+    // `2` - a wrong answer, not a refusal, and this guard is what would have said so.
+    let width_at = pass
+        .find("let width = match instruction {")
+        .expect("the pass gives each value a width");
+    let width_end = pass[width_at..]
+        .find("_ => 0,")
+        .map(|at| width_at + at)
+        .expect("the width match ends with a default");
+    let widths = &pass[width_at..width_end];
+    let mut no_width: Vec<String> = Vec::new();
+    for arm in &arms {
+        if !widths.contains(&format!("Inst::{arm}")) {
+            no_width.push(arm.clone());
+        }
+    }
+    assert!(
+        no_width.is_empty(),
+        "these arms answer a value and the slot pass gives them no width, so the next value takes \
+         the slot they are in: {no_width:?}"
+    );
 }
 
 /// The task queue's tables are the size the constant says, and the size is read out of the emitted

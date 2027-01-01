@@ -3372,6 +3372,13 @@ fn body(
                 | Inst::Range { dst, .. }
                 | Inst::RangeFrom { dst, .. }
                 | Inst::RangeTo { dst, .. }
+                // A tuple is its elements and a position is its element's slots: both were in the
+                // list below that gives a value a slot and in neither list that gives it a width, so
+                // each took zero slots and the next value took the same one. Measured on 84ca906:
+                // `let nested = (1, (2, 3)); print((nested.1).0);` answered `1` where the
+                // interpreter answers `2`, because the outer tuple overwrote the inner one.
+                | Inst::Tuple { dst, .. }
+                | Inst::Element { dst, .. }
                 | Inst::Set { dst, .. }
                 | Inst::SetHas { dst, .. }
                 | Inst::SetValues { dst, .. }
@@ -4392,9 +4399,10 @@ fn body(
                     // the defect the parameter and call arms had, moved one instruction along.
                     let Some(kind) = representations.get(value).cloned() else {
                         return Err(refusal(format!(
-                            "a copy in `{}` of a value whose kind this back end does not know: the \
+                            "a copy in `{}` of a `{}` whose kind this back end does not know: the \
                              value has a slot and nothing that says what it holds",
-                            function.name
+                            function.name,
+                            types[value.0 as usize].written()
                         )));
                     };
                     // A wide value is every one of its slots: copying one would leave the rest
@@ -5099,6 +5107,13 @@ fn body(
                         }
                         offset += size;
                     }
+                    // A tuple is a representation this back end has: `slots_of` sizes it, a
+                    // position reads one, and a copy of one is a copy of every slot. It was this
+                    // arm that never said so, and the sentence a copy of a tuple was refused with -
+                    // that the value has "nothing that says what it holds" - was false: the kind
+                    // was missing from this list, not from the back end. Measured on 84ca906,
+                    // `let pair = (1, "two"); print(pair.0);` was refused with that sentence.
+                    representations.insert(*dst, Representation::Tuple);
                 }
                 Inst::Element { dst, value, index } => {
                     // A position is the slot after the tuple's own, at the offset the elements
