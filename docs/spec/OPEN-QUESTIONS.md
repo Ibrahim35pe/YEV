@@ -804,15 +804,23 @@ builds silently and the program segfaults on its first arena access. A refused b
 nobody ships; a segfaulting one is a build that ships.
 
 **What this tree does in the meantime.** `docs/bootstrap/limits.md` states the corrected behaviour
-and names the measurement. The compiler does not yet refuse an arena size it cannot encode; that is
-the row that closes this, and it belongs in the compiler rather than in either linker, because a
-linker that does not check is a linker some other build will use.
+and names the measurement, and the linker now refuses the relocation: `YEV6033`, carrying the
+distance the reference reaches and the range a PC-relative reference has, the sentence the AArch64
+`ADR` relocation beside it already used. So the failure is back at build time, which is where the
+part says it is, and it names the number rather than truncating it. That is the first of the two
+choices below, taken as the smaller one: it restores the refusal without deciding the part's
+sentence, and the sentence still says "fails at the link", which is now true of this linker and was
+not before.
 
 **What it blocks.** Nothing in the queue. A program built with a size above the ceiling dies at
 start rather than being refused, which is the failure mode the part's own rule about refusals
 exists to prevent.
 
 **What the author has to decide.** Whether part 17 keeps the link-time claim as the behaviour to
-restore (YEV's linker should refuse the relocation, and the sentence stands) or whether the ceiling
-becomes a compiler check with the linker left as it is (the sentence is rewritten to say so). Both
-are defensible; they are different pieces of work.
+restore (YEV's linker refuses the relocation, and the sentence stands, which is what the tree now
+does) or whether the ceiling becomes a compiler check that refuses a size before the linker sees it,
+in which case the sentence is rewritten to name the build rather than the link. Both are defensible;
+they are different pieces of work, and the second is still open. One thing the part's sentence does
+not carry either way: the edge is the program's, not a byte count's, because what has to fit is the
+distance from the instruction that names the arena to the arena's end. A program with more text in
+front of it reaches the edge at a smaller arena, so no single number is "the ceiling".

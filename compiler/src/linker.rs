@@ -740,7 +740,25 @@ pub fn link_for(
                     placed_section.bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
                 }
                 R_X86_64_PC32 | R_X86_64_PLT32 => {
-                    let relative = (value as i64 - field as i64) as i32;
+                    // The field is 32 bits, signed, so a reference that reaches further than that
+                    // wraps: it names an address on the other side of the one it meant, and the
+                    // program is written and dies at that address. The host `ld` refused this
+                    // (`relocation truncated to fit: R_X86_64_PC32`); this linker used to truncate
+                    // in silence, which is how an arena of two gibibytes became a program that
+                    // built and segfaulted on its first arena access.
+                    let distance = value as i64 - field as i64;
+                    if !(-(1 << 31)..(1 << 31)).contains(&distance) {
+                        return Err(Diagnostic::new(
+                            Phase::Assemble,
+                            RELOCATION_RANGE,
+                            format!(
+                                "the reference at {field:#x} reaches {distance} bytes, and a \
+                                 PC-relative reference reaches -2147483648 to 2147483647"
+                            ),
+                            Span { start: 0, end: 1 },
+                        ));
+                    }
+                    let relative = distance as i32;
                     placed_section.bytes[at..at + 4].copy_from_slice(&relative.to_le_bytes());
                 }
                 R_AARCH64_ADR_PREL_LO21 if machine != Machine::AArch64 => {

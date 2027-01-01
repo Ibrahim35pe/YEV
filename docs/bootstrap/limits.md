@@ -63,9 +63,23 @@ and the program segfaults on its first arena access, and `--arena-bytes 16106127
 A refused build is a build nobody ships; a segfaulting one is a build that ships, so the second is
 the worse failure and the one to fix in the compiler rather than in the linker.
 
-So 1,610,612,736 bytes is the most a build can be given today, and no bisection above it is worth
-running. Raising the ceiling means addressing the arena through a base register instead, which is a
-change to every line that names it.
+The linker refuses it now. A PC-relative relocation whose distance does not fit its 32-bit field
+stops the build with `YEV6033`, which names the address of the reference, the distance it reaches and
+the range the field has - `the reference at 0x401016 reaches 2148658646 bytes, and a PC-relative
+reference reaches -2147483648 to 2147483647` at `--arena-bytes 2147483647` on this machine. So the
+failure is back at build time, where the part 17 sentence says it is, and a refused build writes no
+binary (`tests/arena_ceiling.rs` holds both sides: refused there, built and run at 1.5 GiB).
+
+That check is the encoding's, not a number's: what has to fit is the distance from the instruction
+that names the arena to the arena's end, so the edge moves with the program. 1,610,612,736 bytes
+builds and runs for the walk's programs, which is why the measurement below stays inside it, and a
+program of one statement builds and runs past it. No bisection for "the ceiling" is worth running,
+because there is no single number to find; raising it means addressing the arena through a base
+register instead, which is a change to every line that names it.
+
+A binary built before this check existed is not affected by it: nothing re-checks a program already
+linked, and one built at a size past the field still dies on its first arena access. It has to be
+rebuilt, and the rebuild refuses it.
 
 What the lowering in YEV needs to run over its own tree, measured with that ceiling in reach and
 with the copying path reserving twice the length or four entries, whichever is more: 872,415,232
