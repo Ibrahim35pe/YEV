@@ -737,6 +737,11 @@ const REFUSED_BY_STAGE_ZERO: [(&str, &str); 23] = [
 /// Each case here is held three ways - the scan stops, it stops with its own panic `YEV4043`, and it
 /// writes no stdout at all - and the set of cases is pinned by name and code, so a case that starts or
 /// stops being refused, or is refused with another code, is named rather than counted.
+///
+/// The subject here is an `include_str!` of a file that is not Rust, so reverting that file alone
+/// leaves this crate's test binary in place and the test passes on the wrong program. A red has to
+/// be shown with a forced rebuild - touch this file, or build in a fresh target directory - and the
+/// binary that ran has to be checked for the pre-image before the red means anything.
 #[test]
 fn a_refused_case_writes_no_token_before_it_stops() {
     let directory = common::scratch();
