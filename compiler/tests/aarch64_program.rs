@@ -2914,6 +2914,44 @@ fn a_text_built_in_a_function_grows_until_the_heap_ends() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+/// A struct on this target is its fields in the declaration's order, one slot each, and nothing
+/// else: no block, no header, and the value's own slot is the first field's, so a field is an offset
+/// and not a search. This is the reference's layout (`slots_of` in `compiler/src/native.rs`), which
+/// is what makes a copy of a struct a copy of every slot.
+///
+/// The program computes a value after it builds the struct and prints that value too: a layout that
+/// ran the struct's slots over the next value's would leave the first three prints right and the
+/// fourth wrong, which is the failure the split of the work into two patches exists to catch.
+#[test]
+fn a_struct_is_its_fields_in_the_declaration_order() {
+    let directory = scratch();
+    let source = "struct P { x: Int64, y: Int64, z: Int64 }\nlet p = P(11, 22, 33);\nlet w = 7 * 6;\nprint(p.x);\nprint(p.y);\nprint(p.z);\nprint(w);\n";
+    let (status, written, said) = run_source(source, &directory, "struct-slots");
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "11\n22\n33\n42\n",
+        "the struct's slots and the value after it do not hold what the program put there: {written:?}"
+    );
+    // A field's kind is its declaration's type, so a text field prints as a text and a `Bool` as one
+    // rather than as the number the slot holds.
+    let source = "struct Q { name: String, ok: Bool }\nlet q = Q(\"kept\", true);\nprint(q.name);\nprint(q.ok);\n";
+    let (status, written, said) = run_source(source, &directory, "struct-kinds");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "kept\ntrue\n",
+        "a field did not print as its declared type: {written:?}"
+    );
+}
+
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the
 /// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
 #[test]

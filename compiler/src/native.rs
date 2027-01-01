@@ -1119,7 +1119,7 @@ impl Layout {
 }
 
 /// How many slots a value of a type takes.
-fn slots_of(module: &Module, ty: &Type) -> usize {
+pub(crate) fn slots_of(module: &Module, ty: &Type) -> usize {
     match ty {
         Type::Enum(name) => module
             .enums

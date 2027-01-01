@@ -2018,7 +2018,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
         .map(|function| (function.name.clone(), function.result.clone()))
         .collect();
     for function in &module.functions {
-        text.push_str(&body(function, &mut strings, &results)?);
+        text.push_str(&body(module, function, &mut strings, &results)?);
     }
     // The two heads a `panic` or an `assert` report begins with: the interpreter's numbers, so a stop
     // reads the same on either path.
@@ -2189,6 +2189,9 @@ enum Kind {
     /// A list: the pointer is in the slot, the length is the first word it points at, and the
     /// values follow.
     List,
+    /// A struct: the value is its fields in the declaration's order, one slot each, starting at the
+    /// value's own slot. There is no block and no header - a struct on this target is its slots.
+    Struct,
 }
 
 /// One function's assembly.
@@ -2197,6 +2200,7 @@ enum Kind {
 /// value could be in - the argument registers are the caller's to lose - so a value that has to
 /// survive a call cannot be held in one. A slot costs a store and a load and removes the question.
 fn body(
+    module: &Module,
     function: &Function,
     strings: &mut Vec<(String, String)>,
     results: &std::collections::HashMap<String, Type>,
@@ -2210,6 +2214,13 @@ fn body(
     // is how `Inst::Open`'s handle had nowhere to live until a write of it was refused.
     // `tests/aarch64_encoding.rs` reads this list and the arms and refuses a new arm that is not in it.
     let mut slots: std::collections::HashMap<ValueId, usize> = std::collections::HashMap::new();
+    // The next free slot. A value usually takes one, but a struct is its fields in the declaration's
+    // order and takes one slot per field, which is what makes a field the slot at its index and a
+    // copy of a struct a copy of every slot (part 16 §16.5, and the reference's `slots_of`).
+    let mut next_slot = 1usize;
+    // Which struct each value holds, for the one thing a field's read needs and a slot cannot say:
+    // the declaration its index is an index into.
+    let mut structs: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
     let mut kinds: std::collections::HashMap<ValueId, Kind> = std::collections::HashMap::new();
     // The element type of every list this function makes. `At` answers an element, and the kind of
     // that element is what a conversion of it has to see: without this, a float read out of a list is
@@ -2231,14 +2242,23 @@ fn body(
             | Inst::At { dst, .. }
             | Inst::TextSlice { dst, .. }
             | Inst::Convert { dst, .. }
+            | Inst::Field { dst, .. }
             | Inst::Phi { dst, .. } = instruction
             {
-                let slot = slots.len() + 1;
+                let slot = next_slot;
                 slots.insert(*dst, slot);
+                next_slot += 1;
+            }
+            // A struct takes one slot per field, in the declaration's order: its first field is at
+            // the value's own slot, so a field is an offset and not a search.
+            if let Inst::Build { dst, name, .. } = instruction {
+                let width = crate::native::slots_of(module, &Type::Struct(name.clone()));
+                slots.insert(*dst, next_slot);
+                next_slot += width;
             }
         }
     }
-    let frame = ((16 + 8 * (slots.len() + 1)) as u64).div_ceil(16) * 16;
+    let frame = ((16 + 8 * next_slot) as u64).div_ceil(16) * 16;
     let offset_of = |slot: usize| -> u64 { 8 * slot as u64 };
 
     let mut text = String::new();
@@ -2992,6 +3012,16 @@ fn body(
                                     function.name
                                 )))
                             }
+                            // A struct has no text form: the checker refuses a print of one
+                            // before this back end sees the program, and the arm refuses rather
+                            // than writing its first field as if it were the value.
+                            Some(Kind::Struct) => {
+                                return Err(refusal(format!(
+                                    "a print of a struct in `{}`, which the checker refuses \
+                                     before this back end sees the program",
+                                    function.name
+                                )))
+                            }
                             Some(Kind::Float) => {
                                 text.push_str(&format!(
                                     "    ldr x0, [sp, #{}]\n",
@@ -3126,6 +3156,98 @@ fn body(
                     text.push_str("    mov x0, #1\n");
                     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
                     text.push_str("    svc #0\n");
+                }
+                Inst::Build { dst, name, fields } => {
+                    // A struct is its fields in the declaration's order, one slot each, and the
+                    // value's own slot is the first of them: field `i` is the slot at `dst + i`, so a
+                    // read of it is an offset and not a search. There is no block and no header -
+                    // the arena is not touched - because a struct on this target is its slots and
+                    // nothing else, the same shape a text's block has after the sizing change.
+                    let Some(definition) = module.structs.iter().find(|other| &other.name == name)
+                    else {
+                        return Err(refusal(format!(
+                            "a struct `{name}` in `{}` that the module does not declare",
+                            function.name
+                        )));
+                    };
+                    // Only fields that take one slot are laid out here. A struct inside a struct, or
+                    // an enum, would take more, and writing the first of its slots would leave the
+                    // rest holding whatever the next value wrote - the defect this whole change is
+                    // about - so it is refused by name instead.
+                    for (field, ty) in &definition.fields {
+                        if crate::native::slots_of(module, ty) != 1 {
+                            return Err(refusal(format!(
+                                "a struct `{name}` in `{}` with a field `{field}` of a type that                                  takes more than one slot: this back end lays out a struct of \
+                                 values that take one slot, and this field takes more",
+                                function.name
+                            )));
+                        }
+                    }
+                    if fields.len() != definition.fields.len() {
+                        return Err(refusal(format!(
+                            "a struct `{name}` in `{}` built with {} values where its declaration \
+                             names {}",
+                            function.name,
+                            fields.len(),
+                            definition.fields.len()
+                        )));
+                    }
+                    let Some(base) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a struct in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    for (index, value) in fields.iter().enumerate() {
+                        let Some(slot) = slots.get(value) else {
+                            return Err(refusal(format!(
+                                "a struct in `{}` built from a value `{}` never computed",
+                                function.name, value.0
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*slot)));
+                        text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(base + index)));
+                    }
+                    kinds.insert(*dst, Kind::Struct);
+                    structs.insert(*dst, name.clone());
+                }
+                Inst::Field { dst, value, index } => {
+                    // A field is the slot at the value's own slot plus the field's index, which is
+                    // the layout `Build` wrote: no pointer is followed and nothing is allocated.
+                    let Some(base) = slots.get(value).copied() else {
+                        return Err(refusal(format!(
+                            "a field of a value `{}` never computed",
+                            value.0
+                        )));
+                    };
+                    let Some(target) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a field in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(base + index)));
+                    text.push_str(&format!("    str x2, [sp, #{}]\n", offset_of(target)));
+                    // The field's kind is the declaration's type for that index, so a field that is
+                    // an `Int64` prints as a number and a field that is a text prints as one.
+                    if let Some(name) = structs.get(value) {
+                        let field = module
+                            .structs
+                            .iter()
+                            .find(|other| &other.name == name)
+                            .and_then(|other| other.fields.get(*index))
+                            .map(|(_, ty)| ty.clone());
+                        let kind = match field {
+                            Some(Type::I64) => Some(Kind::Int),
+                            Some(Type::Bool) => Some(Kind::Bool),
+                            Some(Type::F64) => Some(Kind::Float),
+                            Some(Type::String) => Some(Kind::Text),
+                            _ => None,
+                        };
+                        if let Some(kind) = kind {
+                            kinds.insert(*dst, kind);
+                        }
+                    }
                 }
                 Inst::List { dst, ty, values } => {
                     // A list is one handle to a run of slots this program owns: the length at the

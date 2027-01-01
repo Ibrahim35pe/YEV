@@ -106,7 +106,7 @@ fn headline_parts(headline: &str) -> Option<(&str, &str)> {
 /// The programs this arm refuses, by name, in the corpus's order. A set and not a count: a count
 /// passes a swap, where one case starts being refused for a new reason while another starts being
 /// built, and the pair leaves the number identical. Measured on the tree this list was written on.
-const REFUSED_BY_THE_ARM: [&str; 55] = [
+const REFUSED_BY_THE_ARM: [&str; 54] = [
     "a_call_through_a_parenthesised_value",
     "a_closure_captures_a_copy",
     "a_closure_is_a_function_value",
@@ -131,7 +131,6 @@ const REFUSED_BY_THE_ARM: [&str; 55] = [
     "a_subsequence_of_structs_copies_every_slot",
     "a_task_opens_its_own_file",
     "a_task_that_fails_names_itself_and_its_parent",
-    "a_type_that_asks_for_its_description_runs",
     "an_anonymous_function_changes_its_own_names",
     "an_empty_bracket_is_a_map_of_no_entries",
     "an_optional_of_a_function_type",
@@ -384,7 +383,7 @@ fn every_corpus_program_the_target_builds_answers_what_the_interpreter_answers()
     );
     assert_eq!(
         (compared, refused_by_the_arm),
-        (95, 55),
+        (96, 54),
         "the number of programs this test compares moved, and so did the number the arm refuses"
     );
 }

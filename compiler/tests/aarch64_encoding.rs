@@ -553,12 +553,13 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         at = after;
     }
     assert!(!arms.is_empty(), "the emitter's arms were not read at all");
-    // Thirteen, because `TextSlice` answers a value now: this guard refused the patch until the
-    // number moved, which is what it exists for - the fourth time it has caught an arm added
-    // without its slot.
+    // Fifteen, because `Build` and `Field` answer values now: this guard refused the patch until the
+    // number moved, which is what it exists for - the fifth time it has caught an arm added without
+    // its slot. A struct is the arm that made this count matter: it takes one slot per field, so the
+    // pass that reserves its slots is not the one-slot line the others share.
     assert_eq!(
         arms.len(),
-        13,
+        15,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source
