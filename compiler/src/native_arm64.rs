@@ -3087,6 +3087,8 @@ fn body(
                 | Inst::Map { dst, .. }
                 | Inst::MapGet { dst, .. }
                 | Inst::MapHas { dst, .. }
+                | Inst::MapKeys { dst, .. }
+                | Inst::MapValues { dst, .. }
                 | Inst::Phi { dst, .. } => crate::native::slots_of(module, &types[dst.0 as usize]),
                 _ => 0,
             };
@@ -3132,6 +3134,8 @@ fn body(
                 | Inst::Map { dst, .. }
                 | Inst::MapGet { dst, .. }
                 | Inst::MapHas { dst, .. }
+                | Inst::MapKeys { dst, .. }
+                | Inst::MapValues { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -6134,21 +6138,86 @@ fn body(
                     }
                     text.push_str("2:\n");
                 }
-                Inst::MapKeys { .. } => {
-                    return Err(refusal(format!(
-                        "a map's keys in `{}`: this back end has no map layout yet, and the order \
-                         those keys come back in is an open question in \
-                         `docs/spec/OPEN-QUESTIONS.md`",
-                        function.name
-                    )))
+                Inst::MapKeys { dst, map } => {
+                    // The keys come back in the order they were first written, which is the order the
+                    // entries are laid out in and the order the interpreter answers (part 10 §10.3).
+                    // Nothing is sorted and nothing is hashed: the block is scanned from its first
+                    // entry, each key is copied into a list one slot long per entry, and two back
+                    // ends answering the same map answer the same list.
+                    let (Some(source), Some(target)) =
+                        (slots.get(map).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a map's keys in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let copy = format!("{}.mapkeys{}_copy", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x13, x14\n");
+                    text.push_str("    add x0, x15, #24\n");
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str("    add x10, x0, #16\n");
+                    // The count and the first entry are read again: the allocation is a call.
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    str x13, [x10]\n");
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    add x11, x10, #8\n");
+                    text.push_str("    mov x12, #0\n");
+                    text.push_str(&format!("{copy}:\n"));
+                    text.push_str("    cmp x12, x13\n");
+                    text.push_str(&format!("    b.hs {copy}_done\n"));
+                    text.push_str("    ldr x15, [x9]\n");
+                    text.push_str("    str x15, [x11]\n");
+                    text.push_str("    add x9, x9, #16\n");
+                    text.push_str("    add x11, x11, #8\n");
+                    text.push_str("    add x12, x12, #1\n");
+                    text.push_str(&format!("    b {copy}\n"));
+                    text.push_str(&format!("{copy}_done:\n"));
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    representations.insert(*dst, Representation::List);
                 }
-                Inst::MapValues { .. } => {
-                    return Err(refusal(format!(
-                        "a map's values in `{}`: this back end has no map layout yet, and the \
-                         order those values come back in is an open question in \
-                         `docs/spec/OPEN-QUESTIONS.md`",
-                        function.name
-                    )))
+                Inst::MapValues { dst, map } => {
+                    // The same scan with the entry's second word: a value is the slot after its key,
+                    // and the stride is both words because a map this back end lays out has one slot
+                    // for each.
+                    let (Some(source), Some(target)) =
+                        (slots.get(map).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a map's values in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let copy = format!("{}.mapvalues{}_copy", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x13, x14\n");
+                    text.push_str("    add x0, x15, #24\n");
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str("    add x10, x0, #16\n");
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x13, [x9]\n");
+                    text.push_str("    str x13, [x10]\n");
+                    text.push_str("    add x9, x9, #16\n");
+                    text.push_str("    add x11, x10, #8\n");
+                    text.push_str("    mov x12, #0\n");
+                    text.push_str(&format!("{copy}:\n"));
+                    text.push_str("    cmp x12, x13\n");
+                    text.push_str(&format!("    b.hs {copy}_done\n"));
+                    text.push_str("    ldr x15, [x9]\n");
+                    text.push_str("    str x15, [x11]\n");
+                    text.push_str("    add x9, x9, #16\n");
+                    text.push_str("    add x11, x11, #8\n");
+                    text.push_str("    add x12, x12, #1\n");
+                    text.push_str(&format!("    b {copy}\n"));
+                    text.push_str(&format!("{copy}_done:\n"));
+                    text.push_str(&format!("    str x10, [sp, #{}]\n", offset_of(target)));
+                    representations.insert(*dst, Representation::List);
                 }
                 other => {
                     return Err(refusal(format!(

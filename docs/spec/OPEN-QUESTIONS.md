@@ -728,7 +728,7 @@ The first is a statement about the IR and the second about the back end's obliga
 and the second is the one a program can be held to. Worth deciding before the next
 construct arrives that needs the map.
 
-## What order a map's keys and values come back in
+## What order a map's keys and values come back in — CLOSED, 1 January 2027
 
 `MapKeys` and `MapValues` answer a list from a map. The interpreter answers them in the order
 the keys were written (`compiler/src/interp.rs`, which walks a map "in the order they were
@@ -747,6 +747,15 @@ makes it a permitted difference, which means the corpus has to say so where it c
 Until this is decided the AArch64 back end refuses `MapKeys` and `MapValues` by name rather
 than answering an order nobody has agreed to; the other six map and set instructions have no
 layout here yet, which is a gap rather than a question.
+
+**Closed, 1 January 2027.** The first answer is the specification's: part 10 §10.3 fixes the
+order as the one the keys were first written in, in four places, and the interpreter keeps it -
+`MapValue` holds its entries in write order with a hash index. The AArch64 back end already laid
+a map out that way without saying so: `yev_map_find` scans the entries in write order and an
+insert finds before it appends, so a key written twice keeps its place and takes the last value.
+`MapKeys` and `MapValues` copy the entries out in index order and nothing else - no sorting, no
+hash order - and `a_key_written_twice_keeps_its_place` holds the count and the order together on
+both paths. The other six map and set instructions remain a gap rather than a question.
 
 ## The arms that record a value's representation, and the four that were silent
 
