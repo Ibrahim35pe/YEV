@@ -76,9 +76,15 @@ fn the_phase_thirteen_cell_names_what_the_tree_measures() {
         "the checker in YEV is `bootstrap/checker/check.yev`",
         "the other 168 named as unclaimed",
         "so the 56 cases it names come from two sets",
+        "this cell should quote that test rather than restate it",
         "sixteen of the twenty-two codes over the fifty-six cases",
         "1036 scopes, 863 bindings and 3634 reads",
         "118 of the form's 151 lines",
+        // A guard that quotes sentences is a guard on wording: every number inside prose is
+        // unguarded until something computes it. This list was green while the cell said 43
+        // claimed and 181 unclaimed for five rows of checker work, because those numbers sat in
+        // sentences nobody had quoted - so a number the cell restates is a number the checker's own
+        // test should own and this cell should quote.
         // The sentences below were the places the guard did not reach, and each of them went stale
         // while the list above stayed green: the resolver's case count said 454 and the form's said
         // 452, the checker's accepted programs said 295 and 291, its table guard said 97, and two
