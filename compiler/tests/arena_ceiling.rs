@@ -52,12 +52,14 @@ fn build(arena: &str) -> (String, i32, bool, Option<common::ScratchFile>) {
 
 /// An arena a reference cannot reach is refused at build time, by name, before anything is written.
 ///
-/// This is the case that shipped: at `2147483648` the build answered a binary and the program
-/// segfaulted on its first arena access, which is a program nobody can debug from its source,
-/// because the source is right.
+/// This is the case that shipped: the build answered a binary and the program segfaulted on its
+/// first arena access, which is a program nobody can debug from its source, because the source is
+/// right. The size here is the largest the flag accepts, so what answers is the linker: a size past
+/// that is refused before the source is read, and `a_size_no_program_can_encode_is_refused_before_the_source_is_read`
+/// holds that one.
 #[test]
 fn an_arena_a_reference_cannot_reach_is_refused_by_name() {
-    let (stderr, code, wrote, _) = build("2147483648");
+    let (stderr, code, wrote, _) = build("2147483647");
     assert_ne!(code, 0, "an unreachable arena was built: {stderr}");
     assert!(
         stderr.contains("YEV6033"),
@@ -85,5 +87,44 @@ fn an_arena_a_reference_reaches_is_built_and_runs() {
         String::from_utf8_lossy(&run.stdout),
         "1\n",
         "the program did not run at 1.5 GiB"
+    );
+}
+
+/// A size no program can encode is refused before the source is read, and that is the difference
+/// between an early refusal and a late one.
+///
+/// The file named here does not exist. If the arena were refused at the link, the answer would be
+/// the reader's - `YEV1000`, the file could not be read - because reading comes first. The answer is
+/// the arena's, so the refusal happens before the compiler opens anything, and a build of the walk
+/// that used to spend its whole compile before saying no now spends nothing. With this check
+/// removed the same command answers `YEV1000`, which is the red this was watched as.
+#[test]
+fn a_size_no_program_can_encode_is_refused_before_the_source_is_read() {
+    let directory = common::scratch();
+    let absent = directory.join("absent.yev");
+    let run = Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&absent)
+        .arg("--arena-bytes")
+        .arg("2147483648")
+        .output()
+        .expect("yev build runs");
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    assert_eq!(
+        run.status.code(),
+        Some(2),
+        "the refusal is not a usage error: {stderr}"
+    );
+    assert!(
+        stderr.contains("cannot be encoded"),
+        "the refusal does not say why: {stderr}"
+    );
+    assert!(
+        stderr.contains("2147483647"),
+        "the refusal does not name the most any program can be given: {stderr}"
+    );
+    assert!(
+        !stderr.contains("YEV1000"),
+        "the source was read before the size was refused: {stderr}"
     );
 }

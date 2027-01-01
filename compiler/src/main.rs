@@ -55,7 +55,23 @@ fn main() -> ExitCode {
     }
     if let Some(asked) = limit(&args, "--arena-bytes") {
         match asked.parse::<usize>() {
-            Ok(bytes) if bytes > 0 => yev::native::set_arena_bytes(Some(bytes)),
+            Ok(bytes) if bytes > 0 && bytes <= yev::native::MAX_ARENA => {
+                yev::native::set_arena_bytes(Some(bytes))
+            }
+            // A size above what a reference can encode is refused here rather than at the link,
+            // and the reason is not speed: a build that spends its whole compile and then says no
+            // is a refusal someone works around. Nothing has to be laid out to know this one - a
+            // reference to the arena is PC-relative with a 32-bit signed displacement, so no
+            // program, however small, can reach past this number.
+            Ok(bytes) if bytes > yev::native::MAX_ARENA => {
+                eprintln!(
+                    "error: `--arena-bytes` {bytes} cannot be encoded: a reference to the arena is \
+                     PC-relative with a 32-bit signed displacement, so the most any program can be \
+                     given is {} bytes",
+                    yev::native::MAX_ARENA
+                );
+                return ExitCode::from(EXIT_USAGE);
+            }
             _ => {
                 eprintln!("error: `--arena-bytes` needs a positive number of bytes");
                 return ExitCode::from(EXIT_USAGE);

@@ -213,6 +213,13 @@ pub fn arena_bytes() -> usize {
     }
 }
 
+/// The most any program can be given: a reference to the arena is PC-relative with a 32-bit signed
+/// displacement, so a size above this one is not a large arena but an address below the one it
+/// meant. Nothing has to be laid out to know that, which is why the flag is refused before the
+/// source is read (`main.rs`); the edge below this number does need the layout, and the linker
+/// refuses that one where it computes the addresses (`YEV6033`).
+pub const MAX_ARENA: usize = i32::MAX as usize;
+
 /// Ask for an arena. `None` puts the default back.
 pub fn set_arena_bytes(asked: Option<usize>) {
     ARENA_ASKED.store(asked.unwrap_or(0), Ordering::Relaxed);

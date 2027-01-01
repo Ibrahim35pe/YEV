@@ -82,6 +82,16 @@ builds and runs past it. No bisection for "the ceiling" is worth running,
 because there is no single number to find; raising it means addressing the arena through a base
 register instead, which is a change to every line that names it.
 
+The refusal comes in two places because there are two kinds of size. A size above 2,147,483,647
+cannot be encoded by any program, however small, and knowing that needs no layout at all: `yev build`
+refuses the flag before it opens the source, as a usage error naming the limit and exiting 2. That is
+not about speed, it is about a refusal that arrives after the whole build being the kind someone
+works around - measured on the walk (`bootstrap/lower/lower.yev`, this machine), `--arena-bytes
+2147483648` took 1,701.5 ms to be refused at the link before this check and 0.9 ms after it. The
+sizes just below the limit are the other kind: whether one fits depends on how far the reference
+sits from the arena's end, only the linker knows that, and it is the linker that refuses those,
+with `YEV6033`.
+
 A binary built before this check existed is not affected by it: nothing re-checks a program already
 linked, and one built at a size past the field still dies on its first arena access. It has to be
 rebuilt, and the rebuild refuses it.
