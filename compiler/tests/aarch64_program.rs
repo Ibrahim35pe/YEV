@@ -3662,6 +3662,22 @@ fn the_bootstrap_capability_file_answers_its_report_on_the_arm() {
         written, expected,
         "the capability seam's report is not the interpreter's"
     );
+    // The comparison above is to the interpreter's own answer, so a stub that answered something
+    // else would move that answer with it and leave the comparison green. The report itself is
+    // pinned here: twelve lines, and the codes -101 through -112 in the table's order, which is what
+    // the row says the seam answers.
+    let lines: Vec<&str> = written.lines().collect();
+    assert_eq!(
+        lines.len(),
+        12,
+        "the seam's report is twelve lines, one per capability: {written:?}"
+    );
+    for (line, code) in lines.iter().zip(101..=112) {
+        assert!(
+            line.ends_with(&format!("-{code}")),
+            "a capability answered something other than -{code}: {line:?}"
+        );
+    }
 }
 
 /// An enum and a `match` that destructures it: the case is the tag at the value's own slot and its
