@@ -36,7 +36,7 @@ counted and pinned rather than skipped.
 
 ## The lexer in YEV, as far as it goes
 
-`bootstrap/lexer/scan.yev` writes this form itself, token by token, and
+`bootstrap/src/lexer.yev` writes this form itself, token by token, and
 `compiler/tests/bootstrap_lexer.rs` holds its output to `yev tokens`' output for the same case, line
 for line - the comparison's unit is a token, so the test has no opinion about how a line is spelled.
 

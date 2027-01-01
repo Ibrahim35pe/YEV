@@ -42,7 +42,7 @@ and the lowering could not type them; it can now, and the reader uses all of the
 
 ## The item header
 
-`bootstrap/parser/parse.yev` prints two answers, in order: the token stream it read, and then, after
+`bootstrap/src/parser.yev` prints two answers, in order: the token stream it read, and then, after
 a line `-- tree --`, the header of every function it reached. The first half is the reader's guard,
 because a tree parsed from a stream that was read wrongly is a tree of the wrong program; the second
 half is the parser's.

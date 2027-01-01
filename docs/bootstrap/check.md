@@ -192,7 +192,7 @@ pins its own count so that is a change to a number, not a silent widening.
 
 The checker reads the tree the parser writes - one line a node, its depth the spaces in front of it, and
 the span it covers the last word - rather than parsing expressions a second time. That is the smaller of
-the two routes and the one that keeps one grammar: `bootstrap/parser/parse.yev` is already held to Stage
+the two routes and the one that keeps one grammar: `bootstrap/src/parser.yev` is already held to Stage
 0's trees by `compiler/tests/bootstrap_parser.rs`, and a second parser inside the checker would be a
 second thing to keep right.
 

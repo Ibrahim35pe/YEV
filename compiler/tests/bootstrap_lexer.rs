@@ -21,7 +21,7 @@ use std::process::Command;
 #[path = "common/mod.rs"]
 mod common;
 
-const SCAN: &str = include_str!("../../bootstrap/lexer/scan.yev");
+const SCAN: &str = include_str!("../../bootstrap/src/lexer.yev");
 
 /// The cases this holds, by name: the ones whose stream carries no number, which is every case
 /// Stage 0 lexes except the ones with a number in them. A count would have to be reverse-engineered

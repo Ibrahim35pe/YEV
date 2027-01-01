@@ -1,7 +1,7 @@
 //! The parser in YEV, held to Stage 0 over the corpus: the token stream it read, and the item header
 //! it parsed out of it (`docs/bootstrap/parser.md`).
 //!
-//! `bootstrap/parser/parse.yev` prints two answers, in order: the token stream it read, and then,
+//! `bootstrap/src/parser.yev` prints two answers, in order: the token stream it read, and then,
 //! after `-- tree --`, the header of every item it reached. The first half is the reader's guard -
 //! a tree parsed from a stream that was read wrongly would be a tree of the wrong program - and the
 //! second half is the parser's, compared line for line with the header lines of `yev ast` for the
@@ -48,7 +48,7 @@ fn run(compiler: &str, path: &Path) -> Option<String> {
 
 fn parser() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/parser/parse.yev"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/src/parser.yev"),
     )
     .expect("the parser is there")
 }

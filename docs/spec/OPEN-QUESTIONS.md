@@ -832,7 +832,7 @@ by the Stage-2 binary, and the clean rebuild. Item (4) is "the lowering and the 
 which is built, and which emits YMA text - the form `yev lower` writes.
 
 **What the tree does.** Stage 1 is five YEV programs, 10,737 lines, each a pass over a form:
-`bootstrap/lexer/scan.yev` reads a source file's bytes, and the parser, resolver, checker and lowering
+`bootstrap/src/lexer.yev` reads a source file's bytes, and the parser, resolver, checker and lowering
 each read a text file written by Stage 0. The assembler and the linker are Rust - `aarch64.rs` 1,292
 lines, `elf.rs` 1,489, `linker.rs` 1,293 - so a Stage-1 binary is produced by running Stage 0's tools
 over Stage 1's YMA.

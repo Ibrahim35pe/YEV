@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the Unicode tables the bootstrap lexer needs into `bootstrap/lexer/scan.yev`.
+"""Write the Unicode tables the bootstrap lexer needs into `bootstrap/src/lexer.yev`.
 
 The scan runs in a subset of YEV that has no Unicode table, and Stage 0 asks `char::is_alphabetic()`
 and `char::is_alphanumeric()` for an identifier's characters. This script turns Unicode's own data
@@ -7,7 +7,7 @@ into two lists of ranges the program can search, and writes them between the mar
 
 The inputs are checked in beside this file, so the table is reproduced without a network:
 
-    python3 tools/unicode/gen.py            # rewrite the block in bootstrap/lexer/scan.yev
+    python3 tools/unicode/gen.py            # rewrite the block in bootstrap/src/lexer.yev
     python3 tools/unicode/gen.py --check    # fail if the block and the data disagree
 
 `UnicodeData.txt` and `PropList.txt` are version 18.0.0 of the Unicode Character Database, from
@@ -20,7 +20,7 @@ import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-SCAN = HERE.parent.parent / "bootstrap" / "lexer" / "scan.yev"
+SCAN = HERE.parent.parent / "bootstrap" / "src" / "lexer.yev"
 BEGIN = "// BEGIN GENERATED: the Unicode tables (tools/unicode/gen.py)"
 END = "// END GENERATED"
 
