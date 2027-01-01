@@ -747,3 +747,32 @@ makes it a permitted difference, which means the corpus has to say so where it c
 Until this is decided the AArch64 back end refuses `MapKeys` and `MapValues` by name rather
 than answering an order nobody has agreed to; the other six map and set instructions have no
 layout here yet, which is a gap rather than a question.
+
+## The arms that record a value's representation, and the four that were silent
+
+A back end that lays values out in slots keeps a second map beside the type map: what the
+slot holds - a whole number, a text, a list's handle. `representation_of` in
+`compiler/src/native_arm64.rs` answers it for every kind the type map has. The readers of
+that map are `Copy`, `Open`, `ReadText`, `ReadBytes` and `Convert`; a value whose kind was
+never recorded is refused by name when a reader reaches it, and stays silent when one does
+not.
+
+Four arms recorded only some of the kinds they could answer: a captured parameter, an
+ordinary parameter, a struct's field, and a call's single-slot result. Widening all four to
+`representation_of` - so every kind the type map answers has a representation and a kind it
+does not is refused by name - was written, gated and measured, and it moved nothing. On
+this tree the correspondence counts and the census are identical before and after
+(`compared=135 refused=15 differ=0`, `reached_the_arm=150 built=135 refused=15
+distinct_kinds=6`), and seven programs answer identically on both trees: a list parameter
+read with `len`, a call answering a list and then indexed, a struct with a `List<Int64>`
+field read through the field, a copy of each of those three, and a `File` parameter. The
+reason is that no case reaches one of those four arms and then a reader of the map: every
+value that reaches a reader had its kind recorded by the arm that made it.
+
+So the four sites are a debt and not a settled question, and the patch that pays it is the
+one that arrives with the case that reaches it. The only route found that would need it is
+`Open` on a `File` value, and the checker closes that for a parameter, a field and a return
+alike with YEV3095, because a resource stays in the scope that opened it.
+
+The rule this leaves behind: a silent default in a representation is a wrong answer
+waiting, and a widening no measurement moves is not a fix.
