@@ -88,6 +88,11 @@ fn kind_of(code: &str, message: &str) -> String {
             ("a set in", "Set"),
             ("a print of a list of", "list-element-size"),
             ("a list of", "list-element-size"),
+            // Two sentences that were landing in their code's row until this table named them: a
+            // copy whose value's kind the back end cannot name, and a case's field that takes more
+            // than one slot.
+            ("a copy in", "copy-kind"),
+            ("field ", "case-field-size"),
         ] {
             if message.starts_with(opening) {
                 return kind.to_string();
@@ -160,6 +165,24 @@ fn the_census_reports_where_the_arm_stops_and_holds_nothing_else() {
     for (kind, count) in &by_refusal {
         println!("CENSUS-BY-KIND {count}\t{kind}");
     }
+    // A row named by its diagnostic code is a refusal the census could not name a construct for.
+    // That is right for the catch-all, whose sentence opens by quoting the instruction it could not
+    // write, and wrong for a sentence in plain words: the opening table is then out of step with
+    // what the emitter writes, and the construct silently joins its code's row - which is what
+    // happened to six map and set cases when their refusals stopped quoting an instruction.
+    let mut unclassified: Vec<(&str, &str)> = Vec::new();
+    for (name, code, message) in &rows {
+        let kind = kind_of(code, message);
+        if kind == *code && !message.starts_with('`') {
+            unclassified.push((name.as_str(), message.as_str()));
+        }
+    }
+    assert!(
+        unclassified.is_empty(),
+        "the census could not name the construct of {} refusal(s), so they landed in their code's \
+         row: {unclassified:?} - add the sentence's opening to `kind_of`",
+        unclassified.len()
+    );
     // The column that says what a patch buys: a case whose module holds exactly one variant the arm
     // never writes closes outright when that variant is written, and a case that holds three closes
     // only after all three. A variant the arm writes somewhere but refused here is counted apart,
