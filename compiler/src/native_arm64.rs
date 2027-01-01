@@ -1842,6 +1842,44 @@ pub fn routines() -> String {
         "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
         crate::aarch64::EXIT
     ));
+    // `yev_subsequence_fault`: the stop a range the list does not have ends in. The length arrives
+    // in `x0`, the first bound in `x1` and the second in `x2`, and the sentence is the interpreter's
+    // with the three numbers this run had (part 16 §16.5).
+    text.push_str("yev_subsequence_fault:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    text.push_str("    str x2, [sp, #24]\n");
+    piece(
+        &mut text,
+        "yev_subsequence_head",
+        crate::native::SUBSEQUENCE_HEAD.len(),
+    );
+    text.push_str("    ldr x0, [sp, #8]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_subsequence_middle",
+        crate::native::SUBSEQUENCE_MIDDLE.len(),
+    );
+    text.push_str("    ldr x0, [sp, #16]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_subsequence_between",
+        crate::native::SUBSEQUENCE_BETWEEN.len(),
+    );
+    text.push_str("    ldr x0, [sp, #24]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_subsequence_tail",
+        crate::native::SUBSEQUENCE_TAIL.len(),
+    );
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str(&format!(
+        "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
+        crate::aarch64::EXIT
+    ));
     // `yev_text_byte_fault`: the stop a `text_byte` ends in when the position is outside the text.
     // The length arrives in `x0` and the position in `x1`, and the sentence is the interpreter's,
     // with the two numbers this run actually had (part 16 §16.5).
@@ -2317,6 +2355,13 @@ pub fn runtime_strings() -> String {
         ("yev_text_byte_head", crate::native::TEXT_BYTE_HEAD),
         ("yev_text_byte_middle", crate::native::TEXT_BYTE_MIDDLE),
         ("yev_text_byte_tail", crate::native::TEXT_BYTE_TAIL),
+        ("yev_subsequence_head", crate::native::SUBSEQUENCE_HEAD),
+        ("yev_subsequence_middle", crate::native::SUBSEQUENCE_MIDDLE),
+        (
+            "yev_subsequence_between",
+            crate::native::SUBSEQUENCE_BETWEEN,
+        ),
+        ("yev_subsequence_tail", crate::native::SUBSEQUENCE_TAIL),
     ] {
         text.push_str(&format!(
             "{label}:\n    .ascii {}\n",
@@ -2715,6 +2760,7 @@ fn body(
                 | Inst::IntText { dst, .. }
                 | Inst::TextLength { dst, .. }
                 | Inst::TextByte { dst, .. }
+                | Inst::Subsequence { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -2755,6 +2801,7 @@ fn body(
                 | Inst::IntText { dst, .. }
                 | Inst::TextLength { dst, .. }
                 | Inst::TextByte { dst, .. }
+                | Inst::Subsequence { dst, .. }
                 | Inst::Case { dst, .. }
                 | Inst::IsCase { dst, .. }
                 | Inst::CaseField { dst, .. }
@@ -4819,6 +4866,102 @@ fn body(
                     text.push_str("    bl yev_text_byte_fault\n");
                     text.push_str(&format!("{done}:\n"));
                     representations.insert(*dst, Representation::Int);
+                }
+                Inst::Subsequence {
+                    dst,
+                    ty,
+                    list,
+                    from,
+                    to,
+                } => {
+                    // The range has to be inside the list: `from` cannot come after `to`, and `to`
+                    // cannot come after the length. Both are read unsigned, so a negative bound is
+                    // not inside anything, and a run that asks for a range the list does not have
+                    // stops in the interpreter's words rather than copying something else
+                    // (part 16 §16.5).
+                    let Type::List(element) = ty else {
+                        return Err(refusal(format!(
+                            "a subsequence in `{}` whose type is not a list",
+                            function.name
+                        )));
+                    };
+                    let size = crate::native::slots_of(module, element);
+                    if size != 1 {
+                        return Err(refusal(format!(
+                            "a subsequence of `{}` in `{}`: this back end copies one slot per \
+                             element and this element takes {}",
+                            element.written(),
+                            function.name,
+                            size
+                        )));
+                    }
+                    let (Some(source), Some(start), Some(end), Some(target)) = (
+                        slots.get(list).copied(),
+                        slots.get(from).copied(),
+                        slots.get(to).copied(),
+                        slots.get(dst).copied(),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a subsequence in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let fault = format!("{}.subseq{}_fault", entry(&function.name), dst.0);
+                    let done = format!("{}.subseq{}_done", entry(&function.name), dst.0);
+                    let copy = format!("{}.subseq{}_copy", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x10, [x9]\n");
+                    text.push_str(&format!("    ldr x11, [sp, #{}]\n", offset_of(start)));
+                    text.push_str(&format!("    ldr x12, [sp, #{}]\n", offset_of(end)));
+                    text.push_str("    cmp x11, x12\n");
+                    text.push_str(&format!("    b.hi {fault}\n"));
+                    text.push_str("    cmp x12, x10\n");
+                    text.push_str(&format!("    b.hi {fault}\n"));
+                    text.push_str("    sub x13, x12, x11\n");
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x0, x13, x14\n");
+                    text.push_str("    add x0, x0, #24\n");
+                    text.push_str("    bl yev_alloc\n");
+                    // The bounds are read again rather than carried: the allocation is a call, and
+                    // the registers below it are the callee's to lose.
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str(&format!("    ldr x11, [sp, #{}]\n", offset_of(start)));
+                    text.push_str(&format!("    ldr x12, [sp, #{}]\n", offset_of(end)));
+                    text.push_str("    sub x13, x12, x11\n");
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x15, x13, x14\n");
+                    text.push_str("    add x16, x0, #24\n");
+                    text.push_str("    add x16, x16, x15\n");
+                    text.push_str("    add x0, x0, #16\n");
+                    text.push_str("    sub x17, x0, #16\n");
+                    text.push_str("    str x16, [x17]\n");
+                    text.push_str("    str x13, [x0]\n");
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(target)));
+                    // The source starts at the list's first value plus the first bound, and the
+                    // copy runs over the slots the range holds.
+                    text.push_str("    mov x14, #8\n");
+                    text.push_str("    mul x11, x11, x14\n");
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    add x9, x9, x11\n");
+                    text.push_str("    add x10, x0, #8\n");
+                    text.push_str("    mov x11, #0\n");
+                    text.push_str(&format!("{copy}:\n"));
+                    text.push_str("    cmp x11, x15\n");
+                    text.push_str(&format!("    b.hs {done}\n"));
+                    text.push_str("    ldr x12, [x9]\n");
+                    text.push_str("    str x12, [x10]\n");
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    add x10, x10, #8\n");
+                    text.push_str("    add x11, x11, #8\n");
+                    text.push_str(&format!("    b {copy}\n"));
+                    text.push_str(&format!("{fault}:\n"));
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                    text.push_str("    ldr x0, [x9]\n");
+                    text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(start)));
+                    text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(end)));
+                    text.push_str("    bl yev_subsequence_fault\n");
+                    text.push_str(&format!("{done}:\n"));
+                    representations.insert(*dst, Representation::List);
                 }
                 Inst::Length { dst, value } => {
                     let Some(slot) = slots.get(value) else {
