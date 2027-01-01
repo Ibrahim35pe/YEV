@@ -1422,6 +1422,16 @@ pub const HEAP_FULL: &str = "the heap is full\n";
 /// written through, which is what `write` answers on a handle opened for reading.
 pub const CANNOT_WRITE: &str = "cannot write through a file\n";
 
+/// One piece of a stop's sentence: the descriptor in `x0`, the label in `x1`, the length in `x2`.
+///
+/// The pieces are the interpreter's words character for character, and the numbers between them are
+/// written by the integer routine, so a stop on this target reads the way the interpreter's does.
+fn piece(text: &mut String, label: &str, length: usize) {
+    text.push_str(&format!(
+        "    adr x1, {label}\n    mov x2, #{length}\n    mov x0, #2\n    bl yev_write\n"
+    ));
+}
+
 pub fn routines() -> String {
     let mut text = String::new();
     // `yev_write`: the write call, with the descriptor, the buffer and the length already in `x0`,
@@ -1467,6 +1477,74 @@ pub fn routines() -> String {
     // go to the standard output for a program and to the standard error for a refusal: the x86
     // runtime keeps two routines for the two streams, and one body with the descriptor in a register
     // is the same behaviour without the copy.
+    // `yev_text_slice_range` and `yev_text_slice_cut`: the two stops a `text_slice` that cannot be
+    // taken ends in. The first takes the text's length in `x0`, the first bound in `x1` and the
+    // second in `x2`; the second takes the first bound in `x0` and the second in `x1`. Both write the
+    // interpreter's sentence with the numbers this run actually had and exit 1, so a stop reads the
+    // same on either path.
+    text.push_str("yev_text_slice_range:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    text.push_str("    str x2, [sp, #24]\n");
+    piece(
+        &mut text,
+        "yev_text_slice_head",
+        crate::native::TEXT_SLICE_HEAD.len(),
+    );
+    text.push_str("    ldr x0, [sp, #8]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_slice_long",
+        crate::native::TEXT_SLICE_LONG.len(),
+    );
+    text.push_str("    ldr x0, [sp, #16]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_slice_to",
+        crate::native::TEXT_SLICE_TO.len(),
+    );
+    text.push_str("    ldr x0, [sp, #24]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_slice_not_one",
+        crate::native::TEXT_SLICE_NOT_ONE.len(),
+    );
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str(&format!(
+        "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
+        crate::aarch64::EXIT
+    ));
+    text.push_str("yev_text_slice_cut:\n");
+    text.push_str("    sub sp, sp, #32\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x0, [sp, #8]\n");
+    text.push_str("    str x1, [sp, #16]\n");
+    piece(
+        &mut text,
+        "yev_text_slice_cut_head",
+        crate::native::TEXT_SLICE_CUT_HEAD.len(),
+    );
+    text.push_str("    ldr x0, [sp, #8]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_slice_cut_and",
+        crate::native::TEXT_SLICE_CUT_AND.len(),
+    );
+    text.push_str("    ldr x0, [sp, #16]\n    bl yev_print_i64_err\n");
+    piece(
+        &mut text,
+        "yev_text_slice_cut_tail",
+        crate::native::TEXT_SLICE_CUT_TAIL.len(),
+    );
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #32\n");
+    text.push_str(&format!(
+        "    mov x0, #1\n    mov x8, #{}\n    svc #0\n",
+        crate::aarch64::EXIT
+    ));
     text.push_str("yev_print_i64:\n");
     text.push_str("    mov x16, #1\n");
     text.push_str("    b yev_print_i64_to\n");
@@ -1715,6 +1793,28 @@ pub fn runtime_strings() -> String {
     let mut text = String::new();
     // One space, the separator `print` writes between two values.
     text.push_str("yev_space:\n    .ascii \" \"\n");
+    // The pieces of the two sentences a `text_slice` that cannot be taken stops with. The numbers
+    // between them are the run's own, so the words are the interpreter's character for character.
+    for (label, sentence) in [
+        ("yev_text_slice_head", crate::native::TEXT_SLICE_HEAD),
+        ("yev_text_slice_long", crate::native::TEXT_SLICE_LONG),
+        ("yev_text_slice_to", crate::native::TEXT_SLICE_TO),
+        ("yev_text_slice_not_one", crate::native::TEXT_SLICE_NOT_ONE),
+        (
+            "yev_text_slice_cut_head",
+            crate::native::TEXT_SLICE_CUT_HEAD,
+        ),
+        ("yev_text_slice_cut_and", crate::native::TEXT_SLICE_CUT_AND),
+        (
+            "yev_text_slice_cut_tail",
+            crate::native::TEXT_SLICE_CUT_TAIL,
+        ),
+    ] {
+        text.push_str(&format!(
+            "{label}:\n    .ascii {}\n",
+            crate::yma::ascii_literal(sentence)
+        ));
+    }
     // The sentence a division by zero stops with, which is the interpreter's own (part 07).
     text.push_str(&format!(
         "yev_division:\n    .ascii {}\n",
@@ -2010,6 +2110,7 @@ fn body(
             | Inst::List { dst, .. }
             | Inst::Length { dst, .. }
             | Inst::At { dst, .. }
+            | Inst::TextSlice { dst, .. }
             | Inst::Convert { dst, .. }
             | Inst::Phi { dst, .. } = instruction
             {
@@ -3092,6 +3193,106 @@ fn body(
                             kinds.insert(*dst, Kind::Int);
                         }
                     }
+                }
+                Inst::TextSlice {
+                    dst,
+                    text: source,
+                    from,
+                    to,
+                } => {
+                    // The bounds are checked against the length word first, then each cut against
+                    // the shape of the bytes, and only then is the answer built: a text's bytes are
+                    // its own, so a slice is a new run in the arena with the count in front of it,
+                    // which is what `yev_text_concat` writes and what every text this back end
+                    // produces looks like (part 16 §16.5). The two stops carry the interpreter's
+                    // sentences, so a stop reads the same on either path.
+                    //
+                    // The registers are `yev_text_concat`'s: the allocator writes `x0` and `x9` to
+                    // `x13`, so the source pointer, the two bounds and the count live in `x14` to
+                    // `x17` across the call.
+                    let (Some(text_slot), Some(from_slot), Some(to_slot), Some(dst_slot)) = (
+                        slots.get(source),
+                        slots.get(from),
+                        slots.get(to),
+                        slots.get(dst),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a `text_slice` in `{}` of a value never computed",
+                            function.name
+                        )));
+                    };
+                    let at = format!("{}.slice{}", entry(&function.name), dst.0);
+                    let fault = format!("{at}_fault");
+                    let cut = format!("{at}_cut");
+                    let from_ok = format!("{at}_from");
+                    let to_ok = format!("{at}_to");
+                    let copy = format!("{at}_copy");
+                    let copied = format!("{at}_copied");
+                    let done = format!("{at}_done");
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*text_slot)));
+                    text.push_str("    sub x9, x0, #8\n");
+                    text.push_str("    ldr x14, [x9]\n");
+                    text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*from_slot)));
+                    text.push_str(&format!("    ldr x2, [sp, #{}]\n", offset_of(*to_slot)));
+                    text.push_str("    cmp x1, #0\n");
+                    text.push_str(&format!("    b.lt {fault}\n"));
+                    text.push_str("    cmp x2, x1\n");
+                    text.push_str(&format!("    b.lt {fault}\n"));
+                    text.push_str("    cmp x2, x14\n");
+                    text.push_str(&format!("    b.gt {fault}\n"));
+                    text.push_str(&format!("    cbz x1, {from_ok}\n"));
+                    text.push_str("    cmp x1, x14\n");
+                    text.push_str(&format!("    b.eq {from_ok}\n"));
+                    text.push_str("    add x12, x0, x1\n");
+                    text.push_str("    ldrb w15, [x12]\n");
+                    // A continuation byte is one whose top two bits are `10`, which is
+                    // a value from 128 to 191: two compares rather than a mask, because
+                    // this assembler has no `and`.
+                    text.push_str("    cmp x15, #128\n");
+                    text.push_str(&format!("    b.lo {from_ok}\n"));
+                    text.push_str("    cmp x15, #192\n");
+                    text.push_str(&format!("    b.lo {cut}\n"));
+                    text.push_str(&format!("{from_ok}:\n"));
+                    text.push_str("    cmp x2, x14\n");
+                    text.push_str(&format!("    b.eq {to_ok}\n"));
+                    text.push_str("    add x12, x0, x2\n");
+                    text.push_str("    ldrb w15, [x12]\n");
+                    // A continuation byte is one whose top two bits are `10`, which is
+                    // a value from 128 to 191: two compares rather than a mask, because
+                    // this assembler has no `and`.
+                    text.push_str("    cmp x15, #128\n");
+                    text.push_str(&format!("    b.lo {to_ok}\n"));
+                    text.push_str("    cmp x15, #192\n");
+                    text.push_str(&format!("    b.lo {cut}\n"));
+                    text.push_str(&format!("{to_ok}:\n"));
+                    text.push_str("    add x15, x0, x1\n");
+                    text.push_str("    sub x16, x2, x1\n");
+                    text.push_str("    add x0, x16, #8\n");
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str("    sub x9, x0, #8\n");
+                    text.push_str("    str x16, [x9]\n");
+                    text.push_str("    mov x17, #0\n");
+                    text.push_str(&format!("{copy}:\n"));
+                    text.push_str("    cmp x17, x16\n");
+                    text.push_str(&format!("    b.hs {copied}\n"));
+                    text.push_str("    add x12, x15, x17\n");
+                    text.push_str("    ldrb w13, [x12]\n");
+                    text.push_str("    add x12, x0, x17\n");
+                    text.push_str("    strb w13, [x12]\n");
+                    text.push_str("    add x17, x17, #1\n");
+                    text.push_str(&format!("    b {copy}\n"));
+                    text.push_str(&format!("{copied}:\n"));
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(*dst_slot)));
+                    text.push_str(&format!("    b {done}\n"));
+                    text.push_str(&format!("{fault}:\n"));
+                    text.push_str("    mov x0, x14\n");
+                    text.push_str("    bl yev_text_slice_range\n");
+                    text.push_str(&format!("{cut}:\n"));
+                    text.push_str("    mov x0, x1\n");
+                    text.push_str("    mov x1, x2\n");
+                    text.push_str("    bl yev_text_slice_cut\n");
+                    text.push_str(&format!("{done}:\n"));
+                    kinds.insert(*dst, Kind::Text);
                 }
                 Inst::Return { value } => {
                     if let Some(value) = value {

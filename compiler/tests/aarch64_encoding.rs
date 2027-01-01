@@ -553,12 +553,12 @@ fn every_instruction_that_answers_a_value_has_a_slot() {
         at = after;
     }
     assert!(!arms.is_empty(), "the emitter's arms were not read at all");
-    // Twelve, because `Convert` answers a value now: this guard refused the patch until the number
-    // moved, which is what it exists for - the third time it has caught an arm added without its
-    // slot.
+    // Thirteen, because `TextSlice` answers a value now: this guard refused the patch until the
+    // number moved, which is what it exists for - the fourth time it has caught an arm added
+    // without its slot.
     assert_eq!(
         arms.len(),
-        12,
+        13,
         "the emitter has more patterns that bind a value than this guard found: {arms:?}"
     );
     let start = source
