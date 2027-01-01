@@ -3624,6 +3624,7 @@ print(int_text(7));\n\
 print(int_text(1234));\n\
 print(int_text(0 - 56));\n\
 print(int_text(9223372036854775807));\n\
+print(int_text(0 - 9223372036854775807 - 1));\n\
 print(\"x\" + int_text(42) + \"y\");\n";
     let expected = interpreted_text(source);
     let (status, written, said) = run_source(source, &directory, "int-text");
@@ -3660,5 +3661,41 @@ fn the_bootstrap_capability_file_answers_its_report_on_the_arm() {
     assert_eq!(
         written, expected,
         "the capability seam's report is not the interpreter's"
+    );
+}
+
+/// An enum and a `match` that destructures it: the case is the tag at the value's own slot and its
+/// fields after it, the test is the tag against the case's position in the declaration, and the
+/// field of a case is the slot at that position. The third case has no field, so the widest case is
+/// what gives the enum its width and a case of the other shape leaves the rest of the slots alone.
+#[test]
+fn an_enum_matches_by_its_tag_and_destructures_its_fields() {
+    let directory = scratch();
+    let source = "enum Shape {\n\
+    Circle(radius: Int64),\n\
+    Square(side: Int64),\n\
+    Dot,\n\
+}\n\
+fn area(shape: Shape) -> Int64 {\n\
+    match shape {\n\
+        when Circle(radius) { return 3 * radius * radius; }\n\
+        when Square(side) { return side * side; }\n\
+        when Dot { return 0; }\n\
+    }\n\
+}\n\
+print(area(Circle(2)));\n\
+print(area(Square(5)));\n\
+print(area(Dot));\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "enum-match");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "an enum and its `match` answered something other than the interpreter's answer"
     );
 }

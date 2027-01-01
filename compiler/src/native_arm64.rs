@@ -2110,6 +2110,17 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
             crate::link::written_name(&function.name).to_string(),
         ));
     }
+    // A trap's sentence, one per distinct reason in a function, under the label the reference gives
+    // it: a trap is a path the source says the program does not take, and the run says which
+    // construct it was in the module's own words (part 12 §12.8).
+    for function in &module.functions {
+        for (index, reason) in crate::native::trap_reasons(function).iter().enumerate() {
+            strings.push((
+                format!("yev_trap_{}_{}", entry(&function.name), index),
+                crate::native::trap_message(function, reason),
+            ));
+        }
+    }
     // The depth sentence of every function, after the program's own literals so a reader looking for
     // the first literal of a program finds it first.
     for function in &module.functions {
@@ -2299,6 +2310,9 @@ fn body(
     // Which struct each value holds, for the one thing a field's read needs and a slot cannot say:
     // the declaration its index is an index into.
     let mut structs: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
+    // Which enum each value holds, for the one thing a case test needs that a slot cannot say: the
+    // declaration whose case names it is a name to look up.
+    let mut enums: std::collections::HashMap<ValueId, String> = std::collections::HashMap::new();
     // How many slots a value takes when that is more than one. Only the three instructions that can
     // produce a wide value record it: a struct is the only wide type this back end lays out, and a
     // value that is not here takes one slot.
@@ -2339,6 +2353,12 @@ fn body(
                 // its slots: without this the value took one slot and the rest of the struct landed
                 // on whatever the frame held next.
                 Inst::CallValue { ty, .. } => crate::native::slots_of(module, ty),
+                // A case is its enum's slots - the tag and the widest case's fields - and a case's
+                // field is one slot, because a field that took more would be refused by name rather
+                // than written as its first slot.
+                Inst::Case { enumeration, .. } => {
+                    crate::native::slots_of(module, &Type::Enum(enumeration.clone()))
+                }
                 Inst::Phi { ty, .. } => crate::native::slots_of(module, ty),
                 _ => 1,
             };
@@ -2361,6 +2381,9 @@ fn body(
                 | Inst::Closure { dst, .. }
                 | Inst::CallValue { dst, .. }
                 | Inst::IntText { dst, .. }
+                | Inst::Case { dst, .. }
+                | Inst::IsCase { dst, .. }
+                | Inst::CaseField { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
             };
@@ -2545,6 +2568,11 @@ fn body(
                         widths.insert(*dst, width);
                         if let Some(Type::Struct(name)) = function.params.get(*index) {
                             structs.insert(*dst, name.clone());
+                        }
+                        // An enum parameter is wide whenever a case carries a field, and the
+                        // declaration is what a case test of it needs.
+                        if let Some(Type::Enum(name)) = function.params.get(*index) {
+                            enums.insert(*dst, name.clone());
                         }
                         continue;
                     }
@@ -3061,6 +3089,9 @@ fn body(
                         if let Some(Type::Struct(name)) = results.get(callee) {
                             structs.insert(*dst, name.clone());
                         }
+                        if let Some(Type::Enum(name)) = results.get(callee) {
+                            enums.insert(*dst, name.clone());
+                        }
                         continue;
                     }
                     if let Some(slot) = slots.get(dst) {
@@ -3145,6 +3176,9 @@ fn body(
                         if let Some(name) = structs.get(value).cloned() {
                             structs.insert(*dst, name);
                         }
+                    }
+                    if let Some(name) = enums.get(value).cloned() {
+                        enums.insert(*dst, name);
                     }
                     kinds.insert(*dst, kind);
                 }
@@ -3399,6 +3433,23 @@ fn body(
                 Inst::Jump { target } => {
                     phi_stores(&mut text, &phis, &slots, block.id, *target, &offset_of);
                     text.push_str(&format!("    b {}.b{}\n", entry(&function.name), target.0));
+                }
+                Inst::Trap { reason } => {
+                    // A trap is a path the source says the program does not take, so the stop is
+                    // written where it would be reached and says so in the module's words, which are
+                    // the reference's own sentence for it (part 12 §12.8).
+                    let index = crate::native::trap_index(function, reason);
+                    let label = format!("yev_trap_{}_{}", entry(&function.name), index);
+                    let sentence = crate::native::trap_message(function, reason);
+                    text.push_str("    mov x0, #2\n");
+                    // A string's label points at its length word and the bytes follow it.
+                    text.push_str(&format!("    adr x1, {label}\n"));
+                    text.push_str("    add x1, x1, #8\n");
+                    text.push_str(&format!("    mov x2, #{}\n", sentence.len()));
+                    text.push_str("    bl yev_write\n");
+                    text.push_str("    mov x0, #1\n");
+                    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
+                    text.push_str("    svc #0\n");
                 }
                 Inst::Panic {
                     message, assertion, ..
@@ -3699,6 +3750,187 @@ fn body(
                         *dst,
                         crate::native::slots_of(module, &Type::Struct(name.clone())),
                     );
+                }
+                Inst::Case {
+                    dst,
+                    enumeration,
+                    case,
+                    fields,
+                } => {
+                    // A case is the tag at the value's own slot and its fields from the next one,
+                    // which is the layout `slots_of` gives an enum: one slot for the tag and the
+                    // widest case's fields after it. A field that takes more than one slot is
+                    // refused by name rather than written as its first slot.
+                    let Some(definition) =
+                        module.enums.iter().find(|other| &other.name == enumeration)
+                    else {
+                        return Err(refusal(format!(
+                            "a case of an enum `{enumeration}` in `{}` that the module does not \
+                             declare",
+                            function.name
+                        )));
+                    };
+                    let Some(index) = definition.cases.iter().position(|(name, _)| name == case)
+                    else {
+                        return Err(refusal(format!(
+                            "a case `{case}` in `{}` that `{enumeration}` does not declare",
+                            function.name
+                        )));
+                    };
+                    let Some(base) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "a case in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    let declared = definition
+                        .cases
+                        .get(index)
+                        .map(|(_, fields)| fields.len())
+                        .unwrap_or(0);
+                    if fields.len() != declared {
+                        return Err(refusal(format!(
+                            "a case `{case}` in `{}` built with {} values where its declaration \
+                             names {declared}",
+                            function.name,
+                            fields.len()
+                        )));
+                    }
+                    for (position, field) in fields.iter().enumerate() {
+                        if widths.get(field).copied().unwrap_or(1) > 1 {
+                            return Err(refusal(format!(
+                                "a case `{case}` in `{}` with a field that takes more than one \
+                                 slot: this back end lays out a case of values that take one slot",
+                                function.name
+                            )));
+                        }
+                        let Some(source) = slots.get(field).copied() else {
+                            return Err(refusal(format!(
+                                "a case in `{}` built from a value `{}` never computed",
+                                function.name, field.0
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(source)));
+                        text.push_str(&format!(
+                            "    str x9, [sp, #{}]\n",
+                            offset_of(base + 1 + position)
+                        ));
+                    }
+                    text.push_str(&format!("    {}\n", mov_wide("x9", index)));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(base)));
+                    enums.insert(*dst, enumeration.clone());
+                }
+                Inst::IsCase { dst, value, case } => {
+                    // The tag is the value's own slot, and the case's index is the position of its
+                    // name in the declaration. The answer is a `Bool` in a slot of its own, written
+                    // as one or zero rather than with a conditional set, because this assembler has
+                    // no `cset`.
+                    let Some(name) = enums.get(value).cloned() else {
+                        return Err(refusal(format!(
+                            "a case test of a value `{}` in `{}` whose enum this function does not \
+                             know: it arrived from somewhere the declaration was not carried \
+                             through",
+                            value.0, function.name
+                        )));
+                    };
+                    let Some(definition) = module.enums.iter().find(|other| other.name == name)
+                    else {
+                        return Err(refusal(format!(
+                            "a case test in `{}` of an enum `{name}` the module does not declare",
+                            function.name
+                        )));
+                    };
+                    let Some(index) = definition.cases.iter().position(|(other, _)| other == case)
+                    else {
+                        return Err(refusal(format!(
+                            "a case `{case}` in `{}` that `{name}` does not declare",
+                            function.name
+                        )));
+                    };
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a case test in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    let done = format!("{}.case{}_done", entry(&function.name), dst.0);
+                    text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(base)));
+                    text.push_str(&format!("    {}\n", mov_wide("x10", index)));
+                    text.push_str("    mov x11, #0\n");
+                    text.push_str("    cmp x9, x10\n");
+                    text.push_str(&format!("    b.ne {done}\n"));
+                    text.push_str("    mov x11, #1\n");
+                    text.push_str(&format!("{done}:\n"));
+                    text.push_str(&format!("    str x11, [sp, #{}]\n", offset_of(target)));
+                    kinds.insert(*dst, Kind::Bool);
+                }
+                Inst::CaseField {
+                    dst,
+                    value,
+                    case,
+                    index,
+                } => {
+                    // A field of a case is the slot after the tag, at the field's own position, and
+                    // the declaration is what says whether the case has that many fields.
+                    let Some(name) = enums.get(value).cloned() else {
+                        return Err(refusal(format!(
+                            "a field of a case in `{}` of a value `{}` whose enum this function \
+                             does not know",
+                            function.name, value.0
+                        )));
+                    };
+                    let declared = module
+                        .enums
+                        .iter()
+                        .find(|other| other.name == name)
+                        .and_then(|other| other.cases.iter().find(|(other, _)| other == case))
+                        .map(|(_, fields)| fields.clone());
+                    let Some(declared) = declared else {
+                        return Err(refusal(format!(
+                            "a case `{case}` in `{}` that `{name}` does not declare",
+                            function.name
+                        )));
+                    };
+                    let Some(field) = declared.get(*index) else {
+                        return Err(refusal(format!(
+                            "field {} of a case `{case}` in `{}`, which declares {}",
+                            index,
+                            function.name,
+                            declared.len()
+                        )));
+                    };
+                    if crate::native::slots_of(module, field) != 1 {
+                        return Err(refusal(format!(
+                            "field {} of a case `{case}` in `{}` takes more than one slot, and \
+                             this back end lays out a case of values that take one slot",
+                            index, function.name
+                        )));
+                    }
+                    let (Some(base), Some(target)) =
+                        (slots.get(value).copied(), slots.get(dst).copied())
+                    else {
+                        return Err(refusal(format!(
+                            "a field of a case in `{}` of a value or with an answer never computed",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!(
+                        "    ldr x9, [sp, #{}]\n",
+                        offset_of(base + 1 + index)
+                    ));
+                    text.push_str(&format!("    str x9, [sp, #{}]\n", offset_of(target)));
+                    let kind = match field {
+                        Type::I64 => Some(Kind::Int),
+                        Type::Bool => Some(Kind::Bool),
+                        Type::String => Some(Kind::Text),
+                        Type::F64 => Some(Kind::Float),
+                        _ => None,
+                    };
+                    if let Some(kind) = kind {
+                        kinds.insert(*dst, kind);
+                    }
                 }
                 Inst::Field { dst, value, index } => {
                     // A field is the slot at the value's own slot plus the field's index, which is

@@ -992,7 +992,7 @@ pub fn label(name: &str) -> String {
 }
 
 /// The distinct reasons a function's traps carry, in the order they appear.
-fn trap_reasons(function: &Function) -> Vec<String> {
+pub(crate) fn trap_reasons(function: &Function) -> Vec<String> {
     let mut reasons: Vec<String> = Vec::new();
     for block in &function.blocks {
         for inst in &block.insts {
@@ -1007,7 +1007,7 @@ fn trap_reasons(function: &Function) -> Vec<String> {
 }
 
 /// Where a trap's reason sits in that list.
-fn trap_index(function: &Function, reason: &str) -> usize {
+pub(crate) fn trap_index(function: &Function, reason: &str) -> usize {
     trap_reasons(function)
         .iter()
         .position(|other| other == reason)
@@ -1021,7 +1021,7 @@ fn trap_label(function: &str, index: usize) -> String {
 
 /// What a run says when it reaches a trap: the module's own sentence for it, which is the one the
 /// evaluator gives (part 12 §12.8).
-fn trap_message(function: &Function, reason: &str) -> String {
+pub(crate) fn trap_message(function: &Function, reason: &str) -> String {
     format!(
         "error[{}]: function `{}`: {reason}\n",
         crate::yir_eval::FAULTS[crate::yir_eval::TRAP].0,
