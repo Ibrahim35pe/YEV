@@ -1717,3 +1717,47 @@ while (i < 3) {
         }
     }
 }
+
+/// `read_bytes` answers the same thing on both paths, for every way a path fails to be a file.
+///
+/// A directory is the case that was wrong: it opens, and the read that follows fails with
+/// `EISDIR`, which the runtime took for the end of the file - so a built program answered an empty
+/// list where the interpreter answered `none`, and "there is nothing here to read" and "there is
+/// nothing in it" became one value. The interpreter is the reference here as everywhere in this
+/// file: a file that cannot be read answers `none` (part 20 §20.5).
+#[test]
+fn read_bytes_answers_the_same_thing_when_the_path_is_not_a_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = common::scratch();
+    let missing = directory.join("missing.bin");
+    let empty = directory.join("empty.bin");
+    std::fs::write(&empty, b"").expect("the empty file is written");
+    let folder = directory.join("folder");
+    std::fs::create_dir(&folder).expect("the directory is made");
+    let unreadable = directory.join("unreadable.bin");
+    std::fs::write(&unreadable, b"x").expect("the unreadable file is written");
+    let mut permissions = std::fs::metadata(&unreadable)
+        .expect("the file is there")
+        .permissions();
+    permissions.set_mode(0o000);
+    std::fs::set_permissions(&unreadable, permissions).expect("the file is closed to its owner");
+    for path in [&missing, &empty, &folder, &unreadable] {
+        let text = format!(
+            "let b: ?List<Int64> = read_bytes(\"{}\");\nprint(len(b ?? [1, 2, 3]));\n",
+            path.display()
+        );
+        let source = Source::new("case.yev", &text);
+        let compiled = yev::compile(&source).expect("the program is accepted");
+        let assembly = emitted(&compiled).expect("the program is emitted");
+        let Built::Ran(native) = built(&assembly).expect("the host builds the program") else {
+            panic!("the host refused the program");
+        };
+        let reference = interpreted(&source);
+        assert_eq!(
+            native.output,
+            reference.output,
+            "{} answers differently on the two paths",
+            path.display()
+        );
+    }
+}

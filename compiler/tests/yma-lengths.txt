@@ -1259,7 +1259,6 @@
 6	jl yev_pf_split
 6	jle yev_pf_exponent_mark
 6	jle yev_pf_low_normal
-6	jle yev_read_file_done
 6	jle yev_read_handle_done
 6	jle yev_write_handle_failed
 6	jne 1f
@@ -1396,6 +1395,7 @@
 6	jz yev_pf_next
 6	jz yev_pf_only_up
 6	jz yev_pf_take_down
+6	jz yev_read_file_done
 6	jz yev_read_handle_copied
 6	jz yev_write_handle_done
 6	mov $-1074, %r13d

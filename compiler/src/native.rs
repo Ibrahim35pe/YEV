@@ -4683,8 +4683,12 @@ yev_read_file_loop:
     mov ${read_limit}, %rdx
     sub %r9, %rdx
     syscall
+    # Zero is the end of the file and a negative answer is a read that failed, and they are not the
+    # same answer: a directory opens and then refuses to be read, and answering it as an empty file
+    # makes "there is nothing here to read" and "there is nothing in it" one value (part 20 §20.5).
     test %rax, %rax
-    jle yev_read_file_done
+    js yev_read_file_none
+    jz yev_read_file_done
     add %rax, %r9
     jmp yev_read_file_loop
 yev_read_file_full:
@@ -4698,7 +4702,8 @@ yev_read_file_full:
     mov $1, %rdx
     syscall
     test %rax, %rax
-    jle yev_read_file_done
+    js yev_read_file_none
+    jz yev_read_file_done
     mov -24(%rbp), %rdi
     mov ${close}, %rax
     syscall
