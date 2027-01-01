@@ -18,6 +18,38 @@ fn phase_thirteen() -> String {
         .to_string()
 }
 
+/// The stage paragraph's case count is the corpus's, derived rather than quoted.
+///
+/// The paragraph says how many conformance cases reach a module and how many of those are compiled.
+/// The two compiled numbers are pinned in `compiler/tests/aarch64_correspondence.rs`; the corpus's
+/// size is the directory, so a case that is added or removed without the sentence moving fails here.
+#[test]
+fn the_stage_paragraph_counts_the_corpus_the_tree_holds() {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ROADMAP.md"))
+        .expect("the roadmap is there");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let cases = std::fs::read_dir(&directory)
+        .expect("the corpus is readable")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            matches!(
+                entry.path().extension().and_then(|value| value.to_str()),
+                Some("yev" | "notutf8")
+            )
+        })
+        .count();
+    assert!(
+        text.contains(&format!("of {cases} conformance cases")),
+        "the stage paragraph does not say `of {cases} conformance cases`, which is what the corpus \
+         holds"
+    );
+    assert!(
+        text.contains("the arm's documented answer rather than"),
+        "the stage paragraph does not say the arm's refusals are its documented answer, which is \
+         what they are"
+    );
+}
+
 #[test]
 fn the_phase_thirteen_cell_names_what_the_tree_measures() {
     let cell = phase_thirteen();

@@ -708,10 +708,15 @@ the object with `elf::object_keeping_locals` and links it with `linker::link`, a
 `compiler/src/main.rs` runs no host tool at all. The stopgap the paragraph above describes was
 Phase 12's, and Phase 12 took it.
 
-Measured on the corpus at this stage: of 551 conformance cases, 143 reach a module and 142 of those
-are compiled; the other one is refused by name, a loop whose end the back end cannot prove
-unreachable, which is a limit of this stage stated rather than a defect: it does not count
-statements. The `for` over a list among those 142 is not a piece of work of its own: it lowers to `len` and a position read, so it came free with
+Measured on the corpus at this stage: of 564 conformance cases, 157 reach a module and 151 of those
+are compiled; the other six are refused by name, and that is the arm's documented answer rather than
+a gap. A loop whose end the back end cannot prove unreachable is refused instead of emitted, because
+this back end does not count statements and a compiled loop that never leaves would run where the
+interpreter stops at its ceiling (part 17 §17.4, `YEV5028`); `==` on a list, a struct, a tuple, an
+enum and an optional is refused for the same kind of reason, since a comparison of one slot is not a
+comparison of that value (part 07 §7.9, `YEV5028`). The two numbers are the ones
+`compiler/tests/aarch64_correspondence.rs` pins, so a case that moves between compiled and refused
+moves them there first. The `for` over a list among those 142 is not a piece of work of its own: it lowers to `len` and a position read, so it came free with
 those two, and what is actually left of `for` is the walk over a map or a set, which is
 waiting on the map and the set themselves.
 
