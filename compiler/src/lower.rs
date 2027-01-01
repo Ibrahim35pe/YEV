@@ -3673,43 +3673,24 @@ impl<'a> Body<'a> {
                 _ => Some(Type::Bool),
             },
             Expr::Call { callee, args, .. } => {
-                if callee == "print" {
-                    return Some(Type::Unit);
-                }
-                // What the handle builtins answer, so a binding of one carries its type: the record's
-                // variable line names it, and the stop prints the state a handle has (part 11 §11.5).
-                if callee == crate::checker::OPEN || callee == crate::checker::CREATE {
-                    return Some(Type::File);
-                }
-                if callee == crate::checker::READ_TEXT {
-                    return Some(Type::String);
-                }
-                if callee == crate::checker::WRITE_TEXT {
-                    return Some(Type::Unit);
-                }
-                // The builtins that answer a text: `int_text` and `float_text` write a number's
-                // digits, and `text_slice` cuts a text. Without them a `+` of two texts, which the
-                // subset allows, is a `+` on a value the lowering cannot type, and the compiler
-                // source could not be written in the subset it is held to.
-                if callee == crate::checker::TEXT_LENGTH || callee == crate::checker::TEXT_BYTE {
-                    return Some(Type::I64);
-                }
-                if callee == crate::checker::READ_BYTES {
-                    return Some(Type::Optional(Box::new(Type::List(Box::new(Type::I64)))));
-                }
-                // `float_parse` answers an optional float: a text that is not a number has no
-                // value, which is the optional. Without this a `??` on one is refused for a type
-                // the source does not write, and the refusal is a property of the expression's
-                // position rather than of the program - `let v: Float64 = float_parse(t) ?? 0.0;`
-                // ran under `yev run` and did not build.
-                if callee == crate::checker::FLOAT_PARSE {
-                    return Some(Type::Optional(Box::new(Type::F64)));
-                }
-                if callee == crate::checker::INT_TEXT
-                    || callee == crate::checker::FLOAT_TEXT
-                    || callee == crate::checker::TEXT_SLICE
-                {
-                    return Some(Type::String);
+                // What the builtin registry says this answers, for the builtins whose answer does
+                // not depend on their arguments: one table in one place, rather than an arm here
+                // per builtin and a refusal that depended on which arm was written.
+                if let Some(result) = crate::checker::builtin_result(callee) {
+                    return match result {
+                        crate::checker::BuiltinResult::Unit => Some(Type::Unit),
+                        crate::checker::BuiltinResult::Text => Some(Type::String),
+                        crate::checker::BuiltinResult::Int => Some(Type::I64),
+                        crate::checker::BuiltinResult::Bool => Some(Type::Bool),
+                        crate::checker::BuiltinResult::File => Some(Type::File),
+                        crate::checker::BuiltinResult::Range => Some(Type::Range),
+                        crate::checker::BuiltinResult::OptionalFloat => {
+                            Some(Type::Optional(Box::new(Type::F64)))
+                        }
+                        crate::checker::BuiltinResult::OptionalBytes => {
+                            Some(Type::Optional(Box::new(Type::List(Box::new(Type::I64)))))
+                        }
+                    };
                 }
                 // A name the block bound to a function value is called through the value it holds,
                 // and the call answers what that function answers.
@@ -3724,17 +3705,11 @@ impl<'a> Body<'a> {
                         .and_then(|arg| self.type_of(&arg.value))
                         .map(|inner| Type::Optional(Box::new(inner)));
                 }
-                if callee == crate::checker::RANGE {
-                    return Some(Type::Range);
-                }
                 if callee == crate::checker::GET {
                     return match args.first().and_then(|arg| self.type_of(&arg.value)) {
                         Some(Type::Map(_, value)) => Some(Type::Optional(value)),
                         _ => None,
                     };
-                }
-                if callee == crate::checker::HAS {
-                    return Some(Type::Bool);
                 }
                 if callee == crate::checker::KEYS || callee == crate::checker::VALUES {
                     return match args.first().and_then(|arg| self.type_of(&arg.value)) {
@@ -3747,9 +3722,6 @@ impl<'a> Body<'a> {
                         }
                         _ => None,
                     };
-                }
-                if callee == crate::checker::LEN {
-                    return Some(Type::I64);
                 }
                 if callee == crate::checker::PUSH {
                     return args.first().and_then(|arg| self.type_of(&arg.value));

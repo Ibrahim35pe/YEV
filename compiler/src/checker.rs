@@ -255,6 +255,70 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
     }
 }
 
+/// What a builtin answers, for the ones whose result does not depend on their arguments.
+///
+/// The lowering used to keep this knowledge as a chain of arms, one per builtin, and a builtin
+/// missing from that chain was a refusal that depended on where the expression sat rather than on
+/// the program: `let v: Float64 = float_parse(t) ?? 0.0;` ran and did not build. The registry is
+/// where a builtin's name already lives, so the answer to "what does this answer" belongs beside
+/// the answer to "how many arguments does it take", and a name added here is one the lowering knows
+/// without a second list.
+///
+/// The builtins whose result depends on their arguments - `some`, `get`, `keys`, `values`, `push`,
+/// `subsequence` - are not here and cannot be: their answer is a function of what they are given,
+/// which is a walk of the arguments rather than a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinResult {
+    /// `print` and `write_text`: the call answers nothing.
+    Unit,
+    /// A text: `read_text`, `text_slice`, `int_text`, `float_text`.
+    Text,
+    /// A whole number: `text_length`, `text_byte`, `len`.
+    Int,
+    /// Whether a map holds a key.
+    Bool,
+    /// A handle to an open file.
+    File,
+    /// A range of positions.
+    Range,
+    /// A number read from a text, or none when the text is not one.
+    OptionalFloat,
+    /// A file's bytes, or none when the file is not there.
+    OptionalBytes,
+}
+
+/// The builtins whose answer does not depend on their arguments, and what each answers.
+///
+/// A table rather than a `match`, because a table can be walked: a test can ask it which builtins
+/// answer an optional and hold every one of them to a program that falls back on it, which a
+/// `match` cannot answer. The entries are the constants above, so a name spelled wrong is a name
+/// the registry does not hold rather than a second spelling that agrees with nothing.
+pub const BUILTIN_RESULTS: &[(&str, BuiltinResult)] = &[
+    (PRINT, BuiltinResult::Unit),
+    (WRITE_TEXT, BuiltinResult::Unit),
+    (OPEN, BuiltinResult::File),
+    (CREATE, BuiltinResult::File),
+    (READ_TEXT, BuiltinResult::Text),
+    (TEXT_SLICE, BuiltinResult::Text),
+    (INT_TEXT, BuiltinResult::Text),
+    (FLOAT_TEXT, BuiltinResult::Text),
+    (TEXT_LENGTH, BuiltinResult::Int),
+    (TEXT_BYTE, BuiltinResult::Int),
+    (LEN, BuiltinResult::Int),
+    (HAS, BuiltinResult::Bool),
+    (RANGE, BuiltinResult::Range),
+    (FLOAT_PARSE, BuiltinResult::OptionalFloat),
+    (READ_BYTES, BuiltinResult::OptionalBytes),
+];
+
+/// What a builtin answers, or `None` when its answer depends on its arguments or it is not one.
+pub fn builtin_result(name: &str) -> Option<BuiltinResult> {
+    BUILTIN_RESULTS
+        .iter()
+        .find(|(builtin, _)| *builtin == name)
+        .map(|(_, result)| *result)
+}
+
 /// What the checker learned that the interpreter needs: the type of each
 /// arithmetic expression, keyed by the source range it covers.
 #[derive(Debug)]

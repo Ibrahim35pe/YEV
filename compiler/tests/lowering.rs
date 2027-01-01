@@ -1782,3 +1782,50 @@ fn every_instruction_carries_a_span_inside_the_file() {
     assert!(instructions > 0, "and carries instructions: {instructions}");
     println!("{lowered} cases lowered, {instructions} instructions with a span");
 }
+
+/// Every builtin the registry says answers an optional can be fallen back on with `??`, in a
+/// program that lowers, runs and answers what the interpreter answers.
+///
+/// The class is walked from `yev::checker::BUILTIN_RESULTS` rather than named here, so the day a
+/// third optional-answering builtin arrives, this fails instead of a program someone tries to
+/// build. It is watched red by deleting an entry from that table - which is exactly how
+/// `float_parse` behaved before it was typed: `yev run` answered `let v: Float64 = float_parse(t)
+/// ?? 0.0;` and `yev build` refused it, for a type the source does not write.
+///
+/// A guard whose red has to be manufactured is a weaker thing than one that fails on its own, and
+/// this one is the weaker kind: nothing in the corpus reaches it today, so its red is a deleted
+/// table entry rather than a failing case.
+#[test]
+fn every_builtin_that_answers_an_optional_can_be_fallen_back_on() {
+    use yev::checker::{BuiltinResult, BUILTIN_RESULTS};
+    // The set is pinned, because walking the table cannot catch an entry that was deleted: a
+    // builtin dropped from it is a builtin this test no longer asks about. Two answer an optional
+    // today, and a third is a decision - it needs a program here and a line in this count.
+    let optional = BUILTIN_RESULTS
+        .iter()
+        .filter(|(_, result)| {
+            matches!(
+                result,
+                BuiltinResult::OptionalFloat | BuiltinResult::OptionalBytes
+            )
+        })
+        .count();
+    assert_eq!(
+        optional, 2,
+        "the builtins that answer an optional moved: add the program that falls back on the new one"
+    );
+    for (name, result) in BUILTIN_RESULTS {
+        let (program, expected) = match result {
+            BuiltinResult::OptionalFloat => (
+                format!("let text: String = \"2.5\";\nlet v: Float64 = {name}(text) ?? 0.0;\nprint(v);\n"),
+                "2.5\n",
+            ),
+            BuiltinResult::OptionalBytes => (
+                format!("let bytes: ?List<Int64> = {name}(\"case.yev\");\nlet v: List<Int64> = bytes ?? [1];\nprint(len(v));\n"),
+                "1\n",
+            ),
+            _ => continue,
+        };
+        agree(&program, expected);
+    }
+}
