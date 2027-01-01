@@ -157,6 +157,7 @@ fn the_roadmap_does_not_call_a_built_part_unbuilt() {
     for stale in [
         "the parser in YEV; the checker in YEV,",
         "only its first two steps are built",
+        "three of its seven steps are built",
     ] {
         assert!(
             !text.contains(stale),
@@ -165,7 +166,7 @@ fn the_roadmap_does_not_call_a_built_part_unbuilt() {
     }
     for claim in [
         "the checker in YEV answering the whole of",
-        "three of its seven steps are built",
+        "four of its seven steps have something built",
     ] {
         assert!(
             text.contains(claim),
@@ -201,6 +202,8 @@ fn the_front_page_says_where_the_build_is() {
         "phase 13 is partly built",
         "the checker in YEV answers sixteen of the",
         "- phase 14, the debugger and the developer tools, is done",
+        "phase 15 is in progress with its acceptance",
+        "no longer shells out to the host's `as` and then",
     ] {
         assert!(
             readme.contains(claim),

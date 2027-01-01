@@ -826,8 +826,13 @@ is recorded in the build record.
 
 **Depends on.** Phase 12.
 
-**State.** In progress, and three of its seven steps are built, the third of them partly: the subset the compiler source may use is
-`docs/bootstrap/subset.md` with the probe that holds it, and the lexer written in YEV is
+**State.** In progress, and four of its seven steps have something built: (1) the subset the compiler
+source may use, (2) the front end in YEV - the lexer, the parser and the resolver, each answering
+Stage 0 over the corpus the pass answers, with the parser reading Stage 0's token form rather than
+source text - and (4) the lowering and the back end are built, and (3) the checker in YEV is partly
+built; (5) to (7), the fixed point, the conformance suite run by the Stage-2 binary and the clean
+rebuild, are not. What the first two are in the tree: the subset is `docs/bootstrap/subset.md` with
+the probe that holds it, and the lexer written in YEV is
 `bootstrap/lexer/scan.yev`, held to Stage 0's tokens one token at a time over the corpus by
 `docs/bootstrap/tokens.md`. `bootstrap/cost/lookup.yev` measures what a symbol table written as a
 list of pairs costs, because the subset has no map; it is a measurement, not a stage.
