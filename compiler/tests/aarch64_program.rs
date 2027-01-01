@@ -3008,6 +3008,47 @@ let g: () -> Int64 = seven;\nlet h: (Int64, Int64) -> Int64 = add;\nprint(g());\
     );
 }
 
+/// An anonymous function is a function value with a count of captured slots after its name: with
+/// none captured it is the same block a named function makes, and a call through it branches to it
+/// like any other.
+///
+/// A closure that captures anything is refused by name, and the refusal is the point of this test as
+/// much as the answer is: the captures would be written into the block and never passed to the body,
+/// which measured as a pointer printed where the program asked for a number.
+#[test]
+fn an_anonymous_function_is_a_value_and_its_captures_are_refused() {
+    let directory = scratch();
+    let source = "fn apply(value: Int64, f: (Int64) -> Int64) -> Int64 { return f(value); }\n\
+let triple = fn (x: Int64) -> Int64 { return x * 3; };\nprint(apply(4, triple));\n";
+    let (status, written, said) = run_source(source, &directory, "closure");
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, "12\n",
+        "a call through an anonymous function did not reach it: {written:?}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+    // The capture is refused where it is built, not where it is run: the block would hold the
+    // captured slot and the call would never pass it to the body.
+    let source = yev::Source::new(
+        "capture.yev",
+        "let n: Int64 = 5;\nlet add = fn (x: Int64) -> Int64 { return x + n; };\nprint(add(1));\n",
+    );
+    let compiled = yev::compile(&source).expect("the program is accepted");
+    let module = yev::lower_optimised(&compiled).expect("the module lowers");
+    let refusal =
+        yev::native_arm64::assembly(&module).expect_err("a closure that captures is refused");
+    assert!(
+        refusal
+            .message
+            .contains("does not pass a closure's captures"),
+        "the refusal does not name the reason: {refusal:?}"
+    );
+}
+
 /// A file larger than the buffer stops the run instead of answering a text that is shorter than the
 /// file: a program cannot tell a text of exactly the buffer's length from one cut at that length.
 #[test]

@@ -2288,6 +2288,7 @@ fn body(
                 | Inst::Field { dst, .. }
                 | Inst::Build { dst, .. }
                 | Inst::Func { dst, .. }
+                | Inst::Closure { dst, .. }
                 | Inst::CallValue { dst, .. }
                 | Inst::Phi { dst, .. } => *dst,
                 _ => continue,
@@ -3400,6 +3401,80 @@ fn body(
                     if let Some(kind) = kind {
                         kinds.insert(*dst, kind);
                     }
+                }
+                Inst::Closure {
+                    dst,
+                    name,
+                    captures,
+                    ..
+                } => {
+                    // An anonymous function is the same block as a function value with its captured
+                    // slots after the count: the fourth word says how many there are and the slots
+                    // follow it, which is what a call through the value pushes before it branches.
+                    // A capture that takes more than one slot is refused by name rather than
+                    // written as its first slot, because the callee would read the rest of it as
+                    // the next capture.
+                    let Some(slot) = slots.get(dst).copied() else {
+                        return Err(refusal(format!(
+                            "an anonymous function in `{}` with nowhere to live",
+                            function.name
+                        )));
+                    };
+                    // A closure's captures are written into its block, but a call through the value
+                    // does not pass them to the callee yet - the lifted body reads them as its first
+                    // parameters, and this back end passes parameters in registers it cannot fill
+                    // from a count it only knows at run time. So a closure that captures anything is
+                    // refused by name rather than built and answered with whatever the callee's
+                    // first register happened to hold: measured, a capturing closure printed a
+                    // pointer where the program asked for a number.
+                    if !captures.is_empty() {
+                        return Err(refusal(format!(
+                            "an anonymous function in `{}` that captures {} name(s): this back end \
+                             does not pass a closure's captures to its body yet, so it would answer \
+                             with a value the body never received",
+                            function.name,
+                            captures.len()
+                        )));
+                    }
+                    for capture in captures {
+                        if widths.get(capture).copied().unwrap_or(1) > 1 {
+                            return Err(refusal(format!(
+                                "an anonymous function in `{}` that captures a value taking more \
+                                 than one slot: this back end captures one slot per name, and this \
+                                 one takes more",
+                                function.name
+                            )));
+                        }
+                    }
+                    let label = format!("yev_function_name_{}", entry(name));
+                    let written = crate::link::written_name(name);
+                    text.push_str(&format!(
+                        "    {}\n",
+                        mov_wide("x0", 32 + 8 * captures.len())
+                    ));
+                    text.push_str("    bl yev_alloc\n");
+                    text.push_str(&format!("    adr x9, {}\n", entry(name)));
+                    text.push_str("    str x9, [x0]\n");
+                    text.push_str(&format!("    adr x9, {label}\n"));
+                    text.push_str("    add x9, x9, #8\n");
+                    text.push_str("    str x9, [x0, #8]\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x9", written.len())));
+                    text.push_str("    str x9, [x0, #16]\n");
+                    text.push_str(&format!("    {}\n", mov_wide("x9", captures.len())));
+                    text.push_str("    str x9, [x0, #24]\n");
+                    for (index, capture) in captures.iter().enumerate() {
+                        let Some(source) = slots.get(capture) else {
+                            return Err(refusal(format!(
+                                "an anonymous function in `{}` capturing a value `{}` never \
+                                 computed",
+                                function.name, capture.0
+                            )));
+                        };
+                        text.push_str(&format!("    ldr x9, [sp, #{}]\n", offset_of(*source)));
+                        text.push_str(&format!("    str x9, [x0, #{}]\n", 32 + 8 * index));
+                    }
+                    text.push_str(&format!("    str x0, [sp, #{}]\n", offset_of(slot)));
+                    kinds.insert(*dst, Kind::Function);
                 }
                 Inst::Build { dst, name, fields } => {
                     // A struct is its fields in the declaration's order, one slot each, and the
