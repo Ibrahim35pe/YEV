@@ -3960,3 +3960,32 @@ print(one, two);\n";
         "a block written past its own bytes corrupted the block built beside it"
     );
 }
+
+/// The float shapes the corpus does not hold, printed against the interpreter's text. Three of them
+/// are the shapes that break a buffer rather than a rounding rule: the smallest denormal renders as
+/// 326 characters, the largest double as 309 digits, and `1e20` as twenty-one digits with no point.
+/// `float_state` sizes each decimal buffer at 900 bytes and the rendered text at 1200, and nothing
+/// in the corpus printed a shape anywhere near those, so nothing would have noticed a buffer that
+/// was short by a byte on a shape no case reached.
+#[test]
+fn the_float_shapes_the_corpus_does_not_hold_print_as_the_interpreter_prints_them() {
+    let directory = scratch();
+    let source = "print(0.1 + 0.2);\n\
+print(1.0 / 3.0);\n\
+print(1e20);\n\
+print(5e-324);\n\
+print(1.7976931348623157e308);\n\
+print(9007199254740993.0);\n";
+    let expected = interpreted_text(source);
+    let (status, written, said) = run_source(source, &directory, "float_shapes");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        written, expected,
+        "a float printed something other than the interpreter's text"
+    );
+}
