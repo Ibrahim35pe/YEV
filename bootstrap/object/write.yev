@@ -118,8 +118,47 @@ fn section_header(
 }
 
 // The 24 bytes of the empty program's unwind description, as Stage 0 writes them.
+// The CIE every entry of the unwind description points at: what its rows mean before the first
+// instruction of a function runs. Built here from the fields rather than copied, because it is the
+// one part of the file that says what the rest of the section means.
+//
+// The frame address starts as the stack pointer plus eight, where the return address is, and the
+// return address column is 16, the program counter. The augmentation `zR` carries one byte, and that
+// byte is the encoding of the pointer each entry begins with: counted from the field itself, four
+// bytes wide.
+fn uleb(out: List < Int64 >, value: Int64) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var rest: Int64 = value;
+    while (rest >= 128) {
+        next = push(next, rest % 128 + 128);
+        rest = rest / 128;
+    }
+    next = push(next, rest);
+    return next;
+}
+
 fn eh_frame() -> List < Int64 > {
-    return [0x14, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x7a, 0x52, 0, 0x01, 0x78, 0x10, 0x01, 0x1b, 0x0c, 0x07, 0x08, 0x90, 0x01, 0, 0];
+    var body: List < Int64 > = u32_le([], 0);
+    body = push(body, 1);
+    body = bytes_of(body, "zR");
+    body = push(body, 0);
+    body = uleb(body, 1);
+    body = push(body, 0x78);
+    body = uleb(body, 16);
+    body = uleb(body, 1);
+    body = push(body, 0x1b);
+    body = push(body, 0x0c);
+    body = uleb(body, 7);
+    body = uleb(body, 8);
+    body = push(body, 0x90);
+    body = uleb(body, 1);
+    body = push(body, 0);
+    while ((len(body) + 4) % 8 != 0) {
+        body = push(body, 0);
+    }
+    var out: List < Int64 > = u32_le([], len(body));
+    out = append_all(out, body);
+    return out;
 }
 
 // The note that says which compiler wrote the object: the name's length, the description's length,
