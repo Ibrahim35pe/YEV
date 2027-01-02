@@ -1,0 +1,663 @@
+// The walk: a program's text in, the lines the object writer reads out.
+//
+// The encoder answers one line at a time - its bytes and the fields a name in them reaches, with the
+// offset inside the instruction. A program's offsets are the running total of those lengths, and
+// there is nowhere else they can come from, so this is the one pass that puts a line where it lands:
+// the section's bytes, each label's offset, each fixup's place in the section, and the frame each
+// `.cfi_*` describes.
+//
+// The lines it writes are the writer's: `text|rodata|data|bss` (a tab and the bytes in hex, `.bss` a
+// decimal size), `sym` a name, its section, its value and its binding, `rel` a section, an offset, a
+// kind, a name and an addend, and `frame` a label, its first offset, its end and the unwind
+// instructions in hex. `docs/bootstrap/object.md` is the form.
+//
+// Nothing is written until the whole program has been walked: a line the walk cannot express stops
+// it, and a half-written program file is worse than none because the linker will take it.
+
+import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, hex_byte, Register, Form};
+
+// A register's name without the `%` the text writes and the comma a second argument follows.
+pub fn register_name(word: String) -> String {
+    var begin: Int64 = 0;
+    var end: Int64 = text_length(word);
+    if (end > 0 && text_byte(word, 0) == 37) {
+        begin = 1;
+    }
+    while (end > begin && (text_byte(word, end - 1) == 44 || text_byte(word, end - 1) == 32)) {
+        end = end - 1;
+    }
+    return text_slice(word, begin, end);
+}
+
+// The encoder's hex text with its spaces taken out: the case table spaces its bytes because a person
+// reads it, and the writer reads pairs.
+pub fn compact(hex: String) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < text_length(hex)) {
+        if (text_byte(hex, i) != 32) {
+            out = out + text_slice(hex, i, i + 1);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// The DWARF register number of a register's name, or -1 when this is not one it knows.
+//
+// This is not the encoding's number: the encoding counts rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi,
+// and DWARF counts rax, rdx, rcx, rbx, rsi, rdi, rbp, rsp - rbp is 5 in one and 6 in the other, so
+// a walk that reused the encoder's index would describe a frame that unwinds through the wrong
+// register and say nothing.
+pub fn dwarf_register(name: String) -> Int64 {
+    if (name == "rax") {
+        return 0;
+    }
+    if (name == "rdx") {
+        return 1;
+    }
+    if (name == "rcx") {
+        return 2;
+    }
+    if (name == "rbx") {
+        return 3;
+    }
+    if (name == "rsi") {
+        return 4;
+    }
+    if (name == "rdi") {
+        return 5;
+    }
+    if (name == "rbp") {
+        return 6;
+    }
+    if (name == "rsp") {
+        return 7;
+    }
+    if (name == "r8") {
+        return 8;
+    }
+    if (name == "r9") {
+        return 9;
+    }
+    if (name == "r10") {
+        return 10;
+    }
+    if (name == "r11") {
+        return 11;
+    }
+    if (name == "r12") {
+        return 12;
+    }
+    if (name == "r13") {
+        return 13;
+    }
+    if (name == "r14") {
+        return 14;
+    }
+    if (name == "r15") {
+        return 15;
+    }
+    return -1;
+}
+
+// One number in the unsigned little-endian base-128 form the unwind tables write: seven bits a
+// byte, low first, with the top bit saying another byte follows.
+pub fn uleb(prefix: List < Int64 >, value: Int64) -> List < Int64 > {
+    var out: List < Int64 > = prefix;
+    var rest: Int64 = value;
+    var more: Bool = true;
+    while (more) {
+        var byte: Int64 = rest - (rest / 128) * 128;
+        rest = rest / 128;
+        if (rest > 0) {
+            byte = byte + 128;
+        }
+        out = push(out, byte);
+        if (rest == 0) {
+            more = false;
+        }
+    }
+    return out;
+}
+
+// The number a decimal text names, with an optional sign.
+pub fn number_of(text: String) -> Int64 {
+    var at: Int64 = 0;
+    var negative: Bool = false;
+    if (text_length(text) > 0 && text_byte(text, 0) == 45) {
+        negative = true;
+        at = 1;
+    }
+    var value: Int64 = 0;
+    while (at < text_length(text)) {
+        value = value * 10 + (text_byte(text, at) - 48);
+        at = at + 1;
+    }
+    if (negative) {
+        return 0 - value;
+    }
+    return value;
+}
+
+// The section a name is, as the number the writer's `sym` and `rel` lines carry: `.text` is 1,
+// `.rodata` 2, `.data` 3 and `.bss` 4, which is the order the object's headers put them in.
+pub fn section_number(name: String) -> Int64 {
+    if (name == "text") {
+        return 1;
+    }
+    if (name == "rodata") {
+        return 2;
+    }
+    if (name == "data") {
+        return 3;
+    }
+    return 4;
+}
+
+// The bytes a quoted text names, with the escapes the back end writes.
+pub fn text_bytes(prefix: List < Int64 >, text: String) -> List < Int64 > {
+    var out: List < Int64 > = prefix;
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        let b: Int64 = text_byte(text, at);
+        if (b == 92 && at + 1 < text_length(text)) {
+            let next: Int64 = text_byte(text, at + 1);
+            if (next == 110) {
+                out = push(out, 10);
+            } else if (next == 116) {
+                out = push(out, 9);
+            } else if (next == 114) {
+                out = push(out, 13);
+            } else if (next == 48) {
+                out = push(out, 0);
+            } else {
+                out = push(out, next);
+            }
+            at = at + 2;
+        } else {
+            out = push(out, b);
+            at = at + 1;
+        }
+    }
+    return out;
+}
+
+// The text inside the quotes of a directive's argument, and the text after it.
+pub fn quoted(text: String) -> String {
+    var at: Int64 = 0;
+    var begin: Int64 = 0;
+    var seen: Bool = false;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 34) {
+            if (!seen) {
+                seen = true;
+                begin = at + 1;
+            } else {
+                return text_slice(text, begin, at);
+            }
+        }
+        at = at + 1;
+    }
+    return text_slice(text, begin, text_length(text));
+}
+
+// The first word of a directive's arguments.
+pub fn first_word_of(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        let b: Int64 = text_byte(text, at);
+        if (b == 32 || b == 9 || b == 44) {
+            return text_slice(text, 0, at);
+        }
+        at = at + 1;
+    }
+    return text;
+}
+
+// The word after the first comma, for the two directives that take two arguments.
+pub fn after_comma(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 44) {
+            return trim(text_slice(text, at + 1, text_length(text)));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
+// The text after the directive's name: `.globl main` answers `main`.
+pub fn argument_of(body: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(body)) {
+        let b: Int64 = text_byte(body, at);
+        if (b == 32 || b == 9) {
+            return trim(text_slice(body, at + 1, text_length(body)));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
+// The directive's name, without its dot.
+pub fn directive_of(body: String) -> String {
+    let word: String = first_word_of(body);
+    return text_slice(word, 1, text_length(word));
+}
+
+// A label line: `name:` answers the name, anything else answers nothing.
+pub fn label_of(body: String) -> String {
+    if (text_length(body) == 0) {
+        return "";
+    }
+    if (text_byte(body, text_length(body) - 1) != 58) {
+        return "";
+    }
+    let name: String = text_slice(body, 0, text_length(body) - 1);
+    var at: Int64 = 0;
+    while (at < text_length(name)) {
+        let b: Int64 = text_byte(name, at);
+        if (b == 32 || b == 9 || b == 58) {
+            return "";
+        }
+        at = at + 1;
+    }
+    return name;
+}
+
+// Whether a name is a number, which is what makes it a label a jump can name as `1f` or `1b`.
+pub fn numeric(name: String) -> Bool {
+    if (text_length(name) == 0) {
+        return false;
+    }
+    var at: Int64 = 0;
+    while (at < text_length(name)) {
+        let b: Int64 = text_byte(name, at);
+        if (b < 48 || b > 57) {
+            return false;
+        }
+        at = at + 1;
+    }
+    return true;
+}
+
+// Where a name lands, or -1 when the program does not name it. A numeric label is resolved here:
+// `1f` is the next `1:` at or after the instruction, `1b` the last one before it, which is what the
+// back end writes for a target that lives for a few instructions.
+pub fn label_value(names: List < String >, values: List < Int64 >, wanted: String, at: Int64) -> Int64 {
+    if (text_length(wanted) > 1) {
+        let tail: String = text_slice(wanted, text_length(wanted) - 1, text_length(wanted));
+        let head: String = text_slice(wanted, 0, text_length(wanted) - 1);
+        if ((tail == "f" || tail == "b") && numeric(head)) {
+            var found: Int64 = -1;
+            var i: Int64 = 0;
+            while (i < len(names)) {
+                if (names[i] == head) {
+                    if (tail == "f" && values[i] >= at && found < 0) {
+                        found = values[i];
+                    }
+                    if (tail == "b" && values[i] <= at) {
+                        found = values[i];
+                    }
+                }
+                i = i + 1;
+            }
+            return found;
+        }
+    }
+    var i: Int64 = 0;
+    while (i < len(names)) {
+        if (names[i] == wanted) {
+            return values[i];
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// One fixup, as the encoder writes it - `offset:kind:symbol:addend` - turned into the writer's line
+// with the instruction's own start added to the offset.
+pub fn relocation_line(fixup: String, section: Int64, start: Int64) -> String {
+    var fields: List < String > = [];
+    var begin: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(fixup)) {
+        if (text_byte(fixup, at) == 58) {
+            fields = push(fields, text_slice(fixup, begin, at));
+            begin = at + 1;
+        }
+        at = at + 1;
+    }
+    fields = push(fields, text_slice(fixup, begin, text_length(fixup)));
+    let offset: Int64 = number_of(fields[0]) + start;
+    // The line is held unresolved: `1f` names a label the walk has not reached yet, so a fixup is
+    // settled after the whole program is walked and not while it is being read.
+    return int_text(section) + "\t" + int_text(offset) + "\t" + fields[1] + "\t" + fields[2] + "\t" + fields[3] + "\t" + int_text(start);
+}
+
+// A fixup settled once the whole program has been walked: a named label is its own name, and a
+// numeric one - `1f`, `1b` - is the section's symbol with the label's offset in the addend, which is
+// what Stage 0 writes for the same instruction.
+pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) -> String {
+    var fields: List < String > = [];
+    var begin: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(raw)) {
+        if (text_byte(raw, at) == 9) {
+            fields = push(fields, text_slice(raw, begin, at));
+            begin = at + 1;
+        }
+        at = at + 1;
+    }
+    fields = push(fields, text_slice(raw, begin, text_length(raw)));
+    var symbol: String = fields[3];
+    var addend: Int64 = number_of(fields[4]);
+    if (text_length(symbol) > 1) {
+        let tail: String = text_slice(symbol, text_length(symbol) - 1, text_length(symbol));
+        if ((tail == "f" || tail == "b") && numeric(text_slice(symbol, 0, text_length(symbol) - 1))) {
+            let value: Int64 = label_value(names, values, symbol, number_of(fields[5]));
+            if (value < 0) {
+                panic("`" + symbol + "` names no label this program writes");
+            }
+            symbol = "@" + fields[0];
+            addend = addend + value;
+        }
+    }
+    return "rel\t" + fields[0] + "\t" + fields[1] + "\t" + fields[2] + "\t" + symbol + "\t" + int_text(addend);
+}
+
+// The walk itself. One pass over the lines, then the lines the writer reads.
+pub fn walk(text: String) -> List < String > {
+    let registers_table: List < Register > = registers();
+    let forms_table: List < Form > = forms();
+    let lines: List < String > = split_lines(text);
+    var text_hex: String = "";
+    var rodata_hex: String = "";
+    var data_hex: String = "";
+    var bss_size: Int64 = 0;
+    var section: String = "text";
+    var names: List < String > = [];
+    var name_section: List < Int64 > = [];
+    var name_value: List < Int64 > = [];
+    var global_names: List < String > = [];
+    var raw_rels: List < String > = [];
+    var frames: List < String > = [];
+    var last_label: String = "";
+    var in_frame: Bool = false;
+    var frame_label: String = "";
+    var frame_start: Int64 = 0;
+    var frame_ins: List < Int64 > = [];
+    var cfa: Int64 = 8;
+    var instructions: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        let body: String = trim(strip_comment(lines[at]));
+        if (text_length(body) > 0) {
+            let here: Int64 = text_length(text_hex) / 2;
+            let label: String = label_of(body);
+            if (text_length(label) > 0) {
+                // A numeric label is not a name the object carries: `1:` may be written many times,
+                // so it is an offset in a section and nothing else. It is held here for `1f` and
+                // `1b` to resolve against, and it is not written as a symbol.
+                names = push(names, label);
+                name_section = push(name_section, section_number(section));
+                if (section == "text") {
+                    name_value = push(name_value, here);
+                } else if (section == "rodata") {
+                    name_value = push(name_value, text_length(rodata_hex) / 2);
+                } else if (section == "data") {
+                    name_value = push(name_value, text_length(data_hex) / 2);
+                } else {
+                    name_value = push(name_value, bss_size);
+                }
+                last_label = label;
+            } else if (text_byte(body, 0) == 46) {
+                let name: String = directive_of(body);
+                let argument: String = argument_of(body);
+                if (name == "text") {
+                    section = "text";
+                } else if (name == "rodata") {
+                    section = "rodata";
+                } else if (name == "data") {
+                    section = "data";
+                } else if (name == "bss") {
+                    section = "bss";
+                } else if (name == "section") {
+                    let wanted: String = first_word_of(argument);
+                    if (text_length(wanted) > 0 && text_byte(wanted, 0) == 46) {
+                        section = text_slice(wanted, 1, text_length(wanted));
+                    } else {
+                        panic("the walk cannot read `.section " + argument + "`: a section is named with its dot");
+                    }
+                } else if (name == "globl") {
+                    global_names = push(global_names, argument);
+                } else if (name == "byte") {
+                    var values: List < Int64 > = [number_of(first_word_of(argument))];
+                    if (section == "bss") {
+                        bss_size = bss_size + 1;
+                    } else {
+                        let hex: String = hex_byte(values[0]);
+                        if (section == "text") {
+                            text_hex = text_hex + hex;
+                        } else if (section == "rodata") {
+                            rodata_hex = rodata_hex + hex;
+                        } else {
+                            data_hex = data_hex + hex;
+                        }
+                    }
+                } else if (name == "quad") {
+                    let value: String = first_word_of(argument);
+                    var bytes: List < Int64 > = [];
+                    if (numeric(value) || (text_length(value) > 0 && text_byte(value, 0) == 45)) {
+                        var v: Int64 = number_of(value);
+                        var i: Int64 = 0;
+                        while (i < 8) {
+                            bytes = push(bytes, v - (v / 256) * 256);
+                            v = v / 256;
+                            i = i + 1;
+                        }
+                    } else {
+                        bytes = [0, 0, 0, 0, 0, 0, 0, 0];
+                        // A name written into a section is an absolute relocation at the place the
+                        // eight bytes land, and it is held unresolved like every other fixup.
+                        var placed: Int64 = text_length(text_hex) / 2;
+                        if (section == "rodata") {
+                            placed = text_length(rodata_hex) / 2;
+                        } else if (section == "data") {
+                            placed = text_length(data_hex) / 2;
+                        }
+                        raw_rels = push(raw_rels, int_text(section_number(section)) + "\t" + int_text(placed) + "\t1\t" + value + "\t0\t0");
+                    }
+                    let hex: String = hex_run(bytes);
+                    if (section == "text") {
+                        text_hex = text_hex + hex;
+                    } else if (section == "rodata") {
+                        rodata_hex = rodata_hex + hex;
+                    } else if (section == "data") {
+                        data_hex = data_hex + hex;
+                    } else {
+                        bss_size = bss_size + 8;
+                    }
+                } else if (name == "ascii" || name == "string") {
+                    let bytes: List < Int64 > = text_bytes([], quoted(argument));
+                    let hex: String = hex_run(bytes);
+                    if (section == "text") {
+                        text_hex = text_hex + hex;
+                    } else if (section == "rodata") {
+                        rodata_hex = rodata_hex + hex;
+                    } else if (section == "data") {
+                        data_hex = data_hex + hex;
+                    } else {
+                        bss_size = bss_size + len(bytes);
+                    }
+                } else if (name == "space" || name == "zero") {
+                    let count: Int64 = number_of(first_word_of(argument));
+                    if (section == "text") {
+                        text_hex = text_hex + zeros_hex(count);
+                    } else if (section == "rodata") {
+                        rodata_hex = rodata_hex + zeros_hex(count);
+                    } else if (section == "data") {
+                        data_hex = data_hex + zeros_hex(count);
+                    } else {
+                        bss_size = bss_size + count;
+                    }
+                } else if (name == "cfi_startproc") {
+                    if (text_length(last_label) == 0) {
+                        panic("`.cfi_startproc` describes the frame of the name written just before it, and no name is written here");
+                    }
+                    in_frame = true;
+                    frame_label = last_label;
+                    frame_start = here;
+                    frame_ins = [];
+                    cfa = 8;
+                } else if (name == "cfi_def_cfa_offset") {
+                    cfa = number_of(first_word_of(argument));
+                    frame_ins = uleb(push(frame_ins, 14), cfa);
+                } else if (name == "cfi_adjust_cfa_offset") {
+                    cfa = cfa + number_of(first_word_of(argument));
+                    frame_ins = uleb(push(frame_ins, 14), cfa);
+                } else if (name == "cfi_def_cfa_register") {
+                    let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
+                    if (reg < 0) {
+                        panic("`.cfi_def_cfa_register` names a register the walk does not know: " + first_word_of(argument));
+                    }
+                    frame_ins = uleb(push(frame_ins, 13), reg);
+                } else if (name == "cfi_def_cfa") {
+                    let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
+                    let offset: Int64 = number_of(after_comma(argument));
+                    if (reg < 0) {
+                        panic("`.cfi_def_cfa` names a register the walk does not know: " + first_word_of(argument));
+                    }
+                    cfa = offset;
+                    frame_ins = uleb(push(frame_ins, 12), reg);
+                    frame_ins = uleb(frame_ins, offset);
+                } else if (name == "cfi_offset") {
+                    let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
+                    let offset: Int64 = number_of(after_comma(argument));
+                    if (reg < 0) {
+                        panic("`.cfi_offset` names a register the walk does not know: " + first_word_of(argument));
+                    }
+                    if (offset > 0 || offset - (offset / 8) * 8 != 0) {
+                        panic("`.cfi_offset` names an offset above the frame address or not a multiple of eight");
+                    }
+                    // The compact form names a register below 64 in the opcode byte itself. No
+                    // register of this target is above 63, so the extended form has no case to be
+                    // right on and is refused rather than written for symmetry.
+                    if (reg >= 64) {
+                        panic("`.cfi_offset` names a register this walk cannot write: " + first_word_of(argument));
+                    }
+                    frame_ins = push(frame_ins, 128 + reg);
+                    frame_ins = uleb(frame_ins, 0 - offset / 8);
+                } else if (name == "cfi_restore") {
+                    let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
+                    if (reg < 0) {
+                        panic("`.cfi_restore` names a register the walk does not know: " + first_word_of(argument));
+                    }
+                    if (reg >= 64) {
+                        panic("`.cfi_restore` names a register this walk cannot write: " + first_word_of(argument));
+                    }
+                    frame_ins = push(frame_ins, 192 + reg);
+                } else if (name == "cfi_endproc") {
+                    if (!in_frame) {
+                        panic("`.cfi_endproc` closes a frame that `.cfi_startproc` did not open");
+                    }
+                    frames = push(frames, "frame\t" + frame_label + "\t" + int_text(frame_start) + "\t" + int_text(here) + "\t" + hex_run(frame_ins));
+                    in_frame = false;
+                } else {
+                    panic("the walk cannot express `." + name + "`, and a line it dropped would read as a correct program");
+                }
+            } else {
+                let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
+                if (section != "text") {
+                    panic("an instruction outside `.text`: `" + body + "`");
+                }
+                if (text_length(encoded[1]) > 0) {
+                    var fixups: List < String > = [];
+                    var begin: Int64 = 0;
+                    var i: Int64 = 0;
+                    while (i < text_length(encoded[1])) {
+                        if (text_byte(encoded[1], i) == 32) {
+                            fixups = push(fixups, text_slice(encoded[1], begin, i));
+                            begin = i + 1;
+                        }
+                        i = i + 1;
+                    }
+                    fixups = push(fixups, text_slice(encoded[1], begin, text_length(encoded[1])));
+                    var f: Int64 = 0;
+                    while (f < len(fixups)) {
+                        raw_rels = push(raw_rels, relocation_line(fixups[f], section_number(section), here));
+                        f = f + 1;
+                    }
+                }
+                text_hex = text_hex + compact(encoded[0]);
+                instructions = instructions + 1;
+            }
+            at = at + 1;
+        } else {
+            at = at + 1;
+        }
+    }
+    if (in_frame) {
+        panic("a frame is opened with `.cfi_startproc` and closed with `.cfi_endproc`, and this text ends with one open");
+    }
+    if (instructions == 0) {
+        panic("the program has no instructions, and an empty text that produces an empty object looks like a pass");
+    }
+    var out: List < String > = [];
+    out = push(out, "text\t" + text_hex);
+    out = push(out, "rodata\t" + rodata_hex);
+    out = push(out, "data\t" + data_hex);
+    out = push(out, "bss\t" + int_text(bss_size));
+    var s: Int64 = 0;
+    while (s < len(names)) {
+        if (numeric(names[s])) {
+            s = s + 1;
+        } else {
+        var written_binding: String = "l";
+        var g: Int64 = 0;
+        while (g < len(global_names)) {
+            if (global_names[g] == names[s]) {
+                written_binding = "g";
+            }
+            g = g + 1;
+        }
+        out = push(out, "sym\t" + names[s] + "\t" + int_text(name_section[s]) + "\t" + int_text(name_value[s]) + "\t" + written_binding);
+        s = s + 1;
+        }
+    }
+    var r: Int64 = 0;
+    while (r < len(raw_rels)) {
+        out = push(out, resolve_rel(raw_rels[r], names, name_value));
+        r = r + 1;
+    }
+    var fr: Int64 = 0;
+    while (fr < len(frames)) {
+        out = push(out, frames[fr]);
+        fr = fr + 1;
+    }
+    return out;
+}
+
+// A run of bytes as one hex text, with no separators: the writer reads pairs, and the encoder's
+// `hex_of` spaces its bytes because the case table is read by a person.
+pub fn hex_run(bytes: List < Int64 >) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < len(bytes)) {
+        out = out + hex_byte(bytes[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// A run of zero bytes, as the hex a section's line carries.
+pub fn zeros_hex(count: Int64) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < count) {
+        out = out + "00";
+        i = i + 1;
+    }
+    return out;
+}

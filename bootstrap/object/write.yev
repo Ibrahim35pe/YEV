@@ -461,7 +461,14 @@ fn field_or(fields: List < String >, index: Int64) -> String {
     return "";
 }
 
+// A `rel` line names its symbol by the name the program gave it, or by `@` and a section number for
+// the section's own symbol: a numeric label like `1f` is not a name in the symbol table - Stage 0
+// resolves it to the section symbol with the label's offset in the addend - so the line has to be
+// able to say that, and `@1` is `.text`.
 fn index_of_name(named: List < String >, wanted: String) -> Int64 {
+    if (text_length(wanted) > 0 && text_byte(wanted, 0) == 64) {
+        return decimal(text_slice(wanted, 1, text_length(wanted)));
+    }
     var at: Int64 = 0;
     while (at < len(named)) {
         if (symbol_name(named[at]) == wanted) {

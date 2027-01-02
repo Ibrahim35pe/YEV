@@ -86,6 +86,14 @@ fn built() -> (common::Scratch, PathBuf) {
     )
     .expect("the assembler's entry is written");
     std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
+    std::fs::write(
+        project.join("src/walk.yev"),
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/walk.yev"),
+        )
+        .expect("the walk is there"),
+    )
+    .expect("the walk is written");
     let binary = directory.join("assemble");
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -165,4 +173,125 @@ fn the_assembler_in_yev_reads_and_encodes_every_case_as_the_tables_record() {
     if let Some(message) = differences(&mine_bytes, &bytes, "bytes") {
         panic!("{message}");
     }
+}
+
+// ---- the walk ----
+
+/// The assembler's project, built with `MODE` set to `walk` and the two paths written in: the program
+/// it reads and the lines it writes. The project is the one that ships - its own `yev.toml`, its own
+/// two modules - and only the constants move, which is how the language passes an argument.
+fn walk_built(directory: &common::Scratch) -> PathBuf {
+    let project = directory.join("assembler");
+    std::fs::create_dir_all(project.join("src")).expect("the project is there");
+    let toml = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/yev.toml"),
+    )
+    .expect("the project's toml is there");
+    std::fs::write(project.join("yev.toml"), toml).expect("the project is written");
+    std::fs::write(
+        project.join("src/assemble.yev"),
+        program()
+            .replace(
+                "let MODE: String = \"cases\";",
+                "let MODE: String = \"walk\";",
+            )
+            .replace(
+                "/yev/assemble/program.txt",
+                &directory.join("program.txt").display().to_string(),
+            )
+            .replace(
+                "/yev/assemble/lines.txt",
+                &directory.join("lines.txt").display().to_string(),
+            ),
+    )
+    .expect("the entry is written");
+    std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
+    std::fs::write(
+        project.join("src/walk.yev"),
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/walk.yev"),
+        )
+        .expect("the walk is there"),
+    )
+    .expect("the walk is written");
+    let binary = directory.join("walk");
+    let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&project)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--arena-bytes")
+        .arg(ARENA.to_string())
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the walk builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    binary
+}
+
+/// What the walk must answer for a program, one case a shape of the object: a label, a fixup, a frame
+/// and the unwind rules, and a numeric label - which is not a symbol at all, so the line names the
+/// section's own symbol and carries the label's offset in the addend.
+const WALKED: [(&str, &str); 4] = [
+    (
+        "start:\n    ret\n",
+        "text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t0\tl\n",
+    ),
+    (
+        "    call start\nstart:\n    ret\n",
+        "text\te800000000c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t5\tl\nrel\t1\t1\t4\tstart\t-4\n",
+    ),
+    (
+        "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    ret\n    .cfi_endproc\n",
+        "text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tmain\t1\t0\tg\nframe\tmain\t0\t1\t0e10\n",
+    ),
+    (
+        "    .text\nstart:\n    jmp 1f\n    ret\n1:\n    ret\n",
+        "text\te900000000c3c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t0\tl\nrel\t1\t1\t4\t@1\t2\n",
+    ),
+];
+
+#[test]
+fn the_walk_writes_the_lines_the_writer_reads() {
+    let directory = common::scratch();
+    let binary = walk_built(&directory);
+    for (text, expected) in WALKED {
+        std::fs::write(directory.join("program.txt"), text).expect("the program is written");
+        let run = common::output(&binary, Some(&directory)).expect("the walk runs");
+        assert!(
+            run.status.success(),
+            "the walk runs on `{text}`: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let got =
+            std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
+        assert_eq!(got, expected, "the walk of `{text}`");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// The unwind rules, held to the ABI's register numbers rather than to the encoder's: `%rbp` is 6 in
+/// DWARF and 5 in the encoding, so a walk that reused the encoder's index would write 0x85 where the
+/// frame table needs 0x86 and describe a frame that unwinds through the wrong register.
+#[test]
+fn the_walk_writes_a_saved_register_by_its_dwarf_number() {
+    let directory = common::scratch();
+    let binary = walk_built(&directory);
+    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_offset %rbp, -16\n    .cfi_restore %rbx\n    .cfi_def_cfa_register %rbp\n    ret\n    .cfi_endproc\n";
+    std::fs::write(directory.join("program.txt"), text).expect("the program is written");
+    let run = common::output(&binary, Some(&directory)).expect("the walk runs");
+    assert!(
+        run.status.success(),
+        "the walk runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let got = std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        got.contains("frame\tmain\t0\t1\t8602c30d06\n"),
+        "the frame's rules are 0x86 (rbp, 6), 0x02 (16/8), 0xc3 (rbx, 3), 0x0d 0x06 (rbp, 6); the walk wrote {got:?}"
+    );
 }

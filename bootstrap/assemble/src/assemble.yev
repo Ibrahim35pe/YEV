@@ -1,24 +1,61 @@
-// The assembler's entry: the cases, and the reading and the encoding of each of them a line out.
+// The assembler's entry: one of two things, and which one is written here rather than guessed.
 //
-// The reader and the encoder are the module beside this file. They were one program with this loop
-// until the walk arrived: a program cannot import a program, so the encoder had to become a module
-// before anything could walk a program with it, and this is the loop it was split from, unchanged.
+// `cases` runs the reader and the encoder over the corpus and puts one reading and one encoding out
+// a line, which is what this program has always done. `walk` takes a program's text and writes the
+// lines the object writer reads. The mode is a constant because the language has no argument list:
+// a build sets it the way it sets the paths, and a value this entry does not know stops it rather
+// than falling into one of the two. Nothing here looks at the directory to decide.
+//
+// The reader and the encoder are the module beside this file; the walk is the other one. They were
+// one program until the walk arrived: a program cannot import a program, so the encoder had to
+// become a module before anything could walk a program with it.
 
 import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, reading_of, Register, Form};
+import walk.{walk};
 
+// The mode: `cases` or `walk`, and nothing else.
+let MODE: String = "cases";
 // The cases: one YMA instruction a line, and one reading, one encoding a line out.
 let CASES: String = "/yev/assemble/cases.txt";
-let registers_table: List < Register > = registers();
-let forms_table: List < Form > = forms();
-let handle: File = open(CASES);
-let cases: String = read_text(handle);
-let lines: List < String > = split_lines(cases);
-var line: Int64 = 0;
-while (line < len(lines)) {
-    let body: String = trim(strip_comment(lines[line]));
-    if (text_length(body) > 0) {
-        let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
-        print(reading_of(registers_table, body) + "\t" + encoded[0] + "\t" + encoded[1]);
+// The program a walk reads, and the lines it writes for the writer.
+let PROGRAM: String = "/yev/assemble/program.txt";
+let LINES: String = "/yev/assemble/lines.txt";
+
+if (MODE == "cases") {
+    let registers_table: List < Register > = registers();
+    let forms_table: List < Form > = forms();
+    let handle: File = open(CASES);
+    let cases: String = read_text(handle);
+    let lines: List < String > = split_lines(cases);
+    var line: Int64 = 0;
+    while (line < len(lines)) {
+        let body: String = trim(strip_comment(lines[line]));
+        if (text_length(body) > 0) {
+            let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
+            print(reading_of(registers_table, body) + "\t" + encoded[0] + "\t" + encoded[1]);
+        }
+        line = line + 1;
     }
-    line = line + 1;
+} else if (MODE == "walk") {
+    // A walk of nothing would write an object that looks like a pass, so an empty path stops here
+    // rather than opening whatever the empty name happens to be.
+    if (text_length(PROGRAM) == 0) {
+        panic("the walk's program path is empty, and a walk of nothing produces an object that looks like a pass");
+    }
+    let program: File = open(PROGRAM);
+    let text: String = read_text(program);
+    let written: List < String > = walk(text);
+    // The lines are held whole and written once: a line the walk cannot express stops it before
+    // anything is written, and a half-written program file is worse than none because the linker
+    // will take it.
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < len(written)) {
+        out = out + written[i] + "\n";
+        i = i + 1;
+    }
+    let handle: File = create(LINES);
+    write_text(handle, out);
+} else {
+    panic("the mode is `" + MODE + "`, and this entry knows `cases` and `walk`");
 }
