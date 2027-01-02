@@ -196,8 +196,8 @@ fn walk_built(directory: &common::Scratch) -> PathBuf {
                 "let MODE: String = \"walk\";",
             )
             .replace(
-                "/yev/assemble/program.txt",
-                &directory.join("program.txt").display().to_string(),
+                "/yev/assemble/units.txt",
+                &directory.join("units.txt").display().to_string(),
             )
             .replace(
                 "/yev/assemble/lines.txt",
@@ -260,6 +260,15 @@ fn the_walk_writes_the_lines_the_writer_reads() {
     let binary = walk_built(&directory);
     for (text, expected) in WALKED {
         std::fs::write(directory.join("program.txt"), text).expect("the program is written");
+        std::fs::write(
+            directory.join("units.txt"),
+            format!(
+                "{}\t{}\n",
+                directory.join("program.txt").display(),
+                text.len()
+            ),
+        )
+        .expect("the unit list is written");
         let run = common::output(&binary, Some(&directory)).expect("the walk runs");
         assert!(
             run.status.success(),
@@ -282,6 +291,15 @@ fn the_walk_writes_a_saved_register_by_its_dwarf_number() {
     let binary = walk_built(&directory);
     let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_offset %rbp, -16\n    .cfi_restore %rbx\n    .cfi_def_cfa_register %rbp\n    ret\n    .cfi_endproc\n";
     std::fs::write(directory.join("program.txt"), text).expect("the program is written");
+    std::fs::write(
+        directory.join("units.txt"),
+        format!(
+            "{}\t{}\n",
+            directory.join("program.txt").display(),
+            text.len()
+        ),
+    )
+    .expect("the unit list is written");
     let run = common::output(&binary, Some(&directory)).expect("the walk runs");
     assert!(
         run.status.success(),
@@ -293,5 +311,63 @@ fn the_walk_writes_a_saved_register_by_its_dwarf_number() {
     assert!(
         got.contains("frame\tmain\t0\t1\t8602c30d06\n"),
         "the frame's rules are 0x86 (rbp, 6), 0x02 (16/8), 0xc3 (rbx, 3), 0x0d 0x06 (rbp, 6); the walk wrote {got:?}"
+    );
+}
+
+/// The same program walked as one unit and as two: the offsets, the labels and the frame carry across
+/// the boundary, because a unit is where the reading stops and not where the program does. A program
+/// larger than a text is read a unit at a time, so the boundary must change nothing.
+#[test]
+fn the_walk_answers_the_same_lines_for_a_program_split_into_units() {
+    let directory = common::scratch();
+    let binary = walk_built(&directory);
+    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    ret\n    .cfi_endproc\n";
+    std::fs::write(directory.join("program.txt"), text).expect("the program is written");
+    std::fs::write(
+        directory.join("units.txt"),
+        format!(
+            "{}\t{}\n",
+            directory.join("program.txt").display(),
+            text.len()
+        ),
+    )
+    .expect("the unit list is written");
+    let run = common::output(&binary, Some(&directory)).expect("the walk runs");
+    assert!(
+        run.status.success(),
+        "the walk runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let whole =
+        std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
+
+    let (head, tail) = text.split_at(text.find("    ret\n").expect("the split point"));
+    let first = directory.join("first.txt");
+    let second = directory.join("second.txt");
+    std::fs::write(&first, head).expect("the first unit is written");
+    std::fs::write(&second, tail).expect("the second unit is written");
+    std::fs::write(
+        directory.join("units.txt"),
+        format!(
+            "{}\t{}\n{}\t{}\n",
+            first.display(),
+            head.len(),
+            second.display(),
+            tail.len()
+        ),
+    )
+    .expect("the unit list is written");
+    let run = common::output(&binary, Some(&directory)).expect("the walk runs");
+    assert!(
+        run.status.success(),
+        "the walk runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let split =
+        std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        split, whole,
+        "a program walked in two units answers other lines than in one"
     );
 }

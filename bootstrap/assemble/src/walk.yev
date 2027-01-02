@@ -16,6 +16,29 @@
 
 import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, hex_byte, Register, Form};
 
+// A unit's line: its path up to the tab, and the number after it.
+pub fn first_field(line: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(line)) {
+        if (text_byte(line, at) == 9) {
+            return text_slice(line, 0, at);
+        }
+        at = at + 1;
+    }
+    return line;
+}
+
+pub fn number_of_field(line: String) -> Int64 {
+    var at: Int64 = 0;
+    while (at < text_length(line)) {
+        if (text_byte(line, at) == 9) {
+            return number_of(text_slice(line, at + 1, text_length(line)));
+        }
+        at = at + 1;
+    }
+    return 0;
+}
+
 // A register's name without the `%` the text writes and the comma a second argument follows.
 pub fn register_name(word: String) -> String {
     var begin: Int64 = 0;
@@ -368,10 +391,9 @@ pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) 
 }
 
 // The walk itself. One pass over the lines, then the lines the writer reads.
-pub fn walk(text: String) -> List < String > {
+pub fn walk(units: List < String >) -> List < String > {
     let registers_table: List < Register > = registers();
     let forms_table: List < Form > = forms();
-    let lines: List < String > = split_lines(text);
     var text_hex: String = "";
     var rodata_hex: String = "";
     var data_hex: String = "";
@@ -390,6 +412,11 @@ pub fn walk(text: String) -> List < String > {
     var frame_ins: List < Int64 > = [];
     var cfa: Int64 = 8;
     var instructions: Int64 = 0;
+    // One unit at a time, in the order the list gives them: a section's lines are one unit, so a
+    // program larger than a text is still walked without ever being held as one.
+    var unit: Int64 = 0;
+    while (unit < len(units)) {
+    let lines: List < String > = split_lines(units[unit]);
     var at: Int64 = 0;
     while (at < len(lines)) {
         let body: String = trim(strip_comment(lines[at]));
@@ -597,6 +624,8 @@ pub fn walk(text: String) -> List < String > {
         } else {
             at = at + 1;
         }
+    }
+    unit = unit + 1;
     }
     if (in_frame) {
         panic("a frame is opened with `.cfi_startproc` and closed with `.cfi_endproc`, and this text ends with one open");
