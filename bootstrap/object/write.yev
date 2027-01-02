@@ -135,7 +135,107 @@ fn symbol(out: List < Int64 >, name: Int64, info: Int64, section: Int64) -> List
 // The handle is made in the loop below and not passed: a `File` is a resource and cannot be a
 // parameter or a return (YEV3095), so the function that writes owns the handle it writes through.
 
-fn header(machine: Int64) -> List < Int64 > {
+
+// The program's four sections, read from the file the assembler writes: one line a section, its name,
+// a tab, and its bytes in hex. `.bss` has a size and no bytes, so its line carries the size and no
+// hex - it is the only section that is counted and not written.
+// One line a section: the assembler writes the sections as lines, so the reader splits on the
+// newline and each line carries its own name and bytes.
+fn split_lines(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 10) {
+            out = push(out, text_slice(text, begin, i));
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (begin < text_length(text)) {
+        out = push(out, text_slice(text, begin, text_length(text)));
+    }
+    return out;
+}
+
+fn hex_digit(b: Int64) -> Int64 {
+    if (b >= 48 && b <= 57) {
+        return b - 48;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    return b - 55;
+}
+
+fn hex_bytes(text: String) -> List < Int64 > {
+    var out: List < Int64 > = [];
+    var at: Int64 = 0;
+    while (at + 1 < text_length(text)) {
+        out = push(out, hex_digit(text_byte(text, at)) * 16 + hex_digit(text_byte(text, at + 1)));
+        at = at + 2;
+    }
+    return out;
+}
+
+// The line for one section: its name up to the tab, then what follows it.
+fn line_body(line: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(line)) {
+        if (text_byte(line, at) == 9) {
+            return text_slice(line, at + 1, text_length(line));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
+fn line_name(line: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(line)) {
+        if (text_byte(line, at) == 9) {
+            return text_slice(line, 0, at);
+        }
+        at = at + 1;
+    }
+    return line;
+}
+
+// A number written in decimal, for the one section whose line carries a size rather than bytes.
+fn decimal(text: String) -> Int64 {
+    var value: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        let b: Int64 = text_byte(text, at);
+        if (b >= 48 && b <= 57) {
+            value = value * 10 + (b - 48);
+        }
+        at = at + 1;
+    }
+    return value;
+}
+
+// Where the next section starts: every section is put on an eight-byte boundary, which is the rule
+// the whole file is laid out by.
+fn aligned(at: Int64) -> Int64 {
+    if (at % 8 == 0) {
+        return at;
+    }
+    return at + (8 - at % 8);
+}
+
+fn line_for(lines: List < String >, wanted: String) -> String {
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (line_name(lines[at]) == wanted) {
+            return lines[at];
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
+fn header(machine: Int64, headers_at: Int64) -> List < Int64 > {
     var head: List < Int64 > = [];
     head = push(head, 127);
     head = bytes_of(head, "ELF");
@@ -148,7 +248,7 @@ fn header(machine: Int64) -> List < Int64 > {
     head = u32_le(head, 1);
     head = u64_le(head, 0);
     head = u64_le(head, 0);
-    head = u64_le(head, 360);
+    head = u64_le(head, headers_at);
     head = u32_le(head, 0);
     head = u16_le(head, 64);
     head = u16_le(head, 0);
@@ -159,17 +259,17 @@ fn header(machine: Int64) -> List < Int64 > {
     return head;
 }
 
-fn section_headers(names_length: Int64) -> List < Int64 > {
+fn section_headers(names_length: Int64, text_at: Int64, text_size: Int64, rodata_at: Int64, rodata_size: Int64, data_at: Int64, data_size: Int64, bss_at: Int64, bss_size: Int64, frame_at: Int64, note_at: Int64, symtab_at: Int64, strtab_at: Int64, shstrtab_at: Int64) -> List < Int64 > {
     var out: List < Int64 > = zeros([], 64);
-    out = section_header(out, 1, 1, 6, 64, 0, 0, 0, 16, 0);
-    out = section_header(out, 7, 1, 2, 64, 0, 0, 0, 8, 0);
-    out = section_header(out, 15, 1, 3, 64, 0, 0, 0, 8, 0);
-    out = section_header(out, 21, 8, 3, 64, 0, 0, 0, 16, 0);
-    out = section_header(out, 26, 1, 2, 64, 24, 0, 0, 8, 0);
-    out = section_header(out, 36, 7, 0, 88, 20, 0, 0, 4, 0);
-    out = section_header(out, 46, 2, 0, 112, 168, 8, 7, 8, 24);
-    out = section_header(out, 54, 3, 0, 280, 1, 0, 0, 1, 0);
-    out = section_header(out, 62, 3, 0, 281, names_length, 0, 0, 1, 0);
+    out = section_header(out, 1, 1, 6, text_at, text_size, 0, 0, 16, 0);
+    out = section_header(out, 7, 1, 2, rodata_at, rodata_size, 0, 0, 8, 0);
+    out = section_header(out, 15, 1, 3, data_at, data_size, 0, 0, 8, 0);
+    out = section_header(out, 21, 8, 3, bss_at, bss_size, 0, 0, 16, 0);
+    out = section_header(out, 26, 1, 2, frame_at, 24, 0, 0, 8, 0);
+    out = section_header(out, 36, 7, 0, note_at, 20, 0, 0, 4, 0);
+    out = section_header(out, 46, 2, 0, symtab_at, 168, 8, 7, 8, 24);
+    out = section_header(out, 54, 3, 0, strtab_at, 1, 0, 0, 1, 0);
+    out = section_header(out, 62, 3, 0, shstrtab_at, names_length, 0, 0, 1, 0);
     return out;
 }
 
@@ -187,24 +287,47 @@ fn symbols() -> List < Int64 > {
 
 let OUT: String = "/yev/object/empty.o";
 let ARM_OUT: String = "/yev/object/empty-arm.o";
-// Two machines, one shape: the object differs in `e_machine` and nowhere else, which is what makes
-// the pair worth writing from one program rather than two.
+let PROGRAM: String = "/yev/object/program.txt";
+// The program the object is written for: its sections, read before anything is written.
+let program: File = open(PROGRAM);
+let lines: List < String > = split_lines(read_text(program));
+let text: List < Int64 > = hex_bytes(line_body(line_for(lines, "text")));
+let rodata: List < Int64 > = hex_bytes(line_body(line_for(lines, "rodata")));
+let data: List < Int64 > = hex_bytes(line_body(line_for(lines, "data")));
+let bss_size: Int64 = decimal(line_body(line_for(lines, "bss")));
+// Where each section starts, and where the tables after them start: every one on an eight-byte
+// boundary, which is the rule the whole file is laid out by.
+let text_at: Int64 = 64;
+let rodata_at: Int64 = aligned(text_at + len(text));
+let data_at: Int64 = aligned(rodata_at + len(rodata));
+let bss_at: Int64 = aligned(data_at + len(data));
+let frame_at: Int64 = aligned(bss_at);
+let note_at: Int64 = frame_at + 24;
+let symtab_at: Int64 = aligned(note_at + 20);
+let strtab_at: Int64 = symtab_at + 168;
+let shstrtab_at: Int64 = strtab_at + 1;
 let names: String = section_names();
+let headers_at: Int64 = aligned(shstrtab_at + text_length(names));
 let paths: List < String > = [OUT, ARM_OUT];
 let machines: List < Int64 > = [62, 183];
 var which: Int64 = 0;
 while (which < len(paths)) {
     let handle: File = create(paths[which]);
-    write_bytes(handle, header(machines[which]));
-    // The sections' bytes: the unwind description, the padding, the note, the padding to the tables.
+    write_bytes(handle, header(machines[which], headers_at));
+    // The sections' bytes, each at the offset the layout gave it.
+    write_bytes(handle, text);
+    write_bytes(handle, zeros([], rodata_at - text_at - len(text)));
+    write_bytes(handle, rodata);
+    write_bytes(handle, zeros([], data_at - rodata_at - len(rodata)));
+    write_bytes(handle, data);
+    // `.bss` has no bytes: its size is in its header and its offset is where the next section starts.
     write_bytes(handle, eh_frame());
     write_bytes(handle, note());
-    // The note ends at 108 and the symbol table starts at 112: four bytes put it on its boundary.
-    write_bytes(handle, zeros([], 4));
+    write_bytes(handle, zeros([], symtab_at - note_at - 20));
     write_bytes(handle, symbols());
     write_bytes(handle, [0]);
     write_bytes(handle, bytes_of([], names));
-    write_bytes(handle, zeros([], 360 - 281 - text_length(names)));
-    write_bytes(handle, section_headers(text_length(names)));
+    write_bytes(handle, zeros([], headers_at - shstrtab_at - text_length(names)));
+    write_bytes(handle, section_headers(text_length(names), text_at, len(text), rodata_at, len(rodata), data_at, len(data), bss_at, bss_size, frame_at, note_at, symtab_at, strtab_at, shstrtab_at));
     which = which + 1;
 }

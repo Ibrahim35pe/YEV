@@ -16,22 +16,28 @@ use std::path::PathBuf;
 use yev::target::Machine;
 
 /// The writer, built with the path of the file it writes written into it.
-fn built() -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
+fn built(sections: &str) -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
     let directory = common::scratch();
-    let program_path = directory.join("write.yev");
+    let program_path = directory.join("program.txt");
+    std::fs::write(&program_path, sections).expect("the program is written");
+    let writer_path = directory.join("write.yev");
     let object_path = directory.join("empty.o");
     let arm_path = directory.join("empty-arm.o");
     std::fs::write(
-        &program_path,
+        &writer_path,
         program()
             .replace("/yev/object/empty.o", &object_path.display().to_string())
-            .replace("/yev/object/empty-arm.o", &arm_path.display().to_string()),
+            .replace("/yev/object/empty-arm.o", &arm_path.display().to_string())
+            .replace(
+                "/yev/object/program.txt",
+                &program_path.display().to_string(),
+            ),
     )
     .expect("the writer is written");
     let binary = directory.join("write");
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
-        .arg(&program_path)
+        .arg(&writer_path)
         .arg("-o")
         .arg(&binary)
         .output()
@@ -44,6 +50,10 @@ fn built() -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
     (directory, binary, object_path, arm_path)
 }
 
+/// The four sections, as the assembler writes them: a name, a tab, and the bytes in hex. `.bss` is the
+/// one that carries a size and no bytes.
+const EMPTY: &str = "text\t\nrodata\t\ndata\t\nbss\t0\n";
+
 fn program() -> String {
     std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -54,7 +64,7 @@ fn program() -> String {
 
 #[test]
 fn the_object_a_program_with_no_instructions_gets_is_stage_zeros_object() {
-    let (directory, binary, object_path, _arm_path) = built();
+    let (directory, binary, object_path, _arm_path) = built(EMPTY);
     let run = common::output(&binary, Some(&directory)).expect("the writer runs");
     assert!(
         run.status.success(),
@@ -91,7 +101,7 @@ fn the_object_a_program_with_no_instructions_gets_is_stage_zeros_object() {
 /// an object that links for the wrong target and says nothing.
 #[test]
 fn the_same_object_for_the_arm_differs_only_in_its_machine() {
-    let (directory, binary, object_path, arm_path) = built();
+    let (directory, binary, object_path, arm_path) = built(EMPTY);
     let run = common::output(&binary, Some(&directory)).expect("the writer runs");
     assert!(
         run.status.success(),
@@ -118,5 +128,42 @@ fn the_same_object_for_the_arm_differs_only_in_its_machine() {
         differing,
         vec![18],
         "the two machines' objects differ at bytes other than `e_machine`: {differing:?}"
+    );
+}
+
+/// A program with one instruction in it: the section sizes and the offsets after them are no longer
+/// the empty program's, and the object has to move every one of them. `ret` is one byte, so the
+/// sections after it start on the next eight-byte boundary rather than where the header ends.
+#[test]
+fn the_object_a_program_with_one_instruction_gets_is_stage_zeros_object() {
+    let (directory, binary, object_path, _arm_path) = built("text\tc3\nrodata\t\ndata\t\nbss\t0\n");
+    let run = common::output(&binary, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(&object_path).expect("the object is written");
+    let assembly = yev::yma::parse("ret\n").expect("the program parses");
+    let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine.len(),
+        theirs.len(),
+        "the object is {} bytes where Stage 0's is {}",
+        mine.len(),
+        theirs.len()
+    );
+    let first = mine
+        .iter()
+        .zip(theirs.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(mine.len());
+    assert_eq!(
+        first,
+        mine.len(),
+        "the first byte that differs is {first}: the writer has {:?}, Stage 0 has {:?}",
+        mine.get(first),
+        theirs.get(first)
     );
 }
