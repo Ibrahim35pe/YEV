@@ -156,6 +156,11 @@ pub const GROUP_LIVE: &str = "group_live";
 /// `write_text(file, text)`: writes at the handle's position.
 pub const WRITE_TEXT: &str = "write_text";
 
+/// `write_bytes(file, bytes)`: writes bytes at the handle's position, each one a whole number from
+/// 0 to 255. Bytes and not a text, because an object file is bytes and a text is a sequence of
+/// characters, which cannot hold every byte there is.
+pub const WRITE_BYTES: &str = "write_bytes";
+
 /// `read_bytes(path)`: the bytes of the file the path names, or `none` when it cannot be read
 /// (part 20 §20.5). Bytes and not text, because a compiler reads bytes and decides what they mean.
 pub const READ_BYTES: &str = "read_bytes";
@@ -222,6 +227,7 @@ pub fn builtin_function_names() -> &'static [&'static str] {
         "cancel_group",
         "group_live",
         "write_text",
+        "write_bytes",
         "read_bytes",
         "push",
     ]
@@ -251,6 +257,7 @@ pub fn builtin_arity(name: &str) -> Option<Option<usize>> {
         READ_BYTES => Some(Some(1)),
         ASSERT => Some(Some(2)),
         WRITE_TEXT => Some(Some(2)),
+        WRITE_BYTES => Some(Some(2)),
         _ => None,
     }
 }
@@ -296,6 +303,7 @@ pub enum BuiltinResult {
 pub const BUILTIN_RESULTS: &[(&str, BuiltinResult)] = &[
     (PRINT, BuiltinResult::Unit),
     (WRITE_TEXT, BuiltinResult::Unit),
+    (WRITE_BYTES, BuiltinResult::Unit),
     (OPEN, BuiltinResult::File),
     (CREATE, BuiltinResult::File),
     (READ_TEXT, BuiltinResult::Text),
@@ -3838,6 +3846,22 @@ impl Checker {
                 self.check_expr(&args[1].value, Some(&Type::String))?;
                 self.require(Type::Unit, expected, span)
             }
+            WRITE_BYTES => {
+                self.handle_argument(&args[0].value)?;
+                let found = self.check_expr(&args[1].value, None)?;
+                let bytes = Type::List(Box::new(Type::Int(crate::types::Width::W64)));
+                if found != bytes {
+                    return Err(Diagnostic::new(
+                        Phase::Resolve,
+                        "YEV3173",
+                        format!(
+                            "`write_bytes` writes a `List<Int64>` of bytes, and `{found}` is not one"
+                        ),
+                        span,
+                    ));
+                }
+                self.require(Type::Unit, expected, span)
+            }
             PUSH => {
                 // `push` answers a new list and changes neither: a list is a value.
                 let container = self.check_expr(&args[0].value, None)?;
@@ -5101,7 +5125,7 @@ mod builtin_names_tests {
         }
         assert_eq!(
             builtin_function_names().len(),
-            42,
+            43,
             "the list of builtin function names moved; a builtin added to `builtin_arity` belongs here too"
         );
     }

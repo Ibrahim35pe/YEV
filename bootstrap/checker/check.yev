@@ -1953,6 +1953,7 @@ var builtin_functions: List<String> = [
     "cancel_group",
     "group_live",
     "write_text",
+    "write_bytes",
     "read_bytes",
     "push"
 ];

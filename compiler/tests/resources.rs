@@ -162,3 +162,52 @@ fn read_bytes_of_something_that_is_not_a_path_is_refused_when_the_program_is_che
     let refused = yev::compile(&source).expect_err("a number is not a path");
     assert_eq!(refused.code, "YEV3136", "{}", refused.message);
 }
+
+/// The bytes a program wrote, read back as the numbers they are.
+///
+/// `write_bytes` is the byte sink beside `write_text`, and the point of it is that a byte above 127
+/// survives the trip: a text cannot hold one, so a sink built on text would answer 195 and 169 for
+/// `0xc3` and `0xa9` where the program wrote two bytes.
+#[test]
+fn the_bytes_a_program_writes_are_the_bytes_it_wrote() {
+    let path = path("bytes");
+    let program = format!(
+        r#"
+{{
+    let file = create("{path}");
+    write_bytes(file, [0, 127, 128, 195, 255, 10]);
+}}
+let read = read_bytes("{path}") ?? [];
+var i = 0;
+while (i < len(read)) {{
+    print(int_text(read[i]));
+    i = i + 1;
+}}
+"#
+    );
+    let (out, open) = run(&program);
+    assert_eq!(out, "0\n127\n128\n195\n255\n10\n");
+    assert_eq!(open, 0, "the scope that opened the file released it");
+}
+
+/// A value that is not a byte stops the run, and the sentence names the value.
+#[test]
+fn a_value_that_is_not_a_byte_stops_the_run() {
+    let path = path("byte-range");
+    let program = format!(
+        r#"
+{{
+    let file = create("{path}");
+    write_bytes(file, [1, 256]);
+}}
+"#
+    );
+    let source = Source::new("test.yev", program);
+    let mut out = Vec::new();
+    let failure = yev::run_counting_handles(&source, &mut out).expect_err("the run stops");
+    let report = failure.message.clone();
+    assert!(
+        report.contains("0 to 255") && report.contains("256"),
+        "the sentence names the range and the value: {report}"
+    );
+}

@@ -66,6 +66,10 @@ was watched stopping there while the probe was being written:
   an optional, so the source tests an optional with `??`.
 - a named argument, `Pair(left: 1, right: 2)`: a struct and a case are built by position. The
   field's name is part of the declaration and not of the construction (part 07 §7.5).
+- `write_bytes(file, bytes)`, the byte sink beside `write_text`: the checker and the lowering reach
+  it and the interpreter answers it, and both back ends refuse it by name with `YEV5028`, because
+  the runtime routine that writes a run of bytes is not written yet. It joins the subset in the row
+  that writes the routine and makes the probe pass, which is the rule for every line here.
 
 The list is not a plan. A construct leaves it when the lowering reaches it, and it joins the subset
 by joining the probe in the same patch that makes the probe pass.

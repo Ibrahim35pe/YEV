@@ -451,7 +451,7 @@ pub fn builtin_allocates(name: &str) -> Option<bool> {
         // These answer a value the caller already holds, or read or write a file through a handle
         // the program opened; none of them asks the arena for room.
         "some" | "ok" | "err" | "range" | "len" | "has" | "text_length" | "text_byte" | "panic"
-        | "assert" | "open" | "create" | "write_text" => Some(false),
+        | "assert" | "open" | "create" | "write_text" | "write_bytes" => Some(false),
         // The concurrency surface is not lowered by this back end at all; a freestanding build
         // refuses a program that reaches it, and saying so here keeps the registry covered.
         "spawn" | "join" | "cancel" | "await" | "sleep" | "channel" | "send" | "receive"
@@ -507,6 +507,7 @@ pub fn inst_allocates(module: &Module, inst: &Inst) -> bool {
         | Inst::TextByte { .. }
         | Inst::Open { .. }
         | Inst::WriteText { .. }
+        | Inst::WriteBytes { .. }
         | Inst::Release { .. }
         | Inst::At { .. }
         | Inst::MapGet { .. }
@@ -1405,6 +1406,7 @@ pub(crate) fn types_of(
                 Inst::Join { .. }
                 | Inst::Print { .. }
                 | Inst::WriteText { .. }
+                | Inst::WriteBytes { .. }
                 | Inst::Release { .. }
                 | Inst::Jump { .. }
                 | Inst::Branch { .. }
@@ -1456,6 +1458,7 @@ fn refuse(inst: &Inst, function: &Function) -> crate::diagnostic::Diagnostic {
         Inst::Open { .. } => "`open` in a native build".to_string(),
         Inst::ReadText { .. } => "`read_text` in a native build".to_string(),
         Inst::WriteText { .. } => "`write_text` in a native build".to_string(),
+        Inst::WriteBytes { .. } => "`write_bytes` in a native build".to_string(),
         Inst::Release { .. } => "a released handle in a native build".to_string(),
         Inst::At { .. } => "a position read in a native build".to_string(),
         Inst::Subsequence { .. } => "`subsequence` in a native build".to_string(),
@@ -2995,6 +2998,12 @@ fn emit_inst(
                 file = layout.read(*file),
                 dst = layout.slot(*dst)
             ));
+        }
+        // The byte sink is the next row: the runtime routine that writes a run of bytes is not
+        // written yet, and an instruction this back end does not emit is refused by name rather
+        // than built without it.
+        Inst::WriteBytes { .. } => {
+            return Err(refuse(inst, function));
         }
         Inst::WriteText { file, text } => {
             out.push_str(&format!(
@@ -7087,6 +7096,7 @@ mod emission {
         Open => (Inst::Open { dst: ValueId(0), path: ValueId(1), create: false }, t(&[Type::File, Type::String])),
         ReadText => (Inst::ReadText { dst: ValueId(0), file: ValueId(1) }, t(&[Type::String, Type::File])),
         WriteText => (Inst::WriteText { file: ValueId(0), text: ValueId(1) }, t(&[Type::File, Type::String])),
+        WriteBytes => (Inst::WriteBytes { file: ValueId(0), bytes: ValueId(1) }, t(&[Type::File, Type::List(Box::new(Type::I64))])),
         Release => (Inst::Release { file: ValueId(0), close: true }, t(&[Type::File])),
         IntText => (Inst::IntText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::I64])),
         FloatText => (Inst::FloatText { dst: ValueId(0), value: ValueId(1) }, t(&[Type::String, Type::F64])),
@@ -7194,7 +7204,7 @@ mod emission {
     /// The kinds the emitter refuses by name, with the code it refuses them with: the emitter saying
     /// it does not write this shape yet, not a shape the encoder could not read. Asserted exactly,
     /// so a new refusal is red rather than counted as coverage.
-    const REFUSED: [(&str, &str); 1] = [("map_get", "YEV5028")];
+    const REFUSED: [(&str, &str); 2] = [("map_get", "YEV5028"), ("write_bytes", "YEV5028")];
 
     /// The kinds that write no line by design: a `phi` is not an instruction in the output, because
     /// the value is moved into its slot by the `copy` the predecessor writes. Recorded so that a

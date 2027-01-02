@@ -307,6 +307,12 @@ pub const FAULTS: &[(&str, &str)] = &[
     ("YEV5041", "a run names a file it cannot open"),
     ("YEV5042", "a run reads a file it cannot read"),
     ("YEV5043", "a run writes a file it cannot write"),
+    // The byte a `write_bytes` was given that is not one. This evaluator's own number, for the
+    // reason the three above carry their own: a module is what it reports.
+    (
+        "YEV5044",
+        "`write_bytes` writes bytes, which are 0 to 255, and {value} is not one",
+    ),
 ];
 
 /// The index of the fault for a run of a name the module does not declare.
@@ -351,6 +357,8 @@ pub const FILE_OPEN: usize = 18;
 pub const FILE_READ: usize = 19;
 /// The index of the fault for a file a run cannot write.
 pub const FILE_WRITE: usize = 20;
+/// The index of the fault for a value `write_bytes` was given that is not a byte.
+pub const BYTE_RANGE: usize = 21;
 
 /// A fault of the given kind, in `where_`.
 fn fault(kind: usize, where_: String) -> Fault {
@@ -969,6 +977,43 @@ fn call(
                         use std::io::Write as _;
                         let named = &context.file_names[handle as usize];
                         (&*open).write_all(text.as_bytes()).map_err(|error| Fault {
+                            code: FAULTS[FILE_WRITE].0,
+                            message: format!("cannot write to `{named}`: {error}"),
+                            frames: Vec::new(),
+                        })?;
+                    }
+                }
+                Inst::WriteBytes { file, bytes } => {
+                    let Value::File(handle) = values[file.0 as usize] else {
+                        unreachable!("validated: bytes are written through a handle")
+                    };
+                    let Value::List(items) = values[bytes.0 as usize].clone() else {
+                        unreachable!("validated: a list of bytes is what is written")
+                    };
+                    let mut written: Vec<u8> = Vec::with_capacity(items.len());
+                    for item in items.iter() {
+                        let Value::Int(value) = item else {
+                            unreachable!("validated: a list of numbers is what is written")
+                        };
+                        if !(0..=255).contains(value) {
+                            return Err(Fault {
+                                code: FAULTS[BYTE_RANGE].0,
+                                message: FAULTS[BYTE_RANGE]
+                                    .1
+                                    .replace("{value}", &value.to_string()),
+                                frames: Vec::new(),
+                            });
+                        }
+                        written.push(*value as u8);
+                    }
+                    if let Some(open) = context
+                        .files
+                        .get_mut(handle as usize)
+                        .and_then(|slot| slot.as_mut())
+                    {
+                        use std::io::Write as _;
+                        let named = &context.file_names[handle as usize];
+                        (&*open).write_all(&written).map_err(|error| Fault {
                             code: FAULTS[FILE_WRITE].0,
                             message: format!("cannot write to `{named}`: {error}"),
                             frames: Vec::new(),

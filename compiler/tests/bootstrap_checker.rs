@@ -477,8 +477,8 @@ fn the_checkers_builtin_names_are_the_compilers_builtin_names() {
         .collect();
     assert_eq!(
         functions.len(),
-        42,
-        "the checker lists {} builtin function names where the compiler answers for 42",
+        43,
+        "the checker lists {} builtin function names where the compiler answers for 43",
         functions.len()
     );
     assert_eq!(

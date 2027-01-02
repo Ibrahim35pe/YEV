@@ -2656,6 +2656,27 @@ impl<'a> Body<'a> {
                     });
                     return Ok(dst);
                 }
+                if callee == crate::checker::WRITE_BYTES {
+                    if lowered.len() != 2 {
+                        return Err(not_lowered(
+                            &format!(
+                                "`write_bytes` with {} arguments, where it takes two",
+                                lowered.len()
+                            ),
+                            *span,
+                        ));
+                    }
+                    self.emit(Inst::WriteBytes {
+                        file: lowered[0],
+                        bytes: lowered[1],
+                    });
+                    let dst = self.value();
+                    self.emit(Inst::Const {
+                        dst,
+                        value: Constant::Unit,
+                    });
+                    return Ok(dst);
+                }
                 if callee == crate::checker::FLOAT_PARSE {
                     if lowered.len() != 1 {
                         return Err(not_lowered(

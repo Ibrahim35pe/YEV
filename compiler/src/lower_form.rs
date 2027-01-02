@@ -145,6 +145,9 @@ fn instruction(inst: &Inst) -> String {
             format!("{} open {} create {create}", value(*dst), value(*path))
         }
         Inst::ReadText { dst, file } => format!("{} read_text {}", value(*dst), value(*file)),
+        Inst::WriteBytes { file, bytes } => {
+            format!("write_bytes {} {}", value(*file), value(*bytes))
+        }
         Inst::WriteText { file, text } => {
             format!("write_text {} {}", value(*file), value(*text))
         }

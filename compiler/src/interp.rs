@@ -13,7 +13,8 @@ use crate::checker::{
     Checked, ASSERT, AWAIT, CANCEL, CANCEL_GROUP, CHANNEL, CLOSE_CHANNEL, CREATE, ERR, FLOAT_PARSE,
     FLOAT_TEXT, GET, GROUP, GROUP_LIVE, HAS, INT_TEXT, JOIN, JOIN_GROUP, KEYS, LEN, NEXT, OK, OPEN,
     PANIC, PRINT, PUSH, RANGE, READ_BYTES, READ_TEXT, RECEIVE, SEND, SLEEP, SOME, SPAWN, SPAWN_IN,
-    STREAM, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_TEXT,
+    STREAM, SUBSEQUENCE, TEXT_BYTE, TEXT_LENGTH, TEXT_SLICE, VALUES, WITH_TIMEOUT, WRITE_BYTES,
+    WRITE_TEXT,
 };
 use crate::diagnostic::{Diagnostic, Phase};
 use crate::source::Source;
@@ -3264,6 +3265,86 @@ impl<'p, 'o, 'c, 's> Interpreter<'p, 'o, 'c, 's> {
                 // program that carried on would lose the bytes and say nothing (part 11 §11.5).
                 writer
                     .write_all(text.as_bytes())
+                    .and_then(|()| writer.flush())
+                    .map_err(|error| {
+                        Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4035",
+                            format!("cannot write to `{path}`: {error}"),
+                            span,
+                        )
+                    })?;
+                return Ok(Value::Unit);
+            }
+            WRITE_BYTES => {
+                let mut values = args.into_iter();
+                let value = values.next().expect("two arguments");
+                let bytes = values.next().expect("two arguments");
+                let Value::List(items) = bytes else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4028",
+                        format!(
+                            "`{}` needs {}, and `{}` is not one",
+                            "write_bytes",
+                            "a list of bytes",
+                            bytes.type_name()
+                        ),
+                        span,
+                    ));
+                };
+                let mut written: Vec<u8> = Vec::with_capacity(items.len());
+                for item in &items {
+                    let Value::Int(number) = item else {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4028",
+                            format!(
+                                "`{}` needs {}, and `{}` is not one",
+                                "write_bytes",
+                                "a list of bytes",
+                                item.type_name()
+                            ),
+                            span,
+                        ));
+                    };
+                    if !(0..=255).contains(number) {
+                        return Err(Diagnostic::new(
+                            Phase::Runtime,
+                            "YEV4079",
+                            format!(
+                                "`write_bytes` writes bytes, which are 0 to 255, and {number} is not one"
+                            ),
+                            span,
+                        ));
+                    }
+                    written.push(*number as u8);
+                }
+                let (handle, path) = {
+                    let (handle, file) = self.open_handle(&value, span)?;
+                    (handle, file.path.clone())
+                };
+                let Some(file) = self.files.get_mut(handle as usize).and_then(Option::as_mut)
+                else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4038",
+                        "this file has been released: the scope that opened it has ended"
+                            .to_string(),
+                        span,
+                    ));
+                };
+                let Some(writer) = file.writer.as_mut() else {
+                    return Err(Diagnostic::new(
+                        Phase::Runtime,
+                        "YEV4039",
+                        format!("`{path}` was opened for reading, and this writes to it"),
+                        span,
+                    ));
+                };
+                // The write is flushed before the call returns, for the reason `write_text`'s is.
+                writer
+                    .write_all(&written)
                     .and_then(|()| writer.flush())
                     .map_err(|error| {
                         Diagnostic::new(

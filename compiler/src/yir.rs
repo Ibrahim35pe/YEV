@@ -332,6 +332,8 @@ pub enum Inst {
     ReadText { dst: ValueId, file: ValueId },
     /// Write a text's bytes through a handle.
     WriteText { file: ValueId, text: ValueId },
+    /// `write_bytes`: the bytes of a list, written at the handle's position.
+    WriteBytes { file: ValueId, bytes: ValueId },
     /// The name that held a handle stops holding it: `close` when it was the scope's last hold,
     /// which closes the file, and not when the handle moved into a scope that now owns it.
     Release { file: ValueId, close: bool },
@@ -590,6 +592,7 @@ impl Inst {
             Inst::Print { .. }
             | Inst::Join { .. }
             | Inst::WriteText { .. }
+            | Inst::WriteBytes { .. }
             | Inst::Release { .. }
             | Inst::Jump { .. }
             | Inst::Branch { .. }
@@ -683,6 +686,10 @@ impl Inst {
             Inst::WriteText { file, text } => {
                 renumber(file, map);
                 renumber(text, map);
+            }
+            Inst::WriteBytes { file, bytes } => {
+                renumber(file, map);
+                renumber(bytes, map);
             }
             Inst::Release { file, .. } => renumber(file, map),
             Inst::IntText { dst, value } => {
@@ -916,6 +923,7 @@ impl Inst {
             Inst::Open { path, .. } => vec![*path],
             Inst::ReadText { file, .. } => vec![*file],
             Inst::WriteText { file, text } => vec![*file, *text],
+            Inst::WriteBytes { file, bytes } => vec![*file, *bytes],
             Inst::Release { file, .. } => vec![*file],
             Inst::IntText { value, .. } => vec![*value],
             Inst::FloatText { value, .. } => vec![*value],
@@ -2188,6 +2196,27 @@ fn validate_function(function: &Function, module: &Module) -> Result<(), Violati
                         ));
                     }
                 }
+                Inst::WriteBytes { file, bytes } => {
+                    let held = types[file.0 as usize].clone();
+                    if held != Type::File {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", file.0, held.written()),
+                        ));
+                    }
+                    let found = types[bytes.0 as usize].clone();
+                    let wanted = Type::List(Box::new(Type::I64));
+                    if found != wanted {
+                        return Err(Violation::at(
+                            OPERAND_TYPE,
+                            function,
+                            Some(block),
+                            format!("`%{}` is a {}", bytes.0, found.written()),
+                        ));
+                    }
+                }
                 Inst::Release { file, .. } => {
                     let found = types[file.0 as usize].clone();
                     if found != Type::File {
@@ -2867,6 +2896,7 @@ pub(crate) fn kind(inst: &Inst) -> &'static str {
         Inst::Open { .. } => "open",
         Inst::ReadText { .. } => "read_text",
         Inst::WriteText { .. } => "write_text",
+        Inst::WriteBytes { .. } => "write_bytes",
         Inst::Release { .. } => "release",
         Inst::IntText { .. } => "int_text",
         Inst::FloatText { .. } => "float_text",
@@ -4336,7 +4366,7 @@ pub(crate) mod emission_coverage {
     /// the compiler does force is `kind`, whose match has no catch-all arm, so a new variant does
     /// not build until it is named there, and the person who names it is the one who finds this
     /// list short.
-    pub(crate) const ALL: [&str; 57] = [
+    pub(crate) const ALL: [&str; 58] = [
         "const",
         "bin",
         "param",
@@ -4355,6 +4385,7 @@ pub(crate) mod emission_coverage {
         "open",
         "read_text",
         "write_text",
+        "write_bytes",
         "release",
         "int_text",
         "float_text",
@@ -4406,6 +4437,7 @@ pub(crate) mod emission_coverage {
         "let xs = [1, 2, 3];\nprint(len(xs));\nprint(xs[0]);\n",
         "let xs = [1, 2];\nlet ys = push(xs, 3);\nprint(len(ys));\n",
         "let s = \"hello\";\nprint(text_length(s));\nprint(text_byte(s, 0));\nprint(text_slice(s, 1, 3));\n",
+        "let f = create(\"/yev/coverage/bytes.bin\");\nwrite_bytes(f, [0, 127, 255]);\n",
         "print(int_text(5));\nprint(float_text(1.5));\n",
         "let t = (1, 2);\nprint(t.0);\n",
         "let o = some(1);\nprint(1);\n",
