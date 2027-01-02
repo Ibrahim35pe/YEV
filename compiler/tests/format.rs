@@ -44,7 +44,7 @@ const FILES_WITH_COMMENTS: usize = 553;
 /// pin passes: measure it with the pin at `0` and the assertion's own message naming the count,
 /// then set the number it names. Measured that way at the commit that last changed it (`480e0c5`
 /// plus this patch): 2688.
-const COMMENTS: usize = 3315;
+const COMMENTS: usize = 3318;
 
 /// The files the lexer refuses, by name and code.
 ///

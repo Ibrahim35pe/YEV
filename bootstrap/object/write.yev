@@ -168,10 +168,13 @@ fn note() -> List < Int64 > {
 }
 
 // The section names, in the order the table holds them, each at the offset the string table gives it.
-fn section_names(text_relocations: Bool, frame_relocations: Bool) -> String {
+fn section_names(text_relocations: Bool, data_relocations: Bool, frame_relocations: Bool) -> String {
     var out: String = "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0";
     if (text_relocations) {
         out = out + ".rela.text\0";
+    }
+    if (data_relocations) {
+        out = out + ".rela.data\0";
     }
     if (frame_relocations) {
         out = out + ".rela.eh_frame\0";
@@ -591,7 +594,29 @@ let symtab_size: Int64 = 24 * symbol_count;
 // symbol table and name it as the table their symbol numbers are indexes into.
 let relocations: List < String > = relocation_lines(lines);
 let frames: List < String > = frame_lines(lines);
-let text_rela: Bool = len(relocations) > 0;
+// The fixups, split by the section they are in: the code's, the data's, and the ones the unwind
+// description names each function with. A fixup in a section this writer does not write a table for
+// is refused rather than written into the wrong one.
+var text_relocations: List < String > = [];
+var data_relocations: List < String > = [];
+var other_relocations: Int64 = 0;
+var rl: Int64 = 0;
+while (rl < len(relocations)) {
+    let fields: List < String > = fields_of(relocations[rl]);
+    if (decimal(fields[0]) == 1) {
+        text_relocations = push(text_relocations, relocations[rl]);
+    } else if (decimal(fields[0]) == 3) {
+        data_relocations = push(data_relocations, relocations[rl]);
+    } else {
+        other_relocations = other_relocations + 1;
+    }
+    rl = rl + 1;
+}
+if (other_relocations > 0) {
+    panic("a fixup is in a section this writer has no table for, and writing it into another section's table would be a wrong object rather than a missing one");
+}
+let text_rela: Bool = len(text_relocations) > 0;
+let data_rela: Bool = len(data_relocations) > 0;
 let frame_rela: Bool = len(frames) > 0;
 // The unwind description: the CIE, then one entry a function, each padded to a whole number of words.
 var frame_size: Int64 = 24;
@@ -607,10 +632,11 @@ while (f < len(frames)) {
 }
 let note_at: Int64 = frame_at + frame_size;
 let rela_text_at: Int64 = aligned(note_at + 20);
-let rela_frame_at: Int64 = aligned(rela_text_at + 24 * len(relocations));
+let rela_data_at: Int64 = aligned(rela_text_at + 24 * len(text_relocations));
+let rela_frame_at: Int64 = aligned(rela_data_at + 24 * len(data_relocations));
 let rela_end: Int64 = rela_frame_at + 24 * len(frames);
-let names: String = section_names(text_rela, frame_rela);
-let extra: Int64 = one_if(text_rela) + one_if(frame_rela);
+let names: String = section_names(text_rela, data_rela, frame_rela);
+let extra: Int64 = one_if(text_rela) + one_if(data_rela) + one_if(frame_rela);
 let section_count: Int64 = 10 + extra;
 let symtab_index: Int64 = 7 + extra;
 let shstrndx: Int64 = section_count - 1;
@@ -646,12 +672,19 @@ while (which < len(paths)) {
     // The two relocation tables: the fixups in the code, then the ones that name each function in the
     // unwind description.
     var r: Int64 = 0;
-    while (r < len(relocations)) {
-        let fields: List < String > = fields_of(relocations[r]);
+    while (r < len(text_relocations)) {
+        let fields: List < String > = fields_of(text_relocations[r]);
         write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
         r = r + 1;
     }
-    write_bytes(handle, zeros([], rela_frame_at - rela_text_at - 24 * len(relocations)));
+    write_bytes(handle, zeros([], rela_data_at - rela_text_at - 24 * len(text_relocations)));
+    var d: Int64 = 0;
+    while (d < len(data_relocations)) {
+        let fields: List < String > = fields_of(data_relocations[d]);
+        write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
+        d = d + 1;
+    }
+    write_bytes(handle, zeros([], rela_frame_at - rela_data_at - 24 * len(data_relocations)));
     var h: Int64 = 0;
     var entry_at: Int64 = 24;
     while (h < len(frames)) {
@@ -682,7 +715,10 @@ while (which < len(paths)) {
     write_bytes(handle, section_header([], name_at_of(names, ".eh_frame"), 1, 2, frame_at, frame_size, 0, 0, 8, 0));
     write_bytes(handle, section_header([], name_at_of(names, ".note.yev"), 7, 0, note_at, 20, 0, 0, 4, 0));
     if (text_rela) {
-        write_bytes(handle, section_header([], name_at_of(names, ".rela.text"), 4, 0, rela_text_at, 24 * len(relocations), symtab_index, 1, 8, 24));
+        write_bytes(handle, section_header([], name_at_of(names, ".rela.text"), 4, 0, rela_text_at, 24 * len(text_relocations), symtab_index, 1, 8, 24));
+    }
+    if (data_rela) {
+        write_bytes(handle, section_header([], name_at_of(names, ".rela.data"), 4, 0, rela_data_at, 24 * len(data_relocations), symtab_index, 3, 8, 24));
     }
     if (frame_rela) {
         write_bytes(handle, section_header([], name_at_of(names, ".rela.eh_frame"), 4, 0, rela_frame_at, 24 * len(frames), symtab_index, 5, 8, 24));
