@@ -55,6 +55,11 @@ The cost is the language's rather than this writer's: part 07 §7.2 says a `push
 part 16 §16.5 says the arena is never reclaimed. What a bootstrap program is supposed to do about that
 before phase 15's allocator exists is Q-31 in `docs/spec/OPEN-QUESTIONS.md`.
 
+The same rule caught the writer's own last list: ten section headers in one list is 640 bytes and cost
+more arena than everything else the writer did - the empty program's object needed between eight and
+twelve megabytes of arena for a thousand bytes of object. Each header is written where it is built
+now, and the same object needs between one and two megabytes, inside the default.
+
 **The peak is about 13.1 MB**: 11,650,944 for the runs the writes leave behind, plus 1,455,457 for the
 sections held as texts, plus the symbol and string tables while they are built. That is the number
 this writer is built against, and it is recorded here rather than discovered later.

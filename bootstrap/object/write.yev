@@ -9,6 +9,25 @@
 // Nothing here reads a program yet. The sections have their sizes and their contents in the next
 // slice; this one gets the layout right, which is the part every later slice has to keep.
 
+// The byte of a value, counting from the lowest, in the two's complement the file holds: `/` and `%`
+// truncate towards zero, so a negative value's byte is not `value % 256` but the remainder made
+// positive. The encoder in `bootstrap/assemble/assemble.yev` takes its bytes the same way.
+fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
+    let rest: Int64 = value % modulus;
+    if (rest < 0) {
+        return rest + modulus;
+    }
+    return rest;
+}
+
+fn floor_div(value: Int64, divisor: Int64) -> Int64 {
+    let quotient: Int64 = value / divisor;
+    if (value % divisor != 0 && value < 0) {
+        return quotient - 1;
+    }
+    return quotient;
+}
+
 fn u16_le(out: List < Int64 >, value: Int64) -> List < Int64 > {
     var next: List < Int64 > = push(out, value % 256);
     next = push(next, (value / 256) % 256);
@@ -32,8 +51,10 @@ fn u64_le(out: List < Int64 >, value: Int64) -> List < Int64 > {
     var rest: Int64 = value;
     var i: Int64 = 0;
     while (i < 8) {
-        next = push(next, rest % 256);
-        rest = rest / 256;
+        // The byte of a negative number is its two's complement byte, which is what `unsigned_mod`
+        // answers: `%` and `/` truncate towards zero, so `-4 % 256` is `-4` and not `252`.
+        next = push(next, unsigned_mod(rest, 256));
+        rest = floor_div(rest, 256);
         i = i + 1;
     }
     return next;
@@ -108,8 +129,27 @@ fn note() -> List < Int64 > {
 }
 
 // The section names, in the order the table holds them, each at the offset the string table gives it.
-fn section_names() -> String {
+fn section_names(relocations: Bool) -> String {
+    if (relocations) {
+        return "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0.rela.text\0.symtab\0.strtab\0.shstrtab\0";
+    }
     return "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0.symtab\0.strtab\0.shstrtab\0";
+}
+
+// Where a section's name starts in that table: `.rela.text` is the one name whose offset moves with
+// whether the object has relocations at all.
+fn name_at_of(names: String, wanted: String) -> Int64 {
+    var at: Int64 = 0;
+    while (at < text_length(names)) {
+        let end: Int64 = at + text_length(wanted);
+        if (end < text_length(names)) {
+            if (text_slice(names, at, end) == wanted && text_byte(names, end) == 0) {
+                return at;
+            }
+        }
+        at = at + 1;
+    }
+    return 0;
 }
 
 // One symbol: its name's offset in the string table, its kind and binding, the section it belongs to,
@@ -205,12 +245,19 @@ fn line_name(line: String) -> String {
 fn decimal(text: String) -> Int64 {
     var value: Int64 = 0;
     var at: Int64 = 0;
+    var negative: Bool = false;
     while (at < text_length(text)) {
         let b: Int64 = text_byte(text, at);
+        if (b == 45) {
+            negative = true;
+        }
         if (b >= 48 && b <= 57) {
             value = value * 10 + (b - 48);
         }
         at = at + 1;
+    }
+    if (negative) {
+        return 0 - value;
     }
     return value;
 }
@@ -295,7 +342,63 @@ fn symbol_value(line: String) -> Int64 {
     return 0;
 }
 
-fn header(machine: Int64, headers_at: Int64) -> List < Int64 > {
+// The relocations the encoder found: `rel`, the section the fixup is in, its offset, the kind, the
+// symbol's name and the addend. Only `.text`'s are written yet; a fixup in another section is named
+// as a limit in docs/bootstrap/object.md rather than written to the wrong place.
+fn relocation_lines(lines: List < String >) -> List < String > {
+    var out: List < String > = [];
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (line_name(lines[at]) == "rel") {
+            out = push(out, lines[at]);
+        }
+        at = at + 1;
+    }
+    return out;
+}
+
+fn fields_of(line: String) -> List < String > {
+    var out: List < String > = [];
+    let body: String = line_body(line);
+    var begin: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(body)) {
+        if (text_byte(body, at) == 9) {
+            out = push(out, text_slice(body, begin, at));
+            begin = at + 1;
+        }
+        at = at + 1;
+    }
+    out = push(out, text_slice(body, begin, text_length(body)));
+    return out;
+}
+
+fn index_of_name(named: List < String >, wanted: String) -> Int64 {
+    var at: Int64 = 0;
+    while (at < len(named)) {
+        if (symbol_name(named[at]) == wanted) {
+            return 7 + at;
+        }
+        at = at + 1;
+    }
+    return 0;
+}
+
+fn one_if(yes: Bool) -> Int64 {
+    if (yes) {
+        return 1;
+    }
+    return 0;
+}
+
+fn relocation(fields: List < String >, symbol: Int64) -> List < Int64 > {
+    var out: List < Int64 > = u64_le([], decimal(fields[1]));
+    out = u64_le(out, symbol * 4294967296 + decimal(fields[2]));
+    out = u64_le(out, decimal(fields[4]));
+    return out;
+}
+
+fn header(machine: Int64, headers_at: Int64, section_count: Int64, shstrndx: Int64) -> List < Int64 > {
     var head: List < Int64 > = [];
     head = push(head, 127);
     head = bytes_of(head, "ELF");
@@ -314,23 +417,9 @@ fn header(machine: Int64, headers_at: Int64) -> List < Int64 > {
     head = u16_le(head, 0);
     head = u16_le(head, 0);
     head = u16_le(head, 64);
-    head = u16_le(head, 10);
-    head = u16_le(head, 9);
+    head = u16_le(head, section_count);
+    head = u16_le(head, shstrndx);
     return head;
-}
-
-fn section_headers(names_length: Int64, symtab_size: Int64, symbol_count: Int64, strtab_size: Int64, text_at: Int64, text_size: Int64, rodata_at: Int64, rodata_size: Int64, data_at: Int64, data_size: Int64, bss_at: Int64, bss_size: Int64, frame_at: Int64, note_at: Int64, symtab_at: Int64, strtab_at: Int64, shstrtab_at: Int64) -> List < Int64 > {
-    var out: List < Int64 > = zeros([], 64);
-    out = section_header(out, 1, 1, 6, text_at, text_size, 0, 0, 16, 0);
-    out = section_header(out, 7, 1, 2, rodata_at, rodata_size, 0, 0, 8, 0);
-    out = section_header(out, 15, 1, 3, data_at, data_size, 0, 0, 8, 0);
-    out = section_header(out, 21, 8, 3, bss_at, bss_size, 0, 0, 16, 0);
-    out = section_header(out, 26, 1, 2, frame_at, 24, 0, 0, 8, 0);
-    out = section_header(out, 36, 7, 0, note_at, 20, 0, 0, 4, 0);
-    out = section_header(out, 46, 2, 0, symtab_at, symtab_size, 8, symbol_count, 8, 24);
-    out = section_header(out, 54, 3, 0, strtab_at, strtab_size, 0, 0, 1, 0);
-    out = section_header(out, 62, 3, 0, shstrtab_at, names_length, 0, 0, 1, 0);
-    return out;
 }
 
 // The seven symbols: the null one and one per section, each its own small run.
@@ -374,8 +463,16 @@ let data_at: Int64 = aligned(rodata_at + len(rodata));
 let bss_at: Int64 = aligned(data_at + len(data));
 let frame_at: Int64 = aligned(bss_at);
 let note_at: Int64 = frame_at + 24;
-let symtab_at: Int64 = aligned(note_at + 20);
-let names: String = section_names();
+// The relocations, and the table they are written into. The table comes before the symbol table and
+// names it as the table its symbol numbers are indexes into.
+let relocations: List < String > = relocation_lines(lines);
+let rela_at: Int64 = aligned(note_at + 20);
+let symtab_at: Int64 = aligned(rela_at + 24 * len(relocations));
+let names: String = section_names(len(relocations) > 0);
+let extra: Int64 = one_if(len(relocations) > 0);
+let section_count: Int64 = 10 + extra;
+let symtab_index: Int64 = 7 + extra;
+let shstrndx: Int64 = section_count - 1;
 // The symbols the program names, and the string table their names are held in: the null byte, then
 // each name and its terminator, with the offset each name starts at.
 let named: List < String > = symbol_lines(lines);
@@ -401,7 +498,7 @@ let machines: List < Int64 > = [62, 183];
 var which: Int64 = 0;
 while (which < len(paths)) {
     let handle: File = create(paths[which]);
-    write_bytes(handle, header(machines[which], headers_at));
+    write_bytes(handle, header(machines[which], headers_at, section_count, shstrndx));
     // The sections' bytes, each at the offset the layout gave it.
     write_bytes(handle, text);
     write_bytes(handle, zeros([], rodata_at - text_at - len(text)));
@@ -411,7 +508,16 @@ while (which < len(paths)) {
     // `.bss` has no bytes: its size is in its header and its offset is where the next section starts.
     write_bytes(handle, eh_frame());
     write_bytes(handle, note());
-    write_bytes(handle, zeros([], symtab_at - note_at - 20));
+    write_bytes(handle, zeros([], rela_at - note_at - 20));
+    // The relocations, each twenty-four bytes: the offset, the symbol and its kind in one word, and
+    // the addend.
+    var r: Int64 = 0;
+    while (r < len(relocations)) {
+        let fields: List < String > = fields_of(relocations[r]);
+        write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
+        r = r + 1;
+    }
+    write_bytes(handle, zeros([], symtab_at - rela_at - 24 * len(relocations)));
     write_bytes(handle, symbols());
     var n: Int64 = 0;
     while (n < len(named)) {
@@ -421,6 +527,19 @@ while (which < len(paths)) {
     write_bytes(handle, bytes_of([], strtab));
     write_bytes(handle, bytes_of([], names));
     write_bytes(handle, zeros([], headers_at - shstrtab_at - text_length(names)));
-    write_bytes(handle, section_headers(text_length(names), symtab_size, symbol_count, text_length(strtab), text_at, len(text), rodata_at, len(rodata), data_at, len(data), bss_at, bss_size, frame_at, note_at, symtab_at, strtab_at, shstrtab_at));
+    // The section headers: the null one, then the six sections, then the tables.
+    write_bytes(handle, zeros([], 64));
+    write_bytes(handle, section_header([], name_at_of(names, ".text"), 1, 6, text_at, len(text), 0, 0, 16, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".rodata"), 1, 2, rodata_at, len(rodata), 0, 0, 8, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".data"), 1, 3, data_at, len(data), 0, 0, 8, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".bss"), 8, 3, bss_at, bss_size, 0, 0, 16, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".eh_frame"), 1, 2, frame_at, 24, 0, 0, 8, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".note.yev"), 7, 0, note_at, 20, 0, 0, 4, 0));
+    if (len(relocations) > 0) {
+        write_bytes(handle, section_header([], name_at_of(names, ".rela.text"), 4, 0, rela_at, 24 * len(relocations), symtab_index, 1, 8, 24));
+    }
+    write_bytes(handle, section_header([], name_at_of(names, ".symtab"), 2, 0, symtab_at, symtab_size, symtab_index + 1, symbol_count, 8, 24));
+    write_bytes(handle, section_header([], name_at_of(names, ".strtab"), 3, 0, strtab_at, text_length(strtab), 0, 0, 1, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".shstrtab"), 3, 0, shstrtab_at, text_length(names), 0, 0, 1, 0));
     which = which + 1;
 }
