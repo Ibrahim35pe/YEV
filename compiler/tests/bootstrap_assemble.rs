@@ -618,7 +618,10 @@ fn the_walk_and_the_writer_make_stage_zeros_object_for_a_framed_program() {
     let writer = writer_built(&directory);
     // A frame and a fixup in one program: the frame is the unwind description the writer builds from
     // the walk's lines, and the call is the relocation whose symbol the walk now writes as an index.
-    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    call start\nstart:\n    ret\n    .cfi_endproc\n";
+    // The `.rodata` at the end is the other thing the walk has to read the way the assembler does:
+    // a `.byte` line is a list of values, and a walk that reads only the first one writes an object
+    // whose read-only data is short by the rest.
+    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    call start\nstart:\n    ret\n    .cfi_endproc\n    .section .rodata\n    .byte 1, 2, 3\n    .byte 4, 5\n    .text\n";
     let program_path = directory.join("program.txt");
     std::fs::write(&program_path, text).expect("the program is written");
     std::fs::write(

@@ -742,15 +742,18 @@ let text_rela: Bool = len(text_relocations) > 0;
 let data_rela: Bool = len(data_relocations) > 0;
 let frame_rela: Bool = len(frames) > 0;
 // The unwind description: the CIE, then one entry a function, each padded to a whole number of words.
+// The unwind description's size, measured from the entries themselves rather than from a formula
+// beside them: an entry's length depends on its augmentation text and on a padding to a whole
+// number of words, and a second formula for that is a second answer that drifts. It drifted here by
+// 88 bytes on the bootstrap program, which put every section after the description 88 bytes earlier
+// than the layout said and left the object 88 bytes short of its own section header table.
 var frame_size: Int64 = 24;
 var f: Int64 = 0;
+var frame_at_now: Int64 = 24;
 while (f < len(frames)) {
-    let fields: List < String > = fields_of(frames[f]);
-    var body: Int64 = 4 + 4 + 4 + 4 + 1 + text_length(fields[3]) / 2 + 1;
-    while ((body + 4) % 8 != 0) {
-        body = body + 1;
-    }
-    frame_size = frame_size + 4 + body;
+    let entry: List < Int64 > = frame_entry(fields_of(frames[f]), frame_at_now);
+    frame_size = frame_size + len(entry);
+    frame_at_now = frame_at_now + len(entry);
     f = f + 1;
 }
 let note_at: Int64 = frame_at + frame_size;

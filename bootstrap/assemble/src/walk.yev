@@ -127,6 +127,77 @@ pub fn dwarf_register(name: String) -> Int64 {
 
 // One number in the unsigned little-endian base-128 form the unwind tables write: seven bits a
 // byte, low first, with the top bit saying another byte follows.
+// The advance an opcode group needs when instructions have gone by since the last one: the distance
+// from `before` to `after`, in the narrowest of the four encodings the format gives it, and nothing at
+// all when the distance is zero - `0x40` with a delta of zero is not an advance, it is a different
+// instruction.
+// The eight bytes of a `.quad`, from its decimal digits: the value is sixty-four bits and not an
+// `Int64`, so a constant above the largest `Int64` - the emitter writes two of them for the ends of
+// the range - is read here as the pattern it is. The digits are multiplied in with the carry kept,
+// eight bytes at a time, and a leading minus leaves the two's complement of the value.
+pub fn quad_bytes(value: String) -> List < Int64 > {
+    var bytes: List < Int64 > = [0, 0, 0, 0, 0, 0, 0, 0];
+    var at: Int64 = 0;
+    var minus: Bool = false;
+    if (text_byte(value, 0) == 45) {
+        minus = true;
+        at = 1;
+    }
+    while (at < text_length(value)) {
+        var carry: Int64 = text_byte(value, at) - 48;
+        var next: List < Int64 > = [];
+        var k: Int64 = 0;
+        while (k < 8) {
+            let total: Int64 = bytes[k] * 10 + carry;
+            next = push(next, total - (total / 256) * 256);
+            carry = total / 256;
+            k = k + 1;
+        }
+        bytes = next;
+        at = at + 1;
+    }
+    if (minus) {
+        var carry: Int64 = 1;
+        var inverted: List < Int64 > = [];
+        var j: Int64 = 0;
+        while (j < 8) {
+            let total: Int64 = 255 - bytes[j] + carry;
+            inverted = push(inverted, total - (total / 256) * 256);
+            carry = total / 256;
+            j = j + 1;
+        }
+        bytes = inverted;
+    }
+    return bytes;
+}
+
+pub fn advance_between(ins: List < Int64 >, before: Int64, after: Int64) -> List < Int64 > {
+    var out: List < Int64 > = ins;
+    let delta: Int64 = after - before;
+    if (delta <= 0) {
+        return out;
+    }
+    if (delta < 64) {
+        return push(out, 64 + delta);
+    }
+    if (delta < 256) {
+        return push(push(out, 2), delta);
+    }
+    if (delta < 65536) {
+        out = push(push(out, 3), delta - (delta / 256) * 256);
+        return push(out, delta / 256);
+    }
+    out = push(push(out, 4), delta - (delta / 256) * 256);
+    var rest: Int64 = delta / 256;
+    var left: Int64 = 3;
+    while (left > 0) {
+        out = push(out, rest - (rest / 256) * 256);
+        rest = rest / 256;
+        left = left - 1;
+    }
+    return out;
+}
+
 pub fn uleb(prefix: List < Int64 >, value: Int64) -> List < Int64 > {
     var out: List < Int64 > = prefix;
     var rest: Int64 = value;
@@ -227,6 +298,22 @@ pub fn quoted(text: String) -> String {
 }
 
 // The first word of a directive's arguments.
+// The parts of a directive's argument, split at the commas: a `.byte` line is a list of values.
+pub fn comma_parts(text: String) -> List < String > {
+    var out: List < String > = [];
+    var start: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 44) {
+            out = push(out, text_slice(text, start, at));
+            start = at + 1;
+        }
+        at = at + 1;
+    }
+    out = push(out, text_slice(text, start, text_length(text)));
+    return out;
+}
+
 pub fn first_word_of(text: String) -> String {
     var at: Int64 = 0;
     while (at < text_length(text)) {
@@ -443,6 +530,10 @@ pub fn walk(units: List < String >) -> List < String > {
     var in_frame: Bool = false;
     var frame_label: String = "";
     var frame_start: Int64 = 0;
+    // Where in the function the last group of opcodes was written. An opcode group that follows
+    // instructions needs the distance from the group before it, and a group written at the same
+    // offset as the one before it needs nothing at all.
+    var frame_at: Int64 = 0;
     var frame_ins: List < Int64 > = [];
     var cfa: Int64 = 8;
     var instructions: Int64 = 0;
@@ -496,12 +587,16 @@ pub fn walk(units: List < String >) -> List < String > {
                 } else if (name == "globl") {
                     global_names = push(global_names, argument);
                 } else if (name == "byte") {
-                    var values: List < Int64 > = [decimal_of(first_word_of(argument))];
-                    if (section == "bss") {
-                        bss_size = bss_size + 1;
-                    } else {
-                        let hex: String = hex_byte(values[0]);
-                        if (section == "text") {
+                    // A `.byte` line is a list: the emitter writes `.byte 1, 2, 3` where it has a
+                    // run, and reading only the first value of that list loses the rest. On the
+                    // bootstrap program that was 812 lines and 9,423 bytes of read-only data.
+                    let parts: List < String > = comma_parts(argument);
+                    var p: Int64 = 0;
+                    while (p < len(parts)) {
+                        let hex: String = hex_byte(decimal_of(trim(parts[p])));
+                        if (section == "bss") {
+                            bss_size = bss_size + 1;
+                        } else if (section == "text") {
                             text_parts = push(text_parts, hex);
                             text_size = text_size + text_length(hex) / 2;
                         } else if (section == "rodata") {
@@ -511,18 +606,13 @@ pub fn walk(units: List < String >) -> List < String > {
                             data_parts = push(data_parts, hex);
                             data_size = data_size + text_length(hex) / 2;
                         }
+                        p = p + 1;
                     }
                 } else if (name == "quad") {
                     let value: String = first_word_of(argument);
                     var bytes: List < Int64 > = [];
                     if (numeric(value) || (text_length(value) > 0 && text_byte(value, 0) == 45)) {
-                        var v: Int64 = number_of(value);
-                        var i: Int64 = 0;
-                        while (i < 8) {
-                            bytes = push(bytes, v - (v / 256) * 256);
-                            v = v / 256;
-                            i = i + 1;
-                        }
+                        bytes = quad_bytes(value);
                     } else {
                         bytes = [0, 0, 0, 0, 0, 0, 0, 0];
                         // A name written into a section is an absolute relocation at the place the
@@ -584,21 +674,30 @@ pub fn walk(units: List < String >) -> List < String > {
                     in_frame = true;
                     frame_label = last_label;
                     frame_start = here;
+                    frame_at = here;
                     frame_ins = [];
                     cfa = 8;
                 } else if (name == "cfi_def_cfa_offset") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     cfa = decimal_of(first_word_of(argument));
                     frame_ins = uleb(push(frame_ins, 14), cfa);
                 } else if (name == "cfi_adjust_cfa_offset") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     cfa = cfa + decimal_of(first_word_of(argument));
                     frame_ins = uleb(push(frame_ins, 14), cfa);
                 } else if (name == "cfi_def_cfa_register") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
                     if (reg < 0) {
                         panic("`.cfi_def_cfa_register` names a register the walk does not know: " + first_word_of(argument));
                     }
                     frame_ins = uleb(push(frame_ins, 13), reg);
                 } else if (name == "cfi_def_cfa") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
                     let offset: Int64 = decimal_of(after_comma(argument));
                     if (reg < 0) {
@@ -608,6 +707,8 @@ pub fn walk(units: List < String >) -> List < String > {
                     frame_ins = uleb(push(frame_ins, 12), reg);
                     frame_ins = uleb(frame_ins, offset);
                 } else if (name == "cfi_offset") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
                     let offset: Int64 = decimal_of(after_comma(argument));
                     if (reg < 0) {
@@ -625,6 +726,8 @@ pub fn walk(units: List < String >) -> List < String > {
                     frame_ins = push(frame_ins, 128 + reg);
                     frame_ins = uleb(frame_ins, 0 - offset / 8);
                 } else if (name == "cfi_restore") {
+                    frame_ins = advance_between(frame_ins, frame_at, here);
+                    frame_at = here;
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
                     if (reg < 0) {
                         panic("`.cfi_restore` names a register the walk does not know: " + first_word_of(argument));
