@@ -158,6 +158,17 @@ pub const CANNOT_WRITE_HEAD: &str = "error[YEV4035]: cannot write to `";
 pub const OPEN_CAUSE: &str = "`: ";
 /// The sentence a byte outside 0 to 255 stops with, in two parts around the value: the interpreter's
 /// own words and its own number, because a stop on either path must read the same.
+/// The sentence a program stops with when it would hold more files open than this back end has room
+/// to name: the path, length and mode tables are indexed by descriptor and hold `TABLE_ENTRIES`
+/// entries, so a descriptor at or past that has nowhere to be recorded. The interpreter has no such
+/// limit - its handle table grows - so this is a stated property of the back ends, the way the arena
+/// is (part 16 §16.5), and not a limit of the language.
+pub const NO_TABLE_ROOM: &str =
+    "error[YEV4082]: this run can name 256 open files, and this open is one past the table\n";
+/// How many descriptors the three per-file tables hold. Two kilobytes of eight-byte entries each,
+/// and the sentence above says the number because a reader of it should not have to count.
+pub const TABLE_ENTRIES: usize = 256;
+
 /// The sentence the interpreter raises for a write to a descriptor it opened for reading, in two
 /// parts around the path: the code, the path, and the words. A native back end does not track the
 /// mode in its handle, so it reads the flag it kept at open and stops before the write call - the
@@ -4237,6 +4248,10 @@ yev_list_close:
         ascii_literal(OPEN_CAUSE)
     ));
     out.push_str(&format!(
+        "yev_no_place:\n    .ascii {}\n",
+        ascii_literal(NO_TABLE_ROOM)
+    ));
+    out.push_str(&format!(
         "yev_read_only_head:\n    .ascii {}\n",
         ascii_literal(READ_ONLY_HEAD)
     ));
@@ -4496,6 +4511,8 @@ yev_open_call:
     syscall
     test %rax, %rax
     js yev_open_failed
+    cmp ${table_entries}, %rax
+    jae yev_open_no_room
     # The descriptor is the handle, and a write that fails later has only the descriptor: the path is
     # kept beside it so the message can name the file, as the interpreter's does (part 11 §11.5).
     mov -32(%rbp), %rcx
@@ -4513,6 +4530,14 @@ yev_open_call:
     mov %rbp, %rsp
     pop %rbp
     ret
+yev_open_no_room:
+    lea yev_no_place(%rip), %rsi
+    mov ${no_place}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov ${exit}, %rax
+    mov $1, %rdi
+    syscall
 yev_open_failed:
     # The kernel answers a failed syscall with -errno, and the cause the interpreter prints for that
     # number is the C library's word for it. This back end makes its own syscalls and has no library
@@ -4949,7 +4974,7 @@ yev_read_file_copied:
     ret
 yev_read_file_no_room:
     lea yev_no_room(%rip), %rsi
-    mov ${no_room}, %rdx
+    mov ${no_file_room}, %rdx
     mov $2, %rdi
     call yev_write
     mov -56(%rbp), %rdi
@@ -7076,7 +7101,7 @@ yev_pf_done:
         text_slice_cut_tail = TEXT_SLICE_CUT_TAIL.len(),
         read_limit = READ_LIMIT,
         file_size = FILE_SIZE.len(),
-        no_room = NO_ROOM.len(),
+        no_file_room = NO_ROOM.len(),
         task_failed_head = TASK_FAILED_HEAD.len(),
         task_failed_parent = TASK_FAILED_PARENT.len(),
         task_failed_program = TASK_FAILED_PROGRAM.len(),
@@ -7085,6 +7110,8 @@ yev_pf_done:
         cannot_write_head = CANNOT_WRITE_HEAD.len(),
         hold = HOLD.len(),
         open_cause = OPEN_CAUSE.len(),
+        no_place = NO_TABLE_ROOM.len(),
+        table_entries = TABLE_ENTRIES,
         read_only_head = READ_ONLY_HEAD.len(),
         read_only_tail = READ_ONLY_TAIL.len(),
         byte_range_head = BYTE_RANGE_HEAD.len(),

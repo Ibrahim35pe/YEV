@@ -1917,3 +1917,51 @@ fn the_interpreter_names_the_file_a_write_was_not_taken_by() {
         "`/dev/null` was opened for reading, and this writes to it"
     );
 }
+
+/// More files open at once than the back end has room to name stops the run rather than writing past
+/// the tables: the path, length and mode tables are indexed by descriptor and hold 256 entries, and
+/// the interpreter, whose handle table grows, has no such limit. A `File` cannot be held in a list
+/// or a struct, so the only way to hold many at once is many `let`s in one scope - which is what this
+/// program is, generated rather than typed.
+#[test]
+fn a_run_that_would_name_more_files_than_it_has_room_for_stops() {
+    let directory = common::scratch();
+    let path = directory.join("many.txt");
+    let mut source_text = String::new();
+    for index in 0..257 {
+        source_text.push_str(&format!("let f{index} = create(\"{}\");\n", path.display()));
+    }
+    source_text.push_str("print(\"all open\");\n");
+    let source = Source::new("test.yev", &source_text);
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let assembly = emitted(&compiled).expect("the emitter writes it");
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, &assembly).expect("the assembly is written");
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .expect("as runs");
+    assert!(assembled.status.success(), "as refused the module");
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .expect("ld runs");
+    assert!(linked.status.success(), "ld refused the module");
+    let run = common::output(&binary_path, Some(&directory)).expect("the program runs");
+    assert_eq!(run.status.code(), Some(1), "the run did not stop");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "",
+        "it printed anyway"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stderr),
+        "error[YEV4082]: this run can name 256 open files, and this open is one past the table\n"
+    );
+}

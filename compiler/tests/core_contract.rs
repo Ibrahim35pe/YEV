@@ -268,8 +268,9 @@ fn every_syscall_reads_its_number_from_the_target_description() {
     // twenty-sixth and twenty-seventh are the `write` and the `exit` of `yev_write_bytes`, which
     // a program writing bytes reaches instead of the `yev_write_handle` path, and the twenty-eighth
     // is the `exit` of `yev_write_check`, which stops a write to a descriptor opened for reading
-    // before the call is made.
-    const CALLS: usize = 28;
+    // before the call is made, and the twenty-ninth is the `exit` of the stop for a program that
+    // would hold more files open than the tables have room to name.
+    const CALLS: usize = 29;
     let line_of = |position: usize| source[..position].matches('\n').count() + 1;
     let mut described = 0;
     let mut literals: Vec<(usize, String)> = Vec::new();

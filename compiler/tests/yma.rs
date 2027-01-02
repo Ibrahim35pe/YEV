@@ -137,7 +137,7 @@ fn the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits() {
 /// measured table below is then the text the build path reads, so a line whose meaning changes there
 /// changes here and the host's lengths are what catch it. This file kept a copy of the translation
 /// until the encoding table needed the same text twice; the copy and the module answered the same
-/// 2,156 measured lines, and the copy is gone.
+/// 2,159 measured lines, and the copy is gone.
 fn to_yma(line: &str) -> String {
     yev::dialect::to_yma(&format!("{line}\n"))
         .trim()
@@ -438,7 +438,7 @@ fn host_line(line: &str) -> String {
 /// wrong: an opcode with its register field in the wrong place, a REX bit on the wrong operand or a
 /// displacement written at the wrong width all keep the count and change the instruction.
 ///
-/// The measured set is the same 2,156 lines `tests/yma-lengths.txt` records, so the table the encoder
+/// The measured set is the same 2,159 lines `tests/yma-lengths.txt` records, so the table the encoder
 /// reads is the table the host has already checked, and the comparison is the host's own bytes rather
 /// than a second reading of the same rule.
 #[test]

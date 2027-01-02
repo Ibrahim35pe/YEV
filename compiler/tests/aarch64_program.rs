@@ -4277,3 +4277,25 @@ fn a_write_the_file_does_not_take_names_the_file_on_the_arm() {
         "the stop is not the interpreter's sentence"
     );
 }
+
+/// The same stop on this target: a program that would hold more files open than the tables have
+/// entries stops with `YEV4082` rather than recording a descriptor past their end.
+#[test]
+fn a_run_that_would_name_more_files_than_it_has_room_for_stops_on_the_arm() {
+    let directory = scratch();
+    let path = directory.join("many.txt");
+    let mut source_text = String::new();
+    for index in 0..257 {
+        source_text.push_str(&format!("let f{index} = create(\"{}\");\n", path.display()));
+    }
+    source_text.push_str("print(\"all open\");\n");
+    let (status, written, said) = run_source(&source_text, &directory, "no-room");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(status, Some(1), "the run did not stop: {written} / {said}");
+    assert_eq!(written, "", "it printed anyway");
+    assert_eq!(
+        said,
+        "error[YEV4082]: this run can name 256 open files, and this open is one past the table\n",
+        "the stop is not the sentence the tables' size is stated with"
+    );
+}

@@ -29,7 +29,7 @@ and an operand is one of four shapes:
 
 A `rip`-relative operand has no base and carries its name: `M:-/-/1/0/yev_task`.
 
-The cases are the 2,156 distinct instruction lines the back end emits on the corpus, in
+The cases are the 2,159 distinct instruction lines the back end emits on the corpus, in
 `compiler/tests/yma-cases.txt`; Stage 0's reading of them is `compiler/tests/yma-reads.txt`, written
 by `YEV_BLESS=1 cargo test --test yma` through the same reader `yev build` calls.
 `compiler/tests/bootstrap_assemble.rs` holds the file to that table, case for case, and it is the
@@ -54,7 +54,7 @@ Two things the language does not have and the port does without:
   opcode's last byte, so that byte is written once, with the number, rather than pushed and changed.
 
 **The arena.** The arena is never reclaimed, so the run costs a few kilobytes a case. Measured by
-bisecting `--arena-bytes` over the 2,156 cases: the nearest failing value is 9,961,472 (the run
+bisecting `--arena-bytes` over the 2,159 cases: the nearest failing value is 9,961,472 (the run
 reaches the end of the arena and stops with `YEV5029`) and the nearest passing one is 10,027,008,
 probed in steps of 65,536. `compiler/tests/bootstrap_assemble.rs` builds at the passing value.
 

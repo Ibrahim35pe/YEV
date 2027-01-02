@@ -1075,6 +1075,7 @@ movzbl eax, [rdi+rbx-1]
 mulsd xmm0, [rbp-24]
 pushq [r10+rdx*8+32]
 subsd xmm0, [rbp-24]
+cmp rax, 256
 cmp rax, 4096
 ja 1f
 ja 7f
@@ -1178,6 +1179,7 @@ jae yev_ft_dec_strip
 jae yev_ft_range_exponent
 jae yev_ft_range_ok
 jae yev_me_yes
+jae yev_open_no_room
 jae yev_open_terminated
 jae yev_pf_after_zero_pad
 jae yev_pf_answer_alloc
@@ -1632,6 +1634,7 @@ lea rsi, [rip+yev_list_comma]
 lea rsi, [rip+yev_list_open]
 lea rsi, [rip+yev_memory]
 lea rsi, [rip+yev_newline]
+lea rsi, [rip+yev_no_place]
 lea rsi, [rip+yev_no_room]
 lea rsi, [rip+yev_open_cause]
 lea rax, [rip+yev_open_lengths]

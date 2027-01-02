@@ -1081,6 +1081,7 @@ f2 0f 10 45 b8
 f2 0f 59 45 e8	
 41 ff 74 d2 20	
 f2 0f 5c 45 e8	
+48 3d 00 01 00 00	
 48 3d 00 10 00 00	
 0f 87 00 00 00 00	2:4:1f:-4
 0f 87 00 00 00 00	2:4:7f:-4
@@ -1184,6 +1185,7 @@ f2 0f 5c 45 e8
 0f 83 00 00 00 00	2:4:yev_ft_range_exponent:-4
 0f 83 00 00 00 00	2:4:yev_ft_range_ok:-4
 0f 83 00 00 00 00	2:4:yev_me_yes:-4
+0f 83 00 00 00 00	2:4:yev_open_no_room:-4
 0f 83 00 00 00 00	2:4:yev_open_terminated:-4
 0f 83 00 00 00 00	2:4:yev_pf_after_zero_pad:-4
 0f 83 00 00 00 00	2:4:yev_pf_answer_alloc:-4
@@ -1638,6 +1640,7 @@ f2 0f 5c 45 e8
 48 8d 35 00 00 00 00	3:2:yev_list_open:-4
 48 8d 35 00 00 00 00	3:2:yev_memory:-4
 48 8d 35 00 00 00 00	3:2:yev_newline:-4
+48 8d 35 00 00 00 00	3:2:yev_no_place:-4
 48 8d 35 00 00 00 00	3:2:yev_no_room:-4
 48 8d 35 00 00 00 00	3:2:yev_open_cause:-4
 48 8d 05 00 00 00 00	3:2:yev_open_lengths:-4

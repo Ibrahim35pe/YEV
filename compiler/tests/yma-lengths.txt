@@ -1075,6 +1075,7 @@
 5	mulsd -24(%rbp), %xmm0
 5	pushq 32(%r10,%rdx,8)
 5	subsd -24(%rbp), %xmm0
+6	cmp $256, %rax
 6	cmp $4096, %rax
 6	ja 1f
 6	ja 7f
@@ -1178,6 +1179,7 @@
 6	jae yev_ft_range_exponent
 6	jae yev_ft_range_ok
 6	jae yev_me_yes
+6	jae yev_open_no_room
 6	jae yev_open_terminated
 6	jae yev_pf_after_zero_pad
 6	jae yev_pf_answer_alloc
@@ -1632,6 +1634,7 @@
 7	lea yev_list_open(%rip), %rsi
 7	lea yev_memory(%rip), %rsi
 7	lea yev_newline(%rip), %rsi
+7	lea yev_no_place(%rip), %rsi
 7	lea yev_no_room(%rip), %rsi
 7	lea yev_open_cause(%rip), %rsi
 7	lea yev_open_lengths(%rip), %rax

@@ -300,7 +300,10 @@ pub fn map_routines() -> String {
     text.push_str("    svc #0\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_file_size\n");
-    text.push_str(&format!("    mov x2, #{}\n", crate::native::NO_ROOM.len()));
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::NO_TABLE_ROOM.len()
+    ));
     text.push_str("    bl yev_write\n");
     text.push_str(&format!("    {}\n", mov_wide("x0", 32768)));
     text.push_str("    bl yev_print_i64_err\n");
@@ -946,6 +949,10 @@ pub fn opener() -> String {
     text.push_str("    b.pl yev_open_done\n");
     text.push_str("    bl yev_open_failed\n");
     text.push_str("yev_open_done:\n");
+    // A descriptor the tables have no entry for is refused here rather than recorded past their end:
+    // the path, length and mode tables are indexed by descriptor and hold `TABLE_ENTRIES` entries.
+    text.push_str(&format!("    cmp x0, #{}\n", crate::native::TABLE_ENTRIES));
+    text.push_str("    b.hs yev_open_no_room\n");
     // The path this descriptor was opened with, kept by descriptor number: a write the file does not
     // take names the file, and the failure path has only the descriptor. The path is the copy the
     // allocator filled, so it outlives this frame.
@@ -976,6 +983,17 @@ pub fn opener() -> String {
     // stubs, so the two native back ends agree by construction rather than by two copies of a
     // sentence. No frame of its own: the caller's is live, and the path's buffer and length are in
     // it. The errno is kept in `x9`, which `yev_write` does not touch.
+    text.push_str("yev_open_no_room:\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_no_place\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::NO_TABLE_ROOM.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
     text.push_str("yev_open_failed:\n");
     text.push_str("    str x0, [sp, #40]\n");
     text.push_str("    mov x0, #2\n");
@@ -2139,81 +2157,94 @@ pub fn errno_writer() -> String {
 
 /// The two pieces of the refusal message, in `.text` beside the other strings for the reason the
 /// program's own strings are there: `adr` reaches a name in its own section.
+/// One string in the code's own section, padded to a whole number of words.
+///
+/// An instruction after a sentence whose length is not a multiple of four lands off its boundary, and
+/// the linker refuses the branch that reaches it: `runtime_strings` already pads the four sentences it
+/// puts beside code, and every string here is beside code too - `task_report` and the drain are
+/// emitted after them - so every one of these is padded the same way. The padding is zero bytes and
+/// nothing writes them: the length each write is given is the sentence's own.
+fn padded_ascii(label: &str, sentence: &str) -> String {
+    let pad = (4 - sentence.len() % 4) % 4;
+    let padded = format!("{}{}", sentence, "\0".repeat(pad));
+    format!(
+        "{label}:\n    .ascii {}\n",
+        crate::yma::ascii_literal(&padded)
+    )
+}
+
+/// The strings the opener, the reader and the stops refer to.
 pub fn opener_strings() -> String {
     let mut text = String::new();
-    text.push_str(&format!(
-        "yev_cannot_open:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::CANNOT_OPEN_HEAD)
+    text.push_str(&padded_ascii(
+        "yev_cannot_open",
+        crate::native::CANNOT_OPEN_HEAD,
     ));
-    text.push_str("yev_open_colon:\n    .ascii \"`: \"\n");
-    text.push_str(&format!(
-        "yev_path_too_long:\n    .ascii {}\n",
-        crate::yma::ascii_literal("the path is longer than the heap has left\n")
+    text.push_str(&padded_ascii("yev_open_colon", "`: "));
+    text.push_str(&padded_ascii(
+        "yev_path_too_long",
+        "the path is longer than the heap has left\n",
     ));
-    text.push_str(&format!(
-        "yev_cannot_read:\n    .ascii {}\n",
-        crate::yma::ascii_literal("cannot read: ")
-    ));
+    text.push_str(&padded_ascii("yev_cannot_read", "cannot read: "));
     // The sentence the other two back ends print for YEV5034, from the same constant they print it
     // from: a run that reads too large a file says the same words on every target, and the number
     // after it is this target's limit.
-    text.push_str(&format!(
-        "yev_read_limit_sentence:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::FILE_SIZE)
+    text.push_str(&padded_ascii(
+        "yev_read_limit_sentence",
+        crate::native::FILE_SIZE,
     ));
     // The end of the arena, in the x86-64 back end's words and with its code: the two targets stop
     // the same run with the same sentence, and this one says nothing of its own about a heap.
-    text.push_str(&format!(
-        "yev_memory:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::MEMORY)
-    ));
+    text.push_str(&padded_ascii("yev_memory", crate::native::MEMORY));
     // The room a run has for waiting tasks, and the spawn it refused, in the x86-64 back end's own
     // words: the two targets stop the same run with the same sentence.
-    text.push_str(&format!(
-        "yev_task_room_message:\n    .ascii {}\nyev_task_room_spawn:\n    .ascii {}\nyev_task_room_close:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::TASK_ROOM),
-        crate::yma::ascii_literal(crate::native::TASK_ROOM_SPAWN),
-        crate::yma::ascii_literal(crate::native::TASK_ROOM_CLOSE)
+    text.push_str(&padded_ascii(
+        "yev_task_room_message",
+        crate::native::TASK_ROOM,
     ));
-    text.push_str("yev_line_end:\n    .ascii \"\\n\"\n");
+    text.push_str(&padded_ascii(
+        "yev_task_room_spawn",
+        crate::native::TASK_ROOM_SPAWN,
+    ));
+    text.push_str(&padded_ascii(
+        "yev_task_room_close",
+        crate::native::TASK_ROOM_CLOSE,
+    ));
+    text.push_str(&padded_ascii("yev_line_end", "\n"));
     // The sentence the x86 back end writes when a descriptor cannot be written through, from the
     // same words, so a stop on either path reads the same.
-    text.push_str(&format!(
-        "yev_cannot_write_head:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::CANNOT_WRITE_HEAD)
+    text.push_str(&padded_ascii(
+        "yev_cannot_write_head",
+        crate::native::CANNOT_WRITE_HEAD,
     ));
     // The sentence a byte outside 0 to 255 stops with, from the x86-64 back end's own words and
     // with its code: a stop on either path reads the same, and the number between the two parts is
     // the value the run actually had.
-    text.push_str(&format!(
-        "yev_byte_range_head:\n    .ascii {}\nyev_byte_range_tail:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::BYTE_RANGE_HEAD),
-        crate::yma::ascii_literal(crate::native::BYTE_RANGE_TAIL)
+    text.push_str(&padded_ascii(
+        "yev_byte_range_head",
+        crate::native::BYTE_RANGE_HEAD,
+    ));
+    text.push_str(&padded_ascii(
+        "yev_byte_range_tail",
+        crate::native::BYTE_RANGE_TAIL,
     ));
     // The sentence the interpreter raises for a write to a descriptor opened for reading, in two
-    // parts around the path, from the x86-64 back end's own constants.
-    text.push_str(&format!(
-        "yev_read_only_head:\n    .ascii {}\nyev_read_only_tail:\n    .ascii {}\n",
-        crate::yma::ascii_literal(crate::native::READ_ONLY_HEAD),
-        crate::yma::ascii_literal(crate::native::READ_ONLY_TAIL)
+    // parts around the path, and the sentence a program stops with when it would hold more files
+    // open than the tables have room to name.
+    text.push_str(&padded_ascii("yev_no_place", crate::native::NO_TABLE_ROOM));
+    text.push_str(&padded_ascii(
+        "yev_read_only_head",
+        crate::native::READ_ONLY_HEAD,
     ));
-    text.push_str(&format!(
-        "yev_errno_open:\n    .ascii {}\n",
-        crate::yma::ascii_literal(" (os error ")
+    text.push_str(&padded_ascii(
+        "yev_read_only_tail",
+        crate::native::READ_ONLY_TAIL,
     ));
-    text.push_str(&format!(
-        "yev_errno_close:\n    .ascii {}\n",
-        crate::yma::ascii_literal(")\n")
-    ));
-    text.push_str(&format!(
-        "yev_cause_unknown:\n    .ascii {}\n",
-        crate::yma::ascii_literal("Unknown error ")
-    ));
+    text.push_str(&padded_ascii("yev_errno_open", " (os error "));
+    text.push_str(&padded_ascii("yev_errno_close", ")\n"));
+    text.push_str(&padded_ascii("yev_cause_unknown", "Unknown error "));
     for (number, cause) in crate::native::ERRNO_CAUSES {
-        text.push_str(&format!(
-            "yev_cause_{number}:\n    .ascii {}\n",
-            crate::yma::ascii_literal(*cause)
-        ));
+        text.push_str(&padded_ascii(&format!("yev_cause_{number}"), cause));
     }
     text
 }
@@ -3125,7 +3156,7 @@ pub fn runtime_strings(module: &Module) -> String {
         ("yev_text_byte_head", crate::native::TEXT_BYTE_HEAD),
         ("yev_text_byte_middle", crate::native::TEXT_BYTE_MIDDLE),
         ("yev_text_byte_tail", crate::native::TEXT_BYTE_TAIL),
-        ("yev_file_size", crate::native::NO_ROOM),
+        ("yev_file_size", crate::native::NO_TABLE_ROOM),
         ("yev_subsequence_head", crate::native::SUBSEQUENCE_HEAD),
         ("yev_subsequence_middle", crate::native::SUBSEQUENCE_MIDDLE),
         (
