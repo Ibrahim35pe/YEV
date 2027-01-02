@@ -322,9 +322,13 @@ fn the_walk_writes_a_saved_register_by_its_dwarf_number() {
     );
     let got = std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
     let _ = std::fs::remove_dir_all(&directory);
-    assert!(
-        got.contains("frame\tmain\t0\t1\t8602c30d06\n"),
-        "the frame's rules are 0x86 (rbp, 6), 0x02 (16/8), 0xc3 (rbx, 3), 0x0d 0x06 (rbp, 6); the walk wrote {got:?}"
+    // The whole output, not only the line the name is about: the frame's rules are 0x86 (rbp, 6),
+    // 0x02 (16/8), 0xc3 (rbx, 3), 0x0d 0x06 (rbp, 6), and the five lines beside it are held with them
+    // so that a change anywhere in this program's output is this test's to answer for.
+    assert_eq!(
+        got,
+        "text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tmain\t1\t0\tg\nframe\tmain\t0\t1\t8602c30d06\n",
+        "the walk's six lines for the saved-register program"
     );
 }
 
