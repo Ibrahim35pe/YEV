@@ -256,7 +256,7 @@ const WALKED: [(&str, &str); 4] = [
     ),
     (
         "    call start\nstart:\n    ret\n",
-        "text\te800000000c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t5\tl\nrel\t1\t1\t4\tstart\t-4\n",
+        "text\te800000000c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t5\tl\nrel\t1\t1\t4\t#7\t-4\n",
     ),
     (
         "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    ret\n    .cfi_endproc\n",

@@ -20,6 +20,13 @@ fn built(sections: &str) -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
     let directory = common::scratch();
     let program_path = directory.join("program.txt");
     std::fs::write(&program_path, sections).expect("the program is written");
+    // The writer reads its program as units, so a small program is one unit.
+    let units_path = directory.join("units.txt");
+    std::fs::write(
+        &units_path,
+        format!("{}\t{}\n", program_path.display(), sections.len()),
+    )
+    .expect("the unit list is written");
     let writer_path = directory.join("write.yev");
     let object_path = directory.join("empty.o");
     let arm_path = directory.join("empty-arm.o");
@@ -28,10 +35,7 @@ fn built(sections: &str) -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
         program()
             .replace("/yev/object/empty.o", &object_path.display().to_string())
             .replace("/yev/object/empty-arm.o", &arm_path.display().to_string())
-            .replace(
-                "/yev/object/program.txt",
-                &program_path.display().to_string(),
-            ),
+            .replace("/yev/object/program.txt", &units_path.display().to_string()),
     )
     .expect("the writer is written");
     let binary = directory.join("write");

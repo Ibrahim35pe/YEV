@@ -363,7 +363,7 @@ pub fn relocation_line(fixup: String, section: Int64, start: Int64) -> String {
 // A fixup settled once the whole program has been walked: a named label is its own name, and a
 // numeric one - `1f`, `1b` - is the section's symbol with the label's offset in the addend, which is
 // what Stage 0 writes for the same instruction.
-pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) -> String {
+pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >, written: List < Int64 >) -> String {
     var fields: List < String > = [];
     var begin: Int64 = 0;
     var at: Int64 = 0;
@@ -386,6 +386,21 @@ pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) 
             }
             symbol = "@" + fields[0];
             addend = addend + value;
+        } else {
+            // A named symbol is written as its index in the symbol table: the writer's table starts at
+            // 7, and a lookup by name there would scan every symbol for every relocation.
+            var at: Int64 = 0;
+            var found: Int64 = -1;
+            while (at < len(names)) {
+                if (names[at] == symbol) {
+                    found = written[at];
+                }
+                at = at + 1;
+            }
+            if (found < 0) {
+                panic("`" + symbol + "` names no symbol this program writes");
+            }
+            symbol = "#" + int_text(found);
         }
     }
     return "rel\t" + fields[0] + "\t" + fields[1] + "\t" + fields[2] + "\t" + symbol + "\t" + int_text(addend);
@@ -661,11 +676,16 @@ pub fn walk(units: List < String >) -> List < String > {
     out = push(out, "rodata\t" + joined(rodata_parts));
     out = push(out, "data\t" + joined(data_parts));
     out = push(out, "bss\t" + int_text(bss_size));
+    var written_index: List < Int64 > = [];
+    var written_so_far: Int64 = 0;
     var s: Int64 = 0;
     while (s < len(names)) {
         if (numeric(names[s])) {
+            written_index = push(written_index, -1);
             s = s + 1;
         } else {
+            written_index = push(written_index, 7 + written_so_far);
+            written_so_far = written_so_far + 1;
         var written_binding: String = "l";
         var g: Int64 = 0;
         while (g < len(global_names)) {
@@ -680,7 +700,7 @@ pub fn walk(units: List < String >) -> List < String > {
     }
     var r: Int64 = 0;
     while (r < len(raw_rels)) {
-        out = push(out, resolve_rel(raw_rels[r], names, name_value));
+        out = push(out, resolve_rel(raw_rels[r], names, name_value, written_index));
         r = r + 1;
     }
     var fr: Int64 = 0;

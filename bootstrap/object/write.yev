@@ -266,6 +266,72 @@ fn hex_bytes(text: String) -> List < Int64 > {
 }
 
 // The line for one section: its name up to the tab, then what follows it.
+// The pieces of a text as one text, joined by halves: a text is a value here, so `a + b` copies both,
+// and adding a thousand pieces to one text costs the sum of their running lengths.
+fn joined(parts: List < String >) -> String {
+    var current: List < String > = parts;
+    if (len(current) == 0) {
+        return "";
+    }
+    while (len(current) > 1) {
+        var next: List < String > = [];
+        var i: Int64 = 0;
+        while (i + 1 < len(current)) {
+            next = push(next, current[i] + current[i + 1]);
+            i = i + 2;
+        }
+        if (i < len(current)) {
+            next = push(next, current[i]);
+        }
+        current = next;
+    }
+    return current[0];
+}
+
+// A text without the blanks at either end.
+fn trimmed(text: String) -> String {
+    var begin: Int64 = 0;
+    var end: Int64 = text_length(text);
+    while (begin < end) {
+        let b: Int64 = text_byte(text, begin);
+        if (b != 32 && b != 9 && b != 10 && b != 13) {
+            break;
+        }
+        begin = begin + 1;
+    }
+    while (end > begin) {
+        let b: Int64 = text_byte(text, end - 1);
+        if (b != 32 && b != 9 && b != 10 && b != 13) {
+            break;
+        }
+        end = end - 1;
+    }
+    return text_slice(text, begin, end);
+}
+
+// A unit's line: its path up to the tab, and what follows it.
+fn up_to_tab(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 9) {
+            return text_slice(text, 0, at);
+        }
+        at = at + 1;
+    }
+    return text;
+}
+
+fn after_tab(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 9) {
+            return text_slice(text, at + 1, text_length(text));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
 fn line_body(line: String) -> String {
     var at: Int64 = 0;
     while (at < text_length(line)) {
@@ -472,6 +538,12 @@ fn index_of_name(named: List < String >, wanted: String) -> Int64 {
     if (text_length(wanted) > 0 && text_byte(wanted, 0) == 64) {
         return decimal(text_slice(wanted, 1, text_length(wanted)));
     }
+    // `#` and a number is the symbol's own index: the assembler knows it and a lookup by name here
+    // would scan every symbol for every relocation, which for the bootstrap program is 181 million
+    // comparisons and an arena's worth of temporary names.
+    if (text_length(wanted) > 0 && text_byte(wanted, 0) == 35) {
+        return decimal(text_slice(wanted, 1, text_length(wanted)));
+    }
     var at: Int64 = 0;
     while (at < len(named)) {
         if (symbol_name(named[at]) == wanted) {
@@ -553,8 +625,36 @@ let OUT: String = "/yev/object/empty.o";
 let ARM_OUT: String = "/yev/object/empty-arm.o";
 let PROGRAM: String = "/yev/object/program.txt";
 // The program the object is written for: its sections, read before anything is written.
+//
+// It is read as units - one line a unit, its path and its size - because a text and a file read both
+// stop at 1,048,576 bytes, and the bootstrap program's lines are 1,812,126. The units are joined into
+// one list of lines here: what a line means does not depend on which file it came from, and the order
+// the units are listed in is the order the assembler wrote them.
 let program: File = open(PROGRAM);
-let lines: List < String > = split_lines(read_text(program));
+let listed: List < String > = split_lines(read_text(program));
+var lines: List < String > = [];
+var u: Int64 = 0;
+while (u < len(listed)) {
+    let entry: String = trimmed(listed[u]);
+    if (text_length(entry) > 0) {
+        let name: String = up_to_tab(entry);
+        let size: Int64 = decimal(after_tab(entry));
+        if (size > 1048576) {
+            panic("the unit " + name + " is " + int_text(size) + " bytes, and a read stops at 1048576");
+        }
+        let unit: File = open(name);
+        let part: List < String > = split_lines(read_text(unit));
+        var i: Int64 = 0;
+        while (i < len(part)) {
+            lines = push(lines, part[i]);
+            i = i + 1;
+        }
+    }
+    u = u + 1;
+}
+if (len(lines) == 0) {
+    panic("the units list names no line, and an object of nothing looks like a pass");
+}
 let text: List < Int64 > = hex_bytes(line_body(line_for(lines, "text")));
 let rodata: List < Int64 > = hex_bytes(line_body(line_for(lines, "rodata")));
 let data: List < Int64 > = hex_bytes(line_body(line_for(lines, "data")));
@@ -569,7 +669,10 @@ let frame_at: Int64 = aligned(bss_at);
 // The symbols the program names, and the string table their names are held in: the null byte, then
 // each name and its terminator, with the offset each name starts at.
 let named: List < String > = symbol_lines(lines);
-var strtab: String = "\0";
+// The string table is held as the pieces it is made of and joined once: a text grown by concatenation
+// costs the sum of its running lengths, and the bootstrap program's names are 449,160 bytes.
+var strtab_parts: List < String > = ["\0"];
+var strtab_size: Int64 = 1;
 var name_at: List < Int64 > = [];
 var sym_section: List < Int64 > = [];
 var sym_value: List < Int64 > = [];
@@ -577,8 +680,10 @@ var sym_global: List < Bool > = [];
 var locals: Int64 = 7;
 var s: Int64 = 0;
 while (s < len(named)) {
-    name_at = push(name_at, text_length(strtab));
-    strtab = strtab + symbol_name(named[s]) + "\0";
+    name_at = push(name_at, strtab_size);
+    strtab_parts = push(strtab_parts, symbol_name(named[s]));
+    strtab_parts = push(strtab_parts, "\0");
+    strtab_size = strtab_size + text_length(symbol_name(named[s])) + 1;
     sym_section = push(sym_section, symbol_section(named[s]));
     sym_value = push(sym_value, symbol_value(named[s]));
     let is_global: Bool = field_or(fields_of(named[s]), 3) == "g";
@@ -641,6 +746,7 @@ let section_count: Int64 = 10 + extra;
 let symtab_index: Int64 = 7 + extra;
 let shstrndx: Int64 = section_count - 1;
 let symtab_at: Int64 = aligned(rela_end);
+let strtab: String = joined(strtab_parts);
 let strtab_at: Int64 = symtab_at + symtab_size;
 let shstrtab_at: Int64 = strtab_at + text_length(strtab);
 let headers_at: Int64 = aligned(shstrtab_at + text_length(names));
