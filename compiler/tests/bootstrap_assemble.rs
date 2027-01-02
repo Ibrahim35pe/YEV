@@ -1,7 +1,8 @@
 //! The assembler's reader in YEV, held to Stage 0's reading case by case.
 //!
-//! `bootstrap/assemble/assemble.yev` reads a line of YMA into its parts - the mnemonic, whether the
-//! line carries a prefix, and each operand as the assembler classifies it - and encodes it. One line
+//! `bootstrap/assemble/src/encode.yev` reads a line of YMA into its parts - the mnemonic, whether the
+//! line carries a prefix, and each operand as the assembler classifies it - and encodes it, and the
+//! project's entry `bootstrap/assemble/src/assemble.yev` puts one line out a case. One line
 //! of its answer is one case, three fields: the reading, the bytes in hex, and the fields a name in
 //! them reaches. `tests/yma-reads.txt` is Stage 0's reading of the 2,159 instruction lines the back
 //! end emits and `tests/yma-bytes.txt` is Stage 0's encoding of them; this holds the file to both, a
@@ -46,9 +47,16 @@ fn table(name: &str) -> String {
 
 fn program() -> String {
     std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/assemble.yev"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/assemble.yev"),
     )
-    .expect("the assembler is there")
+    .expect("the assembler's entry is there")
+}
+
+fn module() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/encode.yev"),
+    )
+    .expect("the encoder is there")
 }
 
 /// The arena the encoder is built with. The default 8 MiB is not enough: the arena is never
@@ -64,16 +72,24 @@ fn built() -> (common::Scratch, PathBuf) {
     let directory = common::scratch();
     let cases_path = directory.join("cases.txt");
     std::fs::write(&cases_path, cases()).expect("the cases are written");
-    let program_path = directory.join("assemble.yev");
+    // The assembler is a project now: the encoder is a module and the cases are the entry beside it.
+    let project = directory.join("assembler");
+    std::fs::create_dir_all(project.join("src")).expect("the project is there");
     std::fs::write(
-        &program_path,
+        project.join("yev.toml"),
+        "name = \"assemble\"\nentry = \"src/assemble.yev\"\n",
+    )
+    .expect("the project is written");
+    std::fs::write(
+        project.join("src/assemble.yev"),
         program().replace("/yev/assemble/cases.txt", &cases_path.display().to_string()),
     )
-    .expect("the assembler is written");
+    .expect("the assembler's entry is written");
+    std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
     let binary = directory.join("assemble");
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
-        .arg(&program_path)
+        .arg(&project)
         .arg("-o")
         .arg(&binary)
         .arg("--arena-bytes")

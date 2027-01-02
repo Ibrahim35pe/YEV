@@ -3,7 +3,8 @@
 The seventh step of the chain from a `.yev` source to a running binary is the assembler: YMA text in,
 an ELF object out. It is being written in YEV, and this page is the form each piece of it is held to.
 
-`bootstrap/assemble/assemble.yev` is the reader and the encoder so far. It reads a line of YMA into
+`bootstrap/assemble/src/encode.yev` is the reader and the encoder so far, and
+`bootstrap/assemble/src/assemble.yev` is the entry that puts a case a line out. It reads a line of YMA into
 its parts and answers the bytes that line encodes to, and it answers both because neither can stand in
 for the other: a line read as the wrong register, the wrong scale or the wrong displacement can still
 encode to bytes that another case holds, and a line read correctly can encode wrongly.

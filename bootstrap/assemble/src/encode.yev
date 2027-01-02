@@ -14,7 +14,7 @@
 // The bytes are built as a list of numbers and printed as hex, because the language cannot write a
 // byte that is not text yet: `write_bytes` is the row after this one.
 
-struct Register {
+pub struct Register {
     name: String,
     width: String,
     index: Int64,
@@ -22,7 +22,7 @@ struct Register {
 
 // One operand, in whichever of the four shapes the text gave it. The fields a shape does not use are
 // empty or zero rather than absent, because a value here is one struct and not a union.
-struct Operand {
+pub struct Operand {
     kind: String,
     name: String,
     width: String,
@@ -39,7 +39,7 @@ struct Operand {
 
 // One form of the table: the mnemonic, the kinds its operands take, its opcode, where its operands
 // go, whether it writes a 64-bit operand size, and how wide its immediate is.
-struct Form {
+pub struct Form {
     mnemonic: String,
     kinds: List < String >,
     opcode: List < Int64 >,
@@ -49,26 +49,26 @@ struct Form {
     immediate: String,
 }
 
-fn at(text: String, i: Int64) -> Int64 {
+pub fn at(text: String, i: Int64) -> Int64 {
     if (i < 0 || i >= text_length(text)) {
         return -1;
     }
     return text_byte(text, i);
 }
 
-fn is_digit(b: Int64) -> Bool {
+pub fn is_digit(b: Int64) -> Bool {
     return b >= 48 && b <= 57;
 }
 
-fn is_hex_digit(b: Int64) -> Bool {
+pub fn is_hex_digit(b: Int64) -> Bool {
     return is_digit(b) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
 }
 
-fn is_letter(b: Int64) -> Bool {
+pub fn is_letter(b: Int64) -> Bool {
     return (b >= 97 && b <= 122) || (b >= 65 && b <= 90);
 }
 
-fn trim(text: String) -> String {
+pub fn trim(text: String) -> String {
     var start: Int64 = 0;
     var end: Int64 = text_length(text);
     while (start < end && (text_byte(text, start) == 32 || text_byte(text, start) == 9)) {
@@ -81,7 +81,7 @@ fn trim(text: String) -> String {
 }
 
 // The line before a `//` comment, with a `//` inside a quoted text left alone.
-fn strip_comment(line: String) -> String {
+pub fn strip_comment(line: String) -> String {
     var quoted: Bool = false;
     var i: Int64 = 0;
     while (i < text_length(line)) {
@@ -97,7 +97,7 @@ fn strip_comment(line: String) -> String {
     return line;
 }
 
-fn split_lines(text: String) -> List < String > {
+pub fn split_lines(text: String) -> List < String > {
     var out: List < String > = [];
     var begin: Int64 = 0;
     var i: Int64 = 0;
@@ -114,7 +114,7 @@ fn split_lines(text: String) -> List < String > {
     return out;
 }
 
-fn position_of(text: String, wanted: Int64) -> Int64 {
+pub fn position_of(text: String, wanted: Int64) -> Int64 {
     var i: Int64 = 0;
     while (i < text_length(text)) {
         if (text_byte(text, i) == wanted) {
@@ -125,7 +125,7 @@ fn position_of(text: String, wanted: Int64) -> Int64 {
     return -1;
 }
 
-fn registers_of(out: List < Register >, names: List < String >, width: String) -> List < Register > {
+pub fn registers_of(out: List < Register >, names: List < String >, width: String) -> List < Register > {
     var all: List < Register > = out;
     var i: Int64 = 0;
     while (i < len(names)) {
@@ -137,7 +137,7 @@ fn registers_of(out: List < Register >, names: List < String >, width: String) -
 
 // Every register of the target, in the order the number the encoding uses counts them. The table
 // lives in a function because a module cannot hold one (YEV2040, Q-29), and it is built once.
-fn registers() -> List < Register > {
+pub fn registers() -> List < Register > {
     var out: List < Register > = [];
     out = registers_of(out, ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"], "w64");
     out = registers_of(out, ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"], "w32");
@@ -149,7 +149,7 @@ fn registers() -> List < Register > {
 
 // The register this name is, as `name`, `width`, `index`, or nothing when the target has no such
 // register. A list rather than a struct because a list is what a caller reads by position.
-fn register_of(table: List < Register >, name: String) -> List < String > {
+pub fn register_of(table: List < Register >, name: String) -> List < String > {
     var i: Int64 = 0;
     while (i < len(table)) {
         if (table[i].name == name) {
@@ -160,7 +160,7 @@ fn register_of(table: List < Register >, name: String) -> List < String > {
     return [];
 }
 
-fn register_index_of(table: List < Register >, name: String) -> Int64 {
+pub fn register_index_of(table: List < Register >, name: String) -> Int64 {
     var i: Int64 = 0;
     while (i < len(table)) {
         if (table[i].name == name) {
@@ -173,7 +173,7 @@ fn register_index_of(table: List < Register >, name: String) -> Int64 {
 
 // Whether this text is a number the assembler reads: digits, or `0x` and hex digits, with an
 // optional sign.
-fn is_number(text: String) -> Bool {
+pub fn is_number(text: String) -> Bool {
     if (text_length(text) == 0) {
         return false;
     }
@@ -206,7 +206,7 @@ fn is_number(text: String) -> Bool {
     return true;
 }
 
-fn hex_value(b: Int64) -> Int64 {
+pub fn hex_value(b: Int64) -> Int64 {
     if (is_digit(b)) {
         return b - 48;
     }
@@ -224,7 +224,7 @@ fn hex_value(b: Int64) -> Int64 {
 // stopped at the type's own boundary would refuse the very constants a `movabs` exists to write.
 // The pair is folded into an Int64 at the end, by the sign of the top half, which is what the bit
 // pattern means. A magnitude past 2^64 stops here and names the text.
-fn number_of(text: String) -> Int64 {
+pub fn number_of(text: String) -> Int64 {
     var i: Int64 = 0;
     var negative: Bool = false;
     if (text_byte(text, 0) == 45) {
@@ -266,28 +266,28 @@ fn number_of(text: String) -> Int64 {
     return value;
 }
 
-fn no_operand() -> Operand {
+pub fn no_operand() -> Operand {
     return Operand("", "", "", 0, 0, "", 0, "", 0, 1, 0, "");
 }
 
-fn register_operand(name: String, width: String, index: Int64) -> Operand {
+pub fn register_operand(name: String, width: String, index: Int64) -> Operand {
     return Operand("R", name, width, index, 0, "", 0, "", 0, 1, 0, "");
 }
 
-fn immediate_operand(value: Int64) -> Operand {
+pub fn immediate_operand(value: Int64) -> Operand {
     return Operand("I", "", "", 0, value, "", 0, "", 0, 1, 0, "");
 }
 
-fn symbol_operand(name: String) -> Operand {
+pub fn symbol_operand(name: String) -> Operand {
     return Operand("S", "", "", 0, 0, "", 0, "", 0, 1, 0, name);
 }
 
-fn memory_operand(base: String, base_index: Int64, index_name: String, index_index: Int64, scale: Int64, displacement: Int64, symbol: String) -> Operand {
+pub fn memory_operand(base: String, base_index: Int64, index_name: String, index_index: Int64, scale: Int64, displacement: Int64, symbol: String) -> Operand {
     return Operand("M", "", "", 0, 0, base, base_index, index_name, index_index, scale, displacement, symbol);
 }
 
 // The terms of a memory operand: the sign, then the text of each, as `1|rax`, `-1|16`.
-fn terms_of(inner: String) -> List < String > {
+pub fn terms_of(inner: String) -> List < String > {
     var out: List < String > = [];
     var term: String = "";
     var sign: String = "1";
@@ -311,21 +311,21 @@ fn terms_of(inner: String) -> List < String > {
     return out;
 }
 
-fn sign_of(term: String) -> Int64 {
+pub fn sign_of(term: String) -> Int64 {
     if (text_byte(term, 0) == 45) {
         return -1;
     }
     return 1;
 }
 
-fn text_of(term: String) -> String {
+pub fn text_of(term: String) -> String {
     let bar: Int64 = position_of(term, 124);
     return trim(text_slice(term, bar + 1, text_length(term)));
 }
 
 // A memory operand read into its parts. A `rip` term is no base at all: the address is the program
 // counter's, which the field's own number says.
-fn memory_of(table: List < Register >, inner: String) -> Operand {
+pub fn memory_of(table: List < Register >, inner: String) -> Operand {
     var base: String = "-";
     var base_index: Int64 = 0;
     var index_name: String = "-";
@@ -371,7 +371,7 @@ fn memory_of(table: List < Register >, inner: String) -> Operand {
     return memory_operand(base, base_index, index_name, index_index, scale, displacement, symbol);
 }
 
-fn operand_of(table: List < Register >, part: String) -> Operand {
+pub fn operand_of(table: List < Register >, part: String) -> Operand {
     let text: String = trim(part);
     if (at(text, 0) == 91) {
         if (at(text, text_length(text) - 1) != 93) {
@@ -389,7 +389,7 @@ fn operand_of(table: List < Register >, part: String) -> Operand {
     return symbol_operand(text);
 }
 
-fn operand_text(op: Operand) -> String {
+pub fn operand_text(op: Operand) -> String {
     if (op.kind == "R") {
         return "R:" + op.name + "/" + op.width + "/" + int_text(op.index);
     }
@@ -402,7 +402,7 @@ fn operand_text(op: Operand) -> String {
     return "M:" + op.base + "/" + op.index_name + "/" + int_text(op.scale) + "/" + int_text(op.displacement) + "/" + op.symbol;
 }
 
-fn first_word(text: String) -> String {
+pub fn first_word(text: String) -> String {
     let space: Int64 = position_of(text, 32);
     if (space < 0) {
         return text;
@@ -410,7 +410,7 @@ fn first_word(text: String) -> String {
     return text_slice(text, 0, space);
 }
 
-fn rest_after(text: String, word: String) -> String {
+pub fn rest_after(text: String, word: String) -> String {
     if (text_length(word) >= text_length(text)) {
         return "";
     }
@@ -418,7 +418,7 @@ fn rest_after(text: String, word: String) -> String {
 }
 
 // The operands of a line, split on the commas that are not inside a memory operand.
-fn split_operands(rest: String) -> List < String > {
+pub fn split_operands(rest: String) -> List < String > {
     var out: List < String > = [];
     if (text_length(trim(rest)) == 0) {
         return out;
@@ -445,7 +445,7 @@ fn split_operands(rest: String) -> List < String > {
 }
 
 // The line's mnemonic and prefix, as one text and one flag: `rep stosq` is `stosq` with `rep`.
-fn mnemonic_of(body: String) -> String {
+pub fn mnemonic_of(body: String) -> String {
     let first: String = first_word(body);
     if (first == "rep") {
         return first_word(rest_after(body, first));
@@ -453,14 +453,14 @@ fn mnemonic_of(body: String) -> String {
     return first;
 }
 
-fn prefix_of(body: String) -> String {
+pub fn prefix_of(body: String) -> String {
     if (first_word(body) == "rep") {
         return "rep";
     }
     return "-";
 }
 
-fn operands_of(table: List < Register >, body: String) -> List < Operand > {
+pub fn operands_of(table: List < Register >, body: String) -> List < Operand > {
     var mnemonic: String = first_word(body);
     var rest: String = rest_after(body, mnemonic);
     if (mnemonic == "rep") {
@@ -477,7 +477,7 @@ fn operands_of(table: List < Register >, body: String) -> List < Operand > {
     return out;
 }
 
-fn reading_of(table: List < Register >, body: String) -> String {
+pub fn reading_of(table: List < Register >, body: String) -> String {
     var out: String = mnemonic_of(body) + "|p=" + prefix_of(body);
     let operands: List < Operand > = operands_of(table, body);
     var i: Int64 = 0;
@@ -492,7 +492,7 @@ fn reading_of(table: List < Register >, body: String) -> String {
 // kinds its operands take, the bytes its opcode is written with, where its operands go, whether it
 // writes a 64-bit operand size, and how wide its immediate is. The table lives in a function because
 // a module cannot hold one (YEV2040, Q-29).
-fn forms() -> List < Form > {
+pub fn forms() -> List < Form > {
     var out: List < Form > = [];
     out = push(out, Form("add", ["R64", "Imm"], [0x81], "Group", 0, true, "I8OrI32Signed"));
     out = push(out, Form("add", ["R32", "Imm"], [0x81], "Group", 0, false, "I8OrI32"));
@@ -616,7 +616,7 @@ fn forms() -> List < Form > {
     return out;
 }
 
-fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
+pub fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
     let rest: Int64 = value % modulus;
     if (rest < 0) {
         return rest + modulus;
@@ -626,7 +626,7 @@ fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
 
 // Division that rounds towards minus infinity, which is what taking a byte of a negative number is:
 // the machine's arithmetic shift fills with the sign, and `/` truncates towards zero.
-fn floor_div(value: Int64, divisor: Int64) -> Int64 {
+pub fn floor_div(value: Int64, divisor: Int64) -> Int64 {
     let quotient: Int64 = value / divisor;
     if (value % divisor != 0 && value < 0) {
         return quotient - 1;
@@ -635,7 +635,7 @@ fn floor_div(value: Int64, divisor: Int64) -> Int64 {
 }
 
 // The `index`-th byte of a value, counting from the lowest.
-fn byte_at(value: Int64, index: Int64) -> Int64 {
+pub fn byte_at(value: Int64, index: Int64) -> Int64 {
     var rest: Int64 = value;
     var k: Int64 = 0;
     while (k < index) {
@@ -645,7 +645,7 @@ fn byte_at(value: Int64, index: Int64) -> Int64 {
     return unsigned_mod(rest, 256);
 }
 
-fn truncate(value: Int64, bits: Int64) -> Int64 {
+pub fn truncate(value: Int64, bits: Int64) -> Int64 {
     if (bits == 8) {
         return unsigned_mod(value, 256) - 128 * (unsigned_mod(floor_div(value, 128), 2));
     }
@@ -653,17 +653,17 @@ fn truncate(value: Int64, bits: Int64) -> Int64 {
     return unsigned_mod(value, 4294967296) - 4294967296 * (unsigned_mod(floor_div(value, 2147483648), 2));
 }
 
-fn truncate8(value: Int64) -> Int64 {
+pub fn truncate8(value: Int64) -> Int64 {
     return unsigned_mod(value, 256) - 256 * (unsigned_mod(floor_div(value, 128), 2));
 }
 
-fn truncate32(value: Int64) -> Int64 {
+pub fn truncate32(value: Int64) -> Int64 {
     return unsigned_mod(value, 4294967296) - 4294967296 * (unsigned_mod(floor_div(value, 2147483648), 2));
 }
 
 // Whether the low byte of a value, sign-extended to the width of the destination, is the value
 // itself. That is the question the one-byte form answers.
-fn sign_extends_from_a_byte(value: Int64, destination_bits: Int64) -> Bool {
+pub fn sign_extends_from_a_byte(value: Int64, destination_bits: Int64) -> Bool {
     if (destination_bits == 32) {
         let narrowed: Int64 = truncate32(value);
         return truncate32(truncate8(narrowed)) == narrowed;
@@ -671,7 +671,7 @@ fn sign_extends_from_a_byte(value: Int64, destination_bits: Int64) -> Bool {
     return truncate8(value) == value;
 }
 
-fn kind_matches(kind: String, op: Operand) -> Bool {
+pub fn kind_matches(kind: String, op: Operand) -> Bool {
     if (kind == "R8") {
         return op.kind == "R" && op.width == "w8";
     }
@@ -702,7 +702,7 @@ fn kind_matches(kind: String, op: Operand) -> Bool {
     return op.kind == "M";
 }
 
-fn kinds_match(kinds: List < String >, operands: List < Operand >) -> Bool {
+pub fn kinds_match(kinds: List < String >, operands: List < Operand >) -> Bool {
     if (len(kinds) != len(operands)) {
         return false;
     }
@@ -717,7 +717,7 @@ fn kinds_match(kinds: List < String >, operands: List < Operand >) -> Bool {
 }
 
 // The immediate the operands carry, as `present`, `value`.
-fn immediate_of(operands: List < Operand >) -> List < Int64 > {
+pub fn immediate_of(operands: List < Operand >) -> List < Int64 > {
     var i: Int64 = 0;
     while (i < len(operands)) {
         if (operands[i].kind == "I") {
@@ -731,7 +731,7 @@ fn immediate_of(operands: List < Operand >) -> List < Int64 > {
 // Whether the immediate the operands carry fits the width a form takes: whether the byte pattern the
 // machine would write is the value that was written, and not whether the value is positive or
 // negative.
-fn immediate_fits(width: String, operands: List < Operand >) -> Bool {
+pub fn immediate_fits(width: String, operands: List < Operand >) -> Bool {
     let found: List < Int64 > = immediate_of(operands);
     if (found[0] == 0) {
         return true;
@@ -756,7 +756,7 @@ fn immediate_fits(width: String, operands: List < Operand >) -> Bool {
 }
 
 // The form a mnemonic and its operands match, or -1 when this target has none.
-fn form_index(table: List < Form >, mnemonic: String, operands: List < Operand >) -> Int64 {
+pub fn form_index(table: List < Form >, mnemonic: String, operands: List < Operand >) -> Int64 {
     var i: Int64 = 0;
     while (i < len(table)) {
         if (table[i].mnemonic == mnemonic && kinds_match(table[i].kinds, operands) && immediate_fits(table[i].immediate, operands)) {
@@ -767,11 +767,11 @@ fn form_index(table: List < Form >, mnemonic: String, operands: List < Operand >
     return -1;
 }
 
-fn is_wide_immediate(width: String) -> Bool {
+pub fn is_wide_immediate(width: String) -> Bool {
     return width == "I8OrI32" || width == "I8OrI32Signed";
 }
 
-fn immediate_width(width: String, operands: List < Operand >) -> String {
+pub fn immediate_width(width: String, operands: List < Operand >) -> String {
     let found: List < Int64 > = immediate_of(operands);
     let value: Int64 = found[1];
     if (width == "None") {
@@ -805,7 +805,7 @@ fn immediate_width(width: String, operands: List < Operand >) -> String {
     return "Byte";
 }
 
-fn push_immediate(bytes: List < Int64 >, width: String, operands: List < Operand >) -> List < Int64 > {
+pub fn push_immediate(bytes: List < Int64 >, width: String, operands: List < Operand >) -> List < Int64 > {
     let found: List < Int64 > = immediate_of(operands);
     let value: Int64 = found[1];
     var out: List < Int64 > = bytes;
@@ -831,7 +831,7 @@ fn push_immediate(bytes: List < Int64 >, width: String, operands: List < Operand
     return out;
 }
 
-fn push_opcode(bytes: List < Int64 >, opcode: List < Int64 >) -> List < Int64 > {
+pub fn push_opcode(bytes: List < Int64 >, opcode: List < Int64 >) -> List < Int64 > {
     var out: List < Int64 > = bytes;
     var i: Int64 = 0;
     while (i < len(opcode)) {
@@ -843,7 +843,7 @@ fn push_opcode(bytes: List < Int64 >, opcode: List < Int64 >) -> List < Int64 > 
 
 // Whether an operand needs a REX prefix of its own: `spl`, `bpl`, `sil` and `dil` are only reachable
 // with one, because their numbers meant `ah`, `ch`, `dh` and `bh` before the prefix existed.
-fn needs_a_rex(operands: List < Operand >) -> Bool {
+pub fn needs_a_rex(operands: List < Operand >) -> Bool {
     var i: Int64 = 0;
     while (i < len(operands)) {
         let op: Operand = operands[i];
@@ -855,20 +855,20 @@ fn needs_a_rex(operands: List < Operand >) -> Bool {
     return false;
 }
 
-fn operand_at(operands: List < Operand >, i: Int64) -> Operand {
+pub fn operand_at(operands: List < Operand >, i: Int64) -> Operand {
     if (i < 0 || i >= len(operands)) {
         return no_operand();
     }
     return operands[i];
 }
 
-fn is_accumulator_name(name: String) -> Bool {
+pub fn is_accumulator_name(name: String) -> Bool {
     return name == "rax" || name == "eax" || name == "al";
 }
 
 // The accumulator's own form, when the operands take it: the opcode with no ModRM byte, whose
 // register field is the accumulator's. -1 when the operands do not take it.
-fn accumulator(form: Form, operands: List < Operand >) -> Int64 {
+pub fn accumulator(form: Form, operands: List < Operand >) -> Int64 {
     if (form.shape != "Group") {
         return -1;
     }
@@ -915,7 +915,7 @@ fn accumulator(form: Form, operands: List < Operand >) -> Int64 {
     return wide;
 }
 
-fn scale_bits(scale: Int64) -> Int64 {
+pub fn scale_bits(scale: Int64) -> Int64 {
     if (scale == 1) {
         return 0;
     }
@@ -930,7 +930,7 @@ fn scale_bits(scale: Int64) -> Int64 {
 
 // How a memory operand is encoded: mod bits, r/m field, the SIB byte (-1 when none), how many
 // displacement bytes there are, the displacement, the fixup's type (0 when none) and its addend.
-fn memory_fields(op: Operand) -> List < Int64 > {
+pub fn memory_fields(op: Operand) -> List < Int64 > {
     if (op.base == "-") {
         // `[rip+name]`: the address is the program counter's plus a displacement the linker fills
         // in, so there is no base register and the whole field is the relocation's.
@@ -976,14 +976,14 @@ fn memory_fields(op: Operand) -> List < Int64 > {
     return [mod_bits, rm_field, sib, width, op.displacement, 0, 0];
 }
 
-fn hex_byte(value: Int64) -> String {
+pub fn hex_byte(value: Int64) -> String {
     let alphabet: String = "0123456789abcdef";
     let high: Int64 = unsigned_mod(floor_div(value, 16), 16);
     let low: Int64 = unsigned_mod(value, 16);
     return text_slice(alphabet, high, high + 1) + text_slice(alphabet, low, low + 1);
 }
 
-fn hex_of(bytes: List < Int64 >) -> String {
+pub fn hex_of(bytes: List < Int64 >) -> String {
     var out: String = "";
     var i: Int64 = 0;
     while (i < len(bytes)) {
@@ -997,7 +997,7 @@ fn hex_of(bytes: List < Int64 >) -> String {
 }
 
 // The bytes one form encodes to, and the fields a name in them reaches, as `hex`, `fixups`.
-fn encode_of(table: List < Form >, mnemonic: String, prefix: String, operands: List < Operand >) -> List < String > {
+pub fn encode_of(table: List < Form >, mnemonic: String, prefix: String, operands: List < Operand >) -> List < String > {
     let index: Int64 = form_index(table, mnemonic, operands);
     if (index < 0) {
         panic("no form of `" + mnemonic + "` takes these operands");
@@ -1175,7 +1175,7 @@ fn encode_of(table: List < Form >, mnemonic: String, prefix: String, operands: L
     return [hex_of(bytes), joined(fixups)];
 }
 
-fn joined(parts: List < String >) -> String {
+pub fn joined(parts: List < String >) -> String {
     var out: String = "";
     var i: Int64 = 0;
     while (i < len(parts)) {
@@ -1186,21 +1186,4 @@ fn joined(parts: List < String >) -> String {
         i = i + 1;
     }
     return out;
-}
-
-// The cases: one YMA instruction a line, and one reading, one encoding a line out.
-let CASES: String = "/yev/assemble/cases.txt";
-let registers_table: List < Register > = registers();
-let forms_table: List < Form > = forms();
-let handle: File = open(CASES);
-let cases: String = read_text(handle);
-let lines: List < String > = split_lines(cases);
-var line: Int64 = 0;
-while (line < len(lines)) {
-    let body: String = trim(strip_comment(lines[line]));
-    if (text_length(body) > 0) {
-        let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
-        print(reading_of(registers_table, body) + "\t" + encoded[0] + "\t" + encoded[1]);
-    }
-    line = line + 1;
 }

@@ -1,0 +1,24 @@
+// The assembler's entry: the cases, and the reading and the encoding of each of them a line out.
+//
+// The reader and the encoder are the module beside this file. They were one program with this loop
+// until the walk arrived: a program cannot import a program, so the encoder had to become a module
+// before anything could walk a program with it, and this is the loop it was split from, unchanged.
+
+import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, reading_of, Register, Form};
+
+// The cases: one YMA instruction a line, and one reading, one encoding a line out.
+let CASES: String = "/yev/assemble/cases.txt";
+let registers_table: List < Register > = registers();
+let forms_table: List < Form > = forms();
+let handle: File = open(CASES);
+let cases: String = read_text(handle);
+let lines: List < String > = split_lines(cases);
+var line: Int64 = 0;
+while (line < len(lines)) {
+    let body: String = trim(strip_comment(lines[line]));
+    if (text_length(body) > 0) {
+        let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
+        print(reading_of(registers_table, body) + "\t" + encoded[0] + "\t" + encoded[1]);
+    }
+    line = line + 1;
+}

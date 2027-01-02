@@ -11,7 +11,7 @@
 
 // The byte of a value, counting from the lowest, in the two's complement the file holds: `/` and `%`
 // truncate towards zero, so a negative value's byte is not `value % 256` but the remainder made
-// positive. The encoder in `bootstrap/assemble/assemble.yev` takes its bytes the same way.
+// positive. The encoder in `bootstrap/assemble/src/encode.yev` takes its bytes the same way.
 fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
     let rest: Int64 = value % modulus;
     if (rest < 0) {
