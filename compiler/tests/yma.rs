@@ -1,6 +1,6 @@
 //! YMA, held to the back end's own output (part 31 §31.3).
 //!
-//! Three things are checked here, and each one is watched failing before it lands:
+//! Four things are checked here, and each one is watched failing before it lands:
 //!
 //! 1. The mnemonic set of the assembler's table is exactly the mnemonic set the back end emits. It
 //!    is compared in both directions: a mnemonic the emitter gains and the table lacks is a break,
@@ -16,6 +16,10 @@
 //!    numbers can be re-measured after a change to it.
 //! 3. Each refusal is a case of its own: an unknown mnemonic, operands no form takes, an unknown
 //!    register, an unknown directive and a line that is none of the three.
+//! 4. Every measured line's bytes, and the fields a name in it reaches, are written down in
+//!    `tests/yma-cases.txt` and `tests/yma-bytes.txt`, one case a line, so that the assembler
+//!    written in YEV is held to this one over the whole set rather than over the cases someone
+//!    thought of. The lengths are the host assembler's; the bytes are this repository's.
 
 mod common;
 
@@ -127,93 +131,17 @@ fn the_assembler_accepts_exactly_the_mnemonics_the_back_end_emits() {
     );
 }
 
-/// An operand written the way the back end writes it, turned into YMA's spelling.
-fn to_yma_operand(operand: &str) -> String {
-    // An indirect operand is written with a star in the back end's syntax and is just a memory
-    // operand in YMA's.
-    let operand = operand.trim().trim_start_matches('*');
-    if let Some(register) = operand.strip_prefix('%') {
-        return register.to_string();
-    }
-    if let Some(immediate) = operand.strip_prefix('$') {
-        return immediate.to_string();
-    }
-    if let Some(open) = operand.find('(') {
-        let displacement = &operand[..open];
-        let inner = operand[open + 1..].trim_end_matches(')');
-        let parts: Vec<&str> = inner.split(',').collect();
-        let base = parts.first().copied().unwrap_or("");
-        let index = parts.get(1).copied().unwrap_or("");
-        let scale = parts.get(2).copied().unwrap_or("");
-        let mut text = String::from("[");
-        if base == "rip" {
-            text.push_str("rip+");
-            text.push_str(displacement);
-            if !index.is_empty() {
-                text.push('+');
-                text.push_str(index.trim_start_matches('%'));
-                text.push('*');
-                text.push_str(scale);
-            }
-        } else {
-            text.push_str(base.trim_start_matches('%'));
-            if !index.is_empty() {
-                text.push('+');
-                text.push_str(index.trim_start_matches('%'));
-                if !scale.is_empty() {
-                    text.push('*');
-                    text.push_str(scale);
-                }
-            }
-            if !displacement.is_empty() {
-                if displacement.starts_with('-') {
-                    text.push_str(displacement);
-                } else {
-                    text.push('+');
-                    text.push_str(displacement);
-                }
-            }
-        }
-        text.push(']');
-        return text;
-    }
-    operand.to_string()
-}
-
-/// A line the back end writes, in YMA: the mnemonic, then the operands in the manual's order.
+/// A line the back end writes, in YMA.
+///
+/// The translation is `yev::dialect::to_yma`, the one `yev build` calls, and not a copy of it: the
+/// measured table below is then the text the build path reads, so a line whose meaning changes there
+/// changes here and the host's lengths are what catch it. This file kept a copy of the translation
+/// until the encoding table needed the same text twice; the copy and the module answered the same
+/// 2,125 measured lines, and the copy is gone.
 fn to_yma(line: &str) -> String {
-    let line = line.trim();
-    let (mnemonic, rest) = match line.split_once(char::is_whitespace) {
-        Some((mnemonic, rest)) => (mnemonic, rest.trim()),
-        None => (line, ""),
-    };
-    if mnemonic == "rep" {
-        // `rep stosq` is a prefix and an instruction, which YMA writes the same way.
-        return format!("rep {rest}");
-    }
-    let mut operands: Vec<String> = Vec::new();
-    let mut depth = 0;
-    let mut start = 0;
-    for (index, character) in rest.char_indices() {
-        match character {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            ',' if depth == 0 => {
-                operands.push(to_yma_operand(&rest[start..index]));
-                start = index + 1;
-            }
-            _ => {}
-        }
-    }
-    if !rest.is_empty() {
-        operands.push(to_yma_operand(&rest[start..]));
-    }
-    operands.reverse();
-    if operands.is_empty() {
-        mnemonic.to_string()
-    } else {
-        format!("{mnemonic} {}", operands.join(", "))
-    }
+    yev::dialect::to_yma(&format!("{line}\n"))
+        .trim()
+        .to_string()
 }
 
 /// The measured side: every distinct instruction the emitter wrote, with what the host assembler
@@ -510,7 +438,7 @@ fn host_line(line: &str) -> String {
 /// wrong: an opcode with its register field in the wrong place, a REX bit on the wrong operand or a
 /// displacement written at the wrong width all keep the count and change the instruction.
 ///
-/// The measured set is the same 2,085 lines `tests/yma-lengths.txt` records, so the table the encoder
+/// The measured set is the same 2,125 lines `tests/yma-lengths.txt` records, so the table the encoder
 /// reads is the table the host has already checked, and the comparison is the host's own bytes rather
 /// than a second reading of the same rule.
 #[test]
@@ -783,5 +711,184 @@ fn a_watch_on_a_name_with_no_slot_is_refused_by_name() {
         diagnostic.message.contains("has no slot to watch"),
         "the refusal says what is missing: {}",
         diagnostic.message
+    );
+}
+
+/// The assembler's answer for every line of the measured table, as the two files the YEV assembler
+/// is held to.
+///
+/// `tests/yma-cases.txt` is the input: one line a case, in the spelling YMA reads. The measured table
+/// beside it is in the emitter's spelling, and `dialect::to_yma` is the translation the build path
+/// uses, so a case here is the line this assembler is handed rather than the line the emitter wrote.
+/// `tests/yma-bytes.txt` is the answer: the bytes the instruction encodes to, in hex, then a tab,
+/// then the fields a name in it reaches as `offset:type:symbol:addend`, one case a line.
+///
+/// These are the bytes `every_instruction_the_back_end_emits_encodes_to_the_bytes_the_host_writes`
+/// already holds to the host assembler's, case for case, so the table is not a second reading of the
+/// same rule: it is that comparison written down where a second implementation can be held to it. The
+/// table exists for the YEV assembler, which writes the same bytes or the difference is named here,
+/// one case a line.
+///
+/// Regenerate with `YEV_BLESS=1 cargo test --test yma`, and read the diff: a line that moves is a
+/// byte every YEV-built binary is made of.
+struct Case {
+    line: String,
+    bytes: Vec<u8>,
+    fixups: Vec<(usize, u32, String, i64)>,
+}
+
+/// The relocation type a field takes, as the number the ELF carries: the three names
+/// `linker::relocation_name` prints, so the table says what the linker will patch.
+fn relocation(kind: yev::yma::FixupKind) -> u32 {
+    use yev::yma::FixupKind;
+    match kind {
+        FixupKind::Absolute64 => yev::elf::R_X86_64_64,
+        FixupKind::PcRelative32 => yev::elf::R_X86_64_PC32,
+        FixupKind::Plt32 => yev::elf::R_X86_64_PLT32,
+        other => panic!("a case carries a field of a kind this table has no number for: {other:?}"),
+    }
+}
+
+fn encoding_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for (length, line) in measured() {
+        let text = to_yma(&line);
+        let yma = format!("{text}\n");
+        let assembly = match yev::yma::parse(&yma) {
+            Ok(assembly) => assembly,
+            Err(diagnostic) => panic!("`{text}` does not parse: {}", diagnostic.message),
+        };
+        assert_eq!(
+            assembly.items.len(),
+            1,
+            "`{text}` is one line and reads as {} items",
+            assembly.items.len()
+        );
+        let instruction = match assembly.items.first() {
+            Some(yev::yma::Item::Instruction(instruction)) => instruction,
+            _ => panic!("`{text}` is not an instruction"),
+        };
+        let encoded = yev::yma::encode(instruction);
+        assert_eq!(
+            encoded.bytes.len(),
+            length,
+            "`{text}` encodes to {} bytes where the host assembler measured {length}",
+            encoded.bytes.len()
+        );
+        cases.push(Case {
+            line: text,
+            bytes: encoded.bytes,
+            fixups: encoded
+                .fixups
+                .iter()
+                .map(|fixup| {
+                    (
+                        fixup.offset,
+                        relocation(fixup.kind),
+                        fixup.symbol.clone(),
+                        fixup.addend,
+                    )
+                })
+                .collect(),
+        });
+    }
+    cases
+}
+
+fn case_text(cases: &[Case]) -> String {
+    let mut text = String::new();
+    for case in cases {
+        text.push_str(&case.line);
+        text.push('\n');
+    }
+    text
+}
+
+fn bytes_text(cases: &[Case]) -> String {
+    let mut text = String::from(
+        "# The bytes the assembler writes for every line of tests/yma-cases.txt, one case a line:\n\
+         # the instruction's bytes in hex, then a tab, then the fields a name in it reaches as\n\
+         # `offset:type:symbol:addend`. The type is the number the ELF carries, and\n\
+         # `linker::relocation_name` prints its name.\n\
+         # Write it with\n\
+         #   YEV_BLESS=1 cargo test --test yma\n",
+    );
+    for case in cases {
+        let bytes: Vec<String> = case
+            .bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let fixups: Vec<String> = case
+            .fixups
+            .iter()
+            .map(|(offset, kind, symbol, addend)| format!("{offset}:{kind}:{symbol}:{addend}"))
+            .collect();
+        text.push_str(&format!("{}\t{}\n", bytes.join(" "), fixups.join(" ")));
+    }
+    text
+}
+
+#[test]
+fn every_case_encodes_to_the_bytes_the_table_records() {
+    let cases = encoding_cases();
+    assert!(
+        cases.len() > 2_000,
+        "the encoding table covers the measured set, and it is {} lines",
+        cases.len()
+    );
+    let written_cases = case_text(&cases);
+    let written_bytes = bytes_text(&cases);
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let cases_path = directory.join("yma-cases.txt");
+    let bytes_path = directory.join("yma-bytes.txt");
+    if std::env::var_os("YEV_BLESS").is_some() {
+        std::fs::write(&cases_path, &written_cases).expect("the cases are writable");
+        std::fs::write(&bytes_path, &written_bytes).expect("the bytes are writable");
+        return;
+    }
+    let stored_cases = std::fs::read_to_string(&cases_path).expect("the cases are there");
+    let stored_bytes = std::fs::read_to_string(&bytes_path).expect("the bytes are there");
+    assert_eq!(
+        stored_cases, written_cases,
+        "the cases are not the lines this table was written from: regenerate with `YEV_BLESS=1 \
+         cargo test --test yma` and read the diff"
+    );
+    let now: Vec<&str> = written_bytes
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let before: Vec<&str> = stored_bytes
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        now.len(),
+        before.len(),
+        "the table holds {} cases and this tree encodes {}: regenerate with `YEV_BLESS=1 cargo test \
+         --test yma` and say in the commit what moved",
+        before.len(),
+        now.len()
+    );
+    let differ: Vec<String> = now
+        .iter()
+        .zip(before.iter())
+        .enumerate()
+        .filter(|(_, (now_line, before_line))| now_line != before_line)
+        .map(|(index, (now_line, before_line))| {
+            format!("case {index}: this tree `{now_line}`, the table `{before_line}`")
+        })
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{} of {} cases encode to different bytes than the table records:\n{}",
+        differ.len(),
+        now.len(),
+        differ
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<String>>()
+            .join("\n")
     );
 }

@@ -1,0 +1,2125 @@
+pop rax
+pop rbp
+pop rbx
+pop rcx
+pop rdi
+push rax
+push rbp
+push rbx
+push rcx
+push rdi
+ret
+and al, cl
+cmp eax, ecx
+cqto
+dec eax
+dec ecx
+dec esi
+mov al, 1
+mov [rdi], cl
+mov [rdi], dl
+mov ecx, eax
+mov edx, eax
+mov eax, ebx
+mov ecx, ebx
+mov esi, ecx
+neg eax
+neg ecx
+or al, cl
+pop r12
+pop r13
+pop r14
+pop r15
+pop r9
+push r12
+push r13
+push r14
+push r15
+push r9
+shl edx, cl
+syscall
+test al, al
+test eax, eax
+test ebx, ebx
+test ecx, ecx
+xor al, 1
+xor eax, eax
+xor edx, edx
+add dl, 48
+add rax, r10
+add rax, r11
+add rax, r12
+add r11d, r13d
+add rdi, r9
+add rsi, r9
+add r10, rax
+add r9, rax
+add rcx, rax
+add rcx, rcx
+add rcx, rdi
+add rdi, rdi
+and eax, 1
+and r14, rax
+and r8, rcx
+and rax, rcx
+and rdx, rcx
+and rax, rdx
+and rcx, rdx
+call [r10]
+cmp eax, 101
+cmp eax, 43
+cmp eax, 45
+cmp eax, 46
+cmp eax, 48
+cmp ecx, 48
+cmp eax, 53
+cmp eax, 69
+cmp eax, 9
+cmp ecx, 9
+cmp r8d, ecx
+cmp r8, r10
+cmp r9, r10
+cmp rdx, r10
+cmp rax, r11
+cmp eax, r11d
+cmp r13, r12
+cmp r8, r14
+cmp rbx, r14
+cmp rcx, r14
+cmp rcx, r15
+cmp eax, r15d
+cmp r10, r8
+cmp rcx, r8
+cmp r11, r9
+cmp r14, r9
+cmp r8, r9
+cmp rcx, r9
+cmp rdx, r9
+cmp eax, r9d
+cmp edx, r9d
+cmp r10, rax
+cmp r12, rax
+cmp rbx, rax
+cmp r10, rbx
+cmp r12, rbx
+cmp r8, rbx
+cmp r8, rcx
+cmp rax, rcx
+cmp rdx, rcx
+cmp rsi, rcx
+cmp r11, rdx
+cmp rax, rdx
+cmp rcx, rdx
+cmp rsi, rdx
+cmp r10, rsi
+cmp r9, rsi
+cmp rax, [rsi]
+dec r10
+dec r14
+dec r8
+dec r8d
+dec r9
+dec rbx
+dec rcx
+dec rdi
+dec rdx
+div rcx
+div rsi
+idiv rcx
+inc r10
+inc r11
+inc r13
+inc r14
+inc r14d
+inc r15
+inc r8
+inc r8d
+inc r9
+inc r9d
+inc rax
+inc rbx
+inc rcx
+inc rdi
+inc rdx
+inc rsi
+lea esi, [rcx-1]
+mov r9b, al
+mov [rdx+rbx], al
+mov [rax+rdx], cl
+mov [r9], dl
+mov r11d, eax
+mov [rbp-88], eax
+mov [rbp-96], eax
+mov r13d, edx
+mov r13d, esi
+mov r11, r10
+mov r9, r10
+mov rax, r10
+mov rcx, r10
+mov rdi, r10
+mov rdx, r10
+mov [rax], r10
+mov rax, r11
+mov rcx, r11
+mov rdi, r11
+mov rsi, r11
+mov [rax], r11
+mov r15d, r11d
+mov rax, r12
+mov rdi, r12
+mov rdx, r12
+mov rsi, r12
+mov [r14], r12d
+mov r12, r13
+mov rax, r13
+mov rdi, r13
+mov rsi, r13
+mov ecx, r13d
+mov edx, r13d
+mov esi, r13d
+mov r8d, r13d
+mov r8, r14
+mov rcx, r14
+mov rdi, r14
+mov rdx, r14
+mov rsi, r14
+mov rax, r15
+mov rcx, r15
+mov rdx, r15
+mov [rax], r15
+mov rax, r8
+mov rbx, r8
+mov rcx, r8
+mov rdi, r8
+mov rdx, r8
+mov [r9], r8
+mov eax, r8d
+mov ecx, r8d
+mov rbx, r9
+mov rdi, r9
+mov rsi, r9
+mov [rax], r9
+mov edx, r9d
+mov r11, rax
+mov r12, rax
+mov r13, rax
+mov r14, rax
+mov r8, rax
+mov r9, rax
+mov rcx, rax
+mov rdi, rax
+mov rdx, rax
+mov rsi, rax
+mov [r11], rax
+mov [rcx], rax
+mov rsp, rbp
+mov r10, rbx
+mov r8, rbx
+mov rax, rbx
+mov rdi, rbx
+mov rdx, rbx
+mov r15, rcx
+mov r9, rcx
+mov rax, rcx
+mov rdi, rcx
+mov rdx, rcx
+mov [rax], rcx
+mov r12, rdi
+mov rax, rdi
+mov rbx, rdi
+mov [rcx+0], rdi
+mov r11, rdx
+mov r14, rdx
+mov r8, rdx
+mov r9, rdx
+mov rax, rdx
+mov rdi, rdx
+mov rsi, rdx
+mov r10, rsi
+mov r12, rsi
+mov r13, rsi
+mov r8, rsi
+mov r9, rsi
+mov rdi, rsi
+mov rdx, rsi
+mov rbp, rsp
+mov al, [r10]
+mov al, [r9]
+mov r10, [r9]
+mov r8, [r9]
+mov rax, [rax]
+mov r8, [rcx]
+mov rdx, [rcx]
+mov rsi, [rcx]
+mov rax, [rdi]
+mov rdi, [rdi]
+mov rax, [rsi]
+mov rcx, [rsi]
+mov rsi, [rsi]
+mov ebx, [rbp-76]
+mov edx, [rbp-76]
+mov eax, [rbp-88]
+mov ebx, [rbp-92]
+mov edx, [rbp-92]
+mov ecx, [rbp-96]
+mov rcx, [rax+0]
+mov rax, [rsi+0]
+movb [rdi], 45
+movb [rsi], 49
+movzbl eax, [rdi]
+movzbl ecx, [rsi]
+movzbl edx, [rsi]
+neg r10
+neg rax
+or edx, r11d
+or rdx, rax
+or r12, rcx
+or rax, rdx
+rep stosq
+setb al
+setbe al
+sete al
+setl al
+setle al
+setne al
+setnp cl
+setp cl
+shl rcx, 1
+shr rax, 1
+shr eax, 5
+shr r11d, cl
+sub esi, 2
+sub eax, 48
+sub ecx, 48
+sub rax, r11
+sub rax, r12
+sub rax, r14
+sub ecx, r14d
+sub rcx, r8
+sub ecx, r8d
+sub r11, r9
+sub rax, r9
+sub rcx, r9
+sub rdx, r9
+sub r11, rax
+sub rcx, rax
+sub r10, rdx
+test r11, r11
+test r11d, r11d
+test r12, r12
+test r13d, r13d
+test r14, r14
+test r8, r8
+test r8d, r8d
+test r9, r9
+test r9b, r9b
+test rax, rax
+test rbx, rbx
+test rcx, rcx
+test rdi, rdi
+test rdx, rdx
+xor eax, 1
+xor r10, r10
+xor r10d, r10d
+xor r11, r11
+xor r11d, r11d
+xor r13, r13
+xor r14, r14
+xor r15, r15
+xor r8, r8
+xor r9, r9
+xor rax, rax
+xor rbx, rbx
+xor rcx, rcx
+xor rdi, rdi
+xor rdx, rdx
+xor rsi, rsi
+add r8, 1
+add rax, 1
+add rcx, 1
+add rdi, 1
+add rdx, 1
+add rax, 16
+add rdi, 16
+add rsp, 16
+add rdi, 24
+add rsp, 24
+add rsp, 32
+add r11, 8
+add rdi, 8
+add rdx, 8
+add rsi, 8
+add rsp, 8
+add rax, [rbp-16]
+add rax, [rbp-24]
+add rax, [rbp-32]
+add rax, [rbp-40]
+add rax, [rbp-80]
+and r8d, 31
+cmp rax, -1
+cmp rcx, -1
+cmp r14, 0
+cmp rax, 0
+cmp rcx, 0
+cmp r14, 1
+cmp rax, 1
+cmp rbx, 1
+cmp r12, 13
+cmp r12, 17
+cmp r14d, 17
+cmp r12, 2
+cmp rax, 2
+cmp rdx, 2
+cmp r12, 20
+cmp r12, 21
+cmp r12, 24
+cmp r12, 28
+cmp r12, 36
+cmp r11, 4
+cmp r12, 40
+cmp rax, [r13]
+cmp rax, [rbp-104]
+cmp rax, [rbp-16]
+cmp rdx, [rbp-16]
+cmp rax, [rbp-24]
+cmp rax, [rbp-40]
+cmp rax, [rbp-48]
+cmp rax, [rbp-64]
+cmp rax, [rbp-96]
+cmpb [rdi+rcx], 46
+cmpl [rbp-100], 0
+cmpl [rbp-64], 1
+imul r10, r10, 10
+imul r8, 16
+imul rdx, 2
+imul rax, 24
+imul rcx, 24
+imul rdi, 24
+imul rdx, 24
+imul rax, rax, 5
+imul r8, 8
+imul r9, 8
+imul rax, 8
+imul rcx, 8
+imul rdi, 8
+imul rdx, 8
+imul rax, r11
+imul rax, rbx
+imul rax, rdx
+imul rdx, rsi
+incb [rsi+r8]
+lea rdi, [r12+r12]
+lea rax, [r14+r15]
+lea rsi, [r14+r15]
+lea rcx, [r8+r9]
+lea rdx, [r8+r9]
+lea r10, [r8+rcx]
+lea rdi, [rax+rax]
+lea r11, [rax+rdi]
+lea rcx, [rax+rdi]
+lea r9, [rax+rdx]
+lea r9, [rbx+rax]
+lea rdi, [rcx+r14*8]
+lea rsi, [rcx+r14*8]
+lea rdi, [rdi+r14*8]
+lea r10, [rdi+r8]
+lea rsp, [rsp+rdx*8]
+lea rbx, [r13-1]
+lea r10, [rbp-1]
+lea rsi, [rbp-1]
+lea r9, [rbp-104]
+lea rsi, [rbp-112]
+lea r9, [rbp-120]
+lea r9, [rbp-16]
+lea rsi, [rbp-16]
+lea r9, [rbp-24]
+lea rsi, [rbp-24]
+lea r9, [rbp-32]
+lea rsi, [rbp-32]
+lea r9, [rbp-40]
+lea rsi, [rbp-48]
+lea r9, [rbp-56]
+lea rsi, [rbp-56]
+lea r9, [rbp-64]
+lea rsi, [rbp-64]
+lea rsi, [rbp-72]
+lea r9, [rbp-80]
+lea rsi, [rbp-80]
+lea rsi, [rbp-96]
+lea rcx, [r8+1]
+lea rcx, [rax+1]
+lea rdi, [r10+16]
+lea rdi, [r11+16]
+lea rdi, [r15+16]
+lea rax, [rax+16]
+lea rcx, [rax+16]
+lea rdi, [rax+16]
+lea rdx, [rax+16]
+lea rdi, [rax+24]
+lea rsi, [rcx+24]
+lea rdi, [rdx+24]
+lea rsi, [rcx+8]
+mov [r10+r11], al
+mov [r11+r8], al
+mov [rdi+r15], al
+mov [rsi+r8], al
+mov [rdx+r10], dil
+mov [rdx+rcx], dil
+mov [rbp-1], dil
+mov [r15+rax], dl
+mov [r14+r10*4], eax
+mov [r14+r8*4], eax
+mov [r14+4], eax
+mov [r14+r10*4], edx
+mov [rax+8], r10
+mov [rax-16], r11
+mov [rbp-16], r11
+mov [rbp-24], r11
+mov [rbp-32], r11
+mov [rbp-40], r11
+mov [rbp-48], r11
+mov [rax+8], r11
+mov [r14+rbx*4], r11d
+mov [rbp-76], r11d
+mov [rbp-80], r12
+mov [rbp-84], r13d
+mov [rax+8], r15
+mov [rbp-24], r8
+mov [rbp-56], r8
+mov [rbp-8], r8
+mov [rbp-112], r9
+mov [rbp-16], r9
+mov [rbp-24], r9
+mov [rbp-32], r9
+mov [rbp-40], r9
+mov [rbp-56], r9
+mov [rbp-64], r9
+mov [rbp-92], r9d
+mov [rbp-104], rax
+mov [rbp-112], rax
+mov [rbp-120], rax
+mov [rbp-128], rax
+mov [rbp-16], rax
+mov [rbp-24], rax
+mov [rbp-32], rax
+mov [rbp-40], rax
+mov [rbp-48], rax
+mov [rbp-56], rax
+mov [rbp-64], rax
+mov [rbp-72], rax
+mov [rbp-8], rax
+mov [rbp-80], rax
+mov [rbp-88], rax
+mov [rbp-96], rax
+mov [r11+32], rax
+mov [r11+40], rax
+mov [r11+8], rax
+mov [rcx+8], rax
+mov [r12], rcx
+mov [rdx+rax*8], rcx
+mov [rbp-104], rcx
+mov [rbp-128], rcx
+mov [rbp-16], rcx
+mov [rbp-24], rcx
+mov [rbp-40], rcx
+mov [rbp-48], rcx
+mov [rbp-56], rcx
+mov [rbp-64], rcx
+mov [rbp-72], rcx
+mov [rbp-80], rcx
+mov [rax+16], rcx
+mov [rax+24], rcx
+mov [rax+32], rcx
+mov [rax+40], rcx
+mov [rax+48], rcx
+mov [rax+56], rcx
+mov [rax+64], rcx
+mov [rax+72], rcx
+mov [rax+8], rcx
+mov [rbp-8], rdi
+mov [rax+rdx+0], rdi
+mov [rcx+16], rdi
+mov [rcx+8], rdi
+mov [rcx+r13*8], rdx
+mov [rcx+rax*8], rdx
+mov [rdi+rcx*8], rdx
+mov [rbp-16], rdx
+mov [rbp-24], rdx
+mov [rbp-64], rdx
+mov [rdi-8], rdx
+mov [rbp-16], rsi
+mov [rbp-8], rsi
+mov al, [r10+r8]
+mov rax, [r12]
+mov rcx, [r12]
+mov eax, [r14+r10*4]
+mov edx, [r14+r11*4]
+mov edx, [r14+r8*4]
+mov dl, [r9+r8]
+mov rdx, [r9+rcx*8]
+mov rdx, [rax+rcx*8]
+mov rsi, [rax+rcx*8]
+mov r14, [rcx+rax*8]
+mov rdi, [rcx+rbx*8]
+mov al, [rdi+r8]
+mov rbx, [rsi+rdi*1]
+mov rax, [rbp-104]
+mov rdi, [rbp-104]
+mov rsi, [rbp-104]
+mov rax, [rbp-112]
+mov rcx, [rbp-112]
+mov rdi, [rbp-112]
+mov r10, [rbp-120]
+mov rax, [rbp-120]
+mov rcx, [rbp-120]
+mov rdi, [rbp-120]
+mov rsi, [rbp-120]
+mov rax, [rbp-128]
+mov rcx, [rbp-128]
+mov rdi, [rbp-128]
+mov rsi, [rbp-128]
+mov rdx, [r9-16]
+mov r10, [rbp-16]
+mov r9, [rbp-16]
+mov rax, [rbp-16]
+mov rcx, [rbp-16]
+mov rdi, [rbp-16]
+mov rdx, [rbp-16]
+mov rsi, [rbp-16]
+mov rcx, [rdi-16]
+mov r10, [rbp-24]
+mov r8, [rbp-24]
+mov rax, [rbp-24]
+mov rcx, [rbp-24]
+mov rdi, [rbp-24]
+mov rdx, [rbp-24]
+mov rsi, [rbp-24]
+mov r10, [rbp-32]
+mov r8, [rbp-32]
+mov r9, [rbp-32]
+mov rax, [rbp-32]
+mov rcx, [rbp-32]
+mov rdi, [rbp-32]
+mov rsi, [rbp-32]
+mov r10, [rbp-40]
+mov r9, [rbp-40]
+mov rax, [rbp-40]
+mov rcx, [rbp-40]
+mov rdi, [rbp-40]
+mov rsi, [rbp-40]
+mov r10, [rbp-48]
+mov rax, [rbp-48]
+mov rcx, [rbp-48]
+mov rdi, [rbp-48]
+mov rdx, [rbp-48]
+mov rsi, [rbp-48]
+mov r12, [rbp-56]
+mov rax, [rbp-56]
+mov rcx, [rbp-56]
+mov rdi, [rbp-56]
+mov rdx, [rbp-56]
+mov rsi, [rbp-56]
+mov r9, [rbp-64]
+mov rax, [rbp-64]
+mov rcx, [rbp-64]
+mov rdi, [rbp-64]
+mov rdx, [rbp-64]
+mov rsi, [rbp-64]
+mov r10, [rbp-72]
+mov r9, [rbp-72]
+mov rax, [rbp-72]
+mov rcx, [rbp-72]
+mov rdi, [rbp-72]
+mov rdx, [rbp-72]
+mov rsi, [rbp-72]
+mov r9d, [rbp-76]
+mov rax, [rax-8]
+mov rcx, [rax-8]
+mov rdx, [rax-8]
+mov r8, [rbp-8]
+mov rcx, [rbp-8]
+mov rdi, [rbp-8]
+mov rsi, [rbp-8]
+mov r12, [rdi-8]
+mov r8, [rdi-8]
+mov rcx, [rdi-8]
+mov rsi, [rdi-8]
+mov r9, [rsi-8]
+mov rax, [rsi-8]
+mov rdx, [rsi-8]
+mov r10, [rbp-80]
+mov rax, [rbp-80]
+mov rcx, [rbp-80]
+mov rdi, [rbp-80]
+mov rsi, [rbp-80]
+mov rax, [rbp-88]
+mov rcx, [rbp-88]
+mov rdi, [rbp-88]
+mov rdx, [rbp-88]
+mov rsi, [rbp-88]
+mov rax, [rbp-96]
+mov rcx, [rbp-96]
+mov rdi, [rbp-96]
+mov rsi, [rbp-96]
+mov rax, [rsp+0]
+mov rax, [r10+16]
+mov rcx, [rax+16]
+mov rax, [rbp+16]
+mov rdi, [rcx+16]
+mov rdx, [r10+24]
+mov rax, [rbp+24]
+mov rax, [rbp+32]
+mov rax, [rbp+40]
+mov rax, [r10+8]
+mov rcx, [rax+8]
+mov rdx, [rcx+8]
+movb [rax+rdx], 0
+movb [r9], 45
+movzbl eax, [rax+rdx]
+movzbl edi, [rsi+rcx]
+movzbl ecx, [rsi+rdx]
+movzbq rax, al
+shl rax, 32
+shr rax, 32
+shr rcx, 52
+shr rdx, 52
+shr rcx, 63
+sub rcx, 1
+sub rsp, 112
+sub rsp, 16
+sub rsp, 32
+sub rsp, 48
+sub rsp, 64
+sub rsp, 80
+sub rsp, 96
+sub rax, [rbp-16]
+ucomisd xmm0, xmm1
+ucomisd xmm1, xmm2
+xorpd xmm2, xmm2
+addsd xmm0, [rbp-24]
+call yev_add
+call yev_alloc
+call yev_answer
+call yev_apart
+call yev_apply
+call yev_area
+call yev_area_1
+call yev_area_2
+call yev_at_most
+call yev_bad
+call yev_below
+call yev_body
+call yev_check
+call yev_code
+call yev_count
+call yev_describe
+call yev_difference_is
+call yev_divide
+call yev_double
+call yev_down
+call yev_drain
+call yev_early
+call yev_f
+call yev_fault_at
+call yev_fault_convert
+call yev_fault_float_range
+call yev_fault_subsequence
+call yev_fault_text_byte
+call yev_fault_text_slice_cut
+call yev_fault_text_slice_range
+call yev_fib
+call yev_first
+call yev_fp_cmp
+call yev_fp_scan
+call yev_ft_compare
+call yev_ft_decimal
+call yev_ft_inside
+call yev_half
+call yev_inner
+call yev_int_text
+call yev_key_equal
+call yev_magnitude
+call yev_main
+call yev_map_equal
+call yev_map_find
+call yev_map_insert
+call yev_middle
+call yev_open_handle
+call yev_other
+call yev_outer
+call yev_panic
+call yev_pick
+call yev_print_bool
+call yev_print_float
+call yev_print_i64
+call yev_print_i64_err
+call yev_print_newline
+call yev_print_space
+call yev_product_is
+call yev_quotient_is
+call yev_read_file
+call yev_read_handle
+call yev_read_through
+call yev_remainder
+call yev_same
+call yev_second
+call yev_show
+call yev_spin
+call yev_step
+call yev_sum_is
+call yev_text_equal
+call yev_text_grow
+call yev_text_join
+call yev_total
+call yev_twice
+call yev_waiter
+call yev_weight
+call yev_width
+call yev_work
+call yev_write
+call yev_write_handle
+call yev_write_it
+call yev_write_through
+cmpb [r9+r8], 48
+cmpb [rsi+r8], 57
+cmpl [r14+r8*4], 0
+cmpq [rcx+rbx*8], 0
+cmpq [rbp-48], 0
+cmpq [rbp-16], 2
+cmpq [rbp-16], 3
+cvtsi2sd xmm0, [rbp-64]
+cvttsd2si rax, xmm0
+divsd xmm0, [rbp-24]
+imul rax, [rbp-16]
+imul rax, [rbp-24]
+imul rax, [rbp-40]
+imul rax, [rbp-80]
+jmp 1b
+jmp 2b
+jmp 2f
+jmp 3f
+jmp 4b
+jmp 4f
+jmp 7f
+jmp 8f
+jmp read_copy_yev_main_1
+jmp read_done_yev_main_1
+jmp slice_copy_yev_main_11
+jmp slice_copy_yev_main_3
+jmp slice_copy_yev_main_7
+jmp slice_done_yev_main_11
+jmp slice_done_yev_main_3
+jmp slice_done_yev_main_7
+jmp yev__lambda0_b1
+jmp yev__lambda0_b2
+jmp yev__lambda0_b3
+jmp yev__lambda0_done
+jmp yev__lambda1_done
+jmp yev__lambda2_done
+jmp yev__lambda3_done
+jmp yev__lambda4_done
+jmp yev__lambda6_done
+jmp yev_add_b2
+jmp yev_add_b3
+jmp yev_add_done
+jmp yev_answer_done
+jmp yev_apart_b2
+jmp yev_apart_done
+jmp yev_apply_done
+jmp yev_area_1_done
+jmp yev_area_2_done
+jmp yev_area_b1
+jmp yev_area_b2
+jmp yev_area_b3
+jmp yev_area_b7
+jmp yev_area_done
+jmp yev_at_most_b2
+jmp yev_at_most_done
+jmp yev_below_b2
+jmp yev_below_done
+jmp yev_body_done
+jmp yev_check_b1
+jmp yev_check_done
+jmp yev_code_b1
+jmp yev_code_b2
+jmp yev_code_b3
+jmp yev_code_b7
+jmp yev_code_done
+jmp yev_count_b2
+jmp yev_count_done
+jmp yev_describe_b1
+jmp yev_describe_b2
+jmp yev_describe_b5
+jmp yev_describe_done
+jmp yev_difference_is_done
+jmp yev_divide_b2
+jmp yev_divide_b3
+jmp yev_divide_done
+jmp yev_double_done
+jmp yev_down_b2
+jmp yev_down_done
+jmp yev_drain_after
+jmp yev_drain_loop
+jmp yev_early_done
+jmp yev_errno_dispatch
+jmp yev_f_done
+jmp yev_fault
+jmp yev_fib_b2
+jmp yev_fib_done
+jmp yev_first_done
+jmp yev_fp_cmp_candidate_longer
+jmp yev_fp_cmp_digits
+jmp yev_fp_cmp_done
+jmp yev_fp_cmp_greater
+jmp yev_fp_cmp_text_longer
+jmp yev_fp_cmp_trim_candidate
+jmp yev_fp_cmp_trim_text
+jmp yev_fp_done
+jmp yev_fp_exp_loop
+jmp yev_fp_frac
+jmp yev_fp_int
+jmp yev_fp_parse_done
+jmp yev_fp_parse_mid
+jmp yev_fp_parse_search
+jmp yev_fp_parse_sign
+jmp yev_fp_parse_try
+jmp yev_ft_cmp_loop
+jmp yev_ft_dec_bs
+jmp yev_ft_dec_cp
+jmp yev_ft_dec_digits
+jmp yev_ft_dec_lsl
+jmp yev_ft_dec_lslz
+jmp yev_ft_dec_m5
+jmp yev_ft_dec_m5i
+jmp yev_ft_dec_strip_loop
+jmp yev_ft_dec_trim
+jmp yev_ft_dec_zero_check
+jmp yev_ft_inside_done
+jmp yev_half_b2
+jmp yev_half_done
+jmp yev_inc_done
+jmp yev_inner_b2
+jmp yev_inner_done
+jmp yev_int_text_copy
+jmp yev_magnitude_b2
+jmp yev_magnitude_b3
+jmp yev_magnitude_done
+jmp yev_main_b1
+jmp yev_main_b10
+jmp yev_main_b2
+jmp yev_main_b3
+jmp yev_main_b4
+jmp yev_main_b5
+jmp yev_main_b6
+jmp yev_main_b7
+jmp yev_main_b8
+jmp yev_main_done
+jmp yev_me_done
+jmp yev_me_entry
+jmp yev_me_next
+jmp yev_middle_done
+jmp yev_open_errno_cause
+jmp yev_open_errno_number
+jmp yev_open_path
+jmp yev_open_unknown_errno
+jmp yev_other_done
+jmp yev_outer_done
+jmp yev_pf_answer
+jmp yev_pf_answer_loop
+jmp yev_pf_carry
+jmp yev_pf_copy_up
+jmp yev_pf_done
+jmp yev_pf_exponent_copy
+jmp yev_pf_exponent_rest
+jmp yev_pf_fill
+jmp yev_pf_frac_digits
+jmp yev_pf_have
+jmp yev_pf_have_digits
+jmp yev_pf_low_go
+jmp yev_pf_render
+jmp yev_pf_scan_point
+jmp yev_pf_search
+jmp yev_pf_split_frac
+jmp yev_pf_split_whole
+jmp yev_pf_take_up
+jmp yev_pf_up_check
+jmp yev_pf_up_inside
+jmp yev_pf_whole_digits
+jmp yev_pf_whole_zeros
+jmp yev_pf_zero_pad
+jmp yev_pick_b2
+jmp yev_pick_b3
+jmp yev_pick_done
+jmp yev_print_space
+jmp yev_product_is_done
+jmp yev_quotient_is_done
+jmp yev_read_file_copy
+jmp yev_read_file_loop
+jmp yev_read_file_path
+jmp yev_read_handle_copy
+jmp yev_read_handle_loop
+jmp yev_read_through_done
+jmp yev_remainder_done
+jmp yev_same_b2
+jmp yev_same_done
+jmp yev_second_done
+jmp yev_show_b1
+jmp yev_show_b2
+jmp yev_show_b3
+jmp yev_show_b4
+jmp yev_show_b7
+jmp yev_show_done
+jmp yev_spin_b1
+jmp yev_spin_b2
+jmp yev_spin_done
+jmp yev_step_b2
+jmp yev_step_b3
+jmp yev_step_done
+jmp yev_sum_is_done
+jmp yev_text_equal
+jmp yev_text_grow_loop
+jmp yev_text_join_first
+jmp yev_text_join_room_first
+jmp yev_text_join_room_second_loop
+jmp yev_text_join_second_loop
+jmp yev_total_done
+jmp yev_triple_done
+jmp yev_twice_done
+jmp yev_waiter_done
+jmp yev_weight_b1
+jmp yev_weight_b2
+jmp yev_weight_b3
+jmp yev_weight_b6
+jmp yev_weight_done
+jmp yev_width_b1
+jmp yev_width_b2
+jmp yev_width_b5
+jmp yev_width_done
+jmp yev_work_done
+jmp yev_write_handle_loop
+jmp yev_write_it_done
+jmp yev_write_through_done
+lea r12, [r12+1]
+lea r11, [r8+r8+1]
+lea rsi, [rcx+rdx*8+16]
+lea rcx, [r12+rax*8+8]
+lea rsi, [r12+rax*8+8]
+lea rdi, [r12+rdx*8+8]
+lea rcx, [r13+rax*8+8]
+lea rcx, [r9+rax+8]
+lea rax, [rcx+rax+8]
+mov ecx, -1074
+mov esi, -1074
+mov esi, -1075
+mov eax, 1
+mov edi, 1
+mov edx, 1
+mov ebx, 2
+mov ecx, 2047
+mov ecx, 32
+mov eax, 48
+mov ecx, 64
+mov [rax+r8+8], r11
+mov [rax+r9+8], r11
+mov [rax+r11*1+8], rbx
+mov [rax+rdx+16], rdi
+mov [rax+rdx+8], rdi
+mov [rax+rsi+8], rdi
+mov [rax+rdx*8+8], rsi
+mov [rax+rdx+8], sil
+mov rdx, [r13+rcx*8]
+mov eax, [r14+rbx*4-4]
+mov r11, [rsi+r8+16]
+mov rdi, [r9+rsi+8]
+mov rdi, [rcx+rax*8+8]
+mov r11, [rsi+r8+8]
+mov rax, [rsp+8]
+movb [rdi+r15], 101
+movb [rdi+r15], 45
+movb [rdi+r15], 46
+movb [rdi+r15], 48
+movb [rsi+r8], 48
+movq rax, xmm0
+movsd [rbp-72], xmm0
+movsd xmm0, [rbp-16]
+movsd xmm1, [rbp-24]
+movsd xmm0, [rbp-32]
+movsd xmm1, [rbp-32]
+movsd xmm0, [rbp-40]
+movsd xmm0, [rbp-72]
+movzbl eax, [r10+r14]
+movzbl eax, [r10+r8]
+movzbl esi, [r8+rdx]
+movzbl r8d, [rax+rdx]
+movzbl r8d, [rax+rsi]
+movzbl r11d, [rcx+r10]
+movzbl eax, [rdi+r10]
+movzbl eax, [rdi+r13]
+movzbl eax, [rdi+r8]
+movzbl ecx, [rdi+r8]
+movzbl eax, [rsi+r11]
+movzbl eax, [rsi+r8]
+movzbl r9d, [rsi+r8]
+movzbl eax, [rdi+rbx-1]
+mulsd xmm0, [rbp-24]
+pushq [r10+rdx*8+32]
+subsd xmm0, [rbp-24]
+cmp rax, 4096
+ja 1f
+ja 7f
+ja yev_fault_memory
+ja yev_fp_after_int
+ja yev_fp_cmp_less
+ja yev_fp_exp
+ja yev_fp_exp_next
+ja yev_fp_no
+ja yev_ft_cmp_more
+ja yev_pf_last
+ja yev_read_file_no_room
+ja yev_text_join_room
+jae 1f
+jae 2f
+jae 3f
+jae 5f
+jae 6f
+jae 9f
+jae read_copied_yev_main_1
+jae yev_depth_yev__lambda0
+jae yev_depth_yev__lambda1
+jae yev_depth_yev__lambda2
+jae yev_depth_yev__lambda3
+jae yev_depth_yev__lambda4
+jae yev_depth_yev__lambda6
+jae yev_depth_yev_add
+jae yev_depth_yev_answer
+jae yev_depth_yev_apart
+jae yev_depth_yev_apply
+jae yev_depth_yev_area
+jae yev_depth_yev_area_1
+jae yev_depth_yev_area_2
+jae yev_depth_yev_at_most
+jae yev_depth_yev_bad
+jae yev_depth_yev_below
+jae yev_depth_yev_body
+jae yev_depth_yev_boom
+jae yev_depth_yev_check
+jae yev_depth_yev_code
+jae yev_depth_yev_count
+jae yev_depth_yev_describe
+jae yev_depth_yev_difference_is
+jae yev_depth_yev_divide
+jae yev_depth_yev_double
+jae yev_depth_yev_down
+jae yev_depth_yev_early
+jae yev_depth_yev_f
+jae yev_depth_yev_fib
+jae yev_depth_yev_first
+jae yev_depth_yev_half
+jae yev_depth_yev_inc
+jae yev_depth_yev_inner
+jae yev_depth_yev_magnitude
+jae yev_depth_yev_main
+jae yev_depth_yev_middle
+jae yev_depth_yev_other
+jae yev_depth_yev_outer
+jae yev_depth_yev_pick
+jae yev_depth_yev_product_is
+jae yev_depth_yev_quotient_is
+jae yev_depth_yev_read_through
+jae yev_depth_yev_remainder
+jae yev_depth_yev_same
+jae yev_depth_yev_second
+jae yev_depth_yev_show
+jae yev_depth_yev_spin
+jae yev_depth_yev_step
+jae yev_depth_yev_sum_is
+jae yev_depth_yev_total
+jae yev_depth_yev_triple
+jae yev_depth_yev_twice
+jae yev_depth_yev_waiter
+jae yev_depth_yev_weight
+jae yev_depth_yev_width
+jae yev_depth_yev_work
+jae yev_depth_yev_write_it
+jae yev_depth_yev_write_through
+jae yev_drain_out
+jae yev_fp_after_int
+jae yev_fp_cmp_candidate_longer
+jae yev_fp_cmp_equal
+jae yev_fp_cmp_text_longer
+jae yev_fp_end
+jae yev_fp_exp
+jae yev_fp_exp_end
+jae yev_fp_frac_drop
+jae yev_fp_int_drop
+jae yev_fp_no
+jae yev_fp_parse_found
+jae yev_fp_parse_none
+jae yev_ft_cmp_equal
+jae yev_ft_cmp_left
+jae yev_ft_cmp_right
+jae yev_ft_dec_bits
+jae yev_ft_dec_bs_end
+jae yev_ft_dec_copy
+jae yev_ft_dec_finish
+jae yev_ft_dec_m5e
+jae yev_ft_dec_strip
+jae yev_ft_range_exponent
+jae yev_ft_range_ok
+jae yev_me_yes
+jae yev_open_terminated
+jae yev_pf_after_zero_pad
+jae yev_pf_answer_alloc
+jae yev_pf_append_point
+jae yev_pf_copied
+jae yev_pf_exponent_mark
+jae yev_pf_fill_store
+jae yev_pf_filled
+jae yev_pf_split_point
+jae yev_pf_take_down
+jae yev_pf_whole_pad
+jae yev_pf_written
+jae yev_read_file_copied
+jae yev_read_file_full
+jae yev_read_file_terminated
+jae yev_read_handle_full
+jae yev_task_no_room
+jae yev_text_grow_done
+jae yev_text_join_done
+jae yev_text_join_room_done
+jae yev_text_join_room_second
+jae yev_text_join_second
+jb 1f
+jb yev_fp_cmp_greater
+jb yev_ft_cmp_less
+jb yev_ft_cmp_next
+jb yev_ft_dec_lsl_zero
+jb yev_pf_take_down
+jbe 2f
+jbe yev_ft_dec_emit
+je 1f
+je 2f
+je 8f
+je slice_cut_yev_main_11
+je slice_cut_yev_main_3
+je slice_cut_yev_main_7
+je slice_from_yev_main_11
+je slice_from_yev_main_3
+je slice_from_yev_main_7
+je slice_to_yev_main_11
+je slice_to_yev_main_3
+je slice_to_yev_main_7
+je yev_fault_division
+je yev_fault_overflow
+je yev_fault_remainder
+je yev_fp_exp_plus
+je yev_fp_exp_sign
+je yev_fp_parse_yes
+je yev_fp_sign_plus
+je yev_ft_inside_no
+je yev_me_next
+je yev_me_no
+je yev_me_text
+je yev_open_call
+je yev_open_errno_13
+je yev_open_errno_17
+je yev_open_errno_2
+je yev_open_errno_20
+je yev_open_errno_21
+je yev_open_errno_24
+je yev_open_errno_28
+je yev_open_errno_36
+je yev_open_errno_40
+je yev_pf_answer_copy
+je yev_pf_down_digits
+je yev_pf_exponent_form
+je yev_pf_no_sign
+je yev_pf_zero_plain
+je yev_task_run_0
+je yev_task_run_1
+jg slice_fault_yev_main_11
+jg slice_fault_yev_main_3
+jg slice_fault_yev_main_7
+jg yev_fp_cmp_greater
+jg yev_fp_parse_answer_up
+jg yev_fp_parse_one
+jg yev_ft_cmp_more
+jg yev_ft_inside_high
+jg yev_ft_inside_no
+jg yev_pf_point_positive
+jl slice_fault_yev_main_11
+jl slice_fault_yev_main_3
+jl slice_fault_yev_main_7
+jl yev_fp_cmp_less
+jl yev_fp_parse_answer_low
+jl yev_fp_parse_below_min
+jl yev_fp_parse_down
+jl yev_ft_cmp_less
+jl yev_ft_inside_yes
+jl yev_pf_split
+jle yev_pf_exponent_mark
+jle yev_pf_low_normal
+jle yev_read_handle_done
+jle yev_write_handle_failed
+jne 1f
+jne 9f
+jne yev__lambda0_b1
+jne yev__lambda0_b2
+jne yev_add_b1
+jne yev_apart_b1
+jne yev_area_b4
+jne yev_area_b5
+jne yev_area_b6
+jne yev_at_most_b1
+jne yev_below_b1
+jne yev_check_b2
+jne yev_code_b4
+jne yev_code_b5
+jne yev_code_b6
+jne yev_count_b1
+jne yev_describe_b3
+jne yev_describe_b4
+jne yev_divide_b1
+jne yev_down_b1
+jne yev_drain_out
+jne yev_fib_b1
+jne yev_fp_cmp_candidate_trimmed
+jne yev_fp_cmp_equal
+jne yev_fp_cmp_greater
+jne yev_fp_cmp_less
+jne yev_fp_cmp_text_trimmed
+jne yev_fp_end
+jne yev_fp_exp
+jne yev_fp_exp_digits
+jne yev_fp_int
+jne yev_fp_no
+jne yev_fp_parse_zero
+jne yev_ft_dec_chunk
+jne yev_ft_dec_copy
+jne yev_half_b1
+jne yev_inner_b1
+jne yev_magnitude_b1
+jne yev_main_b1
+jne yev_main_b2
+jne yev_main_b4
+jne yev_main_b5
+jne yev_main_b6
+jne yev_main_b7
+jne yev_main_b9
+jne yev_me_no
+jne yev_pf_answer
+jne yev_pf_carry_plain
+jne yev_pf_zero_text
+jne yev_pick_b1
+jne yev_same_b1
+jne yev_show_b3
+jne yev_show_b4
+jne yev_show_b5
+jne yev_show_b6
+jne yev_show_b9
+jne yev_step_b1
+jne yev_weight_b4
+jne yev_weight_b5
+jne yev_weight_b9
+jne yev_width_b3
+jne yev_width_b4
+jns 1f
+jns yev_ft_dec_ret
+jns yev_int_text_digits
+jns yev_pf_exponent_abs
+jnz 2b
+jnz 8f
+jnz yev_fp_frac_put
+jnz yev_fp_int_put
+jnz yev_ft_dec_dig
+jnz yev_ft_dec_div
+jnz yev_ft_dec_emit
+jnz yev_int_text_loop
+jnz yev_pf_exponent_digits
+jnz yev_pf_low_normal
+jnz yev_pf_nonzero
+jnz yev_pf_normal
+jo yev_fault_overflow
+jp 5f
+js 3f
+js release_yev_main_1
+js release_yev_main_2
+js release_yev_main_3
+js release_yev_main_4
+js release_yev_main_5
+js release_yev_main_6
+js release_yev_main_7
+js release_yev_work_2
+js release_yev_write_it_1
+js slice_fault_yev_main_11
+js slice_fault_yev_main_3
+js slice_fault_yev_main_7
+js yev_ft_dec_mul5
+js yev_ft_inside_no
+js yev_open_failed
+js yev_read_file_none
+jz 1f
+jz 2f
+jz 3f
+jz 4f
+jz read_none_yev_main_1
+jz slice_copied_yev_main_11
+jz slice_copied_yev_main_3
+jz slice_copied_yev_main_7
+jz slice_from_yev_main_11
+jz slice_from_yev_main_3
+jz slice_from_yev_main_7
+jz yev_drain_take
+jz yev_fp_cmp_candidate_trimmed
+jz yev_fp_cmp_text_trimmed
+jz yev_fp_cmp_zero
+jz yev_fp_end
+jz yev_fp_frac
+jz yev_fp_frac_store
+jz yev_fp_int
+jz yev_fp_int_store
+jz yev_fp_no
+jz yev_fp_parse_answer_low
+jz yev_fp_parse_mid_sub
+jz yev_fp_parse_none
+jz yev_fp_parse_sub
+jz yev_ft_dec_bits
+jz yev_ft_dec_digits
+jz yev_ft_dec_m5c
+jz yev_ft_range_ok
+jz yev_int_text_built
+jz yev_int_text_copied
+jz yev_me_no
+jz yev_pf_answer_done
+jz yev_pf_carry_new
+jz yev_pf_next
+jz yev_pf_only_up
+jz yev_pf_take_down
+jz yev_read_file_done
+jz yev_read_handle_copied
+jz yev_write_handle_done
+mov r13d, -1074
+mov r14d, 1
+mov r14d, 17
+mov r11d, 48
+mov r8d, 9
+mov [rip+yev_ft_inclusive], eax
+mov eax, [rip+yev_fp_point]
+movzbl eax, [rsi+r14-1]
+movzbl esi, [r9+rdx+8]
+add rsi, 1048576
+add rsp, 128
+add rax, [rbp-136]
+add rax, [rbp-160]
+add rax, [rbp-176]
+add rax, [rbp-216]
+and r8d, 192
+cmp r10, 100000
+cmp r9, 1048576
+cmp r8d, 128
+cmp rcx, 201
+cmp rbx, 800
+cmp rax, [rbp-136]
+cmp rax, [rbp-144]
+cmp rax, [rbp-160]
+cmp rax, [rip+yev_task_tail]
+cmpl [rip+yev_ft_inclusive], 0
+lea r13d, [rax-1075]
+lea rsi, [rbp-136]
+lea r9, [rbp-144]
+lea rsi, [rbp-152]
+lea r9, [rbp-192]
+lea rsi, [rbp-192]
+lea r9, [rbp-200]
+lea rsi, [rbp-200]
+lea r9, [rbp-216]
+lea rsi, [rbp-216]
+lea r9, [rbp-224]
+lea rsi, [rbp-224]
+lea r9, [rbp-240]
+lea rsi, [rbp-240]
+lea r9, [rbp-248]
+lea rsi, [rbp-256]
+lea r9, [rbp-264]
+lea r9, [r15+800]
+lea rax, [rip+yev__lambda0]
+lea rax, [rip+yev__lambda1]
+lea rax, [rip+yev__lambda2]
+lea rax, [rip+yev__lambda4]
+lea rax, [rip+yev__lambda6]
+lea rcx, [rip+yev_add]
+lea rax, [rip+yev_anonymous]
+lea rdx, [rip+yev_arena+8388608]
+lea rsi, [rip+yev_assert_head]
+lea rsi, [rip+yev_at_head]
+lea rsi, [rip+yev_at_middle]
+lea rsi, [rip+yev_at_tail]
+lea rcx, [rip+yev_boom]
+lea rsi, [rip+yev_cannot_hold]
+lea rsi, [rip+yev_cannot_open]
+lea rsi, [rip+yev_cannot_write_head]
+lea rsi, [rip+yev_convert_tail]
+lea rsi, [rip+yev_depth_message_yev__lambda0]
+lea rsi, [rip+yev_depth_message_yev__lambda1]
+lea rsi, [rip+yev_depth_message_yev__lambda2]
+lea rsi, [rip+yev_depth_message_yev__lambda3]
+lea rsi, [rip+yev_depth_message_yev__lambda4]
+lea rsi, [rip+yev_depth_message_yev__lambda6]
+lea rsi, [rip+yev_depth_message_yev_add]
+lea rsi, [rip+yev_depth_message_yev_answer]
+lea rsi, [rip+yev_depth_message_yev_apart]
+lea rsi, [rip+yev_depth_message_yev_apply]
+lea rsi, [rip+yev_depth_message_yev_area]
+lea rsi, [rip+yev_depth_message_yev_area_1]
+lea rsi, [rip+yev_depth_message_yev_area_2]
+lea rsi, [rip+yev_depth_message_yev_at_most]
+lea rsi, [rip+yev_depth_message_yev_bad]
+lea rsi, [rip+yev_depth_message_yev_below]
+lea rsi, [rip+yev_depth_message_yev_body]
+lea rsi, [rip+yev_depth_message_yev_boom]
+lea rsi, [rip+yev_depth_message_yev_check]
+lea rsi, [rip+yev_depth_message_yev_code]
+lea rsi, [rip+yev_depth_message_yev_count]
+lea rsi, [rip+yev_depth_message_yev_describe]
+lea rsi, [rip+yev_depth_message_yev_difference_is]
+lea rsi, [rip+yev_depth_message_yev_divide]
+lea rsi, [rip+yev_depth_message_yev_double]
+lea rsi, [rip+yev_depth_message_yev_down]
+lea rsi, [rip+yev_depth_message_yev_early]
+lea rsi, [rip+yev_depth_message_yev_f]
+lea rsi, [rip+yev_depth_message_yev_fib]
+lea rsi, [rip+yev_depth_message_yev_first]
+lea rsi, [rip+yev_depth_message_yev_half]
+lea rsi, [rip+yev_depth_message_yev_inc]
+lea rsi, [rip+yev_depth_message_yev_inner]
+lea rsi, [rip+yev_depth_message_yev_magnitude]
+lea rsi, [rip+yev_depth_message_yev_main]
+lea rsi, [rip+yev_depth_message_yev_middle]
+lea rsi, [rip+yev_depth_message_yev_other]
+lea rsi, [rip+yev_depth_message_yev_outer]
+lea rsi, [rip+yev_depth_message_yev_pick]
+lea rsi, [rip+yev_depth_message_yev_product_is]
+lea rsi, [rip+yev_depth_message_yev_quotient_is]
+lea rsi, [rip+yev_depth_message_yev_read_through]
+lea rsi, [rip+yev_depth_message_yev_remainder]
+lea rsi, [rip+yev_depth_message_yev_same]
+lea rsi, [rip+yev_depth_message_yev_second]
+lea rsi, [rip+yev_depth_message_yev_show]
+lea rsi, [rip+yev_depth_message_yev_spin]
+lea rsi, [rip+yev_depth_message_yev_step]
+lea rsi, [rip+yev_depth_message_yev_sum_is]
+lea rsi, [rip+yev_depth_message_yev_total]
+lea rsi, [rip+yev_depth_message_yev_triple]
+lea rsi, [rip+yev_depth_message_yev_twice]
+lea rsi, [rip+yev_depth_message_yev_waiter]
+lea rsi, [rip+yev_depth_message_yev_weight]
+lea rsi, [rip+yev_depth_message_yev_width]
+lea rsi, [rip+yev_depth_message_yev_work]
+lea rsi, [rip+yev_depth_message_yev_write_it]
+lea rsi, [rip+yev_depth_message_yev_write_through]
+lea rsi, [rip+yev_division]
+lea rcx, [rip+yev_double]
+lea rsi, [rip+yev_errno_13]
+lea rsi, [rip+yev_errno_17]
+lea rsi, [rip+yev_errno_2]
+lea rsi, [rip+yev_errno_20]
+lea rsi, [rip+yev_errno_21]
+lea rsi, [rip+yev_errno_24]
+lea rsi, [rip+yev_errno_28]
+lea rsi, [rip+yev_errno_36]
+lea rsi, [rip+yev_errno_40]
+lea rsi, [rip+yev_errno_head]
+lea rsi, [rip+yev_errno_tail]
+lea rsi, [rip+yev_false]
+lea rsi, [rip+yev_file_size]
+lea rsi, [rip+yev_float_inf]
+lea rsi, [rip+yev_float_neg_inf]
+lea rsi, [rip+yev_float_range_head]
+lea rsi, [rip+yev_float_range_tail]
+lea rdi, [rip+yev_fp_digits]
+lea rdx, [rip+yev_fp_digits]
+lea rsi, [rip+yev_frame_head]
+lea rsi, [rip+yev_frame_middle]
+lea rsi, [rip+yev_frame_tail]
+lea rcx, [rip+yev_frames]
+lea r10, [rip+yev_ft_da]
+lea rcx, [rip+yev_ft_da]
+lea rsi, [rip+yev_ft_da]
+lea rcx, [rip+yev_ft_db]
+lea rcx, [rip+yev_ft_dc]
+lea rdx, [rip+yev_ft_limbs]
+lea r10, [rip+yev_ft_out]
+lea r11, [rip+yev_ft_out]
+lea rdi, [rip+yev_ft_out]
+lea rdi, [rip+yev_ft_text]
+lea rsi, [rip+yev_ft_text]
+lea r10, [rip+yev_ft_up]
+lea rdi, [rip+yev_ft_up]
+lea rsi, [rip+yev_ft_up]
+lea rsi, [rip+yev_ft_zero]
+lea rax, [rip+yev_function_name_yev_add]
+lea rcx, [rip+yev_function_name_yev_add]
+lea rax, [rip+yev_function_name_yev_answer]
+lea rax, [rip+yev_function_name_yev_apart]
+lea rax, [rip+yev_function_name_yev_apply]
+lea rax, [rip+yev_function_name_yev_area]
+lea rax, [rip+yev_function_name_yev_area_1]
+lea rax, [rip+yev_function_name_yev_area_2]
+lea rax, [rip+yev_function_name_yev_at_most]
+lea rax, [rip+yev_function_name_yev_below]
+lea rcx, [rip+yev_function_name_yev_boom]
+lea rax, [rip+yev_function_name_yev_check]
+lea rax, [rip+yev_function_name_yev_code]
+lea rax, [rip+yev_function_name_yev_count]
+lea rax, [rip+yev_function_name_yev_describe]
+lea rax, [rip+yev_function_name_yev_difference_is]
+lea rax, [rip+yev_function_name_yev_divide]
+lea rax, [rip+yev_function_name_yev_double]
+lea rcx, [rip+yev_function_name_yev_double]
+lea rax, [rip+yev_function_name_yev_down]
+lea rax, [rip+yev_function_name_yev_f]
+lea rax, [rip+yev_function_name_yev_fib]
+lea rax, [rip+yev_function_name_yev_half]
+lea rcx, [rip+yev_function_name_yev_inc]
+lea rax, [rip+yev_function_name_yev_inner]
+lea rax, [rip+yev_function_name_yev_magnitude]
+lea rax, [rip+yev_function_name_yev_outer]
+lea rax, [rip+yev_function_name_yev_pick]
+lea rax, [rip+yev_function_name_yev_product_is]
+lea rax, [rip+yev_function_name_yev_quotient_is]
+lea rax, [rip+yev_function_name_yev_read_through]
+lea rax, [rip+yev_function_name_yev_remainder]
+lea rax, [rip+yev_function_name_yev_same]
+lea rax, [rip+yev_function_name_yev_show]
+lea rax, [rip+yev_function_name_yev_spin]
+lea rax, [rip+yev_function_name_yev_step]
+lea rax, [rip+yev_function_name_yev_sum_is]
+lea rax, [rip+yev_function_name_yev_total]
+lea rcx, [rip+yev_function_name_yev_triple]
+lea rax, [rip+yev_function_name_yev_twice]
+lea rax, [rip+yev_function_name_yev_weight]
+lea rax, [rip+yev_function_name_yev_width]
+lea rax, [rip+yev_function_name_yev_work]
+lea rax, [rip+yev_function_name_yev_write_it]
+lea rax, [rip+yev_function_name_yev_write_through]
+lea rcx, [rip+yev_inc]
+lea rsi, [rip+yev_list_close]
+lea rsi, [rip+yev_list_comma]
+lea rsi, [rip+yev_list_open]
+lea rsi, [rip+yev_memory]
+lea rsi, [rip+yev_newline]
+lea rsi, [rip+yev_no_room]
+lea rsi, [rip+yev_open_cause]
+lea rax, [rip+yev_open_lengths]
+lea rdx, [rip+yev_open_lengths]
+lea rax, [rip+yev_open_paths]
+lea rdx, [rip+yev_open_paths]
+lea rsi, [rip+yev_overflow]
+lea rsi, [rip+yev_panic_head]
+lea rax, [rip+yev_read_scratch]
+lea rsi, [rip+yev_read_scratch]
+lea rsi, [rip+yev_remainder_by_zero]
+lea rsi, [rip+yev_subsequence_between]
+lea rsi, [rip+yev_subsequence_head]
+lea rsi, [rip+yev_subsequence_middle]
+lea rsi, [rip+yev_subsequence_tail]
+lea rcx, [rip+yev_task_done]
+lea rsi, [rip+yev_task_failed_close]
+lea rsi, [rip+yev_task_failed_head]
+lea rsi, [rip+yev_task_failed_parent]
+lea rsi, [rip+yev_task_failed_program]
+lea rsi, [rip+yev_task_no_room_message]
+lea rcx, [rip+yev_task_parent]
+lea rsi, [rip+yev_task_room_close]
+lea rsi, [rip+yev_task_room_spawn]
+lea rcx, [rip+yev_task_site]
+lea rsi, [rip+yev_text_byte_head]
+lea rsi, [rip+yev_text_byte_middle]
+lea rsi, [rip+yev_text_byte_tail]
+lea rsi, [rip+yev_text_slice_cut_and]
+lea rsi, [rip+yev_text_slice_cut_head]
+lea rsi, [rip+yev_text_slice_cut_tail]
+lea rsi, [rip+yev_text_slice_head]
+lea rsi, [rip+yev_text_slice_long]
+lea rsi, [rip+yev_text_slice_not_one]
+lea rsi, [rip+yev_text_slice_to]
+lea rax, [rip+yev_text_yev__lambda0_0+16]
+lea rax, [rip+yev_text_yev_bad_0+16]
+lea r11, [rip+yev_text_yev_body_0+16]
+lea rax, [rip+yev_text_yev_boom_0+16]
+lea rax, [rip+yev_text_yev_check_0+16]
+lea rax, [rip+yev_text_yev_describe_0+16]
+lea rax, [rip+yev_text_yev_down_0+16]
+lea r11, [rip+yev_text_yev_early_0+16]
+lea r11, [rip+yev_text_yev_first_0+16]
+lea rax, [rip+yev_text_yev_inner_0+16]
+lea r11, [rip+yev_text_yev_main_0+16]
+lea rax, [rip+yev_text_yev_main_0+16]
+lea r11, [rip+yev_text_yev_main_1+16]
+lea rax, [rip+yev_text_yev_main_1+16]
+lea rax, [rip+yev_text_yev_main_10+16]
+lea rax, [rip+yev_text_yev_main_11+16]
+lea r11, [rip+yev_text_yev_main_2+16]
+lea rax, [rip+yev_text_yev_main_2+16]
+lea r11, [rip+yev_text_yev_main_3+16]
+lea rax, [rip+yev_text_yev_main_3+16]
+lea r11, [rip+yev_text_yev_main_4+16]
+lea rax, [rip+yev_text_yev_main_4+16]
+lea rax, [rip+yev_text_yev_main_5+16]
+lea rax, [rip+yev_text_yev_main_6+16]
+lea rax, [rip+yev_text_yev_main_7+16]
+lea rax, [rip+yev_text_yev_main_8+16]
+lea rax, [rip+yev_text_yev_main_9+16]
+lea r11, [rip+yev_text_yev_other_0+16]
+lea rax, [rip+yev_text_yev_pick_0+16]
+lea rax, [rip+yev_text_yev_pick_1+16]
+lea r11, [rip+yev_text_yev_second_0+16]
+lea r11, [rip+yev_text_yev_waiter_0+16]
+lea r11, [rip+yev_text_yev_work_0+16]
+lea r11, [rip+yev_text_yev_work_1+16]
+lea r11, [rip+yev_text_yev_work_2+16]
+lea r11, [rip+yev_text_yev_write_it_0+16]
+lea r11, [rip+yev_text_yev_write_it_1+16]
+lea r11, [rip+yev_text_yev_write_through_0+16]
+lea rsi, [rip+yev_trap_yev_area_0]
+lea rsi, [rip+yev_trap_yev_code_0]
+lea rsi, [rip+yev_trap_yev_describe_0]
+lea rsi, [rip+yev_trap_yev_main_0]
+lea rsi, [rip+yev_trap_yev_show_0]
+lea rsi, [rip+yev_trap_yev_weight_0]
+lea rsi, [rip+yev_trap_yev_width_0]
+lea rcx, [rip+yev_triple]
+lea rsi, [rip+yev_true]
+lea rsi, [rip+yev_unknown_errno]
+mov r11, -1
+mov rax, -1
+mov r11, -2
+mov r11, -3
+mov r11, 0
+mov r9, 0
+mov rax, 0
+mov rdx, 0
+mov rsi, 0
+mov r11, 1
+mov r12, 1
+mov r8, 1
+mov rax, 1
+mov rcx, 1
+mov rdi, 1
+mov rdx, 1
+mov r11, 10
+mov rax, 10
+mov rcx, 10
+mov rdi, 10
+mov rdx, 10
+mov rsi, 10
+mov rax, 100
+mov rdx, 100
+mov rax, 1000
+mov r11, 1000000
+mov rax, 100000000
+mov rsi, 1000000000
+mov rdx, 102
+mov rdx, 103
+mov rdx, 104
+mov rdi, 1048576
+mov rdx, 1048576
+mov rdx, 105
+mov rdx, 106
+mov rdx, 107
+mov rdx, 108
+mov rdx, 109
+mov r11, 11
+mov rax, 11
+mov rdx, 11
+mov rdx, 110
+mov rdx, 111
+mov rdx, 112
+mov rdx, 12
+mov rdi, 120
+mov rdx, 14
+mov r11, 15
+mov rdx, 15
+mov r11, 150
+mov rdx, 16
+mov rdx, 17
+mov rdx, 18
+mov rdx, 19
+mov r11, 2
+mov r8, 2
+mov rax, 2
+mov rdi, 2
+mov rdx, 2
+mov r11, 20
+mov rax, 20
+mov rdx, 20
+mov r11, 21
+mov rax, 22
+mov rdx, 23
+mov r11, 24
+mov rdi, 24
+mov r11, 240
+mov rdx, 25
+mov r11, 255
+mov rdx, 26
+mov rdx, 27
+mov rdx, 29
+mov r11, 3
+mov r9, 3
+mov rax, 3
+mov rdx, 3
+mov rax, 30
+mov rdx, 30
+mov rax, 31
+mov rax, 32
+mov rdi, 32
+mov rdx, 33
+mov rdx, 34
+mov rax, 36
+mov rdx, 37
+mov r11, 4
+mov rax, 4
+mov rdx, 4
+mov rdi, 40
+mov rdi, 4096
+mov r11, 41
+mov r11, 42
+mov rdx, 420
+mov rdx, 45
+mov rdi, 48
+mov r11, 5
+mov rax, 5
+mov rdx, 5
+mov rdi, 56
+mov rdx, 57
+mov rsi, 577
+mov r11, 6
+mov rax, 6
+mov rdx, 6
+mov rax, 60
+mov rdx, 67
+mov rdx, 69
+mov r11, 7
+mov rax, 7
+mov rdx, 70
+mov rdi, 72
+mov rdx, 74
+mov rdx, 75
+mov rdx, 76
+mov rdx, 78
+mov r11, 8
+mov rdx, 8
+mov rdx, 80
+mov rdx, 86
+mov r11, 9
+mov rax, 9
+mov rdx, 91
+mov rdi, 96
+mov rdx, 99
+mov [rbp-168], r11
+mov [rip+yev_ft_high_point], r11d
+mov [rip+yev_ft_low_point], r11d
+mov [rip+yev_task], r12
+mov [rip+yev_task], r13
+mov [rbp-200], r9
+mov [rbp-136], rax
+mov [rbp-144], rax
+mov [rbp-152], rax
+mov [rbp-160], rax
+mov [rbp-168], rax
+mov [rbp-176], rax
+mov [rbp-184], rax
+mov [rbp-192], rax
+mov [rbp-200], rax
+mov [rbp-208], rax
+mov [rbp-216], rax
+mov [rbp-224], rax
+mov [rbp-232], rax
+mov [rbp-240], rax
+mov [rbp-248], rax
+mov [rbp-256], rax
+mov [rbp-264], rax
+mov [rbp-272], rax
+mov [rbp-280], rax
+mov [rbp-288], rax
+mov [rbp-296], rax
+mov [rbp-304], rax
+mov [rbp-312], rax
+mov [rbp-320], rax
+mov [rbp-328], rax
+mov [rbp-336], rax
+mov [rbp-352], rax
+mov [rbp-360], rax
+mov [rbp-368], rax
+mov [rbp-376], rax
+mov [rbp-384], rax
+mov [rip+yev_fp_point], rax
+mov [rip+yev_ft_high_len], rax
+mov [rip+yev_ft_low_len], rax
+mov [rip+yev_task_head], rax
+mov [rip+yev_task_tail], rax
+mov [rip+yev_text_copies], rax
+mov [rip+yev_fp_count], rbx
+mov [rbp-136], rcx
+mov [rbp-144], rcx
+mov [rbp-152], rcx
+mov [rbp-160], rcx
+mov [rbp-176], rcx
+mov [rbp-184], rcx
+mov [rbp-192], rcx
+mov [rbp-200], rcx
+mov [rbp-208], rcx
+mov [rbp-216], rcx
+mov [rbp-224], rcx
+mov [rbp-232], rcx
+mov [rbp-240], rcx
+mov [rbp-256], rcx
+mov [rbp-264], rcx
+mov [rbp-272], rcx
+mov [rbp-280], rcx
+mov [rbp-304], rcx
+mov [rbp-312], rcx
+mov [rbp-320], rcx
+mov [rip+yev_depth], rcx
+mov [rip+yev_heap], rcx
+mov [rip+yev_text_grows], rcx
+mov r9, [rbp-136]
+mov rax, [rbp-136]
+mov rcx, [rbp-136]
+mov rdi, [rbp-136]
+mov rsi, [rbp-136]
+mov r9, [rbp-144]
+mov rax, [rbp-144]
+mov rdi, [rbp-144]
+mov r10, [rbp-152]
+mov rax, [rbp-152]
+mov rdi, [rbp-152]
+mov rsi, [rbp-152]
+mov rax, [rbp-160]
+mov rcx, [rbp-160]
+mov rdi, [rbp-160]
+mov rsi, [rbp-160]
+mov r10, [rbp-168]
+mov rax, [rbp-168]
+mov rdi, [rbp-168]
+mov rsi, [rbp-168]
+mov rax, [rbp-176]
+mov rdi, [rbp-176]
+mov rsi, [rbp-176]
+mov rax, [rbp-184]
+mov rdi, [rbp-184]
+mov rsi, [rbp-184]
+mov rax, [rbp-192]
+mov rdi, [rbp-192]
+mov rax, [rbp-200]
+mov rdi, [rbp-200]
+mov rsi, [rbp-200]
+mov rax, [rbp-208]
+mov rdi, [rbp-208]
+mov rsi, [rbp-208]
+mov rax, [rbp-216]
+mov rdi, [rbp-216]
+mov rsi, [rbp-216]
+mov rax, [rbp-224]
+mov rdi, [rbp-224]
+mov rax, [rbp-232]
+mov rdi, [rbp-232]
+mov rsi, [rbp-232]
+mov rax, [rbp-240]
+mov rdi, [rbp-240]
+mov rax, [rbp-248]
+mov rdi, [rbp-248]
+mov rsi, [rbp-248]
+mov rax, [rbp-256]
+mov rdi, [rbp-256]
+mov rsi, [rbp-256]
+mov rax, [rbp-264]
+mov rdi, [rbp-264]
+mov rax, [rbp-272]
+mov rdi, [rbp-272]
+mov rsi, [rbp-272]
+mov rax, [rbp-280]
+mov rdi, [rbp-280]
+mov rax, [rbp-288]
+mov rdi, [rbp-288]
+mov rax, [rbp-296]
+mov rsi, [rbp-296]
+mov rax, [rbp-304]
+mov rdi, [rbp-304]
+mov rax, [rbp-312]
+mov rax, [rbp-320]
+mov rax, [rbp-328]
+mov rdi, [rbp-328]
+mov rax, [rbp-336]
+mov rdi, [rbp-336]
+mov rax, [rbp-344]
+mov rax, [rbp-352]
+mov rax, [rbp-360]
+mov rdi, [rbp-376]
+mov rdi, [rbp-384]
+mov rax, [rip+yev_depth]
+mov rbx, [rip+yev_depth]
+mov rcx, [rip+yev_depth]
+mov rbx, [rip+yev_fp_count]
+mov r8, [rip+yev_ft_high_len]
+mov r9d, [rip+yev_ft_high_point]
+mov r8, [rip+yev_ft_low_len]
+mov r9d, [rip+yev_ft_low_point]
+mov rdi, [rip+yev_ft_stream]
+mov rax, [rip+yev_heap]
+mov rcx, [rip+yev_heap]
+mov r12, [rip+yev_task]
+mov rax, [rip+yev_task]
+mov rbx, [rip+yev_task]
+mov rdx, [rip+yev_task]
+mov rax, [rip+yev_task_head]
+mov rax, [rip+yev_task_tail]
+mov rax, [rip+yev_text_copies]
+mov rcx, [rip+yev_text_grows]
+movl [rbp-100], 0
+movl [rbp-100], 1
+movq [rax], 0
+movq [rax], 1
+movq [rax], 2
+movq [rax], 3
+sub rcx, 1075
+sub rsp, 128
+sub rsp, 144
+sub rsp, 176
+sub rsp, 192
+sub rsp, 208
+sub rsp, 224
+sub rsp, 240
+sub rsp, 256
+sub rsp, 272
+sub rsp, 288
+sub rsp, 304
+sub rsp, 336
+sub rsp, 384
+cmpq [rip+yev_fp_sign], 0
+cmpq [rip+yev_fp_zero], 0
+cmpq [rip+yev_ft_answer], 0
+cmpq [rip+yev_ft_answer], 2
+movl [r14+r10*4], 0
+movq [rbp-24], -1
+movq [rbp-32], -1
+movq [rbp-40], -1
+movq [rbp-48], -1
+movq [rbp-56], -1
+movq [rbp-64], -1
+movq [rbp-72], -1
+movq [rbp-104], 0
+movq [rbp-112], 0
+movq [rbp-24], 0
+movq [rbp-32], 0
+movq [rbp-48], 0
+movq [rbp-56], 0
+movq [rbp-64], 0
+movq [rbp-88], 0
+movq [rbp-96], 0
+movq [r11+24], 0
+movq [rax+24], 0
+movq [rbp-112], 1
+movq [rbp-32], 1
+movq [rbp-64], 1
+movq [rbp-96], 1
+movq [r11+24], 1
+movq [rcx+8], 1
+movq [rcx+16], 10
+movq [rcx+8], 10
+movq [rcx+16], 11
+movq [rcx+8], 11
+movq [rcx+16], 12
+movq [rcx+8], 12
+movq [rcx+16], 13
+movq [rcx+8], 13
+movq [rcx+16], 14
+movq [rcx+16], 15
+movq [rcx+16], 16
+movq [rcx+16], 17
+movq [rcx+16], 18
+movq [rcx+16], 19
+movq [rcx+16], 2
+movq [r11+24], 2
+movq [rcx+16], 20
+movq [r11+16], 21
+movq [rcx+16], 21
+movq [rcx+16], 22
+movq [rcx+16], 27
+movq [rax+16], 3
+movq [rcx+16], 3
+movq [rcx+8], 3
+movq [rax+16], 4
+movq [rcx+16], 4
+movq [rcx+8], 4
+movq [rcx+16], 5
+movq [rcx+8], 5
+movq [rcx+16], 51
+movq [rcx+16], 52
+movq [rcx+16], 53
+movq [rcx+16], 54
+movq [rcx+16], 55
+movq [rcx+16], 56
+movq [rax+16], 6
+movq [rcx+16], 6
+movq [rcx+8], 6
+movq [rcx+16], 7
+movq [rcx+8], 7
+movq [rcx+16], 8
+movq [rcx+8], 8
+movq [rcx+16], 9
+movq [rcx+8], 9
+movsd xmm1, [rip+yev_neg_two63]
+movsd xmm1, [rip+yev_two63]
+mov r11, -9223372036854775808
+mov rdx, -9223372036854775808
+mov r11, 4294967295
+mov r11, 9223372036854775807
+movabs rax, 0
+movabs rdx, 0x10000000000000
+movabs rbx, 0x7FEFFFFFFFFFFFFF
+movabs rdx, 0x7FF
+movabs rax, 0x7FF0000000000000
+movabs rax, 0x8000000000000000
+movabs rdx, 0xFFFFFFFFFFFFF
+movabs rdx, 0xffe0000000000000
+movabs rax, 13826050856027422720
+movabs rax, 13830554455654793216
+movabs rax, 13836634315151743386
+movabs rax, 14114281232179134465
+movabs rax, 14114660445051763968
+movabs rcx, 4503599627370495
+movabs rcx, 4503599627370496
+movabs rcx, 4547007122018943789
+movabs rax, 4581421828931458171
+movabs rax, 4598175219545276416
+movabs rax, 4600427019358961664
+movabs rax, 4607182418800017408
+movabs rax, 4608308318706860032
+movabs rax, 4609434218613702656
+movabs rax, 4610560118520545280
+movabs rax, 4613262278296967578
+movabs rax, 4618441417868443648
+movabs rax, 4621819117588971520
+movabs rax, 4636737291354636288
+movabs rax, 4639481672377565184
+movabs rax, 4652007308841189376
+movabs rcx, 4846369599423283200
+movabs rax, 4890909195324358656
+movabs rax, 5055640609639927018
+movabs rax, 9214871658872686752
+movabs rcx, 9223372036854775807
+movq [rbp-160], 0
+movq [rbp-168], 0
+movq [rip+yev_fp_point], 0
+movq [rip+yev_fp_sign], 0
+movq [rip+yev_fp_sticky], 0
+movq [rip+yev_fp_zero], 0
+movq [rip+yev_ft_answer], 0
+movq [rbp-168], 1
+movq [rip+yev_fp_sign], 1
+movq [rip+yev_fp_sticky], 1
+movq [rip+yev_fp_zero], 1
+movq [rip+yev_ft_answer], 1
+movq [rip+yev_ft_answer], 2
+movq [rip+yev_ft_stream], 2

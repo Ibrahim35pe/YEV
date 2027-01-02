@@ -1,0 +1,2131 @@
+# The bytes the assembler writes for every line of tests/yma-cases.txt, one case a line:
+# the instruction's bytes in hex, then a tab, then the fields a name in it reaches as
+# `offset:type:symbol:addend`. The type is the number the ELF carries, and
+# `linker::relocation_name` prints its name.
+# Write it with
+#   YEV_BLESS=1 cargo test --test yma
+58	
+5d	
+5b	
+59	
+5f	
+50	
+55	
+53	
+51	
+57	
+c3	
+20 c8	
+39 c8	
+48 99	
+ff c8	
+ff c9	
+ff ce	
+b0 01	
+88 0f	
+88 17	
+89 c1	
+89 c2	
+89 d8	
+89 d9	
+89 ce	
+f7 d8	
+f7 d9	
+08 c8	
+41 5c	
+41 5d	
+41 5e	
+41 5f	
+41 59	
+41 54	
+41 55	
+41 56	
+41 57	
+41 51	
+d3 e2	
+0f 05	
+84 c0	
+85 c0	
+85 db	
+85 c9	
+34 01	
+31 c0	
+31 d2	
+80 c2 30	
+4c 01 d0	
+4c 01 d8	
+4c 01 e0	
+45 01 eb	
+4c 01 cf	
+4c 01 ce	
+49 01 c2	
+49 01 c1	
+48 01 c1	
+48 01 c9	
+48 01 f9	
+48 01 ff	
+83 e0 01	
+49 21 c6	
+49 21 c8	
+48 21 c8	
+48 21 ca	
+48 21 d0	
+48 21 d1	
+41 ff 12	
+83 f8 65	
+83 f8 2b	
+83 f8 2d	
+83 f8 2e	
+83 f8 30	
+83 f9 30	
+83 f8 35	
+83 f8 45	
+83 f8 09	
+83 f9 09	
+41 39 c8	
+4d 39 d0	
+4d 39 d1	
+4c 39 d2	
+4c 39 d8	
+44 39 d8	
+4d 39 e5	
+4d 39 f0	
+4c 39 f3	
+4c 39 f1	
+4c 39 f9	
+44 39 f8	
+4d 39 c2	
+4c 39 c1	
+4d 39 cb	
+4d 39 ce	
+4d 39 c8	
+4c 39 c9	
+4c 39 ca	
+44 39 c8	
+44 39 ca	
+49 39 c2	
+49 39 c4	
+48 39 c3	
+49 39 da	
+49 39 dc	
+49 39 d8	
+49 39 c8	
+48 39 c8	
+48 39 ca	
+48 39 ce	
+49 39 d3	
+48 39 d0	
+48 39 d1	
+48 39 d6	
+49 39 f2	
+49 39 f1	
+48 3b 06	
+49 ff ca	
+49 ff ce	
+49 ff c8	
+41 ff c8	
+49 ff c9	
+48 ff cb	
+48 ff c9	
+48 ff cf	
+48 ff ca	
+48 f7 f1	
+48 f7 f6	
+48 f7 f9	
+49 ff c2	
+49 ff c3	
+49 ff c5	
+49 ff c6	
+41 ff c6	
+49 ff c7	
+49 ff c0	
+41 ff c0	
+49 ff c1	
+41 ff c1	
+48 ff c0	
+48 ff c3	
+48 ff c1	
+48 ff c7	
+48 ff c2	
+48 ff c6	
+8d 71 ff	
+41 88 c1	
+88 04 1a	
+88 0c 10	
+41 88 11	
+41 89 c3	
+89 45 a8	
+89 45 a0	
+41 89 d5	
+41 89 f5	
+4d 89 d3	
+4d 89 d1	
+4c 89 d0	
+4c 89 d1	
+4c 89 d7	
+4c 89 d2	
+4c 89 10	
+4c 89 d8	
+4c 89 d9	
+4c 89 df	
+4c 89 de	
+4c 89 18	
+45 89 df	
+4c 89 e0	
+4c 89 e7	
+4c 89 e2	
+4c 89 e6	
+45 89 26	
+4d 89 ec	
+4c 89 e8	
+4c 89 ef	
+4c 89 ee	
+44 89 e9	
+44 89 ea	
+44 89 ee	
+45 89 e8	
+4d 89 f0	
+4c 89 f1	
+4c 89 f7	
+4c 89 f2	
+4c 89 f6	
+4c 89 f8	
+4c 89 f9	
+4c 89 fa	
+4c 89 38	
+4c 89 c0	
+4c 89 c3	
+4c 89 c1	
+4c 89 c7	
+4c 89 c2	
+4d 89 01	
+44 89 c0	
+44 89 c1	
+4c 89 cb	
+4c 89 cf	
+4c 89 ce	
+4c 89 08	
+44 89 ca	
+49 89 c3	
+49 89 c4	
+49 89 c5	
+49 89 c6	
+49 89 c0	
+49 89 c1	
+48 89 c1	
+48 89 c7	
+48 89 c2	
+48 89 c6	
+49 89 03	
+48 89 01	
+48 89 ec	
+49 89 da	
+49 89 d8	
+48 89 d8	
+48 89 df	
+48 89 da	
+49 89 cf	
+49 89 c9	
+48 89 c8	
+48 89 cf	
+48 89 ca	
+48 89 08	
+49 89 fc	
+48 89 f8	
+48 89 fb	
+48 89 39	
+49 89 d3	
+49 89 d6	
+49 89 d0	
+49 89 d1	
+48 89 d0	
+48 89 d7	
+48 89 d6	
+49 89 f2	
+49 89 f4	
+49 89 f5	
+49 89 f0	
+49 89 f1	
+48 89 f7	
+48 89 f2	
+48 89 e5	
+41 8a 02	
+41 8a 01	
+4d 8b 11	
+4d 8b 01	
+48 8b 00	
+4c 8b 01	
+48 8b 11	
+48 8b 31	
+48 8b 07	
+48 8b 3f	
+48 8b 06	
+48 8b 0e	
+48 8b 36	
+8b 5d b4	
+8b 55 b4	
+8b 45 a8	
+8b 5d a4	
+8b 55 a4	
+8b 4d a0	
+48 8b 08	
+48 8b 06	
+c6 07 2d	
+c6 06 31	
+0f b6 07	
+0f b6 0e	
+0f b6 16	
+49 f7 da	
+48 f7 d8	
+44 09 da	
+48 09 c2	
+49 09 cc	
+48 09 d0	
+f3 48 ab	
+0f 92 c0	
+0f 96 c0	
+0f 94 c0	
+0f 9c c0	
+0f 9e c0	
+0f 95 c0	
+0f 9b c1	
+0f 9a c1	
+48 d1 e1	
+48 d1 e8	
+c1 e8 05	
+41 d3 eb	
+83 ee 02	
+83 e8 30	
+83 e9 30	
+4c 29 d8	
+4c 29 e0	
+4c 29 f0	
+44 29 f1	
+4c 29 c1	
+44 29 c1	
+4d 29 cb	
+4c 29 c8	
+4c 29 c9	
+4c 29 ca	
+49 29 c3	
+48 29 c1	
+49 29 d2	
+4d 85 db	
+45 85 db	
+4d 85 e4	
+45 85 ed	
+4d 85 f6	
+4d 85 c0	
+45 85 c0	
+4d 85 c9	
+45 84 c9	
+48 85 c0	
+48 85 db	
+48 85 c9	
+48 85 ff	
+48 85 d2	
+83 f0 01	
+4d 31 d2	
+45 31 d2	
+4d 31 db	
+45 31 db	
+4d 31 ed	
+4d 31 f6	
+4d 31 ff	
+4d 31 c0	
+4d 31 c9	
+48 31 c0	
+48 31 db	
+48 31 c9	
+48 31 ff	
+48 31 d2	
+48 31 f6	
+49 83 c0 01	
+48 83 c0 01	
+48 83 c1 01	
+48 83 c7 01	
+48 83 c2 01	
+48 83 c0 10	
+48 83 c7 10	
+48 83 c4 10	
+48 83 c7 18	
+48 83 c4 18	
+48 83 c4 20	
+49 83 c3 08	
+48 83 c7 08	
+48 83 c2 08	
+48 83 c6 08	
+48 83 c4 08	
+48 03 45 f0	
+48 03 45 e8	
+48 03 45 e0	
+48 03 45 d8	
+48 03 45 b0	
+41 83 e0 1f	
+48 83 f8 ff	
+48 83 f9 ff	
+49 83 fe 00	
+48 83 f8 00	
+48 83 f9 00	
+49 83 fe 01	
+48 83 f8 01	
+48 83 fb 01	
+49 83 fc 0d	
+49 83 fc 11	
+41 83 fe 11	
+49 83 fc 02	
+48 83 f8 02	
+48 83 fa 02	
+49 83 fc 14	
+49 83 fc 15	
+49 83 fc 18	
+49 83 fc 1c	
+49 83 fc 24	
+49 83 fb 04	
+49 83 fc 28	
+49 3b 45 00	
+48 3b 45 98	
+48 3b 45 f0	
+48 3b 55 f0	
+48 3b 45 e8	
+48 3b 45 d8	
+48 3b 45 d0	
+48 3b 45 c0	
+48 3b 45 a0	
+80 3c 0f 2e	
+83 7d 9c 00	
+83 7d c0 01	
+4d 6b d2 0a	
+4d 6b c0 10	
+48 6b d2 02	
+48 6b c0 18	
+48 6b c9 18	
+48 6b ff 18	
+48 6b d2 18	
+48 6b c0 05	
+4d 6b c0 08	
+4d 6b c9 08	
+48 6b c0 08	
+48 6b c9 08	
+48 6b ff 08	
+48 6b d2 08	
+49 0f af c3	
+48 0f af c3	
+48 0f af c2	
+48 0f af d6	
+42 fe 04 06	
+4b 8d 3c 24	
+4b 8d 04 3e	
+4b 8d 34 3e	
+4b 8d 0c 08	
+4b 8d 14 08	
+4d 8d 14 08	
+48 8d 3c 00	
+4c 8d 1c 38	
+48 8d 0c 38	
+4c 8d 0c 10	
+4c 8d 0c 03	
+4a 8d 3c f1	
+4a 8d 34 f1	
+4a 8d 3c f7	
+4e 8d 14 07	
+48 8d 24 d4	
+49 8d 5d ff	
+4c 8d 55 ff	
+48 8d 75 ff	
+4c 8d 4d 98	
+48 8d 75 90	
+4c 8d 4d 88	
+4c 8d 4d f0	
+48 8d 75 f0	
+4c 8d 4d e8	
+48 8d 75 e8	
+4c 8d 4d e0	
+48 8d 75 e0	
+4c 8d 4d d8	
+48 8d 75 d0	
+4c 8d 4d c8	
+48 8d 75 c8	
+4c 8d 4d c0	
+48 8d 75 c0	
+48 8d 75 b8	
+4c 8d 4d b0	
+48 8d 75 b0	
+48 8d 75 a0	
+49 8d 48 01	
+48 8d 48 01	
+49 8d 7a 10	
+49 8d 7b 10	
+49 8d 7f 10	
+48 8d 40 10	
+48 8d 48 10	
+48 8d 78 10	
+48 8d 50 10	
+48 8d 78 18	
+48 8d 71 18	
+48 8d 7a 18	
+48 8d 71 08	
+43 88 04 1a	
+43 88 04 03	
+42 88 04 3f	
+42 88 04 06	
+42 88 3c 12	
+40 88 3c 0a	
+40 88 7d ff	
+41 88 14 07	
+43 89 04 96	
+43 89 04 86	
+41 89 46 04	
+43 89 14 96	
+4c 89 50 08	
+4c 89 58 f0	
+4c 89 5d f0	
+4c 89 5d e8	
+4c 89 5d e0	
+4c 89 5d d8	
+4c 89 5d d0	
+4c 89 58 08	
+45 89 1c 9e	
+44 89 5d b4	
+4c 89 65 b0	
+44 89 6d ac	
+4c 89 78 08	
+4c 89 45 e8	
+4c 89 45 c8	
+4c 89 45 f8	
+4c 89 4d 90	
+4c 89 4d f0	
+4c 89 4d e8	
+4c 89 4d e0	
+4c 89 4d d8	
+4c 89 4d c8	
+4c 89 4d c0	
+44 89 4d a4	
+48 89 45 98	
+48 89 45 90	
+48 89 45 88	
+48 89 45 80	
+48 89 45 f0	
+48 89 45 e8	
+48 89 45 e0	
+48 89 45 d8	
+48 89 45 d0	
+48 89 45 c8	
+48 89 45 c0	
+48 89 45 b8	
+48 89 45 f8	
+48 89 45 b0	
+48 89 45 a8	
+48 89 45 a0	
+49 89 43 20	
+49 89 43 28	
+49 89 43 08	
+48 89 41 08	
+49 89 0c 24	
+48 89 0c c2	
+48 89 4d 98	
+48 89 4d 80	
+48 89 4d f0	
+48 89 4d e8	
+48 89 4d d8	
+48 89 4d d0	
+48 89 4d c8	
+48 89 4d c0	
+48 89 4d b8	
+48 89 4d b0	
+48 89 48 10	
+48 89 48 18	
+48 89 48 20	
+48 89 48 28	
+48 89 48 30	
+48 89 48 38	
+48 89 48 40	
+48 89 48 48	
+48 89 48 08	
+48 89 7d f8	
+48 89 3c 10	
+48 89 79 10	
+48 89 79 08	
+4a 89 14 e9	
+48 89 14 c1	
+48 89 14 cf	
+48 89 55 f0	
+48 89 55 e8	
+48 89 55 c0	
+48 89 57 f8	
+48 89 75 f0	
+48 89 75 f8	
+43 8a 04 02	
+49 8b 04 24	
+49 8b 0c 24	
+43 8b 04 96	
+43 8b 14 9e	
+43 8b 14 86	
+43 8a 14 01	
+49 8b 14 c9	
+48 8b 14 c8	
+48 8b 34 c8	
+4c 8b 34 c1	
+48 8b 3c d9	
+42 8a 04 07	
+48 8b 1c 3e	
+48 8b 45 98	
+48 8b 7d 98	
+48 8b 75 98	
+48 8b 45 90	
+48 8b 4d 90	
+48 8b 7d 90	
+4c 8b 55 88	
+48 8b 45 88	
+48 8b 4d 88	
+48 8b 7d 88	
+48 8b 75 88	
+48 8b 45 80	
+48 8b 4d 80	
+48 8b 7d 80	
+48 8b 75 80	
+49 8b 51 f0	
+4c 8b 55 f0	
+4c 8b 4d f0	
+48 8b 45 f0	
+48 8b 4d f0	
+48 8b 7d f0	
+48 8b 55 f0	
+48 8b 75 f0	
+48 8b 4f f0	
+4c 8b 55 e8	
+4c 8b 45 e8	
+48 8b 45 e8	
+48 8b 4d e8	
+48 8b 7d e8	
+48 8b 55 e8	
+48 8b 75 e8	
+4c 8b 55 e0	
+4c 8b 45 e0	
+4c 8b 4d e0	
+48 8b 45 e0	
+48 8b 4d e0	
+48 8b 7d e0	
+48 8b 75 e0	
+4c 8b 55 d8	
+4c 8b 4d d8	
+48 8b 45 d8	
+48 8b 4d d8	
+48 8b 7d d8	
+48 8b 75 d8	
+4c 8b 55 d0	
+48 8b 45 d0	
+48 8b 4d d0	
+48 8b 7d d0	
+48 8b 55 d0	
+48 8b 75 d0	
+4c 8b 65 c8	
+48 8b 45 c8	
+48 8b 4d c8	
+48 8b 7d c8	
+48 8b 55 c8	
+48 8b 75 c8	
+4c 8b 4d c0	
+48 8b 45 c0	
+48 8b 4d c0	
+48 8b 7d c0	
+48 8b 55 c0	
+48 8b 75 c0	
+4c 8b 55 b8	
+4c 8b 4d b8	
+48 8b 45 b8	
+48 8b 4d b8	
+48 8b 7d b8	
+48 8b 55 b8	
+48 8b 75 b8	
+44 8b 4d b4	
+48 8b 40 f8	
+48 8b 48 f8	
+48 8b 50 f8	
+4c 8b 45 f8	
+48 8b 4d f8	
+48 8b 7d f8	
+48 8b 75 f8	
+4c 8b 67 f8	
+4c 8b 47 f8	
+48 8b 4f f8	
+48 8b 77 f8	
+4c 8b 4e f8	
+48 8b 46 f8	
+48 8b 56 f8	
+4c 8b 55 b0	
+48 8b 45 b0	
+48 8b 4d b0	
+48 8b 7d b0	
+48 8b 75 b0	
+48 8b 45 a8	
+48 8b 4d a8	
+48 8b 7d a8	
+48 8b 55 a8	
+48 8b 75 a8	
+48 8b 45 a0	
+48 8b 4d a0	
+48 8b 7d a0	
+48 8b 75 a0	
+48 8b 04 24	
+49 8b 42 10	
+48 8b 48 10	
+48 8b 45 10	
+48 8b 79 10	
+49 8b 52 18	
+48 8b 45 18	
+48 8b 45 20	
+48 8b 45 28	
+49 8b 42 08	
+48 8b 48 08	
+48 8b 51 08	
+c6 04 10 00	
+41 c6 01 2d	
+0f b6 04 10	
+0f b6 3c 0e	
+0f b6 0c 16	
+48 0f b6 c0	
+48 c1 e0 20	
+48 c1 e8 20	
+48 c1 e9 34	
+48 c1 ea 34	
+48 c1 e9 3f	
+48 83 e9 01	
+48 83 ec 70	
+48 83 ec 10	
+48 83 ec 20	
+48 83 ec 30	
+48 83 ec 40	
+48 83 ec 50	
+48 83 ec 60	
+48 2b 45 f0	
+66 0f 2e c1	
+66 0f 2e ca	
+66 0f 57 d2	
+f2 0f 58 45 e8	
+e8 00 00 00 00	1:4:yev_add:-4
+e8 00 00 00 00	1:4:yev_alloc:-4
+e8 00 00 00 00	1:4:yev_answer:-4
+e8 00 00 00 00	1:4:yev_apart:-4
+e8 00 00 00 00	1:4:yev_apply:-4
+e8 00 00 00 00	1:4:yev_area:-4
+e8 00 00 00 00	1:4:yev_area_1:-4
+e8 00 00 00 00	1:4:yev_area_2:-4
+e8 00 00 00 00	1:4:yev_at_most:-4
+e8 00 00 00 00	1:4:yev_bad:-4
+e8 00 00 00 00	1:4:yev_below:-4
+e8 00 00 00 00	1:4:yev_body:-4
+e8 00 00 00 00	1:4:yev_check:-4
+e8 00 00 00 00	1:4:yev_code:-4
+e8 00 00 00 00	1:4:yev_count:-4
+e8 00 00 00 00	1:4:yev_describe:-4
+e8 00 00 00 00	1:4:yev_difference_is:-4
+e8 00 00 00 00	1:4:yev_divide:-4
+e8 00 00 00 00	1:4:yev_double:-4
+e8 00 00 00 00	1:4:yev_down:-4
+e8 00 00 00 00	1:4:yev_drain:-4
+e8 00 00 00 00	1:4:yev_early:-4
+e8 00 00 00 00	1:4:yev_f:-4
+e8 00 00 00 00	1:4:yev_fault_at:-4
+e8 00 00 00 00	1:4:yev_fault_convert:-4
+e8 00 00 00 00	1:4:yev_fault_float_range:-4
+e8 00 00 00 00	1:4:yev_fault_subsequence:-4
+e8 00 00 00 00	1:4:yev_fault_text_byte:-4
+e8 00 00 00 00	1:4:yev_fault_text_slice_cut:-4
+e8 00 00 00 00	1:4:yev_fault_text_slice_range:-4
+e8 00 00 00 00	1:4:yev_fib:-4
+e8 00 00 00 00	1:4:yev_first:-4
+e8 00 00 00 00	1:4:yev_fp_cmp:-4
+e8 00 00 00 00	1:4:yev_fp_scan:-4
+e8 00 00 00 00	1:4:yev_ft_compare:-4
+e8 00 00 00 00	1:4:yev_ft_decimal:-4
+e8 00 00 00 00	1:4:yev_ft_inside:-4
+e8 00 00 00 00	1:4:yev_half:-4
+e8 00 00 00 00	1:4:yev_inner:-4
+e8 00 00 00 00	1:4:yev_int_text:-4
+e8 00 00 00 00	1:4:yev_key_equal:-4
+e8 00 00 00 00	1:4:yev_magnitude:-4
+e8 00 00 00 00	1:4:yev_main:-4
+e8 00 00 00 00	1:4:yev_map_equal:-4
+e8 00 00 00 00	1:4:yev_map_find:-4
+e8 00 00 00 00	1:4:yev_map_insert:-4
+e8 00 00 00 00	1:4:yev_middle:-4
+e8 00 00 00 00	1:4:yev_open_handle:-4
+e8 00 00 00 00	1:4:yev_other:-4
+e8 00 00 00 00	1:4:yev_outer:-4
+e8 00 00 00 00	1:4:yev_panic:-4
+e8 00 00 00 00	1:4:yev_pick:-4
+e8 00 00 00 00	1:4:yev_print_bool:-4
+e8 00 00 00 00	1:4:yev_print_float:-4
+e8 00 00 00 00	1:4:yev_print_i64:-4
+e8 00 00 00 00	1:4:yev_print_i64_err:-4
+e8 00 00 00 00	1:4:yev_print_newline:-4
+e8 00 00 00 00	1:4:yev_print_space:-4
+e8 00 00 00 00	1:4:yev_product_is:-4
+e8 00 00 00 00	1:4:yev_quotient_is:-4
+e8 00 00 00 00	1:4:yev_read_file:-4
+e8 00 00 00 00	1:4:yev_read_handle:-4
+e8 00 00 00 00	1:4:yev_read_through:-4
+e8 00 00 00 00	1:4:yev_remainder:-4
+e8 00 00 00 00	1:4:yev_same:-4
+e8 00 00 00 00	1:4:yev_second:-4
+e8 00 00 00 00	1:4:yev_show:-4
+e8 00 00 00 00	1:4:yev_spin:-4
+e8 00 00 00 00	1:4:yev_step:-4
+e8 00 00 00 00	1:4:yev_sum_is:-4
+e8 00 00 00 00	1:4:yev_text_equal:-4
+e8 00 00 00 00	1:4:yev_text_grow:-4
+e8 00 00 00 00	1:4:yev_text_join:-4
+e8 00 00 00 00	1:4:yev_total:-4
+e8 00 00 00 00	1:4:yev_twice:-4
+e8 00 00 00 00	1:4:yev_waiter:-4
+e8 00 00 00 00	1:4:yev_weight:-4
+e8 00 00 00 00	1:4:yev_width:-4
+e8 00 00 00 00	1:4:yev_work:-4
+e8 00 00 00 00	1:4:yev_write:-4
+e8 00 00 00 00	1:4:yev_write_handle:-4
+e8 00 00 00 00	1:4:yev_write_it:-4
+e8 00 00 00 00	1:4:yev_write_through:-4
+43 80 3c 01 30	
+42 80 3c 06 39	
+43 83 3c 86 00	
+48 83 3c d9 00	
+48 83 7d d0 00	
+48 83 7d f0 02	
+48 83 7d f0 03	
+f2 0f 2a 45 c0	
+f2 48 0f 2c c0	
+f2 0f 5e 45 e8	
+48 0f af 45 f0	
+48 0f af 45 e8	
+48 0f af 45 d8	
+48 0f af 45 b0	
+e9 00 00 00 00	1:4:1b:-4
+e9 00 00 00 00	1:4:2b:-4
+e9 00 00 00 00	1:4:2f:-4
+e9 00 00 00 00	1:4:3f:-4
+e9 00 00 00 00	1:4:4b:-4
+e9 00 00 00 00	1:4:4f:-4
+e9 00 00 00 00	1:4:7f:-4
+e9 00 00 00 00	1:4:8f:-4
+e9 00 00 00 00	1:4:read_copy_yev_main_1:-4
+e9 00 00 00 00	1:4:read_done_yev_main_1:-4
+e9 00 00 00 00	1:4:slice_copy_yev_main_11:-4
+e9 00 00 00 00	1:4:slice_copy_yev_main_3:-4
+e9 00 00 00 00	1:4:slice_copy_yev_main_7:-4
+e9 00 00 00 00	1:4:slice_done_yev_main_11:-4
+e9 00 00 00 00	1:4:slice_done_yev_main_3:-4
+e9 00 00 00 00	1:4:slice_done_yev_main_7:-4
+e9 00 00 00 00	1:4:yev__lambda0_b1:-4
+e9 00 00 00 00	1:4:yev__lambda0_b2:-4
+e9 00 00 00 00	1:4:yev__lambda0_b3:-4
+e9 00 00 00 00	1:4:yev__lambda0_done:-4
+e9 00 00 00 00	1:4:yev__lambda1_done:-4
+e9 00 00 00 00	1:4:yev__lambda2_done:-4
+e9 00 00 00 00	1:4:yev__lambda3_done:-4
+e9 00 00 00 00	1:4:yev__lambda4_done:-4
+e9 00 00 00 00	1:4:yev__lambda6_done:-4
+e9 00 00 00 00	1:4:yev_add_b2:-4
+e9 00 00 00 00	1:4:yev_add_b3:-4
+e9 00 00 00 00	1:4:yev_add_done:-4
+e9 00 00 00 00	1:4:yev_answer_done:-4
+e9 00 00 00 00	1:4:yev_apart_b2:-4
+e9 00 00 00 00	1:4:yev_apart_done:-4
+e9 00 00 00 00	1:4:yev_apply_done:-4
+e9 00 00 00 00	1:4:yev_area_1_done:-4
+e9 00 00 00 00	1:4:yev_area_2_done:-4
+e9 00 00 00 00	1:4:yev_area_b1:-4
+e9 00 00 00 00	1:4:yev_area_b2:-4
+e9 00 00 00 00	1:4:yev_area_b3:-4
+e9 00 00 00 00	1:4:yev_area_b7:-4
+e9 00 00 00 00	1:4:yev_area_done:-4
+e9 00 00 00 00	1:4:yev_at_most_b2:-4
+e9 00 00 00 00	1:4:yev_at_most_done:-4
+e9 00 00 00 00	1:4:yev_below_b2:-4
+e9 00 00 00 00	1:4:yev_below_done:-4
+e9 00 00 00 00	1:4:yev_body_done:-4
+e9 00 00 00 00	1:4:yev_check_b1:-4
+e9 00 00 00 00	1:4:yev_check_done:-4
+e9 00 00 00 00	1:4:yev_code_b1:-4
+e9 00 00 00 00	1:4:yev_code_b2:-4
+e9 00 00 00 00	1:4:yev_code_b3:-4
+e9 00 00 00 00	1:4:yev_code_b7:-4
+e9 00 00 00 00	1:4:yev_code_done:-4
+e9 00 00 00 00	1:4:yev_count_b2:-4
+e9 00 00 00 00	1:4:yev_count_done:-4
+e9 00 00 00 00	1:4:yev_describe_b1:-4
+e9 00 00 00 00	1:4:yev_describe_b2:-4
+e9 00 00 00 00	1:4:yev_describe_b5:-4
+e9 00 00 00 00	1:4:yev_describe_done:-4
+e9 00 00 00 00	1:4:yev_difference_is_done:-4
+e9 00 00 00 00	1:4:yev_divide_b2:-4
+e9 00 00 00 00	1:4:yev_divide_b3:-4
+e9 00 00 00 00	1:4:yev_divide_done:-4
+e9 00 00 00 00	1:4:yev_double_done:-4
+e9 00 00 00 00	1:4:yev_down_b2:-4
+e9 00 00 00 00	1:4:yev_down_done:-4
+e9 00 00 00 00	1:4:yev_drain_after:-4
+e9 00 00 00 00	1:4:yev_drain_loop:-4
+e9 00 00 00 00	1:4:yev_early_done:-4
+e9 00 00 00 00	1:4:yev_errno_dispatch:-4
+e9 00 00 00 00	1:4:yev_f_done:-4
+e9 00 00 00 00	1:4:yev_fault:-4
+e9 00 00 00 00	1:4:yev_fib_b2:-4
+e9 00 00 00 00	1:4:yev_fib_done:-4
+e9 00 00 00 00	1:4:yev_first_done:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_candidate_longer:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_digits:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_done:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_greater:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_text_longer:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_trim_candidate:-4
+e9 00 00 00 00	1:4:yev_fp_cmp_trim_text:-4
+e9 00 00 00 00	1:4:yev_fp_done:-4
+e9 00 00 00 00	1:4:yev_fp_exp_loop:-4
+e9 00 00 00 00	1:4:yev_fp_frac:-4
+e9 00 00 00 00	1:4:yev_fp_int:-4
+e9 00 00 00 00	1:4:yev_fp_parse_done:-4
+e9 00 00 00 00	1:4:yev_fp_parse_mid:-4
+e9 00 00 00 00	1:4:yev_fp_parse_search:-4
+e9 00 00 00 00	1:4:yev_fp_parse_sign:-4
+e9 00 00 00 00	1:4:yev_fp_parse_try:-4
+e9 00 00 00 00	1:4:yev_ft_cmp_loop:-4
+e9 00 00 00 00	1:4:yev_ft_dec_bs:-4
+e9 00 00 00 00	1:4:yev_ft_dec_cp:-4
+e9 00 00 00 00	1:4:yev_ft_dec_digits:-4
+e9 00 00 00 00	1:4:yev_ft_dec_lsl:-4
+e9 00 00 00 00	1:4:yev_ft_dec_lslz:-4
+e9 00 00 00 00	1:4:yev_ft_dec_m5:-4
+e9 00 00 00 00	1:4:yev_ft_dec_m5i:-4
+e9 00 00 00 00	1:4:yev_ft_dec_strip_loop:-4
+e9 00 00 00 00	1:4:yev_ft_dec_trim:-4
+e9 00 00 00 00	1:4:yev_ft_dec_zero_check:-4
+e9 00 00 00 00	1:4:yev_ft_inside_done:-4
+e9 00 00 00 00	1:4:yev_half_b2:-4
+e9 00 00 00 00	1:4:yev_half_done:-4
+e9 00 00 00 00	1:4:yev_inc_done:-4
+e9 00 00 00 00	1:4:yev_inner_b2:-4
+e9 00 00 00 00	1:4:yev_inner_done:-4
+e9 00 00 00 00	1:4:yev_int_text_copy:-4
+e9 00 00 00 00	1:4:yev_magnitude_b2:-4
+e9 00 00 00 00	1:4:yev_magnitude_b3:-4
+e9 00 00 00 00	1:4:yev_magnitude_done:-4
+e9 00 00 00 00	1:4:yev_main_b1:-4
+e9 00 00 00 00	1:4:yev_main_b10:-4
+e9 00 00 00 00	1:4:yev_main_b2:-4
+e9 00 00 00 00	1:4:yev_main_b3:-4
+e9 00 00 00 00	1:4:yev_main_b4:-4
+e9 00 00 00 00	1:4:yev_main_b5:-4
+e9 00 00 00 00	1:4:yev_main_b6:-4
+e9 00 00 00 00	1:4:yev_main_b7:-4
+e9 00 00 00 00	1:4:yev_main_b8:-4
+e9 00 00 00 00	1:4:yev_main_done:-4
+e9 00 00 00 00	1:4:yev_me_done:-4
+e9 00 00 00 00	1:4:yev_me_entry:-4
+e9 00 00 00 00	1:4:yev_me_next:-4
+e9 00 00 00 00	1:4:yev_middle_done:-4
+e9 00 00 00 00	1:4:yev_open_errno_cause:-4
+e9 00 00 00 00	1:4:yev_open_errno_number:-4
+e9 00 00 00 00	1:4:yev_open_path:-4
+e9 00 00 00 00	1:4:yev_open_unknown_errno:-4
+e9 00 00 00 00	1:4:yev_other_done:-4
+e9 00 00 00 00	1:4:yev_outer_done:-4
+e9 00 00 00 00	1:4:yev_pf_answer:-4
+e9 00 00 00 00	1:4:yev_pf_answer_loop:-4
+e9 00 00 00 00	1:4:yev_pf_carry:-4
+e9 00 00 00 00	1:4:yev_pf_copy_up:-4
+e9 00 00 00 00	1:4:yev_pf_done:-4
+e9 00 00 00 00	1:4:yev_pf_exponent_copy:-4
+e9 00 00 00 00	1:4:yev_pf_exponent_rest:-4
+e9 00 00 00 00	1:4:yev_pf_fill:-4
+e9 00 00 00 00	1:4:yev_pf_frac_digits:-4
+e9 00 00 00 00	1:4:yev_pf_have:-4
+e9 00 00 00 00	1:4:yev_pf_have_digits:-4
+e9 00 00 00 00	1:4:yev_pf_low_go:-4
+e9 00 00 00 00	1:4:yev_pf_render:-4
+e9 00 00 00 00	1:4:yev_pf_scan_point:-4
+e9 00 00 00 00	1:4:yev_pf_search:-4
+e9 00 00 00 00	1:4:yev_pf_split_frac:-4
+e9 00 00 00 00	1:4:yev_pf_split_whole:-4
+e9 00 00 00 00	1:4:yev_pf_take_up:-4
+e9 00 00 00 00	1:4:yev_pf_up_check:-4
+e9 00 00 00 00	1:4:yev_pf_up_inside:-4
+e9 00 00 00 00	1:4:yev_pf_whole_digits:-4
+e9 00 00 00 00	1:4:yev_pf_whole_zeros:-4
+e9 00 00 00 00	1:4:yev_pf_zero_pad:-4
+e9 00 00 00 00	1:4:yev_pick_b2:-4
+e9 00 00 00 00	1:4:yev_pick_b3:-4
+e9 00 00 00 00	1:4:yev_pick_done:-4
+e9 00 00 00 00	1:4:yev_print_space:-4
+e9 00 00 00 00	1:4:yev_product_is_done:-4
+e9 00 00 00 00	1:4:yev_quotient_is_done:-4
+e9 00 00 00 00	1:4:yev_read_file_copy:-4
+e9 00 00 00 00	1:4:yev_read_file_loop:-4
+e9 00 00 00 00	1:4:yev_read_file_path:-4
+e9 00 00 00 00	1:4:yev_read_handle_copy:-4
+e9 00 00 00 00	1:4:yev_read_handle_loop:-4
+e9 00 00 00 00	1:4:yev_read_through_done:-4
+e9 00 00 00 00	1:4:yev_remainder_done:-4
+e9 00 00 00 00	1:4:yev_same_b2:-4
+e9 00 00 00 00	1:4:yev_same_done:-4
+e9 00 00 00 00	1:4:yev_second_done:-4
+e9 00 00 00 00	1:4:yev_show_b1:-4
+e9 00 00 00 00	1:4:yev_show_b2:-4
+e9 00 00 00 00	1:4:yev_show_b3:-4
+e9 00 00 00 00	1:4:yev_show_b4:-4
+e9 00 00 00 00	1:4:yev_show_b7:-4
+e9 00 00 00 00	1:4:yev_show_done:-4
+e9 00 00 00 00	1:4:yev_spin_b1:-4
+e9 00 00 00 00	1:4:yev_spin_b2:-4
+e9 00 00 00 00	1:4:yev_spin_done:-4
+e9 00 00 00 00	1:4:yev_step_b2:-4
+e9 00 00 00 00	1:4:yev_step_b3:-4
+e9 00 00 00 00	1:4:yev_step_done:-4
+e9 00 00 00 00	1:4:yev_sum_is_done:-4
+e9 00 00 00 00	1:4:yev_text_equal:-4
+e9 00 00 00 00	1:4:yev_text_grow_loop:-4
+e9 00 00 00 00	1:4:yev_text_join_first:-4
+e9 00 00 00 00	1:4:yev_text_join_room_first:-4
+e9 00 00 00 00	1:4:yev_text_join_room_second_loop:-4
+e9 00 00 00 00	1:4:yev_text_join_second_loop:-4
+e9 00 00 00 00	1:4:yev_total_done:-4
+e9 00 00 00 00	1:4:yev_triple_done:-4
+e9 00 00 00 00	1:4:yev_twice_done:-4
+e9 00 00 00 00	1:4:yev_waiter_done:-4
+e9 00 00 00 00	1:4:yev_weight_b1:-4
+e9 00 00 00 00	1:4:yev_weight_b2:-4
+e9 00 00 00 00	1:4:yev_weight_b3:-4
+e9 00 00 00 00	1:4:yev_weight_b6:-4
+e9 00 00 00 00	1:4:yev_weight_done:-4
+e9 00 00 00 00	1:4:yev_width_b1:-4
+e9 00 00 00 00	1:4:yev_width_b2:-4
+e9 00 00 00 00	1:4:yev_width_b5:-4
+e9 00 00 00 00	1:4:yev_width_done:-4
+e9 00 00 00 00	1:4:yev_work_done:-4
+e9 00 00 00 00	1:4:yev_write_handle_loop:-4
+e9 00 00 00 00	1:4:yev_write_it_done:-4
+e9 00 00 00 00	1:4:yev_write_through_done:-4
+4d 8d 64 24 01	
+4f 8d 5c 00 01	
+48 8d 74 d1 10	
+49 8d 4c c4 08	
+49 8d 74 c4 08	
+49 8d 7c d4 08	
+49 8d 4c c5 08	
+49 8d 4c 01 08	
+48 8d 44 01 08	
+b9 ce fb ff ff	
+be ce fb ff ff	
+be cd fb ff ff	
+b8 01 00 00 00	
+bf 01 00 00 00	
+ba 01 00 00 00	
+bb 02 00 00 00	
+b9 ff 07 00 00	
+b9 20 00 00 00	
+b8 30 00 00 00	
+b9 40 00 00 00	
+4e 89 5c 00 08	
+4e 89 5c 08 08	
+4a 89 5c 18 08	
+48 89 7c 10 10	
+48 89 7c 10 08	
+48 89 7c 30 08	
+48 89 74 d0 08	
+40 88 74 10 08	
+49 8b 54 cd 00	
+41 8b 44 9e fc	
+4e 8b 5c 06 10	
+49 8b 7c 31 08	
+48 8b 7c c1 08	
+4e 8b 5c 06 08	
+48 8b 44 24 08	
+42 c6 04 3f 65	
+42 c6 04 3f 2d	
+42 c6 04 3f 2e	
+42 c6 04 3f 30	
+42 c6 04 06 30	
+66 48 0f 7e c0	
+f2 0f 11 45 b8	
+f2 0f 10 45 f0	
+f2 0f 10 4d e8	
+f2 0f 10 45 e0	
+f2 0f 10 4d e0	
+f2 0f 10 45 d8	
+f2 0f 10 45 b8	
+43 0f b6 04 32	
+43 0f b6 04 02	
+41 0f b6 34 10	
+44 0f b6 04 10	
+44 0f b6 04 30	
+46 0f b6 1c 11	
+42 0f b6 04 17	
+42 0f b6 04 2f	
+42 0f b6 04 07	
+42 0f b6 0c 07	
+42 0f b6 04 1e	
+42 0f b6 04 06	
+46 0f b6 0c 06	
+0f b6 44 1f ff	
+f2 0f 59 45 e8	
+41 ff 74 d2 20	
+f2 0f 5c 45 e8	
+48 3d 00 10 00 00	
+0f 87 00 00 00 00	2:4:1f:-4
+0f 87 00 00 00 00	2:4:7f:-4
+0f 87 00 00 00 00	2:4:yev_fault_memory:-4
+0f 87 00 00 00 00	2:4:yev_fp_after_int:-4
+0f 87 00 00 00 00	2:4:yev_fp_cmp_less:-4
+0f 87 00 00 00 00	2:4:yev_fp_exp:-4
+0f 87 00 00 00 00	2:4:yev_fp_exp_next:-4
+0f 87 00 00 00 00	2:4:yev_fp_no:-4
+0f 87 00 00 00 00	2:4:yev_ft_cmp_more:-4
+0f 87 00 00 00 00	2:4:yev_pf_last:-4
+0f 87 00 00 00 00	2:4:yev_read_file_no_room:-4
+0f 87 00 00 00 00	2:4:yev_text_join_room:-4
+0f 83 00 00 00 00	2:4:1f:-4
+0f 83 00 00 00 00	2:4:2f:-4
+0f 83 00 00 00 00	2:4:3f:-4
+0f 83 00 00 00 00	2:4:5f:-4
+0f 83 00 00 00 00	2:4:6f:-4
+0f 83 00 00 00 00	2:4:9f:-4
+0f 83 00 00 00 00	2:4:read_copied_yev_main_1:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda0:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda1:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda2:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda3:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda4:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev__lambda6:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_add:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_answer:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_apart:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_apply:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_area:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_area_1:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_area_2:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_at_most:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_bad:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_below:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_body:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_boom:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_check:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_code:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_count:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_describe:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_difference_is:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_divide:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_double:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_down:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_early:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_f:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_fib:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_first:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_half:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_inc:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_inner:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_magnitude:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_main:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_middle:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_other:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_outer:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_pick:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_product_is:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_quotient_is:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_read_through:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_remainder:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_same:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_second:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_show:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_spin:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_step:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_sum_is:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_total:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_triple:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_twice:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_waiter:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_weight:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_width:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_work:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_write_it:-4
+0f 83 00 00 00 00	2:4:yev_depth_yev_write_through:-4
+0f 83 00 00 00 00	2:4:yev_drain_out:-4
+0f 83 00 00 00 00	2:4:yev_fp_after_int:-4
+0f 83 00 00 00 00	2:4:yev_fp_cmp_candidate_longer:-4
+0f 83 00 00 00 00	2:4:yev_fp_cmp_equal:-4
+0f 83 00 00 00 00	2:4:yev_fp_cmp_text_longer:-4
+0f 83 00 00 00 00	2:4:yev_fp_end:-4
+0f 83 00 00 00 00	2:4:yev_fp_exp:-4
+0f 83 00 00 00 00	2:4:yev_fp_exp_end:-4
+0f 83 00 00 00 00	2:4:yev_fp_frac_drop:-4
+0f 83 00 00 00 00	2:4:yev_fp_int_drop:-4
+0f 83 00 00 00 00	2:4:yev_fp_no:-4
+0f 83 00 00 00 00	2:4:yev_fp_parse_found:-4
+0f 83 00 00 00 00	2:4:yev_fp_parse_none:-4
+0f 83 00 00 00 00	2:4:yev_ft_cmp_equal:-4
+0f 83 00 00 00 00	2:4:yev_ft_cmp_left:-4
+0f 83 00 00 00 00	2:4:yev_ft_cmp_right:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_bits:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_bs_end:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_copy:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_finish:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_m5e:-4
+0f 83 00 00 00 00	2:4:yev_ft_dec_strip:-4
+0f 83 00 00 00 00	2:4:yev_ft_range_exponent:-4
+0f 83 00 00 00 00	2:4:yev_ft_range_ok:-4
+0f 83 00 00 00 00	2:4:yev_me_yes:-4
+0f 83 00 00 00 00	2:4:yev_open_terminated:-4
+0f 83 00 00 00 00	2:4:yev_pf_after_zero_pad:-4
+0f 83 00 00 00 00	2:4:yev_pf_answer_alloc:-4
+0f 83 00 00 00 00	2:4:yev_pf_append_point:-4
+0f 83 00 00 00 00	2:4:yev_pf_copied:-4
+0f 83 00 00 00 00	2:4:yev_pf_exponent_mark:-4
+0f 83 00 00 00 00	2:4:yev_pf_fill_store:-4
+0f 83 00 00 00 00	2:4:yev_pf_filled:-4
+0f 83 00 00 00 00	2:4:yev_pf_split_point:-4
+0f 83 00 00 00 00	2:4:yev_pf_take_down:-4
+0f 83 00 00 00 00	2:4:yev_pf_whole_pad:-4
+0f 83 00 00 00 00	2:4:yev_pf_written:-4
+0f 83 00 00 00 00	2:4:yev_read_file_copied:-4
+0f 83 00 00 00 00	2:4:yev_read_file_full:-4
+0f 83 00 00 00 00	2:4:yev_read_file_terminated:-4
+0f 83 00 00 00 00	2:4:yev_read_handle_full:-4
+0f 83 00 00 00 00	2:4:yev_task_no_room:-4
+0f 83 00 00 00 00	2:4:yev_text_grow_done:-4
+0f 83 00 00 00 00	2:4:yev_text_join_done:-4
+0f 83 00 00 00 00	2:4:yev_text_join_room_done:-4
+0f 83 00 00 00 00	2:4:yev_text_join_room_second:-4
+0f 83 00 00 00 00	2:4:yev_text_join_second:-4
+0f 82 00 00 00 00	2:4:1f:-4
+0f 82 00 00 00 00	2:4:yev_fp_cmp_greater:-4
+0f 82 00 00 00 00	2:4:yev_ft_cmp_less:-4
+0f 82 00 00 00 00	2:4:yev_ft_cmp_next:-4
+0f 82 00 00 00 00	2:4:yev_ft_dec_lsl_zero:-4
+0f 82 00 00 00 00	2:4:yev_pf_take_down:-4
+0f 86 00 00 00 00	2:4:2f:-4
+0f 86 00 00 00 00	2:4:yev_ft_dec_emit:-4
+0f 84 00 00 00 00	2:4:1f:-4
+0f 84 00 00 00 00	2:4:2f:-4
+0f 84 00 00 00 00	2:4:8f:-4
+0f 84 00 00 00 00	2:4:slice_cut_yev_main_11:-4
+0f 84 00 00 00 00	2:4:slice_cut_yev_main_3:-4
+0f 84 00 00 00 00	2:4:slice_cut_yev_main_7:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_11:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_3:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_7:-4
+0f 84 00 00 00 00	2:4:slice_to_yev_main_11:-4
+0f 84 00 00 00 00	2:4:slice_to_yev_main_3:-4
+0f 84 00 00 00 00	2:4:slice_to_yev_main_7:-4
+0f 84 00 00 00 00	2:4:yev_fault_division:-4
+0f 84 00 00 00 00	2:4:yev_fault_overflow:-4
+0f 84 00 00 00 00	2:4:yev_fault_remainder:-4
+0f 84 00 00 00 00	2:4:yev_fp_exp_plus:-4
+0f 84 00 00 00 00	2:4:yev_fp_exp_sign:-4
+0f 84 00 00 00 00	2:4:yev_fp_parse_yes:-4
+0f 84 00 00 00 00	2:4:yev_fp_sign_plus:-4
+0f 84 00 00 00 00	2:4:yev_ft_inside_no:-4
+0f 84 00 00 00 00	2:4:yev_me_next:-4
+0f 84 00 00 00 00	2:4:yev_me_no:-4
+0f 84 00 00 00 00	2:4:yev_me_text:-4
+0f 84 00 00 00 00	2:4:yev_open_call:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_13:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_17:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_2:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_20:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_21:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_24:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_28:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_36:-4
+0f 84 00 00 00 00	2:4:yev_open_errno_40:-4
+0f 84 00 00 00 00	2:4:yev_pf_answer_copy:-4
+0f 84 00 00 00 00	2:4:yev_pf_down_digits:-4
+0f 84 00 00 00 00	2:4:yev_pf_exponent_form:-4
+0f 84 00 00 00 00	2:4:yev_pf_no_sign:-4
+0f 84 00 00 00 00	2:4:yev_pf_zero_plain:-4
+0f 84 00 00 00 00	2:4:yev_task_run_0:-4
+0f 84 00 00 00 00	2:4:yev_task_run_1:-4
+0f 8f 00 00 00 00	2:4:slice_fault_yev_main_11:-4
+0f 8f 00 00 00 00	2:4:slice_fault_yev_main_3:-4
+0f 8f 00 00 00 00	2:4:slice_fault_yev_main_7:-4
+0f 8f 00 00 00 00	2:4:yev_fp_cmp_greater:-4
+0f 8f 00 00 00 00	2:4:yev_fp_parse_answer_up:-4
+0f 8f 00 00 00 00	2:4:yev_fp_parse_one:-4
+0f 8f 00 00 00 00	2:4:yev_ft_cmp_more:-4
+0f 8f 00 00 00 00	2:4:yev_ft_inside_high:-4
+0f 8f 00 00 00 00	2:4:yev_ft_inside_no:-4
+0f 8f 00 00 00 00	2:4:yev_pf_point_positive:-4
+0f 8c 00 00 00 00	2:4:slice_fault_yev_main_11:-4
+0f 8c 00 00 00 00	2:4:slice_fault_yev_main_3:-4
+0f 8c 00 00 00 00	2:4:slice_fault_yev_main_7:-4
+0f 8c 00 00 00 00	2:4:yev_fp_cmp_less:-4
+0f 8c 00 00 00 00	2:4:yev_fp_parse_answer_low:-4
+0f 8c 00 00 00 00	2:4:yev_fp_parse_below_min:-4
+0f 8c 00 00 00 00	2:4:yev_fp_parse_down:-4
+0f 8c 00 00 00 00	2:4:yev_ft_cmp_less:-4
+0f 8c 00 00 00 00	2:4:yev_ft_inside_yes:-4
+0f 8c 00 00 00 00	2:4:yev_pf_split:-4
+0f 8e 00 00 00 00	2:4:yev_pf_exponent_mark:-4
+0f 8e 00 00 00 00	2:4:yev_pf_low_normal:-4
+0f 8e 00 00 00 00	2:4:yev_read_handle_done:-4
+0f 8e 00 00 00 00	2:4:yev_write_handle_failed:-4
+0f 85 00 00 00 00	2:4:1f:-4
+0f 85 00 00 00 00	2:4:9f:-4
+0f 85 00 00 00 00	2:4:yev__lambda0_b1:-4
+0f 85 00 00 00 00	2:4:yev__lambda0_b2:-4
+0f 85 00 00 00 00	2:4:yev_add_b1:-4
+0f 85 00 00 00 00	2:4:yev_apart_b1:-4
+0f 85 00 00 00 00	2:4:yev_area_b4:-4
+0f 85 00 00 00 00	2:4:yev_area_b5:-4
+0f 85 00 00 00 00	2:4:yev_area_b6:-4
+0f 85 00 00 00 00	2:4:yev_at_most_b1:-4
+0f 85 00 00 00 00	2:4:yev_below_b1:-4
+0f 85 00 00 00 00	2:4:yev_check_b2:-4
+0f 85 00 00 00 00	2:4:yev_code_b4:-4
+0f 85 00 00 00 00	2:4:yev_code_b5:-4
+0f 85 00 00 00 00	2:4:yev_code_b6:-4
+0f 85 00 00 00 00	2:4:yev_count_b1:-4
+0f 85 00 00 00 00	2:4:yev_describe_b3:-4
+0f 85 00 00 00 00	2:4:yev_describe_b4:-4
+0f 85 00 00 00 00	2:4:yev_divide_b1:-4
+0f 85 00 00 00 00	2:4:yev_down_b1:-4
+0f 85 00 00 00 00	2:4:yev_drain_out:-4
+0f 85 00 00 00 00	2:4:yev_fib_b1:-4
+0f 85 00 00 00 00	2:4:yev_fp_cmp_candidate_trimmed:-4
+0f 85 00 00 00 00	2:4:yev_fp_cmp_equal:-4
+0f 85 00 00 00 00	2:4:yev_fp_cmp_greater:-4
+0f 85 00 00 00 00	2:4:yev_fp_cmp_less:-4
+0f 85 00 00 00 00	2:4:yev_fp_cmp_text_trimmed:-4
+0f 85 00 00 00 00	2:4:yev_fp_end:-4
+0f 85 00 00 00 00	2:4:yev_fp_exp:-4
+0f 85 00 00 00 00	2:4:yev_fp_exp_digits:-4
+0f 85 00 00 00 00	2:4:yev_fp_int:-4
+0f 85 00 00 00 00	2:4:yev_fp_no:-4
+0f 85 00 00 00 00	2:4:yev_fp_parse_zero:-4
+0f 85 00 00 00 00	2:4:yev_ft_dec_chunk:-4
+0f 85 00 00 00 00	2:4:yev_ft_dec_copy:-4
+0f 85 00 00 00 00	2:4:yev_half_b1:-4
+0f 85 00 00 00 00	2:4:yev_inner_b1:-4
+0f 85 00 00 00 00	2:4:yev_magnitude_b1:-4
+0f 85 00 00 00 00	2:4:yev_main_b1:-4
+0f 85 00 00 00 00	2:4:yev_main_b2:-4
+0f 85 00 00 00 00	2:4:yev_main_b4:-4
+0f 85 00 00 00 00	2:4:yev_main_b5:-4
+0f 85 00 00 00 00	2:4:yev_main_b6:-4
+0f 85 00 00 00 00	2:4:yev_main_b7:-4
+0f 85 00 00 00 00	2:4:yev_main_b9:-4
+0f 85 00 00 00 00	2:4:yev_me_no:-4
+0f 85 00 00 00 00	2:4:yev_pf_answer:-4
+0f 85 00 00 00 00	2:4:yev_pf_carry_plain:-4
+0f 85 00 00 00 00	2:4:yev_pf_zero_text:-4
+0f 85 00 00 00 00	2:4:yev_pick_b1:-4
+0f 85 00 00 00 00	2:4:yev_same_b1:-4
+0f 85 00 00 00 00	2:4:yev_show_b3:-4
+0f 85 00 00 00 00	2:4:yev_show_b4:-4
+0f 85 00 00 00 00	2:4:yev_show_b5:-4
+0f 85 00 00 00 00	2:4:yev_show_b6:-4
+0f 85 00 00 00 00	2:4:yev_show_b9:-4
+0f 85 00 00 00 00	2:4:yev_step_b1:-4
+0f 85 00 00 00 00	2:4:yev_weight_b4:-4
+0f 85 00 00 00 00	2:4:yev_weight_b5:-4
+0f 85 00 00 00 00	2:4:yev_weight_b9:-4
+0f 85 00 00 00 00	2:4:yev_width_b3:-4
+0f 85 00 00 00 00	2:4:yev_width_b4:-4
+0f 89 00 00 00 00	2:4:1f:-4
+0f 89 00 00 00 00	2:4:yev_ft_dec_ret:-4
+0f 89 00 00 00 00	2:4:yev_int_text_digits:-4
+0f 89 00 00 00 00	2:4:yev_pf_exponent_abs:-4
+0f 85 00 00 00 00	2:4:2b:-4
+0f 85 00 00 00 00	2:4:8f:-4
+0f 85 00 00 00 00	2:4:yev_fp_frac_put:-4
+0f 85 00 00 00 00	2:4:yev_fp_int_put:-4
+0f 85 00 00 00 00	2:4:yev_ft_dec_dig:-4
+0f 85 00 00 00 00	2:4:yev_ft_dec_div:-4
+0f 85 00 00 00 00	2:4:yev_ft_dec_emit:-4
+0f 85 00 00 00 00	2:4:yev_int_text_loop:-4
+0f 85 00 00 00 00	2:4:yev_pf_exponent_digits:-4
+0f 85 00 00 00 00	2:4:yev_pf_low_normal:-4
+0f 85 00 00 00 00	2:4:yev_pf_nonzero:-4
+0f 85 00 00 00 00	2:4:yev_pf_normal:-4
+0f 80 00 00 00 00	2:4:yev_fault_overflow:-4
+0f 8a 00 00 00 00	2:4:5f:-4
+0f 88 00 00 00 00	2:4:3f:-4
+0f 88 00 00 00 00	2:4:release_yev_main_1:-4
+0f 88 00 00 00 00	2:4:release_yev_main_2:-4
+0f 88 00 00 00 00	2:4:release_yev_main_3:-4
+0f 88 00 00 00 00	2:4:release_yev_main_4:-4
+0f 88 00 00 00 00	2:4:release_yev_main_5:-4
+0f 88 00 00 00 00	2:4:release_yev_main_6:-4
+0f 88 00 00 00 00	2:4:release_yev_main_7:-4
+0f 88 00 00 00 00	2:4:release_yev_work_2:-4
+0f 88 00 00 00 00	2:4:release_yev_write_it_1:-4
+0f 88 00 00 00 00	2:4:slice_fault_yev_main_11:-4
+0f 88 00 00 00 00	2:4:slice_fault_yev_main_3:-4
+0f 88 00 00 00 00	2:4:slice_fault_yev_main_7:-4
+0f 88 00 00 00 00	2:4:yev_ft_dec_mul5:-4
+0f 88 00 00 00 00	2:4:yev_ft_inside_no:-4
+0f 88 00 00 00 00	2:4:yev_open_failed:-4
+0f 88 00 00 00 00	2:4:yev_read_file_none:-4
+0f 84 00 00 00 00	2:4:1f:-4
+0f 84 00 00 00 00	2:4:2f:-4
+0f 84 00 00 00 00	2:4:3f:-4
+0f 84 00 00 00 00	2:4:4f:-4
+0f 84 00 00 00 00	2:4:read_none_yev_main_1:-4
+0f 84 00 00 00 00	2:4:slice_copied_yev_main_11:-4
+0f 84 00 00 00 00	2:4:slice_copied_yev_main_3:-4
+0f 84 00 00 00 00	2:4:slice_copied_yev_main_7:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_11:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_3:-4
+0f 84 00 00 00 00	2:4:slice_from_yev_main_7:-4
+0f 84 00 00 00 00	2:4:yev_drain_take:-4
+0f 84 00 00 00 00	2:4:yev_fp_cmp_candidate_trimmed:-4
+0f 84 00 00 00 00	2:4:yev_fp_cmp_text_trimmed:-4
+0f 84 00 00 00 00	2:4:yev_fp_cmp_zero:-4
+0f 84 00 00 00 00	2:4:yev_fp_end:-4
+0f 84 00 00 00 00	2:4:yev_fp_frac:-4
+0f 84 00 00 00 00	2:4:yev_fp_frac_store:-4
+0f 84 00 00 00 00	2:4:yev_fp_int:-4
+0f 84 00 00 00 00	2:4:yev_fp_int_store:-4
+0f 84 00 00 00 00	2:4:yev_fp_no:-4
+0f 84 00 00 00 00	2:4:yev_fp_parse_answer_low:-4
+0f 84 00 00 00 00	2:4:yev_fp_parse_mid_sub:-4
+0f 84 00 00 00 00	2:4:yev_fp_parse_none:-4
+0f 84 00 00 00 00	2:4:yev_fp_parse_sub:-4
+0f 84 00 00 00 00	2:4:yev_ft_dec_bits:-4
+0f 84 00 00 00 00	2:4:yev_ft_dec_digits:-4
+0f 84 00 00 00 00	2:4:yev_ft_dec_m5c:-4
+0f 84 00 00 00 00	2:4:yev_ft_range_ok:-4
+0f 84 00 00 00 00	2:4:yev_int_text_built:-4
+0f 84 00 00 00 00	2:4:yev_int_text_copied:-4
+0f 84 00 00 00 00	2:4:yev_me_no:-4
+0f 84 00 00 00 00	2:4:yev_pf_answer_done:-4
+0f 84 00 00 00 00	2:4:yev_pf_carry_new:-4
+0f 84 00 00 00 00	2:4:yev_pf_next:-4
+0f 84 00 00 00 00	2:4:yev_pf_only_up:-4
+0f 84 00 00 00 00	2:4:yev_pf_take_down:-4
+0f 84 00 00 00 00	2:4:yev_read_file_done:-4
+0f 84 00 00 00 00	2:4:yev_read_handle_copied:-4
+0f 84 00 00 00 00	2:4:yev_write_handle_done:-4
+41 bd ce fb ff ff	
+41 be 01 00 00 00	
+41 be 11 00 00 00	
+41 bb 30 00 00 00	
+41 b8 09 00 00 00	
+89 05 00 00 00 00	2:2:yev_ft_inclusive:-4
+8b 05 00 00 00 00	2:2:yev_fp_point:-4
+42 0f b6 44 36 ff	
+41 0f b6 74 11 08	
+48 81 c6 00 00 10 00	
+48 81 c4 80 00 00 00	
+48 03 85 78 ff ff ff	
+48 03 85 60 ff ff ff	
+48 03 85 50 ff ff ff	
+48 03 85 28 ff ff ff	
+41 81 e0 c0 00 00 00	
+49 81 fa a0 86 01 00	
+49 81 f9 00 00 10 00	
+41 81 f8 80 00 00 00	
+48 81 f9 c9 00 00 00	
+48 81 fb 20 03 00 00	
+48 3b 85 78 ff ff ff	
+48 3b 85 70 ff ff ff	
+48 3b 85 60 ff ff ff	
+48 3b 05 00 00 00 00	3:2:yev_task_tail:-4
+83 3d 00 00 00 00 00	2:2:yev_ft_inclusive:-5
+44 8d a8 cd fb ff ff	
+48 8d b5 78 ff ff ff	
+4c 8d 8d 70 ff ff ff	
+48 8d b5 68 ff ff ff	
+4c 8d 8d 40 ff ff ff	
+48 8d b5 40 ff ff ff	
+4c 8d 8d 38 ff ff ff	
+48 8d b5 38 ff ff ff	
+4c 8d 8d 28 ff ff ff	
+48 8d b5 28 ff ff ff	
+4c 8d 8d 20 ff ff ff	
+48 8d b5 20 ff ff ff	
+4c 8d 8d 10 ff ff ff	
+48 8d b5 10 ff ff ff	
+4c 8d 8d 08 ff ff ff	
+48 8d b5 00 ff ff ff	
+4c 8d 8d f8 fe ff ff	
+4d 8d 8f 20 03 00 00	
+48 8d 05 00 00 00 00	3:2:yev__lambda0:-4
+48 8d 05 00 00 00 00	3:2:yev__lambda1:-4
+48 8d 05 00 00 00 00	3:2:yev__lambda2:-4
+48 8d 05 00 00 00 00	3:2:yev__lambda4:-4
+48 8d 05 00 00 00 00	3:2:yev__lambda6:-4
+48 8d 0d 00 00 00 00	3:2:yev_add:-4
+48 8d 05 00 00 00 00	3:2:yev_anonymous:-4
+48 8d 15 00 00 00 00	3:2:yev_arena:8388604
+48 8d 35 00 00 00 00	3:2:yev_assert_head:-4
+48 8d 35 00 00 00 00	3:2:yev_at_head:-4
+48 8d 35 00 00 00 00	3:2:yev_at_middle:-4
+48 8d 35 00 00 00 00	3:2:yev_at_tail:-4
+48 8d 0d 00 00 00 00	3:2:yev_boom:-4
+48 8d 35 00 00 00 00	3:2:yev_cannot_hold:-4
+48 8d 35 00 00 00 00	3:2:yev_cannot_open:-4
+48 8d 35 00 00 00 00	3:2:yev_cannot_write_head:-4
+48 8d 35 00 00 00 00	3:2:yev_convert_tail:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda0:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda1:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda2:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda3:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda4:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev__lambda6:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_add:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_answer:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_apart:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_apply:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_area:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_area_1:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_area_2:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_at_most:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_bad:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_below:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_body:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_boom:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_check:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_code:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_count:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_describe:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_difference_is:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_divide:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_double:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_down:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_early:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_f:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_fib:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_first:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_half:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_inc:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_inner:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_magnitude:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_main:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_middle:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_other:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_outer:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_pick:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_product_is:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_quotient_is:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_read_through:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_remainder:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_same:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_second:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_show:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_spin:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_step:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_sum_is:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_total:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_triple:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_twice:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_waiter:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_weight:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_width:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_work:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_write_it:-4
+48 8d 35 00 00 00 00	3:2:yev_depth_message_yev_write_through:-4
+48 8d 35 00 00 00 00	3:2:yev_division:-4
+48 8d 0d 00 00 00 00	3:2:yev_double:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_13:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_17:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_2:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_20:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_21:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_24:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_28:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_36:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_40:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_head:-4
+48 8d 35 00 00 00 00	3:2:yev_errno_tail:-4
+48 8d 35 00 00 00 00	3:2:yev_false:-4
+48 8d 35 00 00 00 00	3:2:yev_file_size:-4
+48 8d 35 00 00 00 00	3:2:yev_float_inf:-4
+48 8d 35 00 00 00 00	3:2:yev_float_neg_inf:-4
+48 8d 35 00 00 00 00	3:2:yev_float_range_head:-4
+48 8d 35 00 00 00 00	3:2:yev_float_range_tail:-4
+48 8d 3d 00 00 00 00	3:2:yev_fp_digits:-4
+48 8d 15 00 00 00 00	3:2:yev_fp_digits:-4
+48 8d 35 00 00 00 00	3:2:yev_frame_head:-4
+48 8d 35 00 00 00 00	3:2:yev_frame_middle:-4
+48 8d 35 00 00 00 00	3:2:yev_frame_tail:-4
+48 8d 0d 00 00 00 00	3:2:yev_frames:-4
+4c 8d 15 00 00 00 00	3:2:yev_ft_da:-4
+48 8d 0d 00 00 00 00	3:2:yev_ft_da:-4
+48 8d 35 00 00 00 00	3:2:yev_ft_da:-4
+48 8d 0d 00 00 00 00	3:2:yev_ft_db:-4
+48 8d 0d 00 00 00 00	3:2:yev_ft_dc:-4
+48 8d 15 00 00 00 00	3:2:yev_ft_limbs:-4
+4c 8d 15 00 00 00 00	3:2:yev_ft_out:-4
+4c 8d 1d 00 00 00 00	3:2:yev_ft_out:-4
+48 8d 3d 00 00 00 00	3:2:yev_ft_out:-4
+48 8d 3d 00 00 00 00	3:2:yev_ft_text:-4
+48 8d 35 00 00 00 00	3:2:yev_ft_text:-4
+4c 8d 15 00 00 00 00	3:2:yev_ft_up:-4
+48 8d 3d 00 00 00 00	3:2:yev_ft_up:-4
+48 8d 35 00 00 00 00	3:2:yev_ft_up:-4
+48 8d 35 00 00 00 00	3:2:yev_ft_zero:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_add:-4
+48 8d 0d 00 00 00 00	3:2:yev_function_name_yev_add:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_answer:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_apart:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_apply:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_area:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_area_1:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_area_2:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_at_most:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_below:-4
+48 8d 0d 00 00 00 00	3:2:yev_function_name_yev_boom:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_check:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_code:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_count:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_describe:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_difference_is:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_divide:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_double:-4
+48 8d 0d 00 00 00 00	3:2:yev_function_name_yev_double:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_down:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_f:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_fib:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_half:-4
+48 8d 0d 00 00 00 00	3:2:yev_function_name_yev_inc:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_inner:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_magnitude:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_outer:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_pick:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_product_is:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_quotient_is:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_read_through:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_remainder:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_same:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_show:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_spin:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_step:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_sum_is:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_total:-4
+48 8d 0d 00 00 00 00	3:2:yev_function_name_yev_triple:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_twice:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_weight:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_width:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_work:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_write_it:-4
+48 8d 05 00 00 00 00	3:2:yev_function_name_yev_write_through:-4
+48 8d 0d 00 00 00 00	3:2:yev_inc:-4
+48 8d 35 00 00 00 00	3:2:yev_list_close:-4
+48 8d 35 00 00 00 00	3:2:yev_list_comma:-4
+48 8d 35 00 00 00 00	3:2:yev_list_open:-4
+48 8d 35 00 00 00 00	3:2:yev_memory:-4
+48 8d 35 00 00 00 00	3:2:yev_newline:-4
+48 8d 35 00 00 00 00	3:2:yev_no_room:-4
+48 8d 35 00 00 00 00	3:2:yev_open_cause:-4
+48 8d 05 00 00 00 00	3:2:yev_open_lengths:-4
+48 8d 15 00 00 00 00	3:2:yev_open_lengths:-4
+48 8d 05 00 00 00 00	3:2:yev_open_paths:-4
+48 8d 15 00 00 00 00	3:2:yev_open_paths:-4
+48 8d 35 00 00 00 00	3:2:yev_overflow:-4
+48 8d 35 00 00 00 00	3:2:yev_panic_head:-4
+48 8d 05 00 00 00 00	3:2:yev_read_scratch:-4
+48 8d 35 00 00 00 00	3:2:yev_read_scratch:-4
+48 8d 35 00 00 00 00	3:2:yev_remainder_by_zero:-4
+48 8d 35 00 00 00 00	3:2:yev_subsequence_between:-4
+48 8d 35 00 00 00 00	3:2:yev_subsequence_head:-4
+48 8d 35 00 00 00 00	3:2:yev_subsequence_middle:-4
+48 8d 35 00 00 00 00	3:2:yev_subsequence_tail:-4
+48 8d 0d 00 00 00 00	3:2:yev_task_done:-4
+48 8d 35 00 00 00 00	3:2:yev_task_failed_close:-4
+48 8d 35 00 00 00 00	3:2:yev_task_failed_head:-4
+48 8d 35 00 00 00 00	3:2:yev_task_failed_parent:-4
+48 8d 35 00 00 00 00	3:2:yev_task_failed_program:-4
+48 8d 35 00 00 00 00	3:2:yev_task_no_room_message:-4
+48 8d 0d 00 00 00 00	3:2:yev_task_parent:-4
+48 8d 35 00 00 00 00	3:2:yev_task_room_close:-4
+48 8d 35 00 00 00 00	3:2:yev_task_room_spawn:-4
+48 8d 0d 00 00 00 00	3:2:yev_task_site:-4
+48 8d 35 00 00 00 00	3:2:yev_text_byte_head:-4
+48 8d 35 00 00 00 00	3:2:yev_text_byte_middle:-4
+48 8d 35 00 00 00 00	3:2:yev_text_byte_tail:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_cut_and:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_cut_head:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_cut_tail:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_head:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_long:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_not_one:-4
+48 8d 35 00 00 00 00	3:2:yev_text_slice_to:-4
+48 8d 05 00 00 00 00	3:2:yev_text_yev__lambda0_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_bad_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_body_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_boom_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_check_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_describe_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_down_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_early_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_first_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_inner_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_main_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_main_1:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_1:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_10:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_11:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_main_2:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_2:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_main_3:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_3:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_main_4:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_4:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_5:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_6:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_7:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_8:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_main_9:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_other_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_pick_0:12
+48 8d 05 00 00 00 00	3:2:yev_text_yev_pick_1:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_second_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_waiter_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_work_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_work_1:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_work_2:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_write_it_0:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_write_it_1:12
+4c 8d 1d 00 00 00 00	3:2:yev_text_yev_write_through_0:12
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_area_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_code_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_describe_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_main_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_show_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_weight_0:-4
+48 8d 35 00 00 00 00	3:2:yev_trap_yev_width_0:-4
+48 8d 0d 00 00 00 00	3:2:yev_triple:-4
+48 8d 35 00 00 00 00	3:2:yev_true:-4
+48 8d 35 00 00 00 00	3:2:yev_unknown_errno:-4
+49 c7 c3 ff ff ff ff	
+48 c7 c0 ff ff ff ff	
+49 c7 c3 fe ff ff ff	
+49 c7 c3 fd ff ff ff	
+49 c7 c3 00 00 00 00	
+49 c7 c1 00 00 00 00	
+48 c7 c0 00 00 00 00	
+48 c7 c2 00 00 00 00	
+48 c7 c6 00 00 00 00	
+49 c7 c3 01 00 00 00	
+49 c7 c4 01 00 00 00	
+49 c7 c0 01 00 00 00	
+48 c7 c0 01 00 00 00	
+48 c7 c1 01 00 00 00	
+48 c7 c7 01 00 00 00	
+48 c7 c2 01 00 00 00	
+49 c7 c3 0a 00 00 00	
+48 c7 c0 0a 00 00 00	
+48 c7 c1 0a 00 00 00	
+48 c7 c7 0a 00 00 00	
+48 c7 c2 0a 00 00 00	
+48 c7 c6 0a 00 00 00	
+48 c7 c0 64 00 00 00	
+48 c7 c2 64 00 00 00	
+48 c7 c0 e8 03 00 00	
+49 c7 c3 40 42 0f 00	
+48 c7 c0 00 e1 f5 05	
+48 c7 c6 00 ca 9a 3b	
+48 c7 c2 66 00 00 00	
+48 c7 c2 67 00 00 00	
+48 c7 c2 68 00 00 00	
+48 c7 c7 00 00 10 00	
+48 c7 c2 00 00 10 00	
+48 c7 c2 69 00 00 00	
+48 c7 c2 6a 00 00 00	
+48 c7 c2 6b 00 00 00	
+48 c7 c2 6c 00 00 00	
+48 c7 c2 6d 00 00 00	
+49 c7 c3 0b 00 00 00	
+48 c7 c0 0b 00 00 00	
+48 c7 c2 0b 00 00 00	
+48 c7 c2 6e 00 00 00	
+48 c7 c2 6f 00 00 00	
+48 c7 c2 70 00 00 00	
+48 c7 c2 0c 00 00 00	
+48 c7 c7 78 00 00 00	
+48 c7 c2 0e 00 00 00	
+49 c7 c3 0f 00 00 00	
+48 c7 c2 0f 00 00 00	
+49 c7 c3 96 00 00 00	
+48 c7 c2 10 00 00 00	
+48 c7 c2 11 00 00 00	
+48 c7 c2 12 00 00 00	
+48 c7 c2 13 00 00 00	
+49 c7 c3 02 00 00 00	
+49 c7 c0 02 00 00 00	
+48 c7 c0 02 00 00 00	
+48 c7 c7 02 00 00 00	
+48 c7 c2 02 00 00 00	
+49 c7 c3 14 00 00 00	
+48 c7 c0 14 00 00 00	
+48 c7 c2 14 00 00 00	
+49 c7 c3 15 00 00 00	
+48 c7 c0 16 00 00 00	
+48 c7 c2 17 00 00 00	
+49 c7 c3 18 00 00 00	
+48 c7 c7 18 00 00 00	
+49 c7 c3 f0 00 00 00	
+48 c7 c2 19 00 00 00	
+49 c7 c3 ff 00 00 00	
+48 c7 c2 1a 00 00 00	
+48 c7 c2 1b 00 00 00	
+48 c7 c2 1d 00 00 00	
+49 c7 c3 03 00 00 00	
+49 c7 c1 03 00 00 00	
+48 c7 c0 03 00 00 00	
+48 c7 c2 03 00 00 00	
+48 c7 c0 1e 00 00 00	
+48 c7 c2 1e 00 00 00	
+48 c7 c0 1f 00 00 00	
+48 c7 c0 20 00 00 00	
+48 c7 c7 20 00 00 00	
+48 c7 c2 21 00 00 00	
+48 c7 c2 22 00 00 00	
+48 c7 c0 24 00 00 00	
+48 c7 c2 25 00 00 00	
+49 c7 c3 04 00 00 00	
+48 c7 c0 04 00 00 00	
+48 c7 c2 04 00 00 00	
+48 c7 c7 28 00 00 00	
+48 c7 c7 00 10 00 00	
+49 c7 c3 29 00 00 00	
+49 c7 c3 2a 00 00 00	
+48 c7 c2 a4 01 00 00	
+48 c7 c2 2d 00 00 00	
+48 c7 c7 30 00 00 00	
+49 c7 c3 05 00 00 00	
+48 c7 c0 05 00 00 00	
+48 c7 c2 05 00 00 00	
+48 c7 c7 38 00 00 00	
+48 c7 c2 39 00 00 00	
+48 c7 c6 41 02 00 00	
+49 c7 c3 06 00 00 00	
+48 c7 c0 06 00 00 00	
+48 c7 c2 06 00 00 00	
+48 c7 c0 3c 00 00 00	
+48 c7 c2 43 00 00 00	
+48 c7 c2 45 00 00 00	
+49 c7 c3 07 00 00 00	
+48 c7 c0 07 00 00 00	
+48 c7 c2 46 00 00 00	
+48 c7 c7 48 00 00 00	
+48 c7 c2 4a 00 00 00	
+48 c7 c2 4b 00 00 00	
+48 c7 c2 4c 00 00 00	
+48 c7 c2 4e 00 00 00	
+49 c7 c3 08 00 00 00	
+48 c7 c2 08 00 00 00	
+48 c7 c2 50 00 00 00	
+48 c7 c2 56 00 00 00	
+49 c7 c3 09 00 00 00	
+48 c7 c0 09 00 00 00	
+48 c7 c2 5b 00 00 00	
+48 c7 c7 60 00 00 00	
+48 c7 c2 63 00 00 00	
+4c 89 9d 58 ff ff ff	
+44 89 1d 00 00 00 00	3:2:yev_ft_high_point:-4
+44 89 1d 00 00 00 00	3:2:yev_ft_low_point:-4
+4c 89 25 00 00 00 00	3:2:yev_task:-4
+4c 89 2d 00 00 00 00	3:2:yev_task:-4
+4c 89 8d 38 ff ff ff	
+48 89 85 78 ff ff ff	
+48 89 85 70 ff ff ff	
+48 89 85 68 ff ff ff	
+48 89 85 60 ff ff ff	
+48 89 85 58 ff ff ff	
+48 89 85 50 ff ff ff	
+48 89 85 48 ff ff ff	
+48 89 85 40 ff ff ff	
+48 89 85 38 ff ff ff	
+48 89 85 30 ff ff ff	
+48 89 85 28 ff ff ff	
+48 89 85 20 ff ff ff	
+48 89 85 18 ff ff ff	
+48 89 85 10 ff ff ff	
+48 89 85 08 ff ff ff	
+48 89 85 00 ff ff ff	
+48 89 85 f8 fe ff ff	
+48 89 85 f0 fe ff ff	
+48 89 85 e8 fe ff ff	
+48 89 85 e0 fe ff ff	
+48 89 85 d8 fe ff ff	
+48 89 85 d0 fe ff ff	
+48 89 85 c8 fe ff ff	
+48 89 85 c0 fe ff ff	
+48 89 85 b8 fe ff ff	
+48 89 85 b0 fe ff ff	
+48 89 85 a0 fe ff ff	
+48 89 85 98 fe ff ff	
+48 89 85 90 fe ff ff	
+48 89 85 88 fe ff ff	
+48 89 85 80 fe ff ff	
+48 89 05 00 00 00 00	3:2:yev_fp_point:-4
+48 89 05 00 00 00 00	3:2:yev_ft_high_len:-4
+48 89 05 00 00 00 00	3:2:yev_ft_low_len:-4
+48 89 05 00 00 00 00	3:2:yev_task_head:-4
+48 89 05 00 00 00 00	3:2:yev_task_tail:-4
+48 89 05 00 00 00 00	3:2:yev_text_copies:-4
+48 89 1d 00 00 00 00	3:2:yev_fp_count:-4
+48 89 8d 78 ff ff ff	
+48 89 8d 70 ff ff ff	
+48 89 8d 68 ff ff ff	
+48 89 8d 60 ff ff ff	
+48 89 8d 50 ff ff ff	
+48 89 8d 48 ff ff ff	
+48 89 8d 40 ff ff ff	
+48 89 8d 38 ff ff ff	
+48 89 8d 30 ff ff ff	
+48 89 8d 28 ff ff ff	
+48 89 8d 20 ff ff ff	
+48 89 8d 18 ff ff ff	
+48 89 8d 10 ff ff ff	
+48 89 8d 00 ff ff ff	
+48 89 8d f8 fe ff ff	
+48 89 8d f0 fe ff ff	
+48 89 8d e8 fe ff ff	
+48 89 8d d0 fe ff ff	
+48 89 8d c8 fe ff ff	
+48 89 8d c0 fe ff ff	
+48 89 0d 00 00 00 00	3:2:yev_depth:-4
+48 89 0d 00 00 00 00	3:2:yev_heap:-4
+48 89 0d 00 00 00 00	3:2:yev_text_grows:-4
+4c 8b 8d 78 ff ff ff	
+48 8b 85 78 ff ff ff	
+48 8b 8d 78 ff ff ff	
+48 8b bd 78 ff ff ff	
+48 8b b5 78 ff ff ff	
+4c 8b 8d 70 ff ff ff	
+48 8b 85 70 ff ff ff	
+48 8b bd 70 ff ff ff	
+4c 8b 95 68 ff ff ff	
+48 8b 85 68 ff ff ff	
+48 8b bd 68 ff ff ff	
+48 8b b5 68 ff ff ff	
+48 8b 85 60 ff ff ff	
+48 8b 8d 60 ff ff ff	
+48 8b bd 60 ff ff ff	
+48 8b b5 60 ff ff ff	
+4c 8b 95 58 ff ff ff	
+48 8b 85 58 ff ff ff	
+48 8b bd 58 ff ff ff	
+48 8b b5 58 ff ff ff	
+48 8b 85 50 ff ff ff	
+48 8b bd 50 ff ff ff	
+48 8b b5 50 ff ff ff	
+48 8b 85 48 ff ff ff	
+48 8b bd 48 ff ff ff	
+48 8b b5 48 ff ff ff	
+48 8b 85 40 ff ff ff	
+48 8b bd 40 ff ff ff	
+48 8b 85 38 ff ff ff	
+48 8b bd 38 ff ff ff	
+48 8b b5 38 ff ff ff	
+48 8b 85 30 ff ff ff	
+48 8b bd 30 ff ff ff	
+48 8b b5 30 ff ff ff	
+48 8b 85 28 ff ff ff	
+48 8b bd 28 ff ff ff	
+48 8b b5 28 ff ff ff	
+48 8b 85 20 ff ff ff	
+48 8b bd 20 ff ff ff	
+48 8b 85 18 ff ff ff	
+48 8b bd 18 ff ff ff	
+48 8b b5 18 ff ff ff	
+48 8b 85 10 ff ff ff	
+48 8b bd 10 ff ff ff	
+48 8b 85 08 ff ff ff	
+48 8b bd 08 ff ff ff	
+48 8b b5 08 ff ff ff	
+48 8b 85 00 ff ff ff	
+48 8b bd 00 ff ff ff	
+48 8b b5 00 ff ff ff	
+48 8b 85 f8 fe ff ff	
+48 8b bd f8 fe ff ff	
+48 8b 85 f0 fe ff ff	
+48 8b bd f0 fe ff ff	
+48 8b b5 f0 fe ff ff	
+48 8b 85 e8 fe ff ff	
+48 8b bd e8 fe ff ff	
+48 8b 85 e0 fe ff ff	
+48 8b bd e0 fe ff ff	
+48 8b 85 d8 fe ff ff	
+48 8b b5 d8 fe ff ff	
+48 8b 85 d0 fe ff ff	
+48 8b bd d0 fe ff ff	
+48 8b 85 c8 fe ff ff	
+48 8b 85 c0 fe ff ff	
+48 8b 85 b8 fe ff ff	
+48 8b bd b8 fe ff ff	
+48 8b 85 b0 fe ff ff	
+48 8b bd b0 fe ff ff	
+48 8b 85 a8 fe ff ff	
+48 8b 85 a0 fe ff ff	
+48 8b 85 98 fe ff ff	
+48 8b bd 88 fe ff ff	
+48 8b bd 80 fe ff ff	
+48 8b 05 00 00 00 00	3:2:yev_depth:-4
+48 8b 1d 00 00 00 00	3:2:yev_depth:-4
+48 8b 0d 00 00 00 00	3:2:yev_depth:-4
+48 8b 1d 00 00 00 00	3:2:yev_fp_count:-4
+4c 8b 05 00 00 00 00	3:2:yev_ft_high_len:-4
+44 8b 0d 00 00 00 00	3:2:yev_ft_high_point:-4
+4c 8b 05 00 00 00 00	3:2:yev_ft_low_len:-4
+44 8b 0d 00 00 00 00	3:2:yev_ft_low_point:-4
+48 8b 3d 00 00 00 00	3:2:yev_ft_stream:-4
+48 8b 05 00 00 00 00	3:2:yev_heap:-4
+48 8b 0d 00 00 00 00	3:2:yev_heap:-4
+4c 8b 25 00 00 00 00	3:2:yev_task:-4
+48 8b 05 00 00 00 00	3:2:yev_task:-4
+48 8b 1d 00 00 00 00	3:2:yev_task:-4
+48 8b 15 00 00 00 00	3:2:yev_task:-4
+48 8b 05 00 00 00 00	3:2:yev_task_head:-4
+48 8b 05 00 00 00 00	3:2:yev_task_tail:-4
+48 8b 05 00 00 00 00	3:2:yev_text_copies:-4
+48 8b 0d 00 00 00 00	3:2:yev_text_grows:-4
+c7 45 9c 00 00 00 00	
+c7 45 9c 01 00 00 00	
+48 c7 00 00 00 00 00	
+48 c7 00 01 00 00 00	
+48 c7 00 02 00 00 00	
+48 c7 00 03 00 00 00	
+48 81 e9 33 04 00 00	
+48 81 ec 80 00 00 00	
+48 81 ec 90 00 00 00	
+48 81 ec b0 00 00 00	
+48 81 ec c0 00 00 00	
+48 81 ec d0 00 00 00	
+48 81 ec e0 00 00 00	
+48 81 ec f0 00 00 00	
+48 81 ec 00 01 00 00	
+48 81 ec 10 01 00 00	
+48 81 ec 20 01 00 00	
+48 81 ec 30 01 00 00	
+48 81 ec 50 01 00 00	
+48 81 ec 80 01 00 00	
+48 83 3d 00 00 00 00 00	3:2:yev_fp_sign:-5
+48 83 3d 00 00 00 00 00	3:2:yev_fp_zero:-5
+48 83 3d 00 00 00 00 00	3:2:yev_ft_answer:-5
+48 83 3d 00 00 00 00 02	3:2:yev_ft_answer:-5
+43 c7 04 96 00 00 00 00	
+48 c7 45 e8 ff ff ff ff	
+48 c7 45 e0 ff ff ff ff	
+48 c7 45 d8 ff ff ff ff	
+48 c7 45 d0 ff ff ff ff	
+48 c7 45 c8 ff ff ff ff	
+48 c7 45 c0 ff ff ff ff	
+48 c7 45 b8 ff ff ff ff	
+48 c7 45 98 00 00 00 00	
+48 c7 45 90 00 00 00 00	
+48 c7 45 e8 00 00 00 00	
+48 c7 45 e0 00 00 00 00	
+48 c7 45 d0 00 00 00 00	
+48 c7 45 c8 00 00 00 00	
+48 c7 45 c0 00 00 00 00	
+48 c7 45 a8 00 00 00 00	
+48 c7 45 a0 00 00 00 00	
+49 c7 43 18 00 00 00 00	
+48 c7 40 18 00 00 00 00	
+48 c7 45 90 01 00 00 00	
+48 c7 45 e0 01 00 00 00	
+48 c7 45 c0 01 00 00 00	
+48 c7 45 a0 01 00 00 00	
+49 c7 43 18 01 00 00 00	
+48 c7 41 08 01 00 00 00	
+48 c7 41 10 0a 00 00 00	
+48 c7 41 08 0a 00 00 00	
+48 c7 41 10 0b 00 00 00	
+48 c7 41 08 0b 00 00 00	
+48 c7 41 10 0c 00 00 00	
+48 c7 41 08 0c 00 00 00	
+48 c7 41 10 0d 00 00 00	
+48 c7 41 08 0d 00 00 00	
+48 c7 41 10 0e 00 00 00	
+48 c7 41 10 0f 00 00 00	
+48 c7 41 10 10 00 00 00	
+48 c7 41 10 11 00 00 00	
+48 c7 41 10 12 00 00 00	
+48 c7 41 10 13 00 00 00	
+48 c7 41 10 02 00 00 00	
+49 c7 43 18 02 00 00 00	
+48 c7 41 10 14 00 00 00	
+49 c7 43 10 15 00 00 00	
+48 c7 41 10 15 00 00 00	
+48 c7 41 10 16 00 00 00	
+48 c7 41 10 1b 00 00 00	
+48 c7 40 10 03 00 00 00	
+48 c7 41 10 03 00 00 00	
+48 c7 41 08 03 00 00 00	
+48 c7 40 10 04 00 00 00	
+48 c7 41 10 04 00 00 00	
+48 c7 41 08 04 00 00 00	
+48 c7 41 10 05 00 00 00	
+48 c7 41 08 05 00 00 00	
+48 c7 41 10 33 00 00 00	
+48 c7 41 10 34 00 00 00	
+48 c7 41 10 35 00 00 00	
+48 c7 41 10 36 00 00 00	
+48 c7 41 10 37 00 00 00	
+48 c7 41 10 38 00 00 00	
+48 c7 40 10 06 00 00 00	
+48 c7 41 10 06 00 00 00	
+48 c7 41 08 06 00 00 00	
+48 c7 41 10 07 00 00 00	
+48 c7 41 08 07 00 00 00	
+48 c7 41 10 08 00 00 00	
+48 c7 41 08 08 00 00 00	
+48 c7 41 10 09 00 00 00	
+48 c7 41 08 09 00 00 00	
+f2 0f 10 0d 00 00 00 00	4:2:yev_neg_two63:-4
+f2 0f 10 0d 00 00 00 00	4:2:yev_two63:-4
+49 bb 00 00 00 00 00 00 00 80	
+48 ba 00 00 00 00 00 00 00 80	
+49 bb ff ff ff ff 00 00 00 00	
+49 bb ff ff ff ff ff ff ff 7f	
+48 b8 00 00 00 00 00 00 00 00	
+48 ba 00 00 00 00 00 00 10 00	
+48 bb ff ff ff ff ff ff ef 7f	
+48 ba ff 07 00 00 00 00 00 00	
+48 b8 00 00 00 00 00 00 f0 7f	
+48 b8 00 00 00 00 00 00 00 80	
+48 ba ff ff ff ff ff ff 0f 00	
+48 ba 00 00 00 00 00 00 e0 ff	
+48 b8 00 00 00 00 00 00 e0 bf	
+48 b8 00 00 00 00 00 00 f0 bf	
+48 b8 9a 99 99 99 99 99 05 c0	
+48 b8 01 00 00 00 00 00 e0 c3	
+48 b8 00 3d 91 60 e4 58 e1 c3	
+48 b9 ff ff ff ff ff ff 0f 00	
+48 b9 00 00 00 00 00 00 10 00	
+48 b9 2d 43 1c eb e2 36 1a 3f	
+48 b8 7b 14 ae 47 e1 7a 94 3f	
+48 b8 00 00 00 00 00 00 d0 3f	
+48 b8 00 00 00 00 00 00 d8 3f	
+48 b8 00 00 00 00 00 00 f0 3f	
+48 b8 00 00 00 00 00 00 f4 3f	
+48 b8 00 00 00 00 00 00 f8 3f	
+48 b8 00 00 00 00 00 00 fc 3f	
+48 b8 9a 99 99 99 99 99 05 40	
+48 b8 00 00 00 00 00 00 18 40	
+48 b8 00 00 00 00 00 00 24 40	
+48 b8 00 00 00 00 00 00 59 40	
+48 b8 00 00 00 00 00 c0 62 40	
+48 b8 00 00 00 00 00 40 8f 40	
+48 b9 00 80 e0 37 79 c3 41 43	
+48 b8 00 00 00 00 00 00 e0 43	
+48 b8 ea 8c a0 39 59 3e 29 46	
+48 b8 a0 c8 eb 85 f3 cc e1 7f	
+48 b9 ff ff ff ff ff ff ff 7f	
+48 c7 85 60 ff ff ff 00 00 00 00	
+48 c7 85 58 ff ff ff 00 00 00 00	
+48 c7 05 00 00 00 00 00 00 00 00	3:2:yev_fp_point:-8
+48 c7 05 00 00 00 00 00 00 00 00	3:2:yev_fp_sign:-8
+48 c7 05 00 00 00 00 00 00 00 00	3:2:yev_fp_sticky:-8
+48 c7 05 00 00 00 00 00 00 00 00	3:2:yev_fp_zero:-8
+48 c7 05 00 00 00 00 00 00 00 00	3:2:yev_ft_answer:-8
+48 c7 85 58 ff ff ff 01 00 00 00	
+48 c7 05 00 00 00 00 01 00 00 00	3:2:yev_fp_sign:-8
+48 c7 05 00 00 00 00 01 00 00 00	3:2:yev_fp_sticky:-8
+48 c7 05 00 00 00 00 01 00 00 00	3:2:yev_fp_zero:-8
+48 c7 05 00 00 00 00 01 00 00 00	3:2:yev_ft_answer:-8
+48 c7 05 00 00 00 00 02 00 00 00	3:2:yev_ft_answer:-8
+48 c7 05 00 00 00 00 02 00 00 00	3:2:yev_ft_stream:-8
