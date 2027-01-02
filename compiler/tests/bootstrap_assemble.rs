@@ -63,11 +63,12 @@ fn module() -> String {
 
 /// The arena the encoder is built with. The default 8 MiB is not enough: the arena is never
 /// reclaimed, so the run costs a few kilobytes a case, and measured by bisecting this number over
-/// the 2,159 cases on the tree this row produces, the nearest failing value is 9,961,472 (the run
-/// reaches the end of the arena and stops with YEV5029) and the nearest passing one is 10,027,008,
-/// probed in steps of 65,536. A measurement is only comparable with another one taken at the same
-/// size.
-const ARENA: usize = 10_027_008;
+/// the 2,169 cases on the tree this row produces, the nearest failing value is 10,027,008 (the run
+/// reaches the end of the arena and stops with YEV5029, 10,027,006 of 10,027,008) and the nearest
+/// passing one is 10,092,544, probed in steps of 65,536. The ten cases the fault path added moved
+/// the pair by one step from the 2,159-case tree, where the pair was 9,961,472 and 10,027,008. A
+/// measurement is only comparable with another one taken at the same size.
+const ARENA: usize = 10_092_544;
 
 /// The encoder in YEV, built with the path of the file it reads written into it.
 fn built() -> (common::Scratch, PathBuf) {

@@ -15,6 +15,56 @@ use std::path::PathBuf;
 
 use yev::target::Machine;
 
+/// The object a test just wrote, read after being held to the property that makes a file an object:
+/// the section header table it declares ends exactly where the file ends, and no section with bytes
+/// claims to extend past that table.
+///
+/// This is the half of the check the writer cannot make for itself: the language has no way to
+/// measure a file it wrote, so a run that exits 0 with a short file looks finished from inside. The
+/// harness can stat it, and every object any test writes goes through here, so a lost write and a
+/// layout mistake are both caught on every case rather than on the bootstrap alone.
+fn read_object(path: &std::path::Path) -> Vec<u8> {
+    let bytes = std::fs::read(path).expect("the object is written");
+    let word = |at: usize| -> u64 {
+        u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"))
+    };
+    let half = |at: usize| -> usize {
+        u16::from_le_bytes(bytes[at..at + 2].try_into().expect("two bytes")) as usize
+    };
+    assert!(
+        bytes.len() >= 64,
+        "the object is {} bytes, shorter than a header",
+        bytes.len()
+    );
+    let table = word(40) as usize;
+    let entry = half(58);
+    let count = half(60);
+    let declared = table + entry * count;
+    assert_eq!(
+        bytes.len(),
+        declared,
+        "the object is {} bytes where its own section header table ends at {}: {table} plus {count} of {entry}",
+        bytes.len(),
+        declared
+    );
+    for index in 0..count {
+        let at = table + index * entry;
+        let kind = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().expect("four bytes"));
+        let offset = u64::from_le_bytes(bytes[at + 24..at + 32].try_into().expect("eight bytes"));
+        let size = u64::from_le_bytes(bytes[at + 32..at + 40].try_into().expect("eight bytes"));
+        // A section with no bytes in the file says where it would start and how large it is, and
+        // `.bss` is the one that matters here: its size is larger than any file.
+        if kind != 8 && size > 0 {
+            assert!(
+                offset + size <= table as u64,
+                "section {index} runs to {} and the section header table starts at {table}",
+                offset + size
+            );
+        }
+    }
+    bytes
+}
+
 /// The writer, built with the path of the file it writes written into it.
 fn built(sections: &str) -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
     let directory = common::scratch();
@@ -75,7 +125,7 @@ fn the_object_a_program_with_no_instructions_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let empty = yev::yma::Assembly { items: vec![] };
     let theirs = yev::elf::object_for(Machine::X86_64, &empty).expect("Stage 0 writes it");
     let _ = std::fs::remove_dir_all(&directory);
@@ -112,8 +162,8 @@ fn the_same_object_for_the_arm_differs_only_in_its_machine() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&arm_path).expect("the arm object is written");
-    let x86 = std::fs::read(&object_path).expect("the x86 object is written");
+    let mine = read_object(&arm_path);
+    let x86 = read_object(&object_path);
     let empty = yev::yma::Assembly { items: vec![] };
     let theirs = yev::elf::object_for(Machine::AArch64, &empty).expect("Stage 0 writes it");
     let _ = std::fs::remove_dir_all(&directory);
@@ -147,7 +197,7 @@ fn the_object_a_program_with_one_instruction_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let assembly = yev::yma::parse("ret\n").expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
     let _ = std::fs::remove_dir_all(&directory);
@@ -184,7 +234,7 @@ fn the_object_a_program_that_names_a_label_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let assembly = yev::yma::parse("start:\n    ret\n").expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
     let _ = std::fs::remove_dir_all(&directory);
@@ -223,7 +273,7 @@ fn the_object_a_program_with_a_fixup_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let assembly =
         yev::yma::parse("    call start\nstart:\n    ret\n").expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
@@ -262,7 +312,7 @@ fn the_object_a_program_with_a_frame_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    ret\n    .cfi_endproc\n";
     let assembly = yev::yma::parse(text).expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
@@ -302,7 +352,7 @@ fn the_object_a_program_with_a_data_fixup_gets_is_stage_zeros_object() {
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let text = "    .text\n    ret\n    .data\nthing:\n    .quad thing\n";
     let assembly = yev::yma::parse(text).expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
@@ -343,7 +393,7 @@ fn the_object_a_program_with_a_fixup_in_each_section_gets_is_stage_zeros_object(
         "the writer runs: {}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let mine = std::fs::read(&object_path).expect("the object is written");
+    let mine = read_object(&object_path);
     let text = "    .text\n    call start\nstart:\n    ret\n    .data\nthing:\n    .quad thing\n";
     let assembly = yev::yma::parse(text).expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");

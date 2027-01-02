@@ -942,6 +942,51 @@ bytes a slot and quadratic in the length, that list cannot be built in any arena
 reshaped to write a run at a time - a header, a symbol, a section header - and the largest list it
 holds is 64 bytes (`docs/bootstrap/object.md`).
 
+**What that costs, measured again on the tree that first wrote the numbers `YEV5029` reports.** The
+numbers below are probes of the runtime, not of the language, and they are here because the shape of
+the cost turned out to be narrower than the rule above states. A probe of 200,000 `push` calls on an
+integer list, with the arena varied:
+
+- when the list is the only reference, the run completes at a 16 MB arena, and at 64 MB, 268 MB and
+  1 GB;
+- when a second reference to the list is live before each push, the run does not complete at 16 MB,
+  64 MB, 268 MB or 1 GB, and at each size it stops with `YEV5029` having used the whole arena.
+
+So the square is paid when the list is shared at the push, and not when it is not. The write path
+itself is linear and not part of this: the same one-megabyte write costs 32.0 bytes of arena per byte
+written at 1 MB, 4 MB, 16 MB, 64 MB, 268 MB and 512 MB, and 11.0 per byte when the bytes are written
+eight at a time, both ratios unmoved by the arena's size.
+
+The object writer pays it through its own lists rather than through the bytes it writes: over the
+bootstrap's 27,426 lines it stops at 613,624 bytes of object with a 64 MB arena, at 615,184 with
+128 MB, and at 995,896 with 201 MB, 268 MB, 536 MB and 1 GB, using the whole arena each time, which is
+the curve a copy proportional to the list produces and not one a cost per byte produces. Stubbing the
+writer's name lookup so it returns without scanning the list moved the stop not at all (995,896 bytes
+of object, 268,420,256 of 268,435,456 against 268,419,312), so the lookup is not where it is paid.
+
+**The second shape, and the distinction that goes with it.** The same square is paid by a builder
+that takes a list as an accumulator and appends to it: the parameter is a second reference for the
+whole call, so every `push` copies. The object writer had one, `bytes_of(out, text)`, and its callers
+passed a fresh `[]` every time, so the parameter bought nothing. Measured on the writer over the
+bootstrap's 27,426 lines, with that one function changed to build its own list: the object reaches
+1,445,999 bytes at a 268 MB arena instead of 995,896, the failed request falls from 47,200 bytes to
+50, and the run completes at 366 MB where it previously needed more than a gigabyte. The function's
+text is the 449,160-byte string table.
+
+The distinction matters more than the rule. The same writer has a second builder of the same shape,
+`section_header`, whose text is a sixty-four-byte section header: with its accumulator removed the
+arena it needs is unchanged to the megabyte, both variants first completing at 366 MB. So the
+accumulator is not wrong; it is wrong for a text whose length grows with the program. Appending a
+handful of bytes to a run already built is what it is for, and the cost of doing that is a few
+kilobytes once.
+
+**The three questions this leaves the design's author.** Is the square the intended cost of a value
+list even when the list is the only reference? Is the uniqueness the runtime already uses meant to
+cover a program that fills several lists in one loop, or is that shape outside what it can see? And
+does the language need a way for a program to say that a list is its own to grow, before phase 15's
+allocator arrives? The writer is the first program large enough to pay it, and every later bootstrap
+program that builds a list will pay it the same way.
+
 **Why this is a question rather than a defect.** The specification already says the cost is real and
 already names its owner: part 16 §16.5 calls the arena "a stated stopgap with an owner", and phase 15
 is where a real allocator replaces it. What the specification does not say is what the bootstrap,

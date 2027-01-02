@@ -513,9 +513,65 @@ pub fn allocator() -> String {
     // target reaches. Answering a block past the region would be worse than either - the scratch run
     // happens to make those bytes readable, so the program would carry on over its own heap.
     text.push_str("yev_alloc_full:\n");
+    text.push_str("    sub sp, sp, #16\n");
+    text.push_str("    str x30, [sp]\n");
     text.push_str("    adr x1, yev_memory\n");
     text.push_str(&format!("    mov x2, #{}\n", crate::native::MEMORY.len()));
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    bl yev_write\n");
+    // The bytes the run has been handed: `yev_heap_next` is the bump pointer, and zero is the
+    // sentinel that says the first block has not been placed, which is nought bytes used.
+    text.push_str("    adr x9, yev_heap_next\n");
+    text.push_str("    ldr x0, [x9]\n");
+    text.push_str("    cbz x0, yev_alloc_full_none\n");
+    text.push_str("    adr x10, yev_heap\n");
+    text.push_str("    sub x0, x0, x10\n");
+    text.push_str("    b yev_alloc_full_used\n");
+    text.push_str("yev_alloc_full_none:\n");
+    text.push_str("    mov x0, #0\n");
+    text.push_str("yev_alloc_full_used:\n");
+    text.push_str("    bl yev_fault_number\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_memory_of\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::MEMORY_OF.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    // The arena's size as digits in the read-only data: sixty-four kilobytes is past the sixteen
+    // bits an immediate is written in, and a number written at compile time needs no instruction.
+    text.push_str("    adr x1, yev_memory_size\n");
+    text.push_str(&format!("    mov x2, #{}\n", HEAP_BYTES.to_string().len()));
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #16\n");
+    text.push_str("    adr x1, yev_memory_newline\n");
+    text.push_str("    mov x2, #1\n");
     text.push_str("    b yev_fault\n");
+    // The number in `x0`, in decimal, on the error stream. The digits are built on the stack and
+    // not by `yev_int_text`, which allocates: the arena is what has just run out.
+    text.push_str("yev_fault_number:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    add x9, sp, #40\n");
+    text.push_str("    mov x10, x9\n");
+    text.push_str("    mov x11, #10\n");
+    text.push_str("yev_fault_number_loop:\n");
+    text.push_str("    udiv x12, x0, x11\n");
+    text.push_str("    msub x13, x12, x11, x0\n");
+    text.push_str("    add x13, x13, #48\n");
+    text.push_str("    sub x10, x10, #1\n");
+    text.push_str("    strb w13, [x10]\n");
+    text.push_str("    mov x0, x12\n");
+    text.push_str("    cbnz x0, yev_fault_number_loop\n");
+    text.push_str("    mov x1, x10\n");
+    text.push_str("    sub x2, x9, x10\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
     text
 }
 
@@ -2196,6 +2252,9 @@ pub fn opener_strings() -> String {
     // The end of the arena, in the x86-64 back end's words and with its code: the two targets stop
     // the same run with the same sentence, and this one says nothing of its own about a heap.
     text.push_str(&padded_ascii("yev_memory", crate::native::MEMORY));
+    text.push_str(&padded_ascii("yev_memory_of", crate::native::MEMORY_OF));
+    text.push_str(&padded_ascii("yev_memory_size", &HEAP_BYTES.to_string()));
+    text.push_str(&padded_ascii("yev_memory_newline", "\n"));
     // The room a run has for waiting tasks, and the spawn it refused, in the x86-64 back end's own
     // words: the two targets stop the same run with the same sentence.
     text.push_str(&padded_ascii(

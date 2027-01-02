@@ -305,6 +305,7 @@
 3	sub %r9, %rdx
 3	sub %rax, %r11
 3	sub %rax, %rcx
+3	sub %rax, %rdi
 3	sub %rdx, %r10
 3	test %r11, %r11
 3	test %r11d, %r11d
@@ -730,6 +731,7 @@
 5	call yev_fault_at
 5	call yev_fault_convert
 5	call yev_fault_float_range
+5	call yev_fault_number
 5	call yev_fault_subsequence
 5	call yev_fault_text_byte
 5	call yev_fault_text_slice_cut
@@ -1348,6 +1350,7 @@
 6	jns yev_pf_exponent_abs
 6	jnz 2b
 6	jnz 8f
+6	jnz yev_fault_number_loop
 6	jnz yev_fp_frac_put
 6	jnz yev_fp_int_put
 6	jnz yev_ft_dec_dig
@@ -1472,6 +1475,7 @@
 7	lea yev__lambda6(%rip), %rax
 7	lea yev_add(%rip), %rcx
 7	lea yev_anonymous(%rip), %rax
+7	lea yev_arena(%rip), %rax
 7	lea yev_arena+8388608(%rip), %rdx
 7	lea yev_assert_head(%rip), %rsi
 7	lea yev_at_head(%rip), %rsi
@@ -1633,6 +1637,10 @@
 7	lea yev_list_comma(%rip), %rsi
 7	lea yev_list_open(%rip), %rsi
 7	lea yev_memory(%rip), %rsi
+7	lea yev_memory_asked(%rip), %rsi
+7	lea yev_memory_newline(%rip), %rsi
+7	lea yev_memory_of(%rip), %rsi
+7	lea yev_memory_size(%rip), %rsi
 7	lea yev_newline(%rip), %rsi
 7	lea yev_no_place(%rip), %rsi
 7	lea yev_no_room(%rip), %rsi
@@ -1805,6 +1813,7 @@
 7	mov $31, %rax
 7	mov $32, %rax
 7	mov $32, %rdi
+7	mov $32, %rdx
 7	mov $33, %rdx
 7	mov $34, %rdx
 7	mov $36, %rax
@@ -1835,12 +1844,14 @@
 7	mov $69, %rdx
 7	mov $7, %r11
 7	mov $7, %rax
+7	mov $7, %rdx
 7	mov $70, %rdx
 7	mov $72, %rdi
 7	mov $74, %rdx
 7	mov $75, %rdx
 7	mov $76, %rdx
 7	mov $78, %rdx
+7	mov $79, %rdx
 7	mov $8, %r11
 7	mov $8, %rdx
 7	mov $80, %rdx
@@ -2002,6 +2013,7 @@
 7	mov yev_ft_stream(%rip), %rdi
 7	mov yev_heap(%rip), %rax
 7	mov yev_heap(%rip), %rcx
+7	mov yev_heap(%rip), %rdi
 7	mov yev_task(%rip), %r12
 7	mov yev_task(%rip), %rax
 7	mov yev_task(%rip), %rbx

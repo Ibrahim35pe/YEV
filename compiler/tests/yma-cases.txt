@@ -1,3 +1,19 @@
+# Every instruction line the back end writes, one a case: the input the assembler reads, in
+# the spelling YMA takes. The bytes it answers are in tests/yma-bytes.txt, and the host `as`
+# measured the length of every line here (tools/yma-lengths.sh).
+#
+# Ten of these lines are the fault path's, and they entered by a different door than the
+# rest: `mov $79, %rdx`, `mov yev_heap(%rip), %rdi`, `lea yev_arena(%rip), %rax`,
+# `sub %rax, %rdi`, `call yev_fault_number`, `lea yev_memory_of(%rip), %rsi`,
+# `lea yev_memory_size(%rip), %rsi`, `mov $7, %rdx`, `lea yev_memory_newline(%rip), %rsi`
+# and `jnz yev_fault_number_loop`. No program in the 151-case conformance corpus exhausts
+# the arena, so the sweep over that corpus never emitted them: a path that only runs on
+# failure is the path with no coverage. They were measured with the same host `as` as every
+# other line, on the tree that first wrote the numbers YEV5029 reports.
+#
+# A case settles a line's bytes and its length, not its relocation: the lines with a zero
+# displacement encode the same bytes whatever fixup the encoder attaches, and the fixup is
+# held by the object tests and the end-to-end join instead.
 pop rax
 pop rbp
 pop rbx
@@ -305,6 +321,7 @@ sub rcx, r9
 sub rdx, r9
 sub r11, rax
 sub rcx, rax
+sub rdi, rax
 sub r10, rdx
 test r11, r11
 test r11d, r11d
@@ -730,6 +747,7 @@ call yev_f
 call yev_fault_at
 call yev_fault_convert
 call yev_fault_float_range
+call yev_fault_number
 call yev_fault_subsequence
 call yev_fault_text_byte
 call yev_fault_text_slice_cut
@@ -1348,6 +1366,7 @@ jns yev_int_text_digits
 jns yev_pf_exponent_abs
 jnz 2b
 jnz 8f
+jnz yev_fault_number_loop
 jnz yev_fp_frac_put
 jnz yev_fp_int_put
 jnz yev_ft_dec_dig
@@ -1472,6 +1491,7 @@ lea rax, [rip+yev__lambda4]
 lea rax, [rip+yev__lambda6]
 lea rcx, [rip+yev_add]
 lea rax, [rip+yev_anonymous]
+lea rax, [rip+yev_arena]
 lea rdx, [rip+yev_arena+8388608]
 lea rsi, [rip+yev_assert_head]
 lea rsi, [rip+yev_at_head]
@@ -1633,6 +1653,10 @@ lea rsi, [rip+yev_list_close]
 lea rsi, [rip+yev_list_comma]
 lea rsi, [rip+yev_list_open]
 lea rsi, [rip+yev_memory]
+lea rsi, [rip+yev_memory_asked]
+lea rsi, [rip+yev_memory_newline]
+lea rsi, [rip+yev_memory_of]
+lea rsi, [rip+yev_memory_size]
 lea rsi, [rip+yev_newline]
 lea rsi, [rip+yev_no_place]
 lea rsi, [rip+yev_no_room]
@@ -1805,6 +1829,7 @@ mov rdx, 30
 mov rax, 31
 mov rax, 32
 mov rdi, 32
+mov rdx, 32
 mov rdx, 33
 mov rdx, 34
 mov rax, 36
@@ -1835,12 +1860,14 @@ mov rdx, 68
 mov rdx, 69
 mov r11, 7
 mov rax, 7
+mov rdx, 7
 mov rdx, 70
 mov rdi, 72
 mov rdx, 74
 mov rdx, 75
 mov rdx, 76
 mov rdx, 78
+mov rdx, 79
 mov r11, 8
 mov rdx, 8
 mov rdx, 80
@@ -2002,6 +2029,7 @@ mov r9d, [rip+yev_ft_low_point]
 mov rdi, [rip+yev_ft_stream]
 mov rax, [rip+yev_heap]
 mov rcx, [rip+yev_heap]
+mov rdi, [rip+yev_heap]
 mov r12, [rip+yev_task]
 mov rax, [rip+yev_task]
 mov rbx, [rip+yev_task]

@@ -82,6 +82,15 @@ pub fn trim(text: String) -> String {
 
 // The line before a `//` comment, with a `//` inside a quoted text left alone.
 pub fn strip_comment(line: String) -> String {
+    // A line whose first byte that is not a space is `#` is a comment whole: the case file's
+    // header is written that way, and the Rust side of the same file skips those lines too.
+    var first: Int64 = 0;
+    while (first < text_length(line) && text_byte(line, first) == 32) {
+        first = first + 1;
+    }
+    if (first < text_length(line) && text_byte(line, first) == 35) {
+        return "";
+    }
     var quoted: Bool = false;
     var i: Int64 = 0;
     while (i < text_length(line)) {

@@ -210,7 +210,34 @@ pub const ERRNO_CAUSES: &[(i64, &str)] = &[
 /// such limit, because it allocates from the host, so this is a stated property of this back end, the
 /// way the interpreter's statement ceiling is a property of the interpreter (part 16 §16.5).
 pub const MEMORY: &str =
-    "error[YEV5029]: this run reached the end of the memory this back end gives it\n";
+    "error[YEV5029]: this run reached the end of the memory this back end gives it: ";
+/// What sits between the bytes a run has used and the bytes this back end gave it. The message
+/// names both numbers, because a limit that does not say what it reached is a sentence a reader
+/// has to guess from.
+pub const MEMORY_OF: &str = " of ";
+/// What follows the two numbers when an allocation is what the run stopped on: the size it asked
+/// for. A limit that names what was reached and not what was wanted leaves the reader to infer
+/// which request was too large, and that inference cost four probes once already.
+pub const MEMORY_ASKED: &str = ", and this allocation asked for ";
+/// The two numbers a stop at the end of the arena names: the bytes the run had been handed and the
+/// bytes the arena holds. `None` when the text is not that sentence, so a stop that says the head
+/// and not the numbers is not read as one. The size is not compared against this back end's own
+/// arena here: each target states its own, and a caller that cares about it reads the number.
+pub fn memory_stop(said: &str) -> Option<(usize, usize, Option<usize>)> {
+    let rest = said.strip_prefix(MEMORY)?.strip_suffix('\n')?;
+    let (used, after) = rest.split_once(MEMORY_OF)?;
+    let (size, asked) = match after.split_once(MEMORY_ASKED) {
+        Some((size, asked)) => (size, Some(asked.parse::<usize>().ok()?)),
+        None => (after, None),
+    };
+    let used = used.parse::<usize>().ok()?;
+    let size = size.parse::<usize>().ok()?;
+    if used <= size {
+        Some((used, size, asked))
+    } else {
+        None
+    }
+}
 
 /// The bytes the arena holds, which is the memory a compiled program has (part 16 §16.5).
 /// The refusal a build gets when it asks for a target this back end does not produce.
@@ -4175,6 +4202,15 @@ yev_list_close:
         "yev_memory:\n    .ascii {}\n",
         ascii_literal(MEMORY)
     ));
+    // The arena's size as digits: a constant known at compile time, so it is written as text
+    // rather than moved into a register. The limit message does not get to widen the instruction
+    // vocabulary the assembler has to read.
+    out.push_str(&format!(
+        "yev_memory_of:\n    .ascii {}\nyev_memory_size:\n    .ascii {}\nyev_memory_asked:\n    .ascii {}\nyev_memory_newline:\n    .byte 10\n",
+        ascii_literal(MEMORY_OF),
+        ascii_literal(arena_bytes().to_string()),
+        ascii_literal(MEMORY_ASKED)
+    ));
     out.push_str(&format!(
         "yev_file_size:\n    .ascii {}\n",
         ascii_literal(FILE_SIZE)
@@ -5536,9 +5572,64 @@ yev_alloc:
     ret
 
 yev_fault_memory:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
     lea yev_memory(%rip), %rsi
     mov ${memory}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov yev_heap(%rip), %rdi
+    lea yev_arena(%rip), %rax
+    sub %rax, %rdi
+    call yev_fault_number
+    lea yev_memory_of(%rip), %rsi
+    mov ${memory_of}, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_memory_size(%rip), %rsi
+    mov ${memory_size}, %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_memory_asked(%rip), %rsi
+    mov ${memory_asked}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rdi
+    call yev_fault_number
+    mov %rbp, %rsp
+    pop %rbp
+    lea yev_memory_newline(%rip), %rsi
+    mov $1, %rdx
     jmp yev_fault
+
+# fault_number: %rdi is the number to write to stderr, in decimal. It builds the digits on the stack
+# rather than calling `yev_int_text`, because that one allocates and the arena is what just ran out.
+yev_fault_number:
+    push %rbp
+    mov %rsp, %rbp
+    sub $32, %rsp
+    mov %rdi, %rax
+    lea -1(%rbp), %r10
+    mov %r10, %r9
+    mov $10, %rcx
+yev_fault_number_loop:
+    xor %rdx, %rdx
+    div %rcx
+    add $48, %dl
+    dec %r9
+    mov %dl, (%r9)
+    test %rax, %rax
+    jnz yev_fault_number_loop
+    mov %r10, %rdx
+    sub %r9, %rdx
+    mov %r9, %rsi
+    mov $2, %rdi
+    call yev_write
+    mov %rbp, %rsp
+    pop %rbp
+    ret
 
 # print_space: %dil is the byte to write.
 yev_print_space:
@@ -7076,6 +7167,9 @@ yev_pf_done:
         overflow = OVERFLOW.len(),
         arena = arena_bytes(),
         memory = MEMORY.len(),
+        memory_of = MEMORY_OF.len(),
+        memory_size = arena_bytes().to_string().len(),
+        memory_asked = MEMORY_ASKED.len(),
         float_head = FLOAT_RANGE_HEAD.len(),
         convert_tail = CONVERT_TAIL.len(),
         float_tail = FLOAT_RANGE_TAIL.len(),

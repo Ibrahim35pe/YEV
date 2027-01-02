@@ -801,7 +801,24 @@ fn encoding_cases() -> Vec<Case> {
 }
 
 fn case_text(cases: &[Case]) -> String {
-    let mut text = String::new();
+    let mut text = String::from(
+        "# Every instruction line the back end writes, one a case: the input the assembler reads, in\n\
+         # the spelling YMA takes. The bytes it answers are in tests/yma-bytes.txt, and the host `as`\n\
+         # measured the length of every line here (tools/yma-lengths.sh).\n\
+         #\n\
+         # Ten of these lines are the fault path's, and they entered by a different door than the\n\
+         # rest: `mov $79, %rdx`, `mov yev_heap(%rip), %rdi`, `lea yev_arena(%rip), %rax`,\n\
+         # `sub %rax, %rdi`, `call yev_fault_number`, `lea yev_memory_of(%rip), %rsi`,\n\
+         # `lea yev_memory_size(%rip), %rsi`, `mov $7, %rdx`, `lea yev_memory_newline(%rip), %rsi`\n\
+         # and `jnz yev_fault_number_loop`. No program in the 151-case conformance corpus exhausts\n\
+         # the arena, so the sweep over that corpus never emitted them: a path that only runs on\n\
+         # failure is the path with no coverage. They were measured with the same host `as` as every\n\
+         # other line, on the tree that first wrote the numbers YEV5029 reports.\n\
+         #\n\
+         # A case settles a line's bytes and its length, not its relocation: the lines with a zero\n\
+         # displacement encode the same bytes whatever fixup the encoder attaches, and the fixup is\n\
+         # held by the object tests and the end-to-end join instead.\n",
+    );
     for case in cases {
         text.push_str(&case.line);
         text.push('\n');

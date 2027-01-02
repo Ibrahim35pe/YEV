@@ -81,7 +81,25 @@ fn append_all(out: List < Int64 >, more: List < Int64 >) -> List < Int64 > {
     return next;
 }
 
-fn bytes_of(out: List < Int64 >, text: String) -> List < Int64 > {
+// The bytes of a text, in a list of its own. The list is built here and not passed in: a list taken
+// as an accumulator is a second reference for the whole call, so every `push` copies it, and the
+// string table is 449,160 bytes on the bootstrap program. The parameter bought nothing - every
+// caller passed a fresh `[]` - and cost the square of the text's length in arena.
+fn bytes_of(text: String) -> List < Int64 > {
+    var next: List < Int64 > = [];
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        next = push(next, text_byte(text, i));
+        i = i + 1;
+    }
+    return next;
+}
+
+// The bytes of a text appended to a list that already has some, for the few places that build a
+// short run: a header's magic, the unwind description's augmentation. It takes the list as an
+// accumulator and therefore pays a copy a byte, which is why it is only for texts of a handful of
+// bytes. A text whose length grows with the program goes through `bytes_of`.
+fn bytes_appended(out: List < Int64 >, text: String) -> List < Int64 > {
     var next: List < Int64 > = out;
     var i: Int64 = 0;
     while (i < text_length(text)) {
@@ -140,7 +158,7 @@ fn uleb(out: List < Int64 >, value: Int64) -> List < Int64 > {
 fn eh_frame() -> List < Int64 > {
     var body: List < Int64 > = u32_le([], 0);
     body = push(body, 1);
-    body = bytes_of(body, "zR");
+    body = bytes_appended(body, "zR");
     body = push(body, 0);
     body = uleb(body, 1);
     body = push(body, 0x78);
@@ -571,7 +589,7 @@ fn relocation(fields: List < String >, symbol: Int64) -> List < Int64 > {
 fn header(machine: Int64, headers_at: Int64, section_count: Int64, shstrndx: Int64) -> List < Int64 > {
     var head: List < Int64 > = [];
     head = push(head, 127);
-    head = bytes_of(head, "ELF");
+    head = bytes_appended(head, "ELF");
     head = push(head, 2);
     head = push(head, 1);
     head = push(head, 1);
@@ -777,17 +795,60 @@ while (which < len(paths)) {
     write_bytes(handle, zeros([], rela_text_at - note_at - 20));
     // The two relocation tables: the fixups in the code, then the ones that name each function in the
     // unwind description.
+    // A relocation is written a byte at a time for the same reason a symbol is: gathering its
+    // twenty-four bytes into a list costs kilobytes of arena a row, and the bootstrap program has
+    // 11,461 of them.
     var r: Int64 = 0;
     while (r < len(text_relocations)) {
         let fields: List < String > = fields_of(text_relocations[r]);
-        write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
+        var bytes_left: Int64 = 0;
+        var value_left: Int64 = decimal(fields[1]);
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(value_left, 256)]);
+            value_left = floor_div(value_left, 256);
+            bytes_left = bytes_left + 1;
+        }
+        var info_left: Int64 = index_of_name(named, fields[3]) * 4294967296 + decimal(fields[2]);
+        bytes_left = 0;
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(info_left, 256)]);
+            info_left = floor_div(info_left, 256);
+            bytes_left = bytes_left + 1;
+        }
+        var addend_left: Int64 = decimal(fields[4]);
+        bytes_left = 0;
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(addend_left, 256)]);
+            addend_left = floor_div(addend_left, 256);
+            bytes_left = bytes_left + 1;
+        }
         r = r + 1;
     }
     write_bytes(handle, zeros([], rela_data_at - rela_text_at - 24 * len(text_relocations)));
     var d: Int64 = 0;
     while (d < len(data_relocations)) {
         let fields: List < String > = fields_of(data_relocations[d]);
-        write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
+        var bytes_left: Int64 = 0;
+        var value_left: Int64 = decimal(fields[1]);
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(value_left, 256)]);
+            value_left = floor_div(value_left, 256);
+            bytes_left = bytes_left + 1;
+        }
+        var info_left: Int64 = index_of_name(named, fields[3]) * 4294967296 + decimal(fields[2]);
+        bytes_left = 0;
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(info_left, 256)]);
+            info_left = floor_div(info_left, 256);
+            bytes_left = bytes_left + 1;
+        }
+        var addend_left: Int64 = decimal(fields[4]);
+        bytes_left = 0;
+        while (bytes_left < 8) {
+            write_bytes(handle, [unsigned_mod(addend_left, 256)]);
+            addend_left = floor_div(addend_left, 256);
+            bytes_left = bytes_left + 1;
+        }
         d = d + 1;
     }
     write_bytes(handle, zeros([], rela_frame_at - rela_data_at - 24 * len(data_relocations)));
@@ -843,8 +904,8 @@ while (which < len(paths)) {
         }
         n = n + 1;
     }
-    write_bytes(handle, bytes_of([], strtab));
-    write_bytes(handle, bytes_of([], names));
+    write_bytes(handle, bytes_of(strtab));
+    write_bytes(handle, bytes_of(names));
     write_bytes(handle, zeros([], headers_at - shstrtab_at - text_length(names)));
     // The section headers: the null one, then the six sections, then the tables.
     write_bytes(handle, zeros([], 64));

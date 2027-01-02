@@ -606,10 +606,10 @@ fn a_run_that_fills_the_arena_stops_with_yev5029_and_answers_nothing() {
                 answer.status, 1,
                 "a run that exhausts the arena stops, and stops with status 1"
             );
-            assert_eq!(
-                answer.stopped,
-                yev::native::MEMORY,
-                "it stops with YEV5029 rather than running on past the arena"
+            assert!(
+                yev::native::memory_stop(&answer.stopped).is_some(),
+                "it stops with YEV5029 rather than running on past the arena: {:?}",
+                answer.stopped
             );
             assert_eq!(
                 answer.output, "",
@@ -688,9 +688,8 @@ fn a_closure_captures_only_the_names_its_body_reads() {
         "262,144 closures of 32 bytes fill 8,388,608 bytes exactly, so the last one fits"
     );
     let past = answer(262_145);
-    assert_eq!(
-        past.stopped,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&past.stopped).is_some(),
         "one turn more stops at the arena, which is 32 bytes a closure and not 48"
     );
     let source = Source::new("case.yev", program(262_145));

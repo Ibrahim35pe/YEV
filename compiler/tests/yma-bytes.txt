@@ -311,6 +311,7 @@ c1 e8 05
 4c 29 ca	
 49 29 c3	
 48 29 c1	
+48 29 c7	
 49 29 d2	
 4d 85 db	
 45 85 db	
@@ -736,6 +737,7 @@ e8 00 00 00 00	1:4:yev_f:-4
 e8 00 00 00 00	1:4:yev_fault_at:-4
 e8 00 00 00 00	1:4:yev_fault_convert:-4
 e8 00 00 00 00	1:4:yev_fault_float_range:-4
+e8 00 00 00 00	1:4:yev_fault_number:-4
 e8 00 00 00 00	1:4:yev_fault_subsequence:-4
 e8 00 00 00 00	1:4:yev_fault_text_byte:-4
 e8 00 00 00 00	1:4:yev_fault_text_slice_cut:-4
@@ -1354,6 +1356,7 @@ f2 0f 5c 45 e8
 0f 89 00 00 00 00	2:4:yev_pf_exponent_abs:-4
 0f 85 00 00 00 00	2:4:2b:-4
 0f 85 00 00 00 00	2:4:8f:-4
+0f 85 00 00 00 00	2:4:yev_fault_number_loop:-4
 0f 85 00 00 00 00	2:4:yev_fp_frac_put:-4
 0f 85 00 00 00 00	2:4:yev_fp_int_put:-4
 0f 85 00 00 00 00	2:4:yev_ft_dec_dig:-4
@@ -1478,6 +1481,7 @@ f2 0f 5c 45 e8
 48 8d 05 00 00 00 00	3:2:yev__lambda6:-4
 48 8d 0d 00 00 00 00	3:2:yev_add:-4
 48 8d 05 00 00 00 00	3:2:yev_anonymous:-4
+48 8d 05 00 00 00 00	3:2:yev_arena:-4
 48 8d 15 00 00 00 00	3:2:yev_arena:8388604
 48 8d 35 00 00 00 00	3:2:yev_assert_head:-4
 48 8d 35 00 00 00 00	3:2:yev_at_head:-4
@@ -1639,6 +1643,10 @@ f2 0f 5c 45 e8
 48 8d 35 00 00 00 00	3:2:yev_list_comma:-4
 48 8d 35 00 00 00 00	3:2:yev_list_open:-4
 48 8d 35 00 00 00 00	3:2:yev_memory:-4
+48 8d 35 00 00 00 00	3:2:yev_memory_asked:-4
+48 8d 35 00 00 00 00	3:2:yev_memory_newline:-4
+48 8d 35 00 00 00 00	3:2:yev_memory_of:-4
+48 8d 35 00 00 00 00	3:2:yev_memory_size:-4
 48 8d 35 00 00 00 00	3:2:yev_newline:-4
 48 8d 35 00 00 00 00	3:2:yev_no_place:-4
 48 8d 35 00 00 00 00	3:2:yev_no_room:-4
@@ -1811,6 +1819,7 @@ f2 0f 5c 45 e8
 48 c7 c0 1f 00 00 00	
 48 c7 c0 20 00 00 00	
 48 c7 c7 20 00 00 00	
+48 c7 c2 20 00 00 00	
 48 c7 c2 21 00 00 00	
 48 c7 c2 22 00 00 00	
 48 c7 c0 24 00 00 00	
@@ -1841,12 +1850,14 @@ f2 0f 5c 45 e8
 48 c7 c2 45 00 00 00	
 49 c7 c3 07 00 00 00	
 48 c7 c0 07 00 00 00	
+48 c7 c2 07 00 00 00	
 48 c7 c2 46 00 00 00	
 48 c7 c7 48 00 00 00	
 48 c7 c2 4a 00 00 00	
 48 c7 c2 4b 00 00 00	
 48 c7 c2 4c 00 00 00	
 48 c7 c2 4e 00 00 00	
+48 c7 c2 4f 00 00 00	
 49 c7 c3 08 00 00 00	
 48 c7 c2 08 00 00 00	
 48 c7 c2 50 00 00 00	
@@ -2008,6 +2019,7 @@ f2 0f 5c 45 e8
 48 8b 3d 00 00 00 00	3:2:yev_ft_stream:-4
 48 8b 05 00 00 00 00	3:2:yev_heap:-4
 48 8b 0d 00 00 00 00	3:2:yev_heap:-4
+48 8b 3d 00 00 00 00	3:2:yev_heap:-4
 4c 8b 25 00 00 00 00	3:2:yev_task:-4
 48 8b 05 00 00 00 00	3:2:yev_task:-4
 48 8b 1d 00 00 00 00	3:2:yev_task:-4

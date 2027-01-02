@@ -1571,9 +1571,9 @@ fn the_arena_this_target_gives_a_run_is_sixty_four_kilobytes() {
         "4,100 pushes did not stop the run: {written} / {said}"
     );
     assert_eq!(
-        said,
-        yev::native::MEMORY,
-        "the run stopped with something other than the end of the arena's sentence: {said:?}"
+        yev::native::memory_stop(&said).map(|(_, size, _)| size),
+        Some(65_536),
+        "the stop does not name the sixty-four kilobytes this target's arena holds: {said:?}"
     );
     assert!(
         said.contains("error[YEV5029]"),
@@ -2699,9 +2699,8 @@ fn a_second_read_that_does_not_fit_stops_the_run() {
         Some(1),
         "a second read past the region did not stop the run: {written} / {said}"
     );
-    assert_eq!(
-        said,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&said).is_some(),
         "the stop is not the heap-full sentence: {said:?}"
     );
     assert_eq!(
@@ -2815,9 +2814,8 @@ fn a_text_built_in_a_loop_stops_where_this_targets_heap_ends() {
         Some(1),
         "32,765 turns did not stop the run: {written} / {said}"
     );
-    assert_eq!(
-        said,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&said).is_some(),
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -2869,9 +2867,8 @@ fn a_grown_text_leaves_the_arena_where_an_allocation_would_have() {
         Some(1),
         "65,529 one-byte turns did not stop the run: {written} / {said}"
     );
-    assert_eq!(
-        said,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&said).is_some(),
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -3024,9 +3021,8 @@ fn a_text_built_in_a_function_grows_until_the_heap_ends() {
         Some(1),
         "32,765 turns did not stop the run: {written} / {said}"
     );
-    assert_eq!(
-        said,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&said).is_some(),
         "the run stopped with something other than the heap's sentence: {said:?}"
     );
     assert!(
@@ -3394,9 +3390,8 @@ fn an_allocation_of_the_region_is_refused() {
         Some(1),
         "an allocation of the whole region was answered instead of refused: {written}"
     );
-    assert_eq!(
-        said,
-        yev::native::MEMORY,
+    assert!(
+        yev::native::memory_stop(&said).is_some(),
         "the stop is not the heap-full sentence: {said:?}"
     );
     assert!(
