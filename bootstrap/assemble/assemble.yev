@@ -1,0 +1,1206 @@
+// The assembler's front: one line of YMA read into its parts, and the bytes that line encodes to.
+//
+// `docs/bootstrap/assemble.md` describes the form this is held to. The reader answers the mnemonic,
+// whether the line carries a prefix, and each operand as the assembler classifies it. The encoder
+// answers the bytes, and the fields in them a name has to reach.
+//
+// One line of the answer is one case, three fields: the reading, then the bytes in hex, then the
+// fields as `offset:type:symbol:addend`. The reading is `compiler/tests/yma-reads.txt` (Stage 0's
+// reader) and the bytes are `compiler/tests/yma-bytes.txt` (Stage 0's encoder, itself held to the
+// host assembler byte for byte). Two guards, one program: a line read into the wrong parts can still
+// encode to bytes another case holds, and a line read correctly can encode wrongly, so neither
+// answer can stand in for the other.
+//
+// The bytes are built as a list of numbers and printed as hex, because the language cannot write a
+// byte that is not text yet: `write_bytes` is the row after this one.
+
+struct Register {
+    name: String,
+    width: String,
+    index: Int64,
+}
+
+// One operand, in whichever of the four shapes the text gave it. The fields a shape does not use are
+// empty or zero rather than absent, because a value here is one struct and not a union.
+struct Operand {
+    kind: String,
+    name: String,
+    width: String,
+    index: Int64,
+    value: Int64,
+    base: String,
+    base_index: Int64,
+    index_name: String,
+    index_index: Int64,
+    scale: Int64,
+    displacement: Int64,
+    symbol: String,
+}
+
+// One form of the table: the mnemonic, the kinds its operands take, its opcode, where its operands
+// go, whether it writes a 64-bit operand size, and how wide its immediate is.
+struct Form {
+    mnemonic: String,
+    kinds: List < String >,
+    opcode: List < Int64 >,
+    shape: String,
+    group: Int64,
+    wide: Bool,
+    immediate: String,
+}
+
+fn at(text: String, i: Int64) -> Int64 {
+    if (i < 0 || i >= text_length(text)) {
+        return -1;
+    }
+    return text_byte(text, i);
+}
+
+fn is_digit(b: Int64) -> Bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_hex_digit(b: Int64) -> Bool {
+    return is_digit(b) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
+}
+
+fn is_letter(b: Int64) -> Bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90);
+}
+
+fn trim(text: String) -> String {
+    var start: Int64 = 0;
+    var end: Int64 = text_length(text);
+    while (start < end && (text_byte(text, start) == 32 || text_byte(text, start) == 9)) {
+        start = start + 1;
+    }
+    while (end > start && (text_byte(text, end - 1) == 32 || text_byte(text, end - 1) == 9)) {
+        end = end - 1;
+    }
+    return text_slice(text, start, end);
+}
+
+// The line before a `//` comment, with a `//` inside a quoted text left alone.
+fn strip_comment(line: String) -> String {
+    var quoted: Bool = false;
+    var i: Int64 = 0;
+    while (i < text_length(line)) {
+        let b: Int64 = text_byte(line, i);
+        if (b == 34) {
+            quoted = !quoted;
+        }
+        if (b == 47 && !quoted && i + 1 < text_length(line) && text_byte(line, i + 1) == 47) {
+            return text_slice(line, 0, i);
+        }
+        i = i + 1;
+    }
+    return line;
+}
+
+fn split_lines(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 10) {
+            out = push(out, text_slice(text, begin, i));
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (begin < text_length(text)) {
+        out = push(out, text_slice(text, begin, text_length(text)));
+    }
+    return out;
+}
+
+fn position_of(text: String, wanted: Int64) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == wanted) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn registers_of(out: List < Register >, names: List < String >, width: String) -> List < Register > {
+    var all: List < Register > = out;
+    var i: Int64 = 0;
+    while (i < len(names)) {
+        all = push(all, Register(names[i], width, i));
+        i = i + 1;
+    }
+    return all;
+}
+
+// Every register of the target, in the order the number the encoding uses counts them. The table
+// lives in a function because a module cannot hold one (YEV2040, Q-29), and it is built once.
+fn registers() -> List < Register > {
+    var out: List < Register > = [];
+    out = registers_of(out, ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"], "w64");
+    out = registers_of(out, ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"], "w32");
+    out = registers_of(out, ["ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"], "w16");
+    out = registers_of(out, ["al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil", "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"], "w8");
+    out = registers_of(out, ["xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"], "xmm");
+    return out;
+}
+
+// The register this name is, as `name`, `width`, `index`, or nothing when the target has no such
+// register. A list rather than a struct because a list is what a caller reads by position.
+fn register_of(table: List < Register >, name: String) -> List < String > {
+    var i: Int64 = 0;
+    while (i < len(table)) {
+        if (table[i].name == name) {
+            return [table[i].name, table[i].width, int_text(table[i].index)];
+        }
+        i = i + 1;
+    }
+    return [];
+}
+
+fn register_index_of(table: List < Register >, name: String) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(table)) {
+        if (table[i].name == name) {
+            return table[i].index;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Whether this text is a number the assembler reads: digits, or `0x` and hex digits, with an
+// optional sign.
+fn is_number(text: String) -> Bool {
+    if (text_length(text) == 0) {
+        return false;
+    }
+    var i: Int64 = 0;
+    if (text_byte(text, 0) == 45 || text_byte(text, 0) == 43) {
+        i = 1;
+    }
+    if (i + 1 < text_length(text) && text_byte(text, i) == 48 && (text_byte(text, i + 1) == 120 || text_byte(text, i + 1) == 88)) {
+        var h: Int64 = i + 2;
+        if (h >= text_length(text)) {
+            return false;
+        }
+        while (h < text_length(text)) {
+            if (!is_hex_digit(text_byte(text, h))) {
+                return false;
+            }
+            h = h + 1;
+        }
+        return true;
+    }
+    if (i >= text_length(text)) {
+        return false;
+    }
+    while (i < text_length(text)) {
+        if (!is_digit(text_byte(text, i))) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn hex_value(b: Int64) -> Int64 {
+    if (is_digit(b)) {
+        return b - 48;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    return b - 55;
+}
+
+// The value a number's digits name, as the 64 bits the encoding will write.
+//
+// The accumulator is a pair of halves in base 2^32 rather than one number, because a 64-bit constant
+// is written as the bit pattern it is and half the corpus's are above 2^63: `0xffe0000000000000`
+// and `13826050856027422720` are both numbers whose signed value is negative, and a reader that
+// stopped at the type's own boundary would refuse the very constants a `movabs` exists to write.
+// The pair is folded into an Int64 at the end, by the sign of the top half, which is what the bit
+// pattern means. A magnitude past 2^64 stops here and names the text.
+fn number_of(text: String) -> Int64 {
+    var i: Int64 = 0;
+    var negative: Bool = false;
+    if (text_byte(text, 0) == 45) {
+        negative = true;
+        i = 1;
+    }
+    if (text_byte(text, 0) == 43) {
+        i = 1;
+    }
+    var base: Int64 = 10;
+    if (i + 1 < text_length(text) && text_byte(text, i) == 48 && (text_byte(text, i + 1) == 120 || text_byte(text, i + 1) == 88)) {
+        base = 16;
+        i = i + 2;
+    }
+    var high: Int64 = 0;
+    var low: Int64 = 0;
+    while (i < text_length(text)) {
+        let total: Int64 = low * base + hex_value(text_byte(text, i));
+        low = total % 4294967296;
+        high = high * base + total / 4294967296;
+        if (high >= 4294967296) {
+            panic("a number wider than 64 bits has, which this reader does not read: " + text);
+        }
+        i = i + 1;
+    }
+    var value: Int64 = 0;
+    if (high < 2147483648) {
+        value = high * 4294967296 + low;
+    } else {
+        value = (high - 4294967296) * 4294967296 + low;
+    }
+    if (negative) {
+        // The least number has no positive form, and the negation of it is itself.
+        if (value == -9223372036854775807 - 1) {
+            return value;
+        }
+        return -value;
+    }
+    return value;
+}
+
+fn no_operand() -> Operand {
+    return Operand("", "", "", 0, 0, "", 0, "", 0, 1, 0, "");
+}
+
+fn register_operand(name: String, width: String, index: Int64) -> Operand {
+    return Operand("R", name, width, index, 0, "", 0, "", 0, 1, 0, "");
+}
+
+fn immediate_operand(value: Int64) -> Operand {
+    return Operand("I", "", "", 0, value, "", 0, "", 0, 1, 0, "");
+}
+
+fn symbol_operand(name: String) -> Operand {
+    return Operand("S", "", "", 0, 0, "", 0, "", 0, 1, 0, name);
+}
+
+fn memory_operand(base: String, base_index: Int64, index_name: String, index_index: Int64, scale: Int64, displacement: Int64, symbol: String) -> Operand {
+    return Operand("M", "", "", 0, 0, base, base_index, index_name, index_index, scale, displacement, symbol);
+}
+
+// The terms of a memory operand: the sign, then the text of each, as `1|rax`, `-1|16`.
+fn terms_of(inner: String) -> List < String > {
+    var out: List < String > = [];
+    var term: String = "";
+    var sign: String = "1";
+    var i: Int64 = 0;
+    while (i < text_length(inner)) {
+        let b: Int64 = text_byte(inner, i);
+        if ((b == 43 || b == 45) && i > 0) {
+            out = push(out, sign + "|" + term);
+            term = "";
+            if (b == 45) {
+                sign = "-1";
+            } else {
+                sign = "1";
+            }
+        } else {
+            term = term + text_slice(inner, i, i + 1);
+        }
+        i = i + 1;
+    }
+    out = push(out, sign + "|" + term);
+    return out;
+}
+
+fn sign_of(term: String) -> Int64 {
+    if (text_byte(term, 0) == 45) {
+        return -1;
+    }
+    return 1;
+}
+
+fn text_of(term: String) -> String {
+    let bar: Int64 = position_of(term, 124);
+    return trim(text_slice(term, bar + 1, text_length(term)));
+}
+
+// A memory operand read into its parts. A `rip` term is no base at all: the address is the program
+// counter's, which the field's own number says.
+fn memory_of(table: List < Register >, inner: String) -> Operand {
+    var base: String = "-";
+    var base_index: Int64 = 0;
+    var index_name: String = "-";
+    var index_index: Int64 = 0;
+    var scale: Int64 = 1;
+    var displacement: Int64 = 0;
+    var symbol: String = "-";
+    let terms: List < String > = terms_of(inner);
+    var t: Int64 = 0;
+    while (t < len(terms)) {
+        let sign: Int64 = sign_of(terms[t]);
+        let term: String = text_of(terms[t]);
+        if (text_length(term) > 0) {
+            let star: Int64 = position_of(term, 42);
+            if (star >= 0) {
+                let scaled: List < String > = register_of(table, trim(text_slice(term, 0, star)));
+                if (len(scaled) > 0) {
+                    index_name = scaled[0];
+                    index_index = register_index_of(table, scaled[0]);
+                }
+                scale = number_of(trim(text_slice(term, star + 1, text_length(term))));
+            } else if (term == "rip") {
+                base = "-";
+            } else {
+                let found: List < String > = register_of(table, term);
+                if (len(found) > 0) {
+                    if (base == "-") {
+                        base = found[0];
+                        base_index = register_index_of(table, found[0]);
+                    } else {
+                        index_name = found[0];
+                        index_index = register_index_of(table, found[0]);
+                    }
+                } else if (is_number(term)) {
+                    displacement = displacement + sign * number_of(term);
+                } else {
+                    symbol = term;
+                }
+            }
+        }
+        t = t + 1;
+    }
+    return memory_operand(base, base_index, index_name, index_index, scale, displacement, symbol);
+}
+
+fn operand_of(table: List < Register >, part: String) -> Operand {
+    let text: String = trim(part);
+    if (at(text, 0) == 91) {
+        if (at(text, text_length(text) - 1) != 93) {
+            panic("a memory operand with no closing bracket: " + text);
+        }
+        return memory_of(table, text_slice(text, 1, text_length(text) - 1));
+    }
+    let found: List < String > = register_of(table, text);
+    if (len(found) > 0) {
+        return register_operand(found[0], found[1], register_index_of(table, found[0]));
+    }
+    if (is_number(text)) {
+        return immediate_operand(number_of(text));
+    }
+    return symbol_operand(text);
+}
+
+fn operand_text(op: Operand) -> String {
+    if (op.kind == "R") {
+        return "R:" + op.name + "/" + op.width + "/" + int_text(op.index);
+    }
+    if (op.kind == "I") {
+        return "I:" + int_text(op.value);
+    }
+    if (op.kind == "S") {
+        return "S:" + op.symbol;
+    }
+    return "M:" + op.base + "/" + op.index_name + "/" + int_text(op.scale) + "/" + int_text(op.displacement) + "/" + op.symbol;
+}
+
+fn first_word(text: String) -> String {
+    let space: Int64 = position_of(text, 32);
+    if (space < 0) {
+        return text;
+    }
+    return text_slice(text, 0, space);
+}
+
+fn rest_after(text: String, word: String) -> String {
+    if (text_length(word) >= text_length(text)) {
+        return "";
+    }
+    return trim(text_slice(text, text_length(word), text_length(text)));
+}
+
+// The operands of a line, split on the commas that are not inside a memory operand.
+fn split_operands(rest: String) -> List < String > {
+    var out: List < String > = [];
+    if (text_length(trim(rest)) == 0) {
+        return out;
+    }
+    var depth: Int64 = 0;
+    var start: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(rest)) {
+        let b: Int64 = text_byte(rest, i);
+        if (b == 91) {
+            depth = depth + 1;
+        }
+        if (b == 93) {
+            depth = depth - 1;
+        }
+        if (b == 44 && depth == 0) {
+            out = push(out, text_slice(rest, start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    out = push(out, text_slice(rest, start, text_length(rest)));
+    return out;
+}
+
+// The line's mnemonic and prefix, as one text and one flag: `rep stosq` is `stosq` with `rep`.
+fn mnemonic_of(body: String) -> String {
+    let first: String = first_word(body);
+    if (first == "rep") {
+        return first_word(rest_after(body, first));
+    }
+    return first;
+}
+
+fn prefix_of(body: String) -> String {
+    if (first_word(body) == "rep") {
+        return "rep";
+    }
+    return "-";
+}
+
+fn operands_of(table: List < Register >, body: String) -> List < Operand > {
+    var mnemonic: String = first_word(body);
+    var rest: String = rest_after(body, mnemonic);
+    if (mnemonic == "rep") {
+        mnemonic = first_word(rest);
+        rest = rest_after(rest, mnemonic);
+    }
+    var out: List < Operand > = [];
+    let parts: List < String > = split_operands(rest);
+    var i: Int64 = 0;
+    while (i < len(parts)) {
+        out = push(out, operand_of(table, parts[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn reading_of(table: List < Register >, body: String) -> String {
+    var out: String = mnemonic_of(body) + "|p=" + prefix_of(body);
+    let operands: List < Operand > = operands_of(table, body);
+    var i: Int64 = 0;
+    while (i < len(operands)) {
+        out = out + "|" + operand_text(operands[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Every form this target has, in the order the table lists them: the shape the back end emitted, the
+// kinds its operands take, the bytes its opcode is written with, where its operands go, whether it
+// writes a 64-bit operand size, and how wide its immediate is. The table lives in a function because
+// a module cannot hold one (YEV2040, Q-29).
+fn forms() -> List < Form > {
+    var out: List < Form > = [];
+    out = push(out, Form("add", ["R64", "Imm"], [0x81], "Group", 0, true, "I8OrI32Signed"));
+    out = push(out, Form("add", ["R32", "Imm"], [0x81], "Group", 0, false, "I8OrI32"));
+    out = push(out, Form("add", ["R8", "Imm"], [0x80], "Group", 0, false, "I8"));
+    out = push(out, Form("add", ["R64", "Mem64"], [0x03], "Reg", 0, true, "None"));
+    out = push(out, Form("add", ["R32", "R32"], [0x01], "Rm", 0, false, "None"));
+    out = push(out, Form("add", ["R64", "R64"], [0x01], "Rm", 0, true, "None"));
+    out = push(out, Form("addsd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x58], "Reg", 0, false, "None"));
+    out = push(out, Form("and", ["R32", "Imm"], [0x81], "Group", 4, false, "I8OrI32"));
+    out = push(out, Form("and", ["R64", "R64"], [0x21], "Rm", 0, true, "None"));
+    out = push(out, Form("and", ["R8", "R8"], [0x20], "Rm", 0, false, "None"));
+    out = push(out, Form("call", ["Sym"], [0xe8], "Plain", 0, false, "I32"));
+    out = push(out, Form("call", ["Mem64"], [0xff], "Unary", 2, false, "None"));
+    out = push(out, Form("cmp", ["R64", "Imm"], [0x81], "Group", 7, true, "I8OrI32Signed"));
+    out = push(out, Form("cmp", ["R32", "Imm"], [0x81], "Group", 7, false, "I8OrI32"));
+    out = push(out, Form("cmp", ["R64", "Mem64"], [0x3b], "Reg", 0, true, "None"));
+    out = push(out, Form("cmp", ["R32", "R32"], [0x39], "Rm", 0, false, "None"));
+    out = push(out, Form("cmp", ["R64", "R64"], [0x39], "Rm", 0, true, "None"));
+    out = push(out, Form("cmpb", ["Mem64", "Imm"], [0x80], "Group", 7, false, "I8"));
+    out = push(out, Form("cmpl", ["Mem64", "Imm"], [0x81], "Group", 7, false, "I8OrI32"));
+    out = push(out, Form("cmpq", ["Mem64", "Imm"], [0x83], "Group", 7, true, "I8Signed"));
+    out = push(out, Form("cqto", [], [0x99], "Plain", 0, true, "None"));
+    out = push(out, Form("cvtsi2sd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x2a], "Reg", 0, false, "None"));
+    out = push(out, Form("cvttsd2si", ["R64", "Xmm"], [0xf2, 0x0f, 0x2c], "Reg", 0, true, "None"));
+    out = push(out, Form("dec", ["R32"], [0xff], "Unary", 1, false, "None"));
+    out = push(out, Form("dec", ["R64"], [0xff], "Unary", 1, true, "None"));
+    out = push(out, Form("div", ["R64"], [0xf7], "Unary", 6, true, "None"));
+    out = push(out, Form("divsd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x5e], "Reg", 0, false, "None"));
+    out = push(out, Form("idiv", ["R64"], [0xf7], "Unary", 7, true, "None"));
+    out = push(out, Form("imul", ["R64", "Imm"], [0x6b], "Reg", 0, true, "I8Signed"));
+    out = push(out, Form("imul", ["R64", "Imm"], [0x69], "Reg", 0, true, "I32Signed"));
+    out = push(out, Form("imul", ["R64", "R64", "Imm"], [0x6b], "Reg", 0, true, "I8Signed"));
+    out = push(out, Form("imul", ["R64", "Mem64"], [0x0f, 0xaf], "Reg", 0, true, "None"));
+    out = push(out, Form("imul", ["R64", "R64"], [0x0f, 0xaf], "Reg", 0, true, "None"));
+    out = push(out, Form("inc", ["R32"], [0xff], "Unary", 0, false, "None"));
+    out = push(out, Form("inc", ["R64"], [0xff], "Unary", 0, true, "None"));
+    out = push(out, Form("incb", ["Mem64"], [0xfe], "Unary", 0, false, "None"));
+    out = push(out, Form("ja", ["Sym"], [0x0f, 0x87], "Plain", 0, false, "I32"));
+    out = push(out, Form("jae", ["Sym"], [0x0f, 0x83], "Plain", 0, false, "I32"));
+    out = push(out, Form("jb", ["Sym"], [0x0f, 0x82], "Plain", 0, false, "I32"));
+    out = push(out, Form("jbe", ["Sym"], [0x0f, 0x86], "Plain", 0, false, "I32"));
+    out = push(out, Form("je", ["Sym"], [0x0f, 0x84], "Plain", 0, false, "I32"));
+    out = push(out, Form("jg", ["Sym"], [0x0f, 0x8f], "Plain", 0, false, "I32"));
+    out = push(out, Form("jl", ["Sym"], [0x0f, 0x8c], "Plain", 0, false, "I32"));
+    out = push(out, Form("jle", ["Sym"], [0x0f, 0x8e], "Plain", 0, false, "I32"));
+    out = push(out, Form("jmp", ["Sym"], [0xe9], "Plain", 0, false, "I32"));
+    out = push(out, Form("jne", ["Sym"], [0x0f, 0x85], "Plain", 0, false, "I32"));
+    out = push(out, Form("jns", ["Sym"], [0x0f, 0x89], "Plain", 0, false, "I32"));
+    out = push(out, Form("jnz", ["Sym"], [0x0f, 0x85], "Plain", 0, false, "I32"));
+    out = push(out, Form("jo", ["Sym"], [0x0f, 0x80], "Plain", 0, false, "I32"));
+    out = push(out, Form("jp", ["Sym"], [0x0f, 0x8a], "Plain", 0, false, "I32"));
+    out = push(out, Form("js", ["Sym"], [0x0f, 0x88], "Plain", 0, false, "I32"));
+    out = push(out, Form("jz", ["Sym"], [0x0f, 0x84], "Plain", 0, false, "I32"));
+    out = push(out, Form("lea", ["R32", "Mem64"], [0x8d], "Reg", 0, false, "None"));
+    out = push(out, Form("lea", ["R64", "Mem64"], [0x8d], "Reg", 0, true, "None"));
+    out = push(out, Form("mov", ["R32", "Imm"], [0xb8], "PlusRegister", 0, false, "I32"));
+    out = push(out, Form("mov", ["R64", "Imm"], [0xc7], "Group", 0, true, "I32Signed"));
+    out = push(out, Form("mov", ["R64", "Imm"], [0xb8], "PlusRegister", 0, true, "I64"));
+    out = push(out, Form("mov", ["R8", "Imm"], [0xb0], "PlusRegister", 0, false, "I8"));
+    out = push(out, Form("mov", ["R32", "Mem64"], [0x8b], "Reg", 0, false, "None"));
+    out = push(out, Form("mov", ["R64", "Mem64"], [0x8b], "Reg", 0, true, "None"));
+    out = push(out, Form("mov", ["R8", "Mem64"], [0x8a], "Reg", 0, false, "None"));
+    out = push(out, Form("mov", ["Mem64", "R32"], [0x89], "Rm", 0, false, "None"));
+    out = push(out, Form("mov", ["R32", "R32"], [0x89], "Rm", 0, false, "None"));
+    out = push(out, Form("mov", ["Mem64", "R64"], [0x89], "Rm", 0, true, "None"));
+    out = push(out, Form("mov", ["R64", "R64"], [0x89], "Rm", 0, true, "None"));
+    out = push(out, Form("mov", ["Mem64", "R8"], [0x88], "Rm", 0, false, "None"));
+    out = push(out, Form("mov", ["R8", "R8"], [0x88], "Rm", 0, false, "None"));
+    out = push(out, Form("movabs", ["R64", "Imm"], [0xb8], "PlusRegister", 0, true, "I64"));
+    out = push(out, Form("movb", ["Mem64", "Imm"], [0xc6], "Group", 0, false, "I8"));
+    out = push(out, Form("movl", ["Mem64", "Imm"], [0xc7], "Group", 0, false, "I32"));
+    out = push(out, Form("movq", ["Mem64", "Imm"], [0xc7], "Group", 0, true, "I32Signed"));
+    out = push(out, Form("movq", ["R64", "Xmm"], [0x66, 0x0f, 0x7e], "Reg", 0, true, "None"));
+    out = push(out, Form("movsd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x10], "Reg", 0, false, "None"));
+    out = push(out, Form("movsd", ["Mem64", "Xmm"], [0xf2, 0x0f, 0x11], "Rm", 0, false, "None"));
+    out = push(out, Form("movzbl", ["R32", "Mem64"], [0x0f, 0xb6], "Reg", 0, false, "None"));
+    out = push(out, Form("movzbq", ["R64", "R8"], [0x0f, 0xb6], "Reg", 0, true, "None"));
+    out = push(out, Form("mulsd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x59], "Reg", 0, false, "None"));
+    out = push(out, Form("neg", ["R32"], [0xf7], "Unary", 3, false, "None"));
+    out = push(out, Form("neg", ["R64"], [0xf7], "Unary", 3, true, "None"));
+    out = push(out, Form("or", ["R32", "R32"], [0x09], "Rm", 0, false, "None"));
+    out = push(out, Form("or", ["R64", "R64"], [0x09], "Rm", 0, true, "None"));
+    out = push(out, Form("or", ["R8", "R8"], [0x08], "Rm", 0, false, "None"));
+    out = push(out, Form("pop", ["R64"], [0x58], "PlusRegister", 0, false, "None"));
+    out = push(out, Form("push", ["R64"], [0x50], "PlusRegister", 0, false, "None"));
+    out = push(out, Form("pushq", ["Mem64"], [0xff], "Unary", 6, false, "None"));
+    out = push(out, Form("ret", [], [0xc3], "Plain", 0, false, "None"));
+    out = push(out, Form("setb", ["R8"], [0x0f, 0x92], "Unary", 0, false, "None"));
+    out = push(out, Form("setbe", ["R8"], [0x0f, 0x96], "Unary", 0, false, "None"));
+    out = push(out, Form("sete", ["R8"], [0x0f, 0x94], "Unary", 0, false, "None"));
+    out = push(out, Form("setl", ["R8"], [0x0f, 0x9c], "Unary", 0, false, "None"));
+    out = push(out, Form("setle", ["R8"], [0x0f, 0x9e], "Unary", 0, false, "None"));
+    out = push(out, Form("setne", ["R8"], [0x0f, 0x95], "Unary", 0, false, "None"));
+    out = push(out, Form("setnp", ["R8"], [0x0f, 0x9b], "Unary", 0, false, "None"));
+    out = push(out, Form("setp", ["R8"], [0x0f, 0x9a], "Unary", 0, false, "None"));
+    out = push(out, Form("shl", ["R64", "Imm"], [0xc1], "Group", 4, true, "I8OrNone"));
+    out = push(out, Form("shl", ["R32", "Cl"], [0xd3], "Unary", 4, false, "None"));
+    out = push(out, Form("shr", ["R32", "Imm"], [0xc1], "Group", 5, false, "I8OrNone"));
+    out = push(out, Form("shr", ["R64", "Imm"], [0xc1], "Group", 5, true, "I8OrNone"));
+    out = push(out, Form("shr", ["R32", "Cl"], [0xd3], "Unary", 5, false, "None"));
+    out = push(out, Form("stosq", [], [0xab], "Plain", 0, true, "None"));
+    out = push(out, Form("sub", ["R64", "Imm"], [0x81], "Group", 5, true, "I8OrI32Signed"));
+    out = push(out, Form("sub", ["R32", "Imm"], [0x81], "Group", 5, false, "I8OrI32"));
+    out = push(out, Form("sub", ["R64", "Mem64"], [0x2b], "Reg", 0, true, "None"));
+    out = push(out, Form("sub", ["R32", "R32"], [0x29], "Rm", 0, false, "None"));
+    out = push(out, Form("sub", ["R64", "R64"], [0x29], "Rm", 0, true, "None"));
+    out = push(out, Form("subsd", ["Xmm", "Mem64"], [0xf2, 0x0f, 0x5c], "Reg", 0, false, "None"));
+    out = push(out, Form("syscall", [], [0x0f, 0x05], "Plain", 0, false, "None"));
+    out = push(out, Form("lahf", [], [0x9f], "Plain", 0, false, "None"));
+    out = push(out, Form("sahf", [], [0x9e], "Plain", 0, false, "None"));
+    out = push(out, Form("test", ["R32", "R32"], [0x85], "Rm", 0, false, "None"));
+    out = push(out, Form("test", ["R64", "R64"], [0x85], "Rm", 0, true, "None"));
+    out = push(out, Form("test", ["R8", "R8"], [0x84], "Rm", 0, false, "None"));
+    out = push(out, Form("ucomisd", ["Xmm", "Xmm"], [0x66, 0x0f, 0x2e], "Reg", 0, false, "None"));
+    out = push(out, Form("xor", ["R32", "Imm"], [0x81], "Group", 6, false, "I8OrI32"));
+    out = push(out, Form("xor", ["Al", "Imm"], [0x34], "Plain", 0, false, "I8"));
+    out = push(out, Form("xor", ["R64", "Imm"], [0x83], "Group", 6, true, "I8Signed"));
+    out = push(out, Form("xor", ["R32", "R32"], [0x31], "Rm", 0, false, "None"));
+    out = push(out, Form("xor", ["R64", "R64"], [0x31], "Rm", 0, true, "None"));
+    out = push(out, Form("xorpd", ["Xmm", "Xmm"], [0x66, 0x0f, 0x57], "Reg", 0, false, "None"));
+    return out;
+}
+
+fn unsigned_mod(value: Int64, modulus: Int64) -> Int64 {
+    let rest: Int64 = value % modulus;
+    if (rest < 0) {
+        return rest + modulus;
+    }
+    return rest;
+}
+
+// Division that rounds towards minus infinity, which is what taking a byte of a negative number is:
+// the machine's arithmetic shift fills with the sign, and `/` truncates towards zero.
+fn floor_div(value: Int64, divisor: Int64) -> Int64 {
+    let quotient: Int64 = value / divisor;
+    if (value % divisor != 0 && value < 0) {
+        return quotient - 1;
+    }
+    return quotient;
+}
+
+// The `index`-th byte of a value, counting from the lowest.
+fn byte_at(value: Int64, index: Int64) -> Int64 {
+    var rest: Int64 = value;
+    var k: Int64 = 0;
+    while (k < index) {
+        rest = floor_div(rest, 256);
+        k = k + 1;
+    }
+    return unsigned_mod(rest, 256);
+}
+
+fn truncate(value: Int64, bits: Int64) -> Int64 {
+    if (bits == 8) {
+        return unsigned_mod(value, 256) - 128 * (unsigned_mod(floor_div(value, 128), 2));
+    }
+    // 32 bits: the value modulo 2^32, then read as a signed number of that width.
+    return unsigned_mod(value, 4294967296) - 4294967296 * (unsigned_mod(floor_div(value, 2147483648), 2));
+}
+
+fn truncate8(value: Int64) -> Int64 {
+    return unsigned_mod(value, 256) - 256 * (unsigned_mod(floor_div(value, 128), 2));
+}
+
+fn truncate32(value: Int64) -> Int64 {
+    return unsigned_mod(value, 4294967296) - 4294967296 * (unsigned_mod(floor_div(value, 2147483648), 2));
+}
+
+// Whether the low byte of a value, sign-extended to the width of the destination, is the value
+// itself. That is the question the one-byte form answers.
+fn sign_extends_from_a_byte(value: Int64, destination_bits: Int64) -> Bool {
+    if (destination_bits == 32) {
+        let narrowed: Int64 = truncate32(value);
+        return truncate32(truncate8(narrowed)) == narrowed;
+    }
+    return truncate8(value) == value;
+}
+
+fn kind_matches(kind: String, op: Operand) -> Bool {
+    if (kind == "R8") {
+        return op.kind == "R" && op.width == "w8";
+    }
+    if (kind == "Al") {
+        return op.kind == "R" && op.name == "al";
+    }
+    if (kind == "Cl") {
+        return op.kind == "R" && op.name == "cl";
+    }
+    if (kind == "R16") {
+        return op.kind == "R" && op.width == "w16";
+    }
+    if (kind == "R32") {
+        return op.kind == "R" && op.width == "w32";
+    }
+    if (kind == "R64") {
+        return op.kind == "R" && op.width == "w64";
+    }
+    if (kind == "Xmm") {
+        return op.kind == "R" && op.width == "xmm";
+    }
+    if (kind == "Imm") {
+        return op.kind == "I";
+    }
+    if (kind == "Sym") {
+        return op.kind == "S";
+    }
+    return op.kind == "M";
+}
+
+fn kinds_match(kinds: List < String >, operands: List < Operand >) -> Bool {
+    if (len(kinds) != len(operands)) {
+        return false;
+    }
+    var i: Int64 = 0;
+    while (i < len(kinds)) {
+        if (!kind_matches(kinds[i], operands[i])) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The immediate the operands carry, as `present`, `value`.
+fn immediate_of(operands: List < Operand >) -> List < Int64 > {
+    var i: Int64 = 0;
+    while (i < len(operands)) {
+        if (operands[i].kind == "I") {
+            return [1, operands[i].value];
+        }
+        i = i + 1;
+    }
+    return [0, 0];
+}
+
+// Whether the immediate the operands carry fits the width a form takes: whether the byte pattern the
+// machine would write is the value that was written, and not whether the value is positive or
+// negative.
+fn immediate_fits(width: String, operands: List < Operand >) -> Bool {
+    let found: List < Int64 > = immediate_of(operands);
+    if (found[0] == 0) {
+        return true;
+    }
+    let value: Int64 = found[1];
+    if (width == "None") {
+        return true;
+    }
+    if (width == "I8" || width == "I8OrNone") {
+        return value >= -128 && value <= 255;
+    }
+    if (width == "I8Signed") {
+        return value >= -128 && value <= 127;
+    }
+    if (width == "I8OrI32" || width == "I32") {
+        return value >= -2147483648 && value <= 4294967295;
+    }
+    if (width == "I8OrI32Signed" || width == "I32Signed") {
+        return value >= -2147483648 && value <= 2147483647;
+    }
+    return true;
+}
+
+// The form a mnemonic and its operands match, or -1 when this target has none.
+fn form_index(table: List < Form >, mnemonic: String, operands: List < Operand >) -> Int64 {
+    var i: Int64 = 0;
+    while (i < len(table)) {
+        if (table[i].mnemonic == mnemonic && kinds_match(table[i].kinds, operands) && immediate_fits(table[i].immediate, operands)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn is_wide_immediate(width: String) -> Bool {
+    return width == "I8OrI32" || width == "I8OrI32Signed";
+}
+
+fn immediate_width(width: String, operands: List < Operand >) -> String {
+    let found: List < Int64 > = immediate_of(operands);
+    let value: Int64 = found[1];
+    if (width == "None") {
+        return "None";
+    }
+    if (width == "I8" || width == "I8Signed") {
+        return "Byte";
+    }
+    if (width == "I32" || width == "I32Signed") {
+        return "Dword";
+    }
+    if (width == "I64") {
+        return "Qword";
+    }
+    if (width == "I8OrI32") {
+        if (sign_extends_from_a_byte(value, 32)) {
+            return "Byte";
+        }
+        return "Dword";
+    }
+    if (width == "I8OrI32Signed") {
+        if (sign_extends_from_a_byte(value, 64)) {
+            return "Byte";
+        }
+        return "Dword";
+    }
+    // I8OrNone: a shift by one has a form with no immediate at all.
+    if (value == 1) {
+        return "None";
+    }
+    return "Byte";
+}
+
+fn push_immediate(bytes: List < Int64 >, width: String, operands: List < Operand >) -> List < Int64 > {
+    let found: List < Int64 > = immediate_of(operands);
+    let value: Int64 = found[1];
+    var out: List < Int64 > = bytes;
+    if (width == "Byte") {
+        return push(out, byte_at(value, 0));
+    }
+    if (width == "Dword") {
+        var i: Int64 = 0;
+        while (i < 4) {
+            out = push(out, byte_at(value, i));
+            i = i + 1;
+        }
+        return out;
+    }
+    if (width == "Qword") {
+        var q: Int64 = 0;
+        while (q < 8) {
+            out = push(out, byte_at(value, q));
+            q = q + 1;
+        }
+        return out;
+    }
+    return out;
+}
+
+fn push_opcode(bytes: List < Int64 >, opcode: List < Int64 >) -> List < Int64 > {
+    var out: List < Int64 > = bytes;
+    var i: Int64 = 0;
+    while (i < len(opcode)) {
+        out = push(out, opcode[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Whether an operand needs a REX prefix of its own: `spl`, `bpl`, `sil` and `dil` are only reachable
+// with one, because their numbers meant `ah`, `ch`, `dh` and `bh` before the prefix existed.
+fn needs_a_rex(operands: List < Operand >) -> Bool {
+    var i: Int64 = 0;
+    while (i < len(operands)) {
+        let op: Operand = operands[i];
+        if (op.kind == "R" && op.width == "w8" && (op.name == "spl" || op.name == "bpl" || op.name == "sil" || op.name == "dil")) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn operand_at(operands: List < Operand >, i: Int64) -> Operand {
+    if (i < 0 || i >= len(operands)) {
+        return no_operand();
+    }
+    return operands[i];
+}
+
+fn is_accumulator_name(name: String) -> Bool {
+    return name == "rax" || name == "eax" || name == "al";
+}
+
+// The accumulator's own form, when the operands take it: the opcode with no ModRM byte, whose
+// register field is the accumulator's. -1 when the operands do not take it.
+fn accumulator(form: Form, operands: List < Operand >) -> Int64 {
+    if (form.shape != "Group") {
+        return -1;
+    }
+    let name: String = operand_at(operands, 0).name;
+    if (operand_at(operands, 0).kind != "R" || !is_accumulator_name(name)) {
+        return -1;
+    }
+    if (operand_at(operands, 1).kind != "I") {
+        return -1;
+    }
+    let one_byte_form: Bool = immediate_width(form.immediate, operands) == "Byte";
+    if (name != "al" && one_byte_form) {
+        return -1;
+    }
+    // The accumulator's opcode is the r/m form's plus four, and the table carries the group form,
+    // whose opcode is 0x81 for every one of these operations: 0x81 | 4 is 0x85, which is `test`.
+    // The four is added here, by name.
+    var wide: Int64 = 0;
+    if (form.mnemonic == "add") {
+        wide = 5;
+    }
+    if (form.mnemonic == "or") {
+        wide = 13;
+    }
+    if (form.mnemonic == "and") {
+        wide = 37;
+    }
+    if (form.mnemonic == "sub") {
+        wide = 45;
+    }
+    if (form.mnemonic == "xor") {
+        wide = 53;
+    }
+    if (form.mnemonic == "cmp") {
+        wide = 61;
+    }
+    if (wide == 0) {
+        return -1;
+    }
+    // `al` takes the byte form of the same opcode, one below the four-byte one.
+    if (name == "al") {
+        return wide - 1;
+    }
+    return wide;
+}
+
+fn scale_bits(scale: Int64) -> Int64 {
+    if (scale == 1) {
+        return 0;
+    }
+    if (scale == 2) {
+        return 1;
+    }
+    if (scale == 4) {
+        return 2;
+    }
+    return 3;
+}
+
+// How a memory operand is encoded: mod bits, r/m field, the SIB byte (-1 when none), how many
+// displacement bytes there are, the displacement, the fixup's type (0 when none) and its addend.
+fn memory_fields(op: Operand) -> List < Int64 > {
+    if (op.base == "-") {
+        // `[rip+name]`: the address is the program counter's plus a displacement the linker fills
+        // in, so there is no base register and the whole field is the relocation's.
+        var kind: Int64 = 0;
+        var addend: Int64 = 0;
+        if (op.symbol != "-") {
+            kind = 2;
+            addend = op.displacement - 4;
+        }
+        return [0, 5, -1, 4, 0, kind, addend];
+    }
+    // The frame pointer and r13 have no form without a displacement, so a displacement of zero is
+    // written as one byte there rather than left out.
+    let needs_a_byte: Bool = op.base == "rbp" || op.base == "r13";
+    var mod_bits: Int64 = 0;
+    if (op.displacement == 0 && !needs_a_byte) {
+        mod_bits = 0;
+    } else if (op.displacement >= -128 && op.displacement <= 127) {
+        mod_bits = 1;
+    } else {
+        mod_bits = 2;
+    }
+    let sib_needed: Bool = op.index_name != "-" || op.base == "rsp" || op.base == "r12";
+    var rm_field: Int64 = unsigned_mod(op.base_index, 8);
+    var sib: Int64 = -1;
+    if (sib_needed) {
+        rm_field = 4;
+        var index_field: Int64 = 4;
+        var scale: Int64 = 0;
+        if (op.index_name != "-") {
+            index_field = unsigned_mod(op.index_index, 8);
+            scale = scale_bits(op.scale);
+        }
+        sib = scale * 64 + index_field * 8 + unsigned_mod(op.base_index, 8);
+    }
+    var width: Int64 = 0;
+    if (mod_bits == 1) {
+        width = 1;
+    }
+    if (mod_bits == 2) {
+        width = 4;
+    }
+    return [mod_bits, rm_field, sib, width, op.displacement, 0, 0];
+}
+
+fn hex_byte(value: Int64) -> String {
+    let alphabet: String = "0123456789abcdef";
+    let high: Int64 = unsigned_mod(floor_div(value, 16), 16);
+    let low: Int64 = unsigned_mod(value, 16);
+    return text_slice(alphabet, high, high + 1) + text_slice(alphabet, low, low + 1);
+}
+
+fn hex_of(bytes: List < Int64 >) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < len(bytes)) {
+        if (i > 0) {
+            out = out + " ";
+        }
+        out = out + hex_byte(bytes[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// The bytes one form encodes to, and the fields a name in them reaches, as `hex`, `fixups`.
+fn encode_of(table: List < Form >, mnemonic: String, prefix: String, operands: List < Operand >) -> List < String > {
+    let index: Int64 = form_index(table, mnemonic, operands);
+    if (index < 0) {
+        panic("no form of `" + mnemonic + "` takes these operands");
+    }
+    let form: Form = table[index];
+    var bytes: List < Int64 > = [];
+    var fixups: List < String > = [];
+    // A prefix is written before REX and not after it: REX is only the last prefix before the
+    // opcode.
+    if (prefix != "-") {
+        bytes = push(bytes, 0xf3);
+    }
+    // A mandatory prefix is written before REX, like every legacy prefix.
+    var legacy: Int64 = 0;
+    while (legacy < len(form.opcode) && (form.opcode[legacy] == 0x66 || form.opcode[legacy] == 0xf2 || form.opcode[legacy] == 0xf3)) {
+        bytes = push(bytes, form.opcode[legacy]);
+        legacy = legacy + 1;
+    }
+    var opcode: List < Int64 > = [];
+    var o: Int64 = legacy;
+    while (o < len(form.opcode)) {
+        opcode = push(opcode, form.opcode[o]);
+        o = o + 1;
+    }
+    let accumulator_opcode: Int64 = accumulator(form, operands);
+    if (accumulator_opcode >= 0) {
+        if (form.wide) {
+            bytes = push(bytes, 0x48);
+        }
+        bytes = push(bytes, accumulator_opcode);
+        bytes = push_immediate(bytes, immediate_width(form.immediate, operands), operands);
+        return [hex_of(bytes), joined(fixups)];
+    }
+    var rex: Int64 = 0x40;
+    var rex_needed: Bool = form.wide;
+    if (form.wide) {
+        rex = rex + 8;
+    }
+    if (needs_a_rex(operands)) {
+        rex_needed = true;
+    }
+    // A form that carries its register in the opcode: `push rax` is `50`, `mov eax, 4` is `b8`.
+    if (form.shape == "PlusRegister") {
+        let register: Operand = operand_at(operands, 0);
+        if (register.index >= 8) {
+            rex = rex + 1;
+            rex_needed = true;
+        }
+        if (rex_needed) {
+            bytes = push(bytes, rex);
+        }
+        // The register's number is the opcode's low three bits, so the opcode's last byte is
+        // written with it rather than pushed and then changed.
+        var k: Int64 = 0;
+        while (k < len(opcode) - 1) {
+            bytes = push(bytes, opcode[k]);
+            k = k + 1;
+        }
+        bytes = push(bytes, opcode[len(opcode) - 1] + unsigned_mod(register.index, 8));
+        bytes = push_immediate(bytes, immediate_width(form.immediate, operands), operands);
+        return [hex_of(bytes), joined(fixups)];
+    }
+    // A form with no ModRM byte: `ret`, `syscall`, `cqto`, `rep stosq`, and a call or a branch.
+    if (form.shape == "Plain") {
+        if (rex_needed) {
+            bytes = push(bytes, rex);
+        }
+        bytes = push_opcode(bytes, opcode);
+        if (operand_at(operands, 0).kind == "S") {
+            fixups = push(fixups, int_text(len(bytes)) + ":4:" + operand_at(operands, 0).symbol + ":-4");
+            var z: Int64 = 0;
+            while (z < 4) {
+                bytes = push(bytes, 0);
+                z = z + 1;
+            }
+        } else {
+            bytes = push_immediate(bytes, immediate_width(form.immediate, operands), operands);
+        }
+        return [hex_of(bytes), joined(fixups)];
+    }
+    // Which operand is r/m, and which register number the register field carries.
+    var rm: Operand = no_operand();
+    var reg: Int64 = -1;
+    if (form.shape == "Rm") {
+        rm = operand_at(operands, 0);
+        if (operand_at(operands, 1).kind == "R") {
+            reg = operand_at(operands, 1).index;
+        }
+    }
+    if (form.shape == "Reg") {
+        if (len(operands) < 2 || operand_at(operands, 1).kind == "I") {
+            rm = operand_at(operands, 0);
+            if (operand_at(operands, 0).kind == "R") {
+                reg = operand_at(operands, 0).index;
+            }
+        } else {
+            rm = operand_at(operands, 1);
+            if (operand_at(operands, 0).kind == "R") {
+                reg = operand_at(operands, 0).index;
+            }
+        }
+    }
+    if (form.shape == "Group" || form.shape == "Unary") {
+        rm = operand_at(operands, 0);
+        reg = form.group;
+    }
+    if (reg >= 8) {
+        rex = rex + 4;
+        rex_needed = true;
+    }
+    if (rm.kind == "R") {
+        if (rm.index >= 8) {
+            rex = rex + 1;
+            rex_needed = true;
+        }
+    } else {
+        if (rm.base_index >= 8) {
+            rex = rex + 1;
+            rex_needed = true;
+        }
+        if (rm.index_index >= 8) {
+            rex = rex + 2;
+            rex_needed = true;
+        }
+    }
+    if (rex_needed) {
+        bytes = push(bytes, rex);
+    }
+    // The group forms write the width of their immediate into the opcode: 0x81 /0 carries four
+    // bytes, 0x83 /0 carries one that the machine extends, and a shift by one has 0xd1 /4 with no
+    // immediate at all.
+    let width: String = immediate_width(form.immediate, operands);
+    if (form.shape == "Group" && width == "Byte" && is_wide_immediate(form.immediate)) {
+        bytes = push(bytes, 0x83);
+    } else if (form.shape == "Group" && width == "None") {
+        bytes = push(bytes, 0xd1);
+    } else {
+        bytes = push_opcode(bytes, opcode);
+    }
+    var fields: List < Int64 > = [];
+    if (rm.kind == "R") {
+        fields = [3, unsigned_mod(rm.index, 8), -1, 0, 0, 0, 0];
+    } else {
+        fields = memory_fields(rm);
+    }
+    var reg_field: Int64 = 0;
+    if (reg >= 0) {
+        reg_field = unsigned_mod(reg, 8);
+    }
+    bytes = push(bytes, fields[0] * 64 + reg_field * 8 + fields[1]);
+    if (fields[2] >= 0) {
+        bytes = push(bytes, fields[2]);
+    }
+    if (fields[5] != 0) {
+        // A RIP-relative displacement is counted from the end of the whole instruction, so an
+        // immediate that follows the field is part of the distance.
+        var trailing: Int64 = 0;
+        if (width == "Byte") {
+            trailing = 1;
+        }
+        if (width == "Dword") {
+            trailing = 4;
+        }
+        if (width == "Qword") {
+            trailing = 8;
+        }
+        fixups = push(fixups, int_text(len(bytes)) + ":" + int_text(fields[5]) + ":" + rm.symbol + ":" + int_text(fields[6] - trailing));
+    }
+    var d: Int64 = 0;
+    while (d < fields[3]) {
+        bytes = push(bytes, byte_at(fields[4], d));
+        d = d + 1;
+    }
+    bytes = push_immediate(bytes, width, operands);
+    return [hex_of(bytes), joined(fixups)];
+}
+
+fn joined(parts: List < String >) -> String {
+    var out: String = "";
+    var i: Int64 = 0;
+    while (i < len(parts)) {
+        if (i > 0) {
+            out = out + " ";
+        }
+        out = out + parts[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+// The cases: one YMA instruction a line, and one reading, one encoding a line out.
+let CASES: String = "/yev/assemble/cases.txt";
+let registers_table: List < Register > = registers();
+let forms_table: List < Form > = forms();
+let handle: File = open(CASES);
+let cases: String = read_text(handle);
+let lines: List < String > = split_lines(cases);
+var line: Int64 = 0;
+while (line < len(lines)) {
+    let body: String = trim(strip_comment(lines[line]));
+    if (text_length(body) > 0) {
+        let encoded: List < String > = encode_of(forms_table, mnemonic_of(body), prefix_of(body), operands_of(registers_table, body));
+        print(reading_of(registers_table, body) + "\t" + encoded[0] + "\t" + encoded[1]);
+    }
+    line = line + 1;
+}
