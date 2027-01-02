@@ -1853,3 +1853,67 @@ fn a_native_program_stops_on_a_value_that_is_not_a_byte() {
         "the statement after the call never runs"
     );
 }
+
+/// A write the file does not take stops the run with the interpreter's sentence, the file's name
+/// and the host's word for the number. `open` opens read-only, so a `write_text` through that
+/// descriptor is the failure the write path can actually be given: before this row the run said
+/// "Unknown error 9", because the number was not in `ERRNO_CAUSES`, and the interpreter said the
+/// host's words.
+#[test]
+fn a_write_the_file_does_not_take_names_the_file_and_the_number() {
+    let directory = common::scratch();
+    let source = Source::new(
+        "test.yev",
+        "let f = open(\"/dev/null\");\nwrite_text(f, \"x\");\nprint(\"carried on\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let assembly = emitted(&compiled).expect("the emitter writes it");
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, &assembly).expect("the assembly is written");
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .expect("as runs");
+    assert!(assembled.status.success(), "as refused the module");
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .expect("ld runs");
+    assert!(linked.status.success(), "ld refused the module");
+    let run = common::output(&binary_path, Some(&directory)).expect("the program runs");
+    assert_eq!(run.status.code(), Some(1), "the run did not stop");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "",
+        "it printed anyway"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stderr),
+        "error[YEV4039]: `/dev/null` was opened for reading, and this writes to it\n"
+    );
+}
+
+/// The interpreter's sentence for that same program, which is the reference the two back ends are
+/// held to: the code, the file, and the host's words.
+#[test]
+fn the_interpreter_names_the_file_a_write_was_not_taken_by() {
+    let source = Source::new(
+        "test.yev",
+        "let f = open(\"/dev/null\");\nwrite_text(f, \"x\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let mut output = Vec::new();
+    let failure = yev::interp::run(compiled.program(), compiled.checked(), &source, &mut output)
+        .expect_err("the write is not taken");
+    assert_eq!(failure.code, "YEV4039");
+    assert_eq!(
+        failure.message,
+        "`/dev/null` was opened for reading, and this writes to it"
+    );
+}

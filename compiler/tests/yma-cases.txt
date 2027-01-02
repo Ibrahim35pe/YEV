@@ -380,6 +380,7 @@ cmp r12, 28
 cmp r12, 36
 cmp r11, 4
 cmp r12, 40
+cmp r12, 9
 cmp rax, [r13]
 cmp rax, [rbp-104]
 cmp rax, [rbp-16]
@@ -564,6 +565,7 @@ mov dl, [r9+r8]
 mov rdx, [r9+rcx*8]
 mov rdx, [rax+rcx*8]
 mov rsi, [rax+rcx*8]
+mov rax, [rax+rdi*8]
 mov r14, [rcx+rax*8]
 mov rdi, [rcx+rbx*8]
 mov al, [rdi+r8]
@@ -782,6 +784,7 @@ call yev_weight
 call yev_width
 call yev_work
 call yev_write
+call yev_write_check
 call yev_write_handle
 call yev_write_it
 call yev_write_through
@@ -1240,6 +1243,7 @@ je yev_open_errno_24
 je yev_open_errno_28
 je yev_open_errno_36
 je yev_open_errno_40
+je yev_open_errno_9
 je yev_pf_answer_copy
 je yev_pf_down_digits
 je yev_pf_exponent_form
@@ -1352,6 +1356,7 @@ jnz yev_pf_exponent_digits
 jnz yev_pf_low_normal
 jnz yev_pf_nonzero
 jnz yev_pf_normal
+jnz yev_write_check_done
 jo yev_fault_overflow
 jp 5f
 js 3f
@@ -1546,6 +1551,7 @@ lea rsi, [rip+yev_errno_24]
 lea rsi, [rip+yev_errno_28]
 lea rsi, [rip+yev_errno_36]
 lea rsi, [rip+yev_errno_40]
+lea rsi, [rip+yev_errno_9]
 lea rsi, [rip+yev_errno_head]
 lea rsi, [rip+yev_errno_tail]
 lea rsi, [rip+yev_false]
@@ -1630,10 +1636,14 @@ lea rsi, [rip+yev_no_room]
 lea rsi, [rip+yev_open_cause]
 lea rax, [rip+yev_open_lengths]
 lea rdx, [rip+yev_open_lengths]
+lea rax, [rip+yev_open_modes]
+lea rdx, [rip+yev_open_modes]
 lea rax, [rip+yev_open_paths]
 lea rdx, [rip+yev_open_paths]
 lea rsi, [rip+yev_overflow]
 lea rsi, [rip+yev_panic_head]
+lea rsi, [rip+yev_read_only_head]
+lea rsi, [rip+yev_read_only_tail]
 lea rax, [rip+yev_read_scratch]
 lea rsi, [rip+yev_read_scratch]
 lea rsi, [rip+yev_remainder_by_zero]
@@ -1806,6 +1816,7 @@ mov r11, 42
 mov rdx, 420
 mov rdx, 45
 mov rdi, 48
+mov rdx, 48
 mov r11, 5
 mov rax, 5
 mov rdx, 5

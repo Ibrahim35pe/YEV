@@ -1907,8 +1907,12 @@ fn a_write_through_a_handle_opened_for_reading_stops_the_run() {
         "a write through a read-only handle did not stop the run: {written} / {said}"
     );
     assert_eq!(
-        said, "cannot write through a file\n",
-        "the stop is not the sentence the x86 back end writes: {said:?}"
+        said,
+        format!(
+            "error[YEV4039]: `{}` was opened for reading, and this writes to it\n",
+            path.display()
+        ),
+        "the stop is not the interpreter's sentence: {said:?}"
     );
     assert!(
         written.is_empty(),
@@ -2536,7 +2540,6 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
         text.push_str(&yev::native_arm64::allocator());
         text.push_str(&yev::native_arm64::fault());
         text.push_str(&yev::native_arm64::opener());
-        text.push_str(&yev::native_arm64::errno_writer());
         text.push_str(&format!(
             ".globl _start\n_start:\n\
              \x20   mov x19, #{opens}\n\
@@ -2589,7 +2592,6 @@ fn many_small_opens_run_the_heap_out_and_the_run_stops() {
 fn an_errno_the_table_does_not_name_is_written_with_its_number() {
     let mut text = String::from(".text\n");
     text.push_str(&yev::native_arm64::routines());
-    text.push_str(&yev::native_arm64::errno_writer());
     text.push_str(
         ".globl _start\n_start:\n\
          \x20   mov x0, #999\n\
@@ -4256,5 +4258,22 @@ fn a_program_stops_on_a_value_that_is_not_a_byte() {
     assert!(
         bytes.is_empty(),
         "a refused run wrote bytes anyway: {bytes:?}"
+    );
+}
+
+/// A write the file does not take names the file on this target too. The path is kept by descriptor
+/// when the file is opened, because the failure path has only the descriptor: the sentence is the
+/// interpreter's, word for word, and the same one x86-64 writes.
+#[test]
+fn a_write_the_file_does_not_take_names_the_file_on_the_arm() {
+    let directory = scratch();
+    let source = "let f = open(\"/dev/null\");\nwrite_text(f, \"x\");\nprint(\"carried on\");\n";
+    let (status, written, said) = run_source(source, &directory, "refused-write");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(status, Some(1), "the run did not stop: {written} / {said}");
+    assert_eq!(written, "", "it printed anyway");
+    assert_eq!(
+        said, "error[YEV4039]: `/dev/null` was opened for reading, and this writes to it\n",
+        "the stop is not the interpreter's sentence"
     );
 }

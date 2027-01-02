@@ -78,12 +78,10 @@ fn program(load: &str) -> String {
     text.push_str("    mov x0, #7\n");
     text.push_str("    mov x8, #93\n");
     text.push_str("    svc #0\n");
-    // The write routine's own sentence, because a write that fails stops the run with it: this
-    // program is hand-written, so the string `routines()` refers to is this test's to emit.
-    text.push_str(&format!(
-        "yev_cannot_write:\n    .ascii {}\n",
-        yev::yma::ascii_literal(yev::native_arm64::CANNOT_WRITE)
-    ));
+    // The strings the runtime's own stops refer to - the write failure's sentence, the file it
+    // names and the words for the number - because a program assembled by hand is a program that
+    // supplies its own sections.
+    text.push_str(&yev::native_arm64::opener_strings());
     text.push_str(&yev::native_arm64::runtime_strings(&module_with_no_spawns()));
     // The storage the runtime's own drain reads: the queue's tables are in `heap()`, and a program
     // that emits the code without them is a program that does not link.

@@ -158,6 +158,13 @@ pub const CANNOT_WRITE_HEAD: &str = "error[YEV4035]: cannot write to `";
 pub const OPEN_CAUSE: &str = "`: ";
 /// The sentence a byte outside 0 to 255 stops with, in two parts around the value: the interpreter's
 /// own words and its own number, because a stop on either path must read the same.
+/// The sentence the interpreter raises for a write to a descriptor it opened for reading, in two
+/// parts around the path: the code, the path, and the words. A native back end does not track the
+/// mode in its handle, so it reads the flag it kept at open and stops before the write call - the
+/// same condition at the same point, which is why the code is the interpreter's `YEV4039` and not
+/// the `YEV4035` the failing call would raise.
+pub const READ_ONLY_HEAD: &str = "error[YEV4039]: `";
+pub const READ_ONLY_TAIL: &str = "` was opened for reading, and this writes to it\n";
 pub const BYTE_RANGE_HEAD: &str =
     "error[YEV4079]: `write_bytes` writes bytes, which are 0 to 255, and ";
 pub const BYTE_RANGE_TAIL: &str = " is not one\n";
@@ -173,6 +180,11 @@ pub const UNKNOWN_ERRNO_HEAD: &str = "Unknown error ";
 /// is printed as `Unknown error <n> (os error <n>)`, which is what the interpreter prints for it too.
 pub const ERRNO_CAUSES: &[(i64, &str)] = &[
     (2, "No such file or directory"),
+    // A write to a descriptor that was not opened for writing is the failure the two back ends'
+    // write path can actually be given a test for (`open` a file read-only, then write it), and it
+    // was the one number the table did not name: the run said "Unknown error 9" where the
+    // interpreter says the host's words.
+    (9, "Bad file descriptor"),
     (13, "Permission denied"),
     (17, "File exists"),
     (20, "Not a directory"),
@@ -3012,14 +3024,14 @@ fn emit_inst(
             // A list's run is its length and then eight bytes an element, so the routine reads the
             // length from the run's start and the elements from its body.
             out.push_str(&format!(
-                "    mov {file}, %rdi\n    mov {bytes}, %rsi\n    call yev_write_bytes\n",
+                "    mov {file}, %rdi\n    call yev_write_check\n    mov {file}, %rdi\n    mov {bytes}, %rsi\n    call yev_write_bytes\n",
                 file = layout.read(*file),
                 bytes = layout.read(*bytes)
             ));
         }
         Inst::WriteText { file, text } => {
             out.push_str(&format!(
-                "    mov {file}, %rdi\n    mov {text}, %rsi\n    call yev_write_handle\n",
+                "    mov {file}, %rdi\n    call yev_write_check\n    mov {file}, %rdi\n    mov {text}, %rsi\n    call yev_write_handle\n",
                 file = layout.read(*file),
                 text = layout.read(*text)
             ));
@@ -4209,7 +4221,7 @@ yev_list_close:
     ));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
     out.push_str(&format!(
-        "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\nyev_write_scratch:\n    .space {}\n    .section .rodata\n",
+        "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\nyev_open_modes:\n    .space 2048\nyev_write_scratch:\n    .space {}\n    .section .rodata\n",
         WRITE_CHUNK
     ));
     out.push_str(&format!(
@@ -4223,6 +4235,14 @@ yev_list_close:
     out.push_str(&format!(
         "yev_open_cause:\n    .ascii {}\n",
         ascii_literal(OPEN_CAUSE)
+    ));
+    out.push_str(&format!(
+        "yev_read_only_head:\n    .ascii {}\n",
+        ascii_literal(READ_ONLY_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_read_only_tail:\n    .ascii {}\n",
+        ascii_literal(READ_ONLY_TAIL)
     ));
     out.push_str(&format!(
         "yev_byte_range_head:\n    .ascii {}\n",
@@ -4484,6 +4504,12 @@ yev_open_call:
     mov -16(%rbp), %rcx
     lea yev_open_lengths(%rip), %rdx
     mov %rcx, (%rdx,%rax,8)
+    # The flags the descriptor was made with, so a write can refuse before the call: 0 is `open`,
+    # which is read-only, and anything else is a `create`, which writes. The interpreter keeps the
+    # same distinction in its handle (part 11 §11.5).
+    mov -24(%rbp), %rcx
+    lea yev_open_modes(%rip), %rdx
+    mov %rcx, (%rdx,%rax,8)
     mov %rbp, %rsp
     pop %rbp
     ret
@@ -4664,6 +4690,42 @@ yev_write_handle_failed:
     mov $2, %rdi
     call yev_write
     jmp yev_errno_dispatch
+
+# write_check: %rdi is a descriptor a write is about to be made through. A descriptor this program
+# opened for reading stops the run before the call, with the interpreter's own sentence and the
+# file's name: the kernel would answer the write with EBADF and the run would say `YEV4035`, which is
+# a different condition and a different code.
+yev_write_check:
+    push %rbp
+    mov %rsp, %rbp
+    sub $16, %rsp
+    mov %rdi, -8(%rbp)
+    lea yev_open_modes(%rip), %rax
+    mov (%rax,%rdi,8), %rax
+    test %rax, %rax
+    jnz yev_write_check_done
+    lea yev_read_only_head(%rip), %rsi
+    mov ${read_only_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rcx
+    lea yev_open_paths(%rip), %rax
+    mov (%rax,%rcx,8), %rsi
+    lea yev_open_lengths(%rip), %rax
+    mov (%rax,%rcx,8), %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_read_only_tail(%rip), %rsi
+    mov ${read_only_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov ${exit}, %rax
+    mov $1, %rdi
+    syscall
+yev_write_check_done:
+    mov %rbp, %rsp
+    pop %rbp
+    ret
 
 # write_bytes: %rdi is a descriptor and %rsi a list of bytes, whose length is the word at its start
 # and whose elements are eight bytes each. The low byte of each element is written, in chunks of the
@@ -7023,6 +7085,8 @@ yev_pf_done:
         cannot_write_head = CANNOT_WRITE_HEAD.len(),
         hold = HOLD.len(),
         open_cause = OPEN_CAUSE.len(),
+        read_only_head = READ_ONLY_HEAD.len(),
+        read_only_tail = READ_ONLY_TAIL.len(),
         byte_range_head = BYTE_RANGE_HEAD.len(),
         byte_range_tail = BYTE_RANGE_TAIL.len(),
         chunk = WRITE_CHUNK,

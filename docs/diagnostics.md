@@ -470,11 +470,11 @@ is on, so the span points into the assembly file rather than into a YEV source.
 | <a id="yev4057"></a>`YEV4057` | `cancel` asks a `Task` to stop, and `<type>` is not one | Part 13 §13.4: the checker refuses it (`YEV3134`); the interpreter refuses it as well. | interp.rs |
 | <a id="yev4055"></a>`YEV4055` | `break` or `continue` left an anonymous function, and a function is left by `return` | Part 08 §8.5: a loop is left by `break`, and an anonymous function's body is not the function that holds the loop. | interp.rs |
 | <a id="yev4034"></a>`YEV4034` | cannot open `<path>`: `<reason>` | Part 11 §11.5: `open` or `create` failed, and whether the file is there is not known before the program runs. | interp.rs, native.rs |
-| <a id="yev4035"></a>`YEV4035` | cannot write to `<path>`: `<reason>` | Part 11 §11.5: a write, or the flush at release, failed. | interp.rs, native.rs |
+| <a id="yev4035"></a>`YEV4035` | cannot write to `<path>`: `<reason>` | Part 11 §11.5: a write, or the flush at release, failed. Both native back ends write it with the interpreter's words, the file's name and the host's word for the number. | interp.rs, native.rs, native_arm64.rs |
 | <a id="yev4036"></a>`YEV4036` | `<path>` was opened for writing, and this reads it | Part 11 §11.5: `open` reads and `create` writes, and a handle does one of the two. | interp.rs |
 | <a id="yev4037"></a>`YEV4037` | cannot read `<path>`: `<reason>` | Part 11 §11.5: the read failed after the file was opened. | interp.rs |
 | <a id="yev4038"></a>`YEV4038` | this file has been released: the scope that opened it has ended | Part 11 §11.5: the checker keeps a resource inside its scope, so this is the interpreter refusing an unchecked program. | interp.rs |
-| <a id="yev4039"></a>`YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. | interp.rs |
+| <a id="yev4039"></a>`YEV4039` | `<path>` was opened for reading, and this writes to it | Part 11 §11.5, the other half of `YEV4036`. The native back ends keep the flags a descriptor was made with and refuse before the write call, so the same program stops with this code and not with `YEV4035`. | interp.rs, native.rs |
 | <a id="yev4040"></a>`YEV4040` | expected a `String`, found `<type>` | Part 11 §11.5: a path and the text to write are `String`s. | interp.rs |
 | <a id="yev4041"></a>`YEV4041` | expected a `File`, found `<type>` | Part 11 §11.5: the first argument of `read_text` and `write_text` is a handle the program opened. | interp.rs |
 | <a id="yev4047"></a>`YEV4047` | a precondition did not hold: the condition this function declares was not met | Part 12 §12.8: a `requires` clause was false when the function was called. | interp.rs |

@@ -946,6 +946,25 @@ pub fn opener() -> String {
     text.push_str("    b.pl yev_open_done\n");
     text.push_str("    bl yev_open_failed\n");
     text.push_str("yev_open_done:\n");
+    // The path this descriptor was opened with, kept by descriptor number: a write the file does not
+    // take names the file, and the failure path has only the descriptor. The path is the copy the
+    // allocator filled, so it outlives this frame.
+    text.push_str("    mov x10, #8\n");
+    text.push_str("    mul x11, x0, x10\n");
+    text.push_str("    adr x9, yev_open_paths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x12, [sp, #24]\n");
+    text.push_str("    str x12, [x9]\n");
+    text.push_str("    adr x9, yev_open_lengths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x12, [sp, #8]\n");
+    text.push_str("    str x12, [x9]\n");
+    // The flags the descriptor was made with: 0 is `open`, which reads, and anything else is a
+    // `create`, which writes. The interpreter keeps the same distinction in its handle.
+    text.push_str("    adr x9, yev_open_modes\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x12, [sp, #16]\n");
+    text.push_str("    str x12, [x9]\n");
     text.push_str("    ldr x30, [sp, #32]\n");
     text.push_str("    add sp, sp, #48\n");
     text.push_str("    ret\n");
@@ -961,7 +980,10 @@ pub fn opener() -> String {
     text.push_str("    str x0, [sp, #40]\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_cannot_open\n");
-    text.push_str("    mov x2, #13\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::CANNOT_OPEN_HEAD.len()
+    ));
     text.push_str("    bl yev_write\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    ldr x1, [sp, #24]\n");
@@ -982,7 +1004,10 @@ pub fn opener() -> String {
     text.push_str("yev_open_too_long:\n");
     text.push_str("    mov x0, #2\n");
     text.push_str("    adr x1, yev_cannot_open\n");
-    text.push_str("    mov x2, #13\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::CANNOT_OPEN_HEAD.len()
+    ));
     text.push_str("    bl yev_write\n");
     // `[sp, #0]` is the path the caller passed; `[sp, #24]` is the copy the allocator fills, and on
     // this path nothing has allocated yet. Reading the copy wrote L bytes of uninitialised stack to
@@ -1006,6 +1031,51 @@ pub fn opener() -> String {
     text.push_str("yev_close:\n");
     text.push_str("    mov x8, #57\n");
     text.push_str("    svc #0\n");
+    text.push_str("    ret\n");
+    // `yev_write_check`: the descriptor a write is about to be made through, in `x0`. One this
+    // program opened for reading stops the run before the call, with the interpreter's sentence and
+    // the file's name: the write would otherwise fail with EBADF and the run would say `YEV4035`,
+    // which is a different condition and a different code.
+    text.push_str("yev_write_check:\n");
+    text.push_str("    sub sp, sp, #32\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x10, #8\n");
+    text.push_str("    mul x11, x19, x10\n");
+    text.push_str("    adr x9, yev_open_modes\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x12, [x9]\n");
+    text.push_str("    cbnz x12, yev_write_check_done\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_read_only_head\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::READ_ONLY_HEAD.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x9, yev_open_paths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x1, [x9]\n");
+    text.push_str("    adr x9, yev_open_lengths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x2, [x9]\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_read_only_tail\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::READ_ONLY_TAIL.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    text.push_str("yev_write_check_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    add sp, sp, #32\n");
     text.push_str("    ret\n");
     text
 }
@@ -2071,7 +2141,10 @@ pub fn errno_writer() -> String {
 /// program's own strings are there: `adr` reaches a name in its own section.
 pub fn opener_strings() -> String {
     let mut text = String::new();
-    text.push_str("yev_cannot_open:\n    .ascii \"cannot open `\"\n");
+    text.push_str(&format!(
+        "yev_cannot_open:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::CANNOT_OPEN_HEAD)
+    ));
     text.push_str("yev_open_colon:\n    .ascii \"`: \"\n");
     text.push_str(&format!(
         "yev_path_too_long:\n    .ascii {}\n",
@@ -2106,8 +2179,8 @@ pub fn opener_strings() -> String {
     // The sentence the x86 back end writes when a descriptor cannot be written through, from the
     // same words, so a stop on either path reads the same.
     text.push_str(&format!(
-        "yev_cannot_write:\n    .ascii {}\n",
-        crate::yma::ascii_literal(CANNOT_WRITE)
+        "yev_cannot_write_head:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::CANNOT_WRITE_HEAD)
     ));
     // The sentence a byte outside 0 to 255 stops with, from the x86-64 back end's own words and
     // with its code: a stop on either path reads the same, and the number between the two parts is
@@ -2116,6 +2189,13 @@ pub fn opener_strings() -> String {
         "yev_byte_range_head:\n    .ascii {}\nyev_byte_range_tail:\n    .ascii {}\n",
         crate::yma::ascii_literal(crate::native::BYTE_RANGE_HEAD),
         crate::yma::ascii_literal(crate::native::BYTE_RANGE_TAIL)
+    ));
+    // The sentence the interpreter raises for a write to a descriptor opened for reading, in two
+    // parts around the path, from the x86-64 back end's own constants.
+    text.push_str(&format!(
+        "yev_read_only_head:\n    .ascii {}\nyev_read_only_tail:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::READ_ONLY_HEAD),
+        crate::yma::ascii_literal(crate::native::READ_ONLY_TAIL)
     ));
     text.push_str(&format!(
         "yev_errno_open:\n    .ascii {}\n",
@@ -2187,6 +2267,11 @@ pub fn heap() -> String {
     // the read scratch: it is written, so it is `.bss`, and it is a fixed run so a list longer than
     // it goes out in runs rather than being held beside itself. It sits after the queue's tables and
     // after the bump pointer, so no padding is added between the region's start and the pointer.
+    // The path each descriptor was opened with, and the descriptor the last write call was made
+    // with: 256 descriptors is what the x86-64 back end reserves for the same two tables.
+    text.push_str("yev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\n");
+    text.push_str("yev_open_modes:\n    .space 2048\n");
+    text.push_str("yev_write_fd:\n    .space 8\n");
     text.push_str("yev_write_scratch:\n");
     text.push_str(&format!("    .space {}\n", crate::native::WRITE_CHUNK));
     text
@@ -2226,9 +2311,6 @@ pub const READ_SCRATCH: usize = READ_LIMIT + 1;
 /// their constants from this one: the largest block is accepted, and the region's own size is
 /// refused.
 pub const MAX_ALLOCATION: usize = HEAP_BYTES - 8;
-/// What a run says when a write fails: the x86 back end's words for a descriptor that cannot be
-/// written through, which is what `write` answers on a handle opened for reading.
-pub const CANNOT_WRITE: &str = "cannot write through a file\n";
 
 /// One piece of a stop's sentence: the descriptor in `x0`, the label in `x1`, the length in `x2`.
 ///
@@ -2319,6 +2401,11 @@ pub fn routines() -> String {
     // descriptor that cannot be written through, because a program that carries on after it is
     // answering a question about a file that was never written.
     text.push_str("yev_write:\n");
+    // The descriptor this call was made with, kept where the failure can read it: the failure path
+    // has the negative errno in `x0` and nothing else, and a sentence that cannot name the file is
+    // the defect this routine exists to stop making.
+    text.push_str("    adr x9, yev_write_fd\n");
+    text.push_str("    str x0, [x9]\n");
     text.push_str("1:\n");
     text.push_str("    cbz x2, 2f\n");
     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::WRITE));
@@ -2330,12 +2417,41 @@ pub fn routines() -> String {
     text.push_str("    b 1b\n");
     text.push_str("2:\n");
     text.push_str("    ret\n");
+    // The sentence the interpreter raises, in its three parts: the code and the opening words, the
+    // file's path, then the colon and the host's word for the number. `x19` and `x20` are clobbered
+    // without saving them because this path does not return - it exits - and `yev_write_errno`
+    // leaves the number where the caller put it.
     text.push_str("yev_write_failed:\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    neg x19, x19\n");
+    text.push_str("    adr x9, yev_write_fd\n");
+    text.push_str("    ldr x20, [x9]\n");
     text.push_str("    mov x0, #2\n");
-    text.push_str("    adr x1, yev_cannot_write\n");
-    text.push_str(&format!("    mov x2, #{}\n", CANNOT_WRITE.len()));
-    text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::WRITE));
-    text.push_str("    svc #0\n");
+    text.push_str("    adr x1, yev_cannot_write_head\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::CANNOT_WRITE_HEAD.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x10, #8\n");
+    text.push_str("    mul x11, x20, x10\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x9, yev_open_paths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x1, [x9]\n");
+    text.push_str("    adr x9, yev_open_lengths\n");
+    text.push_str("    add x9, x9, x11\n");
+    text.push_str("    ldr x2, [x9]\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_open_colon\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::OPEN_CAUSE.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, x19\n");
+    text.push_str("    bl yev_write_errno\n");
     text.push_str("    mov x0, #1\n");
     text.push_str("    mov x8, #93\n");
     text.push_str("    svc #0\n");
@@ -2713,6 +2829,10 @@ pub fn routines() -> String {
     text.push_str("    mov x0, #1\n");
     text.push_str(&format!("    mov x8, #{}\n", crate::aarch64::EXIT));
     text.push_str("    svc #0\n");
+    // The words for a failed call belong with the routines that can fail: `yev_write` stops the run
+    // through `yev_write_errno`, so a caller that takes this runtime without the errno writer would
+    // take a routine that cannot link.
+    text.push_str(&errno_writer());
     text
 }
 
@@ -3212,7 +3332,6 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&int_text());
     text.push_str(&write_bytes());
     text.push_str(&opener());
-    text.push_str(&errno_writer());
     text.push_str(&reader());
     text.push_str(&float_routines());
     // A float that does not fit an `Int64` stops with the sentence the interpreter raises for it and
@@ -4592,6 +4711,10 @@ fn body(
                     representations.insert(*dst, Representation::Int);
                 }
                 Inst::WriteText { file, text: value } => {
+                    if let Some(slot) = slots.get(file) {
+                        text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*slot)));
+                        text.push_str("    bl yev_write_check\n");
+                    }
                     // A text the program read at run time is written the way it is printed: the
                     // pointer is in the slot and the count is in the eight bytes before the bytes.
                     if let (Some(file_slot), Some(Representation::Text)) =
@@ -4636,6 +4759,8 @@ fn body(
                             function.name
                         )));
                     };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
+                    text.push_str("    bl yev_write_check\n");
                     text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
                     text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*bytes_slot)));
                     text.push_str("    bl yev_write_bytes\n");
