@@ -804,9 +804,43 @@ while (which < len(paths)) {
     }
     write_bytes(handle, zeros([], symtab_at - rela_end));
     write_bytes(handle, symbols());
+    // A symbol is written a byte at a time. Gathering its twenty-four bytes into a list first costs
+    // several kilobytes of arena a symbol - every `push` is a value and every value is copied - and
+    // the bootstrap program has 15,822 of them.
     var n: Int64 = 0;
     while (n < len(named)) {
-        write_bytes(handle, named_symbol(name_at[n], sym_section[n], sym_value[n], sym_global[n]));
+        var name_left: Int64 = name_at[n];
+        var name_at_byte: Int64 = 0;
+        while (name_at_byte < 4) {
+            write_bytes(handle, [name_left - (name_left / 256) * 256]);
+            name_left = name_left / 256;
+            name_at_byte = name_at_byte + 1;
+        }
+        if (sym_global[n]) {
+            write_bytes(handle, [16]);
+        } else {
+            write_bytes(handle, [0]);
+        }
+        write_bytes(handle, [0]);
+        var section_left: Int64 = sym_section[n];
+        var section_byte: Int64 = 0;
+        while (section_byte < 2) {
+            write_bytes(handle, [section_left - (section_left / 256) * 256]);
+            section_left = section_left / 256;
+            section_byte = section_byte + 1;
+        }
+        var value_left: Int64 = sym_value[n];
+        var value_byte: Int64 = 0;
+        while (value_byte < 8) {
+            write_bytes(handle, [value_left - (value_left / 256) * 256]);
+            value_left = value_left / 256;
+            value_byte = value_byte + 1;
+        }
+        var size_byte: Int64 = 0;
+        while (size_byte < 8) {
+            write_bytes(handle, [0]);
+            size_byte = size_byte + 1;
+        }
         n = n + 1;
     }
     write_bytes(handle, bytes_of([], strtab));
