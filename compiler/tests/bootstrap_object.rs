@@ -173,7 +173,7 @@ fn the_object_a_program_with_one_instruction_gets_is_stage_zeros_object() {
 #[test]
 fn the_object_a_program_that_names_a_label_gets_is_stage_zeros_object() {
     let (directory, binary, object_path, _arm_path) =
-        built("text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t0\n");
+        built("text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t0\tl\n");
     let run = common::output(&binary, Some(&directory)).expect("the writer runs");
     assert!(
         run.status.success(),
@@ -211,7 +211,7 @@ fn the_object_a_program_that_names_a_label_gets_is_stage_zeros_object() {
 #[test]
 fn the_object_a_program_with_a_fixup_gets_is_stage_zeros_object() {
     let (directory, binary, object_path, _arm_path) = built(
-        "text\te800000000c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t5\nrel\t1\t1\t4\tstart\t-4\n",
+        "text\te800000000c3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t5\tl\nrel\t1\t1\t4\tstart\t-4\n",
     );
     let run = common::output(&binary, Some(&directory)).expect("the writer runs");
     assert!(
@@ -222,6 +222,45 @@ fn the_object_a_program_with_a_fixup_gets_is_stage_zeros_object() {
     let mine = std::fs::read(&object_path).expect("the object is written");
     let assembly =
         yev::yma::parse("    call start\nstart:\n    ret\n").expect("the program parses");
+    let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine.len(),
+        theirs.len(),
+        "the object is {} bytes where Stage 0's is {}",
+        mine.len(),
+        theirs.len()
+    );
+    let first = mine
+        .iter()
+        .zip(theirs.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(mine.len());
+    assert_eq!(
+        first,
+        mine.len(),
+        "the first byte that differs is {first}: the writer has {:?}, Stage 0 has {:?}",
+        mine.get(first),
+        theirs.get(first)
+    );
+}
+
+/// A program with a frame: the unwind description is the CIE and one entry a function, each entry
+/// naming its function through a relocation of its own, and the symbol table says which names the
+/// linker resolves. `main` is a `.globl`, so it is a global and `sh_info` counts the locals.
+#[test]
+fn the_object_a_program_with_a_frame_gets_is_stage_zeros_object() {
+    let (directory, binary, object_path, _arm_path) =
+        built("text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tmain\t1\t0\tg\nframe\tmain\t0\t1\t0e10\n");
+    let run = common::output(&binary, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(&object_path).expect("the object is written");
+    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    ret\n    .cfi_endproc\n";
+    let assembly = yev::yma::parse(text).expect("the program parses");
     let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(

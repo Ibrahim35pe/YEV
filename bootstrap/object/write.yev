@@ -129,11 +129,16 @@ fn note() -> List < Int64 > {
 }
 
 // The section names, in the order the table holds them, each at the offset the string table gives it.
-fn section_names(relocations: Bool) -> String {
-    if (relocations) {
-        return "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0.rela.text\0.symtab\0.strtab\0.shstrtab\0";
+fn section_names(text_relocations: Bool, frame_relocations: Bool) -> String {
+    var out: String = "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0";
+    if (text_relocations) {
+        out = out + ".rela.text\0";
     }
-    return "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0.symtab\0.strtab\0.shstrtab\0";
+    if (frame_relocations) {
+        out = out + ".rela.eh_frame\0";
+    }
+    out = out + ".symtab\0.strtab\0.shstrtab\0";
+    return out;
 }
 
 // Where a section's name starts in that table: `.rela.text` is the one name whose offset moves with
@@ -345,6 +350,42 @@ fn symbol_value(line: String) -> Int64 {
 // The relocations the encoder found: `rel`, the section the fixup is in, its offset, the kind, the
 // symbol's name and the addend. Only `.text`'s are written yet; a fixup in another section is named
 // as a limit in docs/bootstrap/object.md rather than written to the wrong place.
+// The functions the program describes: `frame`, the label, its first offset, its end, and the unwind
+// instructions the assembler made for it.
+fn frame_lines(lines: List < String >) -> List < String > {
+    var out: List < String > = [];
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (line_name(lines[at]) == "frame") {
+            out = push(out, lines[at]);
+        }
+        at = at + 1;
+    }
+    return out;
+}
+
+// One frame's entry: the length, the distance back to the CIE, the function's address (a fixup, so
+// zero here), its range, no augmentation data, and the unwind instructions. The entry is padded to a
+// whole number of words, and the length counts everything after itself.
+fn frame_entry(fields: List < String >, at: Int64) -> List < Int64 > {
+    let start: Int64 = decimal(fields[1]);
+    let end: Int64 = decimal(fields[2]);
+    var body: List < Int64 > = u32_le([], at + 4);
+    body = u32_le(body, 0);
+    body = u32_le(body, end - start);
+    body = push(body, 0);
+    body = append_all(body, hex_bytes(fields[3]));
+    body = push(body, 0);
+    // The entry as a whole is padded to a whole number of words, and the length field counts
+    // everything after itself - which is the body as it stands once the padding is in.
+    while ((len(body) + 4) % 8 != 0) {
+        body = push(body, 0);
+    }
+    var out: List < Int64 > = u32_le([], len(body));
+    out = append_all(out, body);
+    return out;
+}
+
 fn relocation_lines(lines: List < String >) -> List < String > {
     var out: List < String > = [];
     var at: Int64 = 0;
@@ -371,6 +412,14 @@ fn fields_of(line: String) -> List < String > {
     }
     out = push(out, text_slice(body, begin, text_length(body)));
     return out;
+}
+
+// A field, or nothing when the line has fewer of them: a symbol with no binding named is local.
+fn field_or(fields: List < String >, index: Int64) -> String {
+    if (index < len(fields)) {
+        return fields[index];
+    }
+    return "";
 }
 
 fn index_of_name(named: List < String >, wanted: String) -> Int64 {
@@ -435,9 +484,15 @@ fn symbols() -> List < Int64 > {
 }
 
 // One symbol a program names, at the offset its name has in the string table.
-fn named_symbol(name_at: Int64, section: Int64, value: Int64) -> List < Int64 > {
+fn named_symbol(name_at: Int64, section: Int64, value: Int64, global: Bool) -> List < Int64 > {
     var out: List < Int64 > = u32_le([], name_at);
-    out = push(out, 0);
+    // The binding is the high nibble of the symbol's information byte: 0 is local, 2 is global. A
+    // global is a name the linker resolves across objects; a local is one this object keeps.
+    if (global) {
+        out = push(out, 16);
+    } else {
+        out = push(out, 0);
+    }
     out = push(out, 0);
     out = u16_le(out, section);
     out = u64_le(out, value);
@@ -462,17 +517,6 @@ let rodata_at: Int64 = aligned(text_at + len(text));
 let data_at: Int64 = aligned(rodata_at + len(rodata));
 let bss_at: Int64 = aligned(data_at + len(data));
 let frame_at: Int64 = aligned(bss_at);
-let note_at: Int64 = frame_at + 24;
-// The relocations, and the table they are written into. The table comes before the symbol table and
-// names it as the table its symbol numbers are indexes into.
-let relocations: List < String > = relocation_lines(lines);
-let rela_at: Int64 = aligned(note_at + 20);
-let symtab_at: Int64 = aligned(rela_at + 24 * len(relocations));
-let names: String = section_names(len(relocations) > 0);
-let extra: Int64 = one_if(len(relocations) > 0);
-let section_count: Int64 = 10 + extra;
-let symtab_index: Int64 = 7 + extra;
-let shstrndx: Int64 = section_count - 1;
 // The symbols the program names, and the string table their names are held in: the null byte, then
 // each name and its terminator, with the offset each name starts at.
 let named: List < String > = symbol_lines(lines);
@@ -480,16 +524,51 @@ var strtab: String = "\0";
 var name_at: List < Int64 > = [];
 var sym_section: List < Int64 > = [];
 var sym_value: List < Int64 > = [];
+var sym_global: List < Bool > = [];
+var locals: Int64 = 7;
 var s: Int64 = 0;
 while (s < len(named)) {
     name_at = push(name_at, text_length(strtab));
     strtab = strtab + symbol_name(named[s]) + "\0";
     sym_section = push(sym_section, symbol_section(named[s]));
     sym_value = push(sym_value, symbol_value(named[s]));
+    let is_global: Bool = field_or(fields_of(named[s]), 3) == "g";
+    if (!is_global) {
+        locals = locals + 1;
+    }
+    sym_global = push(sym_global, is_global);
     s = s + 1;
 }
 let symbol_count: Int64 = 7 + len(named);
 let symtab_size: Int64 = 24 * symbol_count;
+// The relocations and the frames, and the tables they are written into. Both tables come before the
+// symbol table and name it as the table their symbol numbers are indexes into.
+let relocations: List < String > = relocation_lines(lines);
+let frames: List < String > = frame_lines(lines);
+let text_rela: Bool = len(relocations) > 0;
+let frame_rela: Bool = len(frames) > 0;
+// The unwind description: the CIE, then one entry a function, each padded to a whole number of words.
+var frame_size: Int64 = 24;
+var f: Int64 = 0;
+while (f < len(frames)) {
+    let fields: List < String > = fields_of(frames[f]);
+    var body: Int64 = 4 + 4 + 4 + 4 + 1 + text_length(fields[3]) / 2 + 1;
+    while ((body + 4) % 8 != 0) {
+        body = body + 1;
+    }
+    frame_size = frame_size + 4 + body;
+    f = f + 1;
+}
+let note_at: Int64 = frame_at + frame_size;
+let rela_text_at: Int64 = aligned(note_at + 20);
+let rela_frame_at: Int64 = aligned(rela_text_at + 24 * len(relocations));
+let rela_end: Int64 = rela_frame_at + 24 * len(frames);
+let names: String = section_names(text_rela, frame_rela);
+let extra: Int64 = one_if(text_rela) + one_if(frame_rela);
+let section_count: Int64 = 10 + extra;
+let symtab_index: Int64 = 7 + extra;
+let shstrndx: Int64 = section_count - 1;
+let symtab_at: Int64 = aligned(rela_end);
 let strtab_at: Int64 = symtab_at + symtab_size;
 let shstrtab_at: Int64 = strtab_at + text_length(strtab);
 let headers_at: Int64 = aligned(shstrtab_at + text_length(names));
@@ -506,22 +585,43 @@ while (which < len(paths)) {
     write_bytes(handle, zeros([], data_at - rodata_at - len(rodata)));
     write_bytes(handle, data);
     // `.bss` has no bytes: its size is in its header and its offset is where the next section starts.
+    // The unwind description: the CIE, then a entry a function, at the offset it was measured at.
     write_bytes(handle, eh_frame());
+    var at: Int64 = 24;
+    var g: Int64 = 0;
+    while (g < len(frames)) {
+        write_bytes(handle, frame_entry(fields_of(frames[g]), at));
+        at = at + len(frame_entry(fields_of(frames[g]), at));
+        g = g + 1;
+    }
+    write_bytes(handle, zeros([], note_at - frame_at - frame_size));
     write_bytes(handle, note());
-    write_bytes(handle, zeros([], rela_at - note_at - 20));
-    // The relocations, each twenty-four bytes: the offset, the symbol and its kind in one word, and
-    // the addend.
+    write_bytes(handle, zeros([], rela_text_at - note_at - 20));
+    // The two relocation tables: the fixups in the code, then the ones that name each function in the
+    // unwind description.
     var r: Int64 = 0;
     while (r < len(relocations)) {
         let fields: List < String > = fields_of(relocations[r]);
         write_bytes(handle, relocation(fields, index_of_name(named, fields[3])));
         r = r + 1;
     }
-    write_bytes(handle, zeros([], symtab_at - rela_at - 24 * len(relocations)));
+    write_bytes(handle, zeros([], rela_frame_at - rela_text_at - 24 * len(relocations)));
+    var h: Int64 = 0;
+    var entry_at: Int64 = 24;
+    while (h < len(frames)) {
+        let fields: List < String > = fields_of(frames[h]);
+        var row: List < Int64 > = u64_le([], entry_at + 8);
+        row = u64_le(row, index_of_name(named, fields[0]) * 4294967296 + 2);
+        row = u64_le(row, 0);
+        write_bytes(handle, row);
+        entry_at = entry_at + len(frame_entry(fields_of(frames[h]), entry_at));
+        h = h + 1;
+    }
+    write_bytes(handle, zeros([], symtab_at - rela_end));
     write_bytes(handle, symbols());
     var n: Int64 = 0;
     while (n < len(named)) {
-        write_bytes(handle, named_symbol(name_at[n], sym_section[n], sym_value[n]));
+        write_bytes(handle, named_symbol(name_at[n], sym_section[n], sym_value[n], sym_global[n]));
         n = n + 1;
     }
     write_bytes(handle, bytes_of([], strtab));
@@ -533,12 +633,15 @@ while (which < len(paths)) {
     write_bytes(handle, section_header([], name_at_of(names, ".rodata"), 1, 2, rodata_at, len(rodata), 0, 0, 8, 0));
     write_bytes(handle, section_header([], name_at_of(names, ".data"), 1, 3, data_at, len(data), 0, 0, 8, 0));
     write_bytes(handle, section_header([], name_at_of(names, ".bss"), 8, 3, bss_at, bss_size, 0, 0, 16, 0));
-    write_bytes(handle, section_header([], name_at_of(names, ".eh_frame"), 1, 2, frame_at, 24, 0, 0, 8, 0));
+    write_bytes(handle, section_header([], name_at_of(names, ".eh_frame"), 1, 2, frame_at, frame_size, 0, 0, 8, 0));
     write_bytes(handle, section_header([], name_at_of(names, ".note.yev"), 7, 0, note_at, 20, 0, 0, 4, 0));
-    if (len(relocations) > 0) {
-        write_bytes(handle, section_header([], name_at_of(names, ".rela.text"), 4, 0, rela_at, 24 * len(relocations), symtab_index, 1, 8, 24));
+    if (text_rela) {
+        write_bytes(handle, section_header([], name_at_of(names, ".rela.text"), 4, 0, rela_text_at, 24 * len(relocations), symtab_index, 1, 8, 24));
     }
-    write_bytes(handle, section_header([], name_at_of(names, ".symtab"), 2, 0, symtab_at, symtab_size, symtab_index + 1, symbol_count, 8, 24));
+    if (frame_rela) {
+        write_bytes(handle, section_header([], name_at_of(names, ".rela.eh_frame"), 4, 0, rela_frame_at, 24 * len(frames), symtab_index, 5, 8, 24));
+    }
+    write_bytes(handle, section_header([], name_at_of(names, ".symtab"), 2, 0, symtab_at, symtab_size, symtab_index + 1, locals, 8, 24));
     write_bytes(handle, section_header([], name_at_of(names, ".strtab"), 3, 0, strtab_at, text_length(strtab), 0, 0, 1, 0));
     write_bytes(handle, section_header([], name_at_of(names, ".shstrtab"), 3, 0, shstrtab_at, text_length(names), 0, 0, 1, 0));
     which = which + 1;
