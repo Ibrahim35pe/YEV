@@ -895,3 +895,33 @@ it stands.
 changes the rule as it is: the tables are inside the functions, the bootstrap builds, and the
 conversion is measured on what it is. This is filed so the consequence is written down where the
 language's own questions live rather than only in a commit message, and the decision is the author's.
+
+## Q-30 — A byte sink takes a `List<Int64>`, so writing a file costs eight bytes of arena a byte
+
+**What the rule says.** `write_bytes(handle: File, bytes: List<Int64>) -> Unit` writes bytes, which are
+whole numbers 0 to 255, and refuses anything else by name (`YEV3173` at the call, `YEV4079` and
+`YEV5044` at run time, `YEV4082` for the tables). A list is a run of slots at eight bytes an element
+and the arena is never reclaimed, so writing `n` bytes through this sink costs `8n` bytes of arena
+whatever the size of the chunks: a chunk list cannot be reused, because the language has no
+assignment into a list, and the previous chunk's slots are gone for good.
+
+**What the tree does because of it.** The object writer this stage is building writes a relocatable
+object of 1,456,368 bytes for the bootstrap project (measured: `/tmp/bo/boot.o`, 3,460 YEV lines of
+source). Through this sink that is a floor of 11,650,944 bytes of arena, and about 13.1 MB with the
+sections held as texts beside it. The writer streams - it holds one section at a time and writes in
+4,096-byte runs - so the largest single write is 4,096 bytes and the live set is small, and the total
+is not: streaming bounds what is held, not what is spent.
+
+**What a text-shaped sink would cost.** A text is bytes at a byte each, so a sink that wrote a text's
+bytes would cost `n` instead of `8n`: the same object would need about 1.5 MB rather than 13.1 MB,
+and the peak would stop being a property of the writer. The language cannot build such a text today:
+there is no byte-to-text builtin (`text_byte` reads one byte out of a text, and nothing puts one in),
+and a text built by joining one-byte pieces would cost the pieces plus the joins.
+
+**Two options.** (1) Keep the sink as it is and accept `8n`: the arena is a flag, `--arena-bytes`
+takes 268,435,456 in the limits document, and 13.1 MB is nothing against it - which is what the
+object writer does today, and the number is recorded where the writer lives. (2) Add a way to build a
+text's bytes - a `text_from_bytes(List<Int64>) -> String` beside `text_byte`, or a sink that takes a
+text - with the rule for what a text may hold written down before it is implemented, since a text is
+UTF-8 to everything that reads one. Option 2 is a language change and reaches the checker, the
+interpreter and both back ends; option 1 is the tree as it stands.
