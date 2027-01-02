@@ -749,26 +749,31 @@ fn relocation(kind: yev::yma::FixupKind) -> u32 {
     }
 }
 
+/// One measured line, read: the YMA text, and the instruction the assembler reads from it.
+fn read_case(line: &str) -> (String, yev::yma::Instruction) {
+    let text = to_yma(line);
+    let assembly = match yev::yma::parse(&format!("{text}\n")) {
+        Ok(assembly) => assembly,
+        Err(diagnostic) => panic!("`{text}` does not parse: {}", diagnostic.message),
+    };
+    assert_eq!(
+        assembly.items.len(),
+        1,
+        "`{text}` is one line and reads as {} items",
+        assembly.items.len()
+    );
+    let instruction = match assembly.items.first() {
+        Some(yev::yma::Item::Instruction(instruction)) => instruction.clone(),
+        _ => panic!("`{text}` is not an instruction"),
+    };
+    (text, instruction)
+}
+
 fn encoding_cases() -> Vec<Case> {
     let mut cases = Vec::new();
     for (length, line) in measured() {
-        let text = to_yma(&line);
-        let yma = format!("{text}\n");
-        let assembly = match yev::yma::parse(&yma) {
-            Ok(assembly) => assembly,
-            Err(diagnostic) => panic!("`{text}` does not parse: {}", diagnostic.message),
-        };
-        assert_eq!(
-            assembly.items.len(),
-            1,
-            "`{text}` is one line and reads as {} items",
-            assembly.items.len()
-        );
-        let instruction = match assembly.items.first() {
-            Some(yev::yma::Item::Instruction(instruction)) => instruction,
-            _ => panic!("`{text}` is not an instruction"),
-        };
-        let encoded = yev::yma::encode(instruction);
+        let (text, instruction) = read_case(&line);
+        let encoded = yev::yma::encode(&instruction);
         assert_eq!(
             encoded.bytes.len(),
             length,
@@ -882,6 +887,144 @@ fn every_case_encodes_to_the_bytes_the_table_records() {
     assert!(
         differ.is_empty(),
         "{} of {} cases encode to different bytes than the table records:\n{}",
+        differ.len(),
+        now.len(),
+        differ
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<String>>()
+            .join("\n")
+    );
+}
+
+/// The reader's answer for every case: what each line is made of, with no bytes in it.
+///
+/// `tests/yma-reads.txt` records, one case a line, the mnemonic, whether the line carries a prefix,
+/// then each operand as the reader classified it: a register's name, width and number; an
+/// immediate's value; a name; or a memory operand's base, index, scale, displacement and symbol in
+/// that order, with `-` where one is absent.
+///
+/// The encoding table beside it cannot say this. A line read as the wrong register, the wrong
+/// displacement or the wrong scale can still encode to bytes another case in the table holds, and
+/// the reader would have no guard of its own: this is that answer, and the reader written in YEV
+/// prints the same line or the difference is named here, case for case.
+fn read_operand(operand: &yev::yma::Operand) -> String {
+    match operand {
+        yev::yma::Operand::Register(register) => format!(
+            "R:{}/{}/{}",
+            register.name,
+            width_name(register.width),
+            register.index
+        ),
+        yev::yma::Operand::Immediate(value) => format!("I:{value}"),
+        yev::yma::Operand::Symbol(name) => format!("S:{name}"),
+        yev::yma::Operand::Memory(memory) => format!(
+            "M:{}/{}/{}/{}/{}",
+            memory.base.map(|register| register.name).unwrap_or("-"),
+            memory.index.map(|register| register.name).unwrap_or("-"),
+            memory.scale,
+            memory.displacement,
+            memory.symbol.as_deref().unwrap_or("-")
+        ),
+    }
+}
+
+fn width_name(width: yev::yma::Width) -> &'static str {
+    match width {
+        yev::yma::Width::W8 => "w8",
+        yev::yma::Width::W16 => "w16",
+        yev::yma::Width::W32 => "w32",
+        yev::yma::Width::W64 => "w64",
+        yev::yma::Width::Xmm => "xmm",
+    }
+}
+
+fn reading(instruction: &yev::yma::Instruction) -> String {
+    let mut line = format!(
+        "{}|p={}",
+        instruction.mnemonic,
+        instruction.prefix.unwrap_or("-")
+    );
+    for operand in &instruction.operands {
+        line.push('|');
+        line.push_str(&read_operand(operand));
+    }
+    line
+}
+
+fn readings() -> Vec<String> {
+    measured()
+        .into_iter()
+        .map(|(_, line)| {
+            let (_, instruction) = read_case(&line);
+            reading(&instruction)
+        })
+        .collect()
+}
+
+fn reads_text(readings: &[String]) -> String {
+    let mut text = String::from(
+        "# How the assembler reads every line of tests/yma-cases.txt, one case a line:\n\
+         # `<mnemonic>|p=<prefix or ->|` then one field an operand, in the order the line writes\n\
+         # them. A register is `R:<name>/<width>/<number>`, an immediate `I:<value>`, a name\n\
+         # `S:<name>`, and a memory operand `M:<base>/<index>/<scale>/<displacement>/<symbol>`\n\
+         # with `-` where one is absent. A rip-relative operand has no base and carries its name.\n\
+         # Write it with\n\
+         #   YEV_BLESS=1 cargo test --test yma\n",
+    );
+    for line in readings {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn every_case_reads_as_the_table_records() {
+    let readings = readings();
+    assert!(
+        readings.len() > 2_000,
+        "the reading table covers the measured set, and it is {} lines",
+        readings.len()
+    );
+    let written = reads_text(&readings);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("yma-reads.txt");
+    if std::env::var_os("YEV_BLESS").is_some() {
+        std::fs::write(&path, &written).expect("the reading table is writable");
+        return;
+    }
+    let stored = std::fs::read_to_string(&path).expect("the reading table is there");
+    let now: Vec<&str> = written
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let before: Vec<&str> = stored
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        now.len(),
+        before.len(),
+        "the table holds {} cases and this tree reads {}: regenerate with `YEV_BLESS=1 cargo test \
+         --test yma` and say in the commit what moved",
+        before.len(),
+        now.len()
+    );
+    let differ: Vec<String> = now
+        .iter()
+        .zip(before.iter())
+        .enumerate()
+        .filter(|(_, (now_line, before_line))| now_line != before_line)
+        .map(|(index, (now_line, before_line))| {
+            format!("case {index}: this tree `{now_line}`, the table `{before_line}`")
+        })
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{} of {} cases read differently than the table records:\n{}",
         differ.len(),
         now.len(),
         differ

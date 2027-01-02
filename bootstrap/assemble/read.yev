@@ -1,0 +1,442 @@
+// The reader: one line of YMA, read into its parts.
+//
+// `docs/bootstrap/assemble.md` describes the form this is held to. A line is a label, a directive or
+// an instruction, and this file reads the instruction: the mnemonic, whether the line carries a
+// prefix, and each operand as the assembler classifies it - a register with its name, width and
+// number, an immediate's value, a name, or a memory operand's base, index, scale, displacement and
+// symbol.
+//
+// It prints the reading rather than the bytes, because the bytes have a guard of their own and this
+// has to have one too: a line read as the wrong register, the wrong scale or the wrong displacement
+// can still encode to bytes that match another case, and the reading is the only thing that says
+// which parts the line was read into. `compiler/tests/yma-reads.txt` is the answer Stage 0's reader
+// gives for every case, and `compiler/tests/bootstrap_assemble.rs` holds this file to it line for
+// line.
+//
+// The width a register's name carries, as the reading writes it: `w8`, `w16`, `w32`, `w64`, `xmm`.
+
+struct Register {
+    name: String,
+    width: String,
+    index: Int64,
+}
+
+fn at(text: String, i: Int64) -> Int64 {
+    if (i < 0 || i >= text_length(text)) {
+        return -1;
+    }
+    return text_byte(text, i);
+}
+
+fn is_digit(b: Int64) -> Bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_hex_digit(b: Int64) -> Bool {
+    return is_digit(b) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
+}
+
+fn is_letter(b: Int64) -> Bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90);
+}
+
+// A name: a letter, an underscore or a dot, then letters, digits, underscores, dots, `$`, `.` and
+// `+`. A numeric local label is a number and `f` or `b`, which the back end writes for a target that
+// lives for a few instructions.
+fn is_symbol(text: String) -> Bool {
+    if (text_length(text) < 2) {
+        return false;
+    }
+    let last: Int64 = text_byte(text, text_length(text) - 1);
+    if (last == 102 || last == 98) {
+        var digits_only: Bool = true;
+        var d: Int64 = 0;
+        while (d < text_length(text) - 1) {
+            if (!is_digit(text_byte(text, d))) {
+                digits_only = false;
+            }
+            d = d + 1;
+        }
+        if (digits_only) {
+            return true;
+        }
+    }
+    let first: Int64 = text_byte(text, 0);
+    if (!(is_letter(first) || first == 95 || first == 46)) {
+        return false;
+    }
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        let b: Int64 = text_byte(text, i);
+        let ok: Bool = is_letter(b) || is_digit(b) || b == 95 || b == 36 || b == 46 || b == 43;
+        if (!ok) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn trim(text: String) -> String {
+    var start: Int64 = 0;
+    var end: Int64 = text_length(text);
+    while (start < end && (text_byte(text, start) == 32 || text_byte(text, start) == 9)) {
+        start = start + 1;
+    }
+    while (end > start && (text_byte(text, end - 1) == 32 || text_byte(text, end - 1) == 9)) {
+        end = end - 1;
+    }
+    return text_slice(text, start, end);
+}
+
+// The line before a `//` comment, with a `//` inside a quoted text left alone.
+fn strip_comment(line: String) -> String {
+    var quoted: Bool = false;
+    var i: Int64 = 0;
+    while (i < text_length(line)) {
+        let b: Int64 = text_byte(line, i);
+        if (b == 34) {
+            quoted = !quoted;
+        }
+        if (b == 47 && !quoted && i + 1 < text_length(line) && text_byte(line, i + 1) == 47) {
+            return text_slice(line, 0, i);
+        }
+        i = i + 1;
+    }
+    return line;
+}
+
+fn split_lines(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == 10) {
+            out = push(out, text_slice(text, begin, i));
+            begin = i + 1;
+        }
+        i = i + 1;
+    }
+    if (begin < text_length(text)) {
+        out = push(out, text_slice(text, begin, text_length(text)));
+    }
+    return out;
+}
+
+fn registers_of(out: List < Register >, names: List < String >, width: String) -> List < Register > {
+    var all: List < Register > = out;
+    var i: Int64 = 0;
+    while (i < len(names)) {
+        all = push(all, Register(names[i], width, i));
+        i = i + 1;
+    }
+    return all;
+}
+
+// Every register of the target, in the order the number the encoding uses counts them. The table
+// lives in a function because a module cannot hold one (YEV2040, Q-29), and it is built once: a
+// table built a line at a time would cost the arena its size every line.
+fn registers() -> List < Register > {
+    var out: List < Register > = [];
+    out = registers_of(out, ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"], "w64");
+    out = registers_of(out, ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"], "w32");
+    out = registers_of(out, ["ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"], "w16");
+    out = registers_of(out, ["al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil", "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"], "w8");
+    out = registers_of(out, ["xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"], "xmm");
+    return out;
+}
+
+// The register this name is, as `name`, `width`, `index`, or nothing when the target has no such
+// register. A list rather than a struct because a list is what a caller reads by position.
+fn register_of(table: List < Register >, name: String) -> List < String > {
+    var i: Int64 = 0;
+    while (i < len(table)) {
+        if (table[i].name == name) {
+            return [table[i].name, table[i].width, int_text(table[i].index)];
+        }
+        i = i + 1;
+    }
+    return [];
+}
+
+// Whether this text is a number the assembler reads: digits, or `0x` and hex digits, with an
+// optional sign.
+fn is_number(text: String) -> Bool {
+    if (text_length(text) == 0) {
+        return false;
+    }
+    var i: Int64 = 0;
+    if (text_byte(text, 0) == 45 || text_byte(text, 0) == 43) {
+        i = 1;
+    }
+    if (i + 1 < text_length(text) && text_byte(text, i) == 48 && (text_byte(text, i + 1) == 120 || text_byte(text, i + 1) == 88)) {
+        var h: Int64 = i + 2;
+        if (h >= text_length(text)) {
+            return false;
+        }
+        while (h < text_length(text)) {
+            if (!is_hex_digit(text_byte(text, h))) {
+                return false;
+            }
+            h = h + 1;
+        }
+        return true;
+    }
+    if (i >= text_length(text)) {
+        return false;
+    }
+    while (i < text_length(text)) {
+        if (!is_digit(text_byte(text, i))) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn hex_value(b: Int64) -> Int64 {
+    if (is_digit(b)) {
+        return b - 48;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    return b - 55;
+}
+
+// The value a number's digits name, as the 64 bits the encoding will write.
+//
+// The accumulator is a pair of halves in base 2^32 rather than one number, because a 64-bit constant
+// is written as the bit pattern it is and half the corpus's are above 2^63: `0xffe0000000000000`
+// and `13826050856027422720` are both numbers whose signed value is negative, and a reader that
+// stopped at the type's own boundary would refuse the very constants a `movabs` exists to write.
+// The pair is folded into an Int64 at the end, by the sign of the top half, which is what the
+// bit pattern means. A magnitude past 2^64 stops here and names the text: it is not a number this
+// type has in any reading.
+fn number_of(text: String) -> Int64 {
+    var i: Int64 = 0;
+    var negative: Bool = false;
+    if (text_byte(text, 0) == 45) {
+        negative = true;
+        i = 1;
+    }
+    if (text_byte(text, 0) == 43) {
+        i = 1;
+    }
+    var base: Int64 = 10;
+    if (i + 1 < text_length(text) && text_byte(text, i) == 48 && (text_byte(text, i + 1) == 120 || text_byte(text, i + 1) == 88)) {
+        base = 16;
+        i = i + 2;
+    }
+    var high: Int64 = 0;
+    var low: Int64 = 0;
+    while (i < text_length(text)) {
+        let total: Int64 = low * base + hex_value(text_byte(text, i));
+        low = total % 4294967296;
+        high = high * base + total / 4294967296;
+        if (high >= 4294967296) {
+            panic("a number wider than 64 bits has, which this reader does not read: " + text);
+        }
+        i = i + 1;
+    }
+    var value: Int64 = 0;
+    if (high < 2147483648) {
+        value = high * 4294967296 + low;
+    } else {
+        value = (high - 4294967296) * 4294967296 + low;
+    }
+    if (negative) {
+        // The least number has no positive form, and the negation of it is itself.
+        if (value == -9223372036854775807 - 1) {
+            return value;
+        }
+        return -value;
+    }
+    return value;
+}
+
+// The terms of a memory operand: the sign, then the text of each, as `1|rax`, `-1|16`.
+fn terms_of(inner: String) -> List < String > {
+    var out: List < String > = [];
+    var term: String = "";
+    var sign: String = "1";
+    var i: Int64 = 0;
+    while (i < text_length(inner)) {
+        let b: Int64 = text_byte(inner, i);
+        if ((b == 43 || b == 45) && i > 0) {
+            out = push(out, sign + "|" + term);
+            term = "";
+            if (b == 45) {
+                sign = "-1";
+            } else {
+                sign = "1";
+            }
+        } else {
+            term = term + text_slice(inner, i, i + 1);
+        }
+        i = i + 1;
+    }
+    out = push(out, sign + "|" + term);
+    return out;
+}
+
+fn sign_of(term: String) -> Int64 {
+    if (text_byte(term, 0) == 45) {
+        return -1;
+    }
+    return 1;
+}
+
+fn text_of(term: String) -> String {
+    let bar: Int64 = position_of(term, 124);
+    return trim(text_slice(term, bar + 1, text_length(term)));
+}
+
+fn position_of(text: String, wanted: Int64) -> Int64 {
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        if (text_byte(text, i) == wanted) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// A memory operand read into `base`, `index`, `scale`, `displacement` and `symbol`. A `rip` term is
+// no base at all: the address is the program counter's, which the field's own number says.
+fn memory_reading(table: List < Register >, inner: String) -> String {
+    var base: String = "-";
+    var index: String = "-";
+    var scale: Int64 = 1;
+    var displacement: Int64 = 0;
+    var symbol: String = "-";
+    let terms: List < String > = terms_of(inner);
+    var t: Int64 = 0;
+    while (t < len(terms)) {
+        let sign: Int64 = sign_of(terms[t]);
+        let term: String = text_of(terms[t]);
+        if (text_length(term) > 0) {
+            let star: Int64 = position_of(term, 42);
+            if (star >= 0) {
+                let scaled: List < String > = register_of(table, trim(text_slice(term, 0, star)));
+                if (len(scaled) > 0) {
+                    index = scaled[0];
+                }
+                scale = number_of(trim(text_slice(term, star + 1, text_length(term))));
+            } else if (term == "rip") {
+                base = "-";
+            } else {
+                let found: List < String > = register_of(table, term);
+                if (len(found) > 0) {
+                    if (base == "-") {
+                        base = found[0];
+                    } else {
+                        index = found[0];
+                    }
+                } else if (is_number(term)) {
+                    displacement = displacement + sign * number_of(term);
+                } else {
+                    symbol = term;
+                }
+            }
+        }
+        t = t + 1;
+    }
+    return "M:" + base + "/" + index + "/" + int_text(scale) + "/" + int_text(displacement) + "/" + symbol;
+}
+
+fn operand_reading(table: List < Register >, part: String) -> String {
+    let text: String = trim(part);
+    if (at(text, 0) == 91) {
+        if (at(text, text_length(text) - 1) != 93) {
+            panic("a memory operand with no closing bracket: " + text);
+        }
+        return memory_reading(table, text_slice(text, 1, text_length(text) - 1));
+    }
+    let found: List < String > = register_of(table, text);
+    if (len(found) > 0) {
+        return "R:" + found[0] + "/" + found[1] + "/" + found[2];
+    }
+    if (is_number(text)) {
+        return "I:" + int_text(number_of(text));
+    }
+    return "S:" + text;
+}
+
+fn first_word(text: String) -> String {
+    let space: Int64 = position_of(text, 32);
+    if (space < 0) {
+        return text;
+    }
+    return text_slice(text, 0, space);
+}
+
+fn rest_after(text: String, word: String) -> String {
+    if (text_length(word) >= text_length(text)) {
+        return "";
+    }
+    return trim(text_slice(text, text_length(word), text_length(text)));
+}
+
+// The operands of a line, split on the commas that are not inside a memory operand.
+fn split_operands(rest: String) -> List < String > {
+    var out: List < String > = [];
+    if (text_length(trim(rest)) == 0) {
+        return out;
+    }
+    var depth: Int64 = 0;
+    var start: Int64 = 0;
+    var i: Int64 = 0;
+    while (i < text_length(rest)) {
+        let b: Int64 = text_byte(rest, i);
+        if (b == 91) {
+            depth = depth + 1;
+        }
+        if (b == 93) {
+            depth = depth - 1;
+        }
+        if (b == 44 && depth == 0) {
+            out = push(out, text_slice(rest, start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    out = push(out, text_slice(rest, start, text_length(rest)));
+    return out;
+}
+
+fn reading_of(table: List < Register >, line: String) -> String {
+    let body: String = trim(strip_comment(line));
+    var mnemonic: String = first_word(body);
+    var prefix: String = "-";
+    var rest: String = rest_after(body, mnemonic);
+    if (mnemonic == "rep") {
+        prefix = "rep";
+        mnemonic = first_word(rest);
+        rest = rest_after(rest, mnemonic);
+    }
+    var out: String = mnemonic + "|p=" + prefix;
+    let operands: List < String > = split_operands(rest);
+    var i: Int64 = 0;
+    while (i < len(operands)) {
+        out = out + "|" + operand_reading(table, operands[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// The cases: one YMA instruction a line, and one reading a line out.
+let CASES: String = "/yev/assemble/cases.txt";
+let table: List < Register > = registers();
+let handle: File = open(CASES);
+let cases: String = read_text(handle);
+let lines: List < String > = split_lines(cases);
+var line: Int64 = 0;
+while (line < len(lines)) {
+    let body: String = trim(strip_comment(lines[line]));
+    if (text_length(body) > 0) {
+        print(reading_of(table, body));
+    }
+    line = line + 1;
+}
