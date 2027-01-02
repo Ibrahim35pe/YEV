@@ -167,3 +167,40 @@ fn the_object_a_program_with_one_instruction_gets_is_stage_zeros_object() {
         theirs.get(first)
     );
 }
+
+/// A program that names something: the symbol table carries the label as well as the section
+/// symbols, the string table holds its name, and every offset after the symbol table moves.
+#[test]
+fn the_object_a_program_that_names_a_label_gets_is_stage_zeros_object() {
+    let (directory, binary, object_path, _arm_path) =
+        built("text\tc3\nrodata\t\ndata\t\nbss\t0\nsym\tstart\t1\t0\n");
+    let run = common::output(&binary, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(&object_path).expect("the object is written");
+    let assembly = yev::yma::parse("start:\n    ret\n").expect("the program parses");
+    let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine.len(),
+        theirs.len(),
+        "the object is {} bytes where Stage 0's is {}",
+        mine.len(),
+        theirs.len()
+    );
+    let first = mine
+        .iter()
+        .zip(theirs.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(mine.len());
+    assert_eq!(
+        first,
+        mine.len(),
+        "the first byte that differs is {first}: the writer has {:?}, Stage 0 has {:?}",
+        mine.get(first),
+        theirs.get(first)
+    );
+}

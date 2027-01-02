@@ -235,6 +235,66 @@ fn line_for(lines: List < String >, wanted: String) -> String {
     return "";
 }
 
+// The symbols a program names: the lines that are not one of the four sections. Each carries its
+// name, the section it belongs to and its value, which for a label is the offset it landed at.
+fn symbol_lines(lines: List < String >) -> List < String > {
+    var out: List < String > = [];
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        if (line_name(lines[at]) == "sym") {
+            out = push(out, lines[at]);
+        }
+        at = at + 1;
+    }
+    return out;
+}
+
+// A symbol's line is its name, a tab, the section it belongs to, a tab, and its value.
+fn symbol_name(line: String) -> String {
+    let body: String = line_body(line);
+    var at: Int64 = 0;
+    while (at < text_length(body)) {
+        if (text_byte(body, at) == 9) {
+            return text_slice(body, 0, at);
+        }
+        at = at + 1;
+    }
+    return body;
+}
+
+fn symbol_section(line: String) -> Int64 {
+    let body: String = line_body(line);
+    var at: Int64 = 0;
+    var begin: Int64 = 0;
+    while (at < text_length(body)) {
+        if (text_byte(body, at) == 9) {
+            if (begin == 0) {
+                begin = at + 1;
+            } else {
+                return decimal(text_slice(body, begin, at));
+            }
+        }
+        at = at + 1;
+    }
+    return 0;
+}
+
+fn symbol_value(line: String) -> Int64 {
+    let body: String = line_body(line);
+    var at: Int64 = 0;
+    var seen: Int64 = 0;
+    while (at < text_length(body)) {
+        if (text_byte(body, at) == 9) {
+            seen = seen + 1;
+            if (seen == 2) {
+                return decimal(text_slice(body, at + 1, text_length(body)));
+            }
+        }
+        at = at + 1;
+    }
+    return 0;
+}
+
 fn header(machine: Int64, headers_at: Int64) -> List < Int64 > {
     var head: List < Int64 > = [];
     head = push(head, 127);
@@ -259,7 +319,7 @@ fn header(machine: Int64, headers_at: Int64) -> List < Int64 > {
     return head;
 }
 
-fn section_headers(names_length: Int64, text_at: Int64, text_size: Int64, rodata_at: Int64, rodata_size: Int64, data_at: Int64, data_size: Int64, bss_at: Int64, bss_size: Int64, frame_at: Int64, note_at: Int64, symtab_at: Int64, strtab_at: Int64, shstrtab_at: Int64) -> List < Int64 > {
+fn section_headers(names_length: Int64, symtab_size: Int64, symbol_count: Int64, strtab_size: Int64, text_at: Int64, text_size: Int64, rodata_at: Int64, rodata_size: Int64, data_at: Int64, data_size: Int64, bss_at: Int64, bss_size: Int64, frame_at: Int64, note_at: Int64, symtab_at: Int64, strtab_at: Int64, shstrtab_at: Int64) -> List < Int64 > {
     var out: List < Int64 > = zeros([], 64);
     out = section_header(out, 1, 1, 6, text_at, text_size, 0, 0, 16, 0);
     out = section_header(out, 7, 1, 2, rodata_at, rodata_size, 0, 0, 8, 0);
@@ -267,8 +327,8 @@ fn section_headers(names_length: Int64, text_at: Int64, text_size: Int64, rodata
     out = section_header(out, 21, 8, 3, bss_at, bss_size, 0, 0, 16, 0);
     out = section_header(out, 26, 1, 2, frame_at, 24, 0, 0, 8, 0);
     out = section_header(out, 36, 7, 0, note_at, 20, 0, 0, 4, 0);
-    out = section_header(out, 46, 2, 0, symtab_at, 168, 8, 7, 8, 24);
-    out = section_header(out, 54, 3, 0, strtab_at, 1, 0, 0, 1, 0);
+    out = section_header(out, 46, 2, 0, symtab_at, symtab_size, 8, symbol_count, 8, 24);
+    out = section_header(out, 54, 3, 0, strtab_at, strtab_size, 0, 0, 1, 0);
     out = section_header(out, 62, 3, 0, shstrtab_at, names_length, 0, 0, 1, 0);
     return out;
 }
@@ -282,6 +342,17 @@ fn symbols() -> List < Int64 > {
     out = symbol(out, 0, 3, 4);
     out = symbol(out, 0, 3, 5);
     out = symbol(out, 0, 3, 6);
+    return out;
+}
+
+// One symbol a program names, at the offset its name has in the string table.
+fn named_symbol(name_at: Int64, section: Int64, value: Int64) -> List < Int64 > {
+    var out: List < Int64 > = u32_le([], name_at);
+    out = push(out, 0);
+    out = push(out, 0);
+    out = u16_le(out, section);
+    out = u64_le(out, value);
+    out = u64_le(out, 0);
     return out;
 }
 
@@ -304,9 +375,26 @@ let bss_at: Int64 = aligned(data_at + len(data));
 let frame_at: Int64 = aligned(bss_at);
 let note_at: Int64 = frame_at + 24;
 let symtab_at: Int64 = aligned(note_at + 20);
-let strtab_at: Int64 = symtab_at + 168;
-let shstrtab_at: Int64 = strtab_at + 1;
 let names: String = section_names();
+// The symbols the program names, and the string table their names are held in: the null byte, then
+// each name and its terminator, with the offset each name starts at.
+let named: List < String > = symbol_lines(lines);
+var strtab: String = "\0";
+var name_at: List < Int64 > = [];
+var sym_section: List < Int64 > = [];
+var sym_value: List < Int64 > = [];
+var s: Int64 = 0;
+while (s < len(named)) {
+    name_at = push(name_at, text_length(strtab));
+    strtab = strtab + symbol_name(named[s]) + "\0";
+    sym_section = push(sym_section, symbol_section(named[s]));
+    sym_value = push(sym_value, symbol_value(named[s]));
+    s = s + 1;
+}
+let symbol_count: Int64 = 7 + len(named);
+let symtab_size: Int64 = 24 * symbol_count;
+let strtab_at: Int64 = symtab_at + symtab_size;
+let shstrtab_at: Int64 = strtab_at + text_length(strtab);
 let headers_at: Int64 = aligned(shstrtab_at + text_length(names));
 let paths: List < String > = [OUT, ARM_OUT];
 let machines: List < Int64 > = [62, 183];
@@ -325,9 +413,14 @@ while (which < len(paths)) {
     write_bytes(handle, note());
     write_bytes(handle, zeros([], symtab_at - note_at - 20));
     write_bytes(handle, symbols());
-    write_bytes(handle, [0]);
+    var n: Int64 = 0;
+    while (n < len(named)) {
+        write_bytes(handle, named_symbol(name_at[n], sym_section[n], sym_value[n]));
+        n = n + 1;
+    }
+    write_bytes(handle, bytes_of([], strtab));
     write_bytes(handle, bytes_of([], names));
     write_bytes(handle, zeros([], headers_at - shstrtab_at - text_length(names)));
-    write_bytes(handle, section_headers(text_length(names), text_at, len(text), rodata_at, len(rodata), data_at, len(data), bss_at, bss_size, frame_at, note_at, symtab_at, strtab_at, shstrtab_at));
+    write_bytes(handle, section_headers(text_length(names), symtab_size, symbol_count, text_length(strtab), text_at, len(text), rodata_at, len(rodata), data_at, len(data), bss_at, bss_size, frame_at, note_at, symtab_at, strtab_at, shstrtab_at));
     which = which + 1;
 }
