@@ -240,15 +240,15 @@ fn the_command_writes_pages_and_checks_them_without_writing() {
 /// The property is the command's, not `page()`'s: two calls to the same function on the same string
 /// in one process cannot catch an ordering that comes from the walk, a path that comes from the
 /// filesystem, or a page written twice. So this runs the command twice, into two directories, and
-/// compares every file it wrote, and it counts what it wrote: 595 `.yev` files, 555 of them with a
-/// page and 40 refused for not parsing, plus the index - 556 files written, and 555 + 40 = 595.
+/// compares every file it wrote, and it counts what it wrote: 596 `.yev` files, 556 of them with a
+/// page and 40 refused for not parsing, plus the index - 557 files written, and 556 + 40 = 596.
 ///
 /// The run answers 1, and that is the contract rather than a fault: a file the parser refuses cannot
 /// be documented, the command names it and carries on with the other five hundred and thirty, and it
 /// answers 1 so a person who asked for pages hears about the forty they did not get. A run that
 /// answered 0 with forty files missing would be the silent kind of wrong.
 /// The pages the command writes for the repository's sources, and the files it refuses.
-const DOCUMENTED_PAGES: usize = 555;
+const DOCUMENTED_PAGES: usize = 556;
 const REFUSED: usize = 40;
 
 /// The `.yev` files the command reads, derived rather than written twice: every source is either a

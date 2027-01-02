@@ -1,0 +1,195 @@
+// The object writer's first slice: the ELF header and the section headers, for a program with no
+// instructions.
+//
+// `docs/bootstrap/object.md` describes what this has to write and what writing it costs. The shape
+// here is Stage 0's, section for section: the header, then every section's bytes, then the three
+// tables, then the headers that describe them all - and the answer is held to the object Stage 0
+// writes for the same empty program, byte for byte, by `tests/bootstrap_object.rs`.
+//
+// Nothing here reads a program yet. The sections have their sizes and their contents in the next
+// slice; this one gets the layout right, which is the part every later slice has to keep.
+
+fn u16_le(out: List < Int64 >, value: Int64) -> List < Int64 > {
+    var next: List < Int64 > = push(out, value % 256);
+    next = push(next, (value / 256) % 256);
+    return next;
+}
+
+fn u32_le(out: List < Int64 >, value: Int64) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var rest: Int64 = value;
+    var i: Int64 = 0;
+    while (i < 4) {
+        next = push(next, rest % 256);
+        rest = rest / 256;
+        i = i + 1;
+    }
+    return next;
+}
+
+fn u64_le(out: List < Int64 >, value: Int64) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var rest: Int64 = value;
+    var i: Int64 = 0;
+    while (i < 8) {
+        next = push(next, rest % 256);
+        rest = rest / 256;
+        i = i + 1;
+    }
+    return next;
+}
+
+fn zeros(out: List < Int64 >, count: Int64) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var i: Int64 = 0;
+    while (i < count) {
+        next = push(next, 0);
+        i = i + 1;
+    }
+    return next;
+}
+
+// One list's bytes after another's.
+fn append_all(out: List < Int64 >, more: List < Int64 >) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var i: Int64 = 0;
+    while (i < len(more)) {
+        next = push(next, more[i]);
+        i = i + 1;
+    }
+    return next;
+}
+
+fn bytes_of(out: List < Int64 >, text: String) -> List < Int64 > {
+    var next: List < Int64 > = out;
+    var i: Int64 = 0;
+    while (i < text_length(text)) {
+        next = push(next, text_byte(text, i));
+        i = i + 1;
+    }
+    return next;
+}
+
+// One section header, in the order the format puts its ten fields.
+fn section_header(
+    out: List < Int64 >,
+    name: Int64,
+    kind: Int64,
+    flags: Int64,
+    offset: Int64,
+    size: Int64,
+    link: Int64,
+    info: Int64,
+    align: Int64,
+    entry_size: Int64
+) -> List < Int64 > {
+    var next: List < Int64 > = u32_le(out, name);
+    next = u32_le(next, kind);
+    next = u64_le(next, flags);
+    next = u64_le(next, 0);
+    next = u64_le(next, offset);
+    next = u64_le(next, size);
+    next = u32_le(next, link);
+    next = u32_le(next, info);
+    next = u64_le(next, align);
+    next = u64_le(next, entry_size);
+    return next;
+}
+
+// The 24 bytes of the empty program's unwind description, as Stage 0 writes them.
+fn eh_frame() -> List < Int64 > {
+    return [0x14, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x7a, 0x52, 0, 0x01, 0x78, 0x10, 0x01, 0x1b, 0x0c, 0x07, 0x08, 0x90, 0x01, 0, 0];
+}
+
+// The note that says which compiler wrote the object: the name's length, the description's length,
+// the type, "YEV" and the padding that makes the description a whole number of words.
+fn note() -> List < Int64 > {
+    return [0x04, 0, 0, 0, 0x04, 0, 0, 0, 0x01, 0, 0, 0, 0x59, 0x45, 0x56, 0, 0x01, 0, 0, 0];
+}
+
+// The section names, in the order the table holds them, each at the offset the string table gives it.
+fn section_names() -> String {
+    return "\0.text\0.rodata\0.data\0.bss\0.eh_frame\0.note.yev\0.symtab\0.strtab\0.shstrtab\0";
+}
+
+// One symbol: its name's offset in the string table, its kind and binding, the section it belongs to,
+// and its value and size. The empty program has the null symbol and one per section, which is what a
+// link needs to name a section at all.
+fn symbol(out: List < Int64 >, name: Int64, info: Int64, section: Int64) -> List < Int64 > {
+    var next: List < Int64 > = u32_le(out, name);
+    next = push(next, info);
+    next = push(next, 0);
+    next = u16_le(next, section);
+    next = u64_le(next, 0);
+    next = u64_le(next, 0);
+    return next;
+}
+
+fn object(machine: Int64) -> List < Int64 > {
+    let frame: List < Int64 > = eh_frame();
+    let notes: List < Int64 > = note();
+    let names: String = section_names();
+    // Where each section starts. The header is 64 bytes and every section is put on an eight-byte
+    // boundary, which for this program is where the one before it ended.
+    let frame_at: Int64 = 64;
+    let note_at: Int64 = frame_at + 24;
+    let symtab_at: Int64 = 112;
+    let strtab_at: Int64 = 280;
+    let shstrtab_at: Int64 = 281;
+    let headers_at: Int64 = 360;
+    var out: List < Int64 > = [];
+    // The header: the identity, then the fields a relocatable object fills.
+    out = push(out, 127);
+    out = bytes_of(out, "ELF");
+    out = push(out, 2);
+    out = push(out, 1);
+    out = push(out, 1);
+    out = zeros(out, 9);
+    out = u16_le(out, 1);
+    out = u16_le(out, machine);
+    out = u32_le(out, 1);
+    out = u64_le(out, 0);
+    out = u64_le(out, 0);
+    out = u64_le(out, headers_at);
+    out = u32_le(out, 0);
+    out = u16_le(out, 64);
+    out = u16_le(out, 0);
+    out = u16_le(out, 0);
+    out = u16_le(out, 64);
+    out = u16_le(out, 10);
+    out = u16_le(out, 9);
+    // The sections' bytes.
+    out = append_all(out, frame);
+    out = zeros(out, note_at - frame_at - 24);
+    out = append_all(out, notes);
+    out = zeros(out, symtab_at - note_at - 20);
+    // The symbol table: the null symbol, then one per section.
+    out = symbol(out, 0, 0, 0);
+    out = symbol(out, 0, 3, 1);
+    out = symbol(out, 0, 3, 2);
+    out = symbol(out, 0, 3, 3);
+    out = symbol(out, 0, 3, 4);
+    out = symbol(out, 0, 3, 5);
+    out = symbol(out, 0, 3, 6);
+    // The two string tables.
+    out = push(out, 0);
+    out = bytes_of(out, names);
+    out = zeros(out, headers_at - shstrtab_at - text_length(names));
+    // The section headers: the null one, then the six sections, then the three tables.
+    out = zeros(out, 64);
+    out = section_header(out, 1, 1, 6, 64, 0, 0, 0, 16, 0);
+    out = section_header(out, 7, 1, 2, 64, 0, 0, 0, 8, 0);
+    out = section_header(out, 15, 1, 3, 64, 0, 0, 0, 8, 0);
+    out = section_header(out, 21, 8, 3, 64, 0, 0, 0, 16, 0);
+    out = section_header(out, 26, 1, 2, frame_at, 24, 0, 0, 8, 0);
+    out = section_header(out, 36, 7, 0, note_at, 20, 0, 0, 4, 0);
+    out = section_header(out, 46, 2, 0, symtab_at, 168, 8, 7, 8, 24);
+    out = section_header(out, 54, 3, 0, strtab_at, 1, 0, 0, 1, 0);
+    out = section_header(out, 62, 3, 0, shstrtab_at, text_length(names), 0, 0, 1, 0);
+    return out;
+}
+
+let OUT: String = "/yev/object/empty.o";
+let bytes: List < Int64 > = object(62);
+let handle: File = create(OUT);
+write_bytes(handle, bytes);
