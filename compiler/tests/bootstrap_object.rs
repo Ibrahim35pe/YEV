@@ -323,3 +323,44 @@ fn the_object_a_program_with_a_data_fixup_gets_is_stage_zeros_object() {
         theirs.get(first)
     );
 }
+
+/// A program with a fixup in each of the two sections that can hold one: both tables exist, in the
+/// order the sections are in, and every index after the first of them moves twice. This is the case
+/// the bootstrap program is - 11,460 fixups in `.text` and one in `.data` - so it is tested rather
+/// than argued from the two single-table tests.
+#[test]
+fn the_object_a_program_with_a_fixup_in_each_section_gets_is_stage_zeros_object() {
+    let (directory, binary, object_path, _arm_path) = built(
+        "text\te800000000c3\nrodata\t\ndata\t0000000000000000\nbss\t0\nsym\tstart\t1\t5\tl\nsym\tthing\t3\t0\tl\nrel\t1\t1\t4\tstart\t-4\nrel\t3\t0\t1\tthing\t0\n",
+    );
+    let run = common::output(&binary, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(&object_path).expect("the object is written");
+    let text = "    .text\n    call start\nstart:\n    ret\n    .data\nthing:\n    .quad thing\n";
+    let assembly = yev::yma::parse(text).expect("the program parses");
+    let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine.len(),
+        theirs.len(),
+        "the object is {} bytes where Stage 0's is {}",
+        mine.len(),
+        theirs.len()
+    );
+    let first = mine
+        .iter()
+        .zip(theirs.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(mine.len());
+    assert_eq!(
+        first,
+        mine.len(),
+        "the first byte that differs is {first}: the writer has {:?}, Stage 0 has {:?}",
+        mine.get(first),
+        theirs.get(first)
+    );
+}
